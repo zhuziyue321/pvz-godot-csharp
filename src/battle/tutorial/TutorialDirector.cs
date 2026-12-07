@@ -55,19 +55,59 @@ public partial class TutorialDirector : BattleMode
 	/// <summary>
 	/// 装配 + 挂到 Overlay 上（HUD 之上，控件自己吃 IGNORE，不挡草坪点击）
 	/// </summary>
+	/// <summary>
+	/// 装配 + 挂到 Overlay 上（HUD 之上，控件自己吃 IGNORE，不挡草坪点击）
+	/// </summary>
 	public bool mount(Control overlay)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:33");
+		if (overlay == null)
+		{
+			Log.Error("教程导演：Overlay 为空，提示条没有装上");
+			return false;
+		}
+		var instance = AssetRegistry.instantiate(ADVICE_SCENE);
+		advice = instance as TutorialAdvice;
+		if (advice == null)
+		{
+			Log.Error($"教程导演：提示条场景实例化失败（{ADVICE_SCENE}）");
+			if (instance != null)
+			{
+				instance.Free();
+			}
+			return false;
+		}
+		overlay.AddChild(advice);
+		// 计数全靠这几条事件：拿卡 / 用卡 / 阳光余额 / 植物离场（只认铲子那一路）
+		if (ModLoader.Instance.events != null)
+		{
+			ModLoader.Instance.events.subscribe(CoreEvents.CARD_SELECTED, new ModListener(_on_card_taken), 0, this);
+			ModLoader.Instance.events.subscribe(CoreEvents.CARD_USED, new ModListener(_on_card_used), 0, this);
+			ModLoader.Instance.events.subscribe(CoreEvents.BATTLE_SUN_CHANGED, new ModListener(_on_sun_changed), 0, this);
+		}
+		if (manager != null)
+		{
+			manager.plant_removed += _on_plant_removed;
+		}
+		SetProcess(true);
+		return true;
 	}
 
 	public override void _ExitTree()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:56");
+		if (ModLoader.Instance.events != null)
+		{
+			ModLoader.Instance.events.unsubscribe_owner(this);
+		}
+		if (manager != null && IsInstanceValid(manager))
+		{
+			manager.plant_removed -= _on_plant_removed;
+		}
 	}
 
 	public override void _Process(double _delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:64");
+		update_arrow();
+		update_sod_flash();
 	}
 
 	#region 台词 / 提示
@@ -77,7 +117,10 @@ public partial class TutorialDirector : BattleMode
 	/// </summary>
 	public void show_advice(string text)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:71");
+		if (advice != null && IsInstanceValid(advice))
+		{
+			advice.show_advice(text);
+		}
 	}
 
 	/// <summary>
@@ -85,7 +128,10 @@ public partial class TutorialDirector : BattleMode
 	/// </summary>
 	public void show_fast_hint(string text)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:77");
+		if (advice != null && IsInstanceValid(advice))
+		{
+			advice.show_fast_hint(text);
+		}
 	}
 
 	#endregion
@@ -101,7 +147,32 @@ public partial class TutorialDirector : BattleMode
 	/// </summary>
 	public void point_at(int target, StringName plant_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:89");
+		_target = target;
+		_plant_id = plant_id;
+		if (target == 0)
+		{
+			_sun = null;
+			if (advice != null && IsInstanceValid(advice))
+			{
+				advice.hide_pointer();
+			}
+		}
+		if (target == 1)
+		{
+			_packet_plant_id = plant_id;
+		}
+		var hud = _hud();
+		if (hud != null)
+		{
+			hud.set_tutorial_flash(target == 1 ? plant_id : new StringName(""));
+			// 指到铲子时同时让铲子图标按原版 `GetFlashingColor()` 闪
+			// （`mChallengeState == 15` 那一段，见 `Board::DrawShovel()`）
+			hud.set_shovel_flashing(target == 3);
+		}
+		if (target != 0)
+		{
+			update_arrow();
+		}
 	}
 
 	/// <summary>
@@ -109,7 +180,12 @@ public partial class TutorialDirector : BattleMode
 	/// </summary>
 	public void spawn_sun(Vector2 position, int value)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:109");
+		var spawner = _sun_spawner();
+		if (spawner == null)
+		{
+			return;
+		}
+		_sun = spawner.spawn_tutorial(position, value);
 	}
 
 	/// <summary>
@@ -117,7 +193,74 @@ public partial class TutorialDirector : BattleMode
 	/// </summary>
 	public void update_arrow()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:117");
+		if (advice == null || !IsInstanceValid(advice))
+		{
+			return;
+		}
+		switch (_target)
+		{
+			case 1:
+			{
+				var rect = _card_rect(_plant_id);
+				if (rect.Size.X <= 0.0f)
+				{
+					return;
+				}
+				// 原版箭头系统原点 = 种子包左上角（`TutorialArrowShow(mSeedBank->mX + packet.mX, ...)`）
+				advice.point_at_seed_packet(_to_advice(rect.Position));
+				break;
+			}
+			case 2:
+			{
+				if (_sun == null || !IsInstanceValid(_sun))
+				{
+					return;
+				}
+				// 阳光在世界画布上（受相机平移），先换成屏幕位置再进提示条
+				advice.point_at_sun(_to_advice(_sun.GetGlobalTransformWithCanvas().Origin));
+				break;
+			}
+			case 3:
+			{
+				var hud = _hud();
+				if (hud == null)
+				{
+					return;
+				}
+				// 铲子：原版 `TutorialArrowShow(shovelRect.x + w/2 - 25, shovelRect.y + h - 65)`
+				var shovel = hud.get_shovel_rect();
+				if (shovel.Size.X <= 0.0f)
+				{
+					return;
+				}
+				var origin = new Vector2(shovel.Position.X + shovel.Size.X * 0.5f - 25.0f,
+					shovel.Position.Y + shovel.Size.Y - 65.0f);
+				advice.point_at_shovel(_to_advice(origin));
+				break;
+			}
+			case 4:
+			{
+				// 草地上能种这一格：每帧重找（玩家把格子占了就自动换一块）
+				var point = _lawn_screen_point(_plant_id);
+				if (point.X < 0.0f)
+				{
+					return;
+				}
+				advice.point_at_point(_to_advice(point));
+				break;
+			}
+			case 5:
+			{
+				var plant = _first_plant();
+				if (plant == null || !IsInstanceValid(plant))
+				{
+					return;
+				}
+				advice.point_at_point(_to_advice(
+					plant.GetGlobalTransformWithCanvas().Origin + PLANT_ARROW_HEAD_OFFSET));
+				break;
+			}
+		}
 	}
 
 	/// <summary>
@@ -129,7 +272,11 @@ public partial class TutorialDirector : BattleMode
 	/// </summary>
 	public Vector2 _to_advice(Vector2 screen_point)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:162");
+		if (advice == null || !IsInstanceValid(advice))
+		{
+			return screen_point;
+		}
+		return advice.GetGlobalTransformWithCanvas().AffineInverse() * screen_point;
 	}
 
 	/// <summary>
@@ -137,7 +284,8 @@ public partial class TutorialDirector : BattleMode
 	/// </summary>
 	public Rect2 _card_rect(StringName plant_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:169");
+		var hud = _hud();
+		return hud != null ? hud.get_card_rect(plant_id) : new Rect2();
 	}
 
 	/// <summary>
@@ -146,7 +294,40 @@ public partial class TutorialDirector : BattleMode
 	/// </summary>
 	public Vector2 _lawn_screen_point(StringName plant_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:176");
+		if (manager == null)
+		{
+			return new Vector2(-1.0f, -1.0f);
+		}
+		var map = manager.get_map();
+		if (map == null)
+		{
+			return new Vector2(-1.0f, -1.0f);
+		}
+		var rows = manager.get_row_count();
+		foreach (var lane in new[] { 2, 1, 3, 0, 4 })
+		{
+			if (lane < 0 || lane >= rows || !map.can_use_row(lane))
+			{
+				continue;
+			}
+			foreach (var col in new[] { 2, 1, 3, 0, 4, 5, 6, 7, 8 })
+			{
+				if (col < 0 || col >= BattleManager.PLANT_COLUMNS)
+				{
+					continue;
+				}
+				if (manager.get_plant_at(lane, col) != null)
+				{
+					continue;
+				}
+				if (!_is_cell_plantable(lane, plant_id))
+				{
+					continue;
+				}
+				return map.GetGlobalTransformWithCanvas() * map.get_cell_center(col, lane);
+			}
+		}
+		return new Vector2(-1.0f, -1.0f);
 	}
 
 	/// <summary>
@@ -154,7 +335,22 @@ public partial class TutorialDirector : BattleMode
 	/// </summary>
 	public bool _is_cell_plantable(int lane, StringName plant_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:198");
+		if (plant_id == "" || manager == null)
+		{
+			return true;
+		}
+		var def = PlantRegistry.find(ModLoader.Instance.registries, plant_id);
+		if (def == null)
+		{
+			return true;
+		}
+		var map = manager.get_map();
+		if (map == null)
+		{
+			return true;
+		}
+		// 水生植物只有泳池行放得下
+		return !def.is_aquatic() || map.is_pool_row(lane);
 	}
 
 	/// <summary>
@@ -162,7 +358,18 @@ public partial class TutorialDirector : BattleMode
 	/// </summary>
 	public Plant _first_plant()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:212");
+		if (manager == null)
+		{
+			return null;
+		}
+		foreach (var plant in manager.get_plants())
+		{
+			if (plant != null && IsInstanceValid(plant))
+			{
+				return plant;
+			}
+		}
+		return null;
 	}
 
 	#endregion
@@ -178,7 +385,8 @@ public partial class TutorialDirector : BattleMode
 	/// </summary>
 	public void set_sod_flash(bool active)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:228");
+		_sod_phase = active;
+		update_sod_flash();
 	}
 
 	/// <summary>
@@ -186,12 +394,23 @@ public partial class TutorialDirector : BattleMode
 	/// </summary>
 	public void update_sod_flash()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:234");
+		var map = manager != null ? manager.get_map() : null;
+		if (map == null || !IsInstanceValid(map))
+		{
+			return;
+		}
+		map.set_sod_flash(_sod_phase && _is_holding_card());
 	}
 
 	public bool _is_holding_card()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:241");
+		var seed_bank = _seed_bank();
+		if (_packet_plant_id == "" || seed_bank == null)
+		{
+			return false;
+		}
+		var card = seed_bank.get_card(seed_bank.selected_index);
+		return card != null && card.plant_id == _packet_plant_id;
 	}
 
 	#endregion
@@ -203,7 +422,45 @@ public partial class TutorialDirector : BattleMode
 	/// </summary>
 	public GodotDictionary get_progress(int kind, StringName plant_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:252");
+		switch (kind)
+		{
+			case 0:
+			{
+				var taken = 0;
+				if (plant_id == "")
+				{
+					foreach (var value in _taken_cards.Values)
+					{
+						taken += value.AsInt32();
+					}
+				}
+				else
+				{
+					taken = _taken_cards.ContainsKey(plant_id) ? _taken_cards[plant_id].AsInt32() : 0;
+				}
+				// 玩家手快「拿卡 → 种下」连着点完时，种下也算捡过卡
+				return new GodotDictionary { { "count", Mathf.Max(taken, _count_plants(plant_id)) } };
+			}
+			case 1:
+				return new GodotDictionary { { "count", _count_plants(plant_id) } };
+			case 2:
+				return new GodotDictionary { { "count", _sun_collects } };
+			case 3:
+			{
+				var seed_bank = _seed_bank();
+				return new GodotDictionary { { "value", seed_bank != null ? seed_bank.sun : 0 } };
+			}
+			case 4:
+				return new GodotDictionary { { "count", _shovel_takes } };
+			case 5:
+				return new GodotDictionary { { "count", _dug_plants } };
+			case 6:
+				return new GodotDictionary { { "count", _count_plants(new StringName("")) == 0 ? 1 : 0 } };
+			case 7:
+				// 场上还站着几只僵尸（`wait_zombie_appear()` 只看「有没有」）
+				return new GodotDictionary { { "count", _count_zombies() } };
+		}
+		return new GodotDictionary();
 	}
 
 	/// <summary>
@@ -211,17 +468,45 @@ public partial class TutorialDirector : BattleMode
 	/// </summary>
 	public void note_shovel_taken()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:283");
+		_shovel_takes += 1;
 	}
 
 	public int _count_plants(StringName plant_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:287");
+		if (manager == null)
+		{
+			return 0;
+		}
+		var count = 0;
+		foreach (var plant in manager.get_plants())
+		{
+			if (plant == null || !IsInstanceValid(plant))
+			{
+				continue;
+			}
+			if (plant_id == "" || plant.id == plant_id)
+			{
+				count += 1;
+			}
+		}
+		return count;
 	}
 
 	public int _count_zombies()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:299");
+		if (manager == null)
+		{
+			return 0;
+		}
+		var count = 0;
+		foreach (var zombie in manager.get_zombies())
+		{
+			if (zombie != null && IsInstanceValid(zombie))
+			{
+				count += 1;
+			}
+		}
+		return count;
 	}
 
 	/// <summary>
@@ -229,22 +514,38 @@ public partial class TutorialDirector : BattleMode
 	/// </summary>
 	public void _on_plant_removed(Plant plant)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:310");
+		if (plant != null && plant.death_cause == "shovel")
+		{
+			_dug_plants += 1;
+		}
 	}
 
 	public void _on_card_taken(GodotDictionary payload)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:315");
+		var id = payload.ContainsKey("card_id") ? payload["card_id"].AsStringName() : new StringName("");
+		_taken_cards[id] = (_taken_cards.ContainsKey(id) ? _taken_cards[id].AsInt32() : 0) + 1;
+		// 原版拿起种子包就离开 PICK_UP 状态（`SeedPacket::MouseDown` →
+		// `SetTutorialState(TUTORIAL_LEVEL_1_PLANT_PEASHOOTER)` → `TutorialArrowRemove()`）
+		if (_target == 1 && id == _plant_id)
+		{
+			point_at(0, new StringName(""));
+		}
 	}
 
 	public void _on_card_used(GodotDictionary payload)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:324");
+		var id = payload.ContainsKey("card_id") ? payload["card_id"].AsStringName() : new StringName("");
+		_taken_cards[id] = Mathf.Max(_taken_cards.ContainsKey(id) ? _taken_cards[id].AsInt32() : 0, 1);
 	}
 
 	public void _on_sun_changed(GodotDictionary payload)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:329");
+		var value = payload.ContainsKey("value") ? payload["value"].AsInt32() : 0;
+		if (_last_sun >= 0 && value > _last_sun)
+		{
+			_sun_collects += 1;
+		}
+		_last_sun = value;
 	}
 
 	#endregion
@@ -253,17 +554,17 @@ public partial class TutorialDirector : BattleMode
 
 	public BattleHud _hud()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:338");
+		return host is BattleScreen screen ? screen.get_battle_hud() : null;
 	}
 
 	public SeedBank _seed_bank()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:342");
+		return host is BattleScreen screen ? screen.get_seed_bank() : null;
 	}
 
 	public SkySunSpawner _sun_spawner()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_director.gd:346");
+		return host is BattleScreen screen ? screen.get_sun_spawner() : null;
 	}
 
 	#endregion

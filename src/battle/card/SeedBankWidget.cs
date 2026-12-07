@@ -206,12 +206,76 @@ public partial class SeedBankWidget : Control
 	/// </summary>
 	private SeedBank _flash_bank = null;
 
+	private TextureRect _background;
+	private TextureRect _background_extension;
+	private Label _sun_label;
+	private Control _packet_layer;
+
+	/// <summary>
+	/// 装配：按 `bank` 里的卡片建卡槽
+	/// </summary>
 	/// <summary>
 	/// 装配：按 `bank` 里的卡片建卡槽
 	/// </summary>
 	public void setup(SeedBank seed_bank)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:107");
+		_background = GetNode<TextureRect>("Bg");
+		_background_extension = GetNode<TextureRect>("BgExtension");
+		_sun_label = GetNode<Label>("SunLabel");
+		_packet_layer = GetNode<Control>("PacketLayer");
+
+		_clear_packets();
+		bank = seed_bank;
+		_bind_flash_signal(seed_bank);
+		// 换一批卡（选卡写回）后旧的教程下标不再有效，由宿主需要时重新指
+		_tutorial_flash_index = -1;
+		if (bank != null && bank.is_conveyor)
+		{
+			_setup_conveyor();
+			return;
+		}
+		// 拉霸：底板换 SunBank（78x87），三张固定卡不画成静态卡面 —— 卷轴 / 拉杆 / 机身
+		// 由 `SlotMachineMode` 建成 `SlotMachineView` 挂在本栏上（见 `attach_slot_view()`）
+		if (bank != null && bank.is_slot_machine)
+		{
+			_setup_slot_machine();
+			return;
+		}
+		_clear_conveyor_ui();
+		if (bank == null || bank.packets.Count == 0)
+		{
+			Log.Warn("SeedBankWidget：卡槽状态为空，本栏只画底板");
+			return;
+		}
+		var count = bank.get_count();
+		var extra = get_extra_width(count);
+		Size = new Vector2(BANK_SIZE.X + extra, BANK_SIZE.Y);
+		_background.Size = BANK_SIZE;
+		_background_extension.Visible = false;
+		if (extra > 0.0f)
+		{
+			_background_extension.Visible = true;
+			_background_extension.Position = new Vector2(BANK_SIZE.X - RIGHT_EDGE_WIDTH, 0.0f);
+			_background_extension.Size = new Vector2(extra + RIGHT_EDGE_WIDTH, BANK_SIZE.Y);
+			_background_extension.Texture = _make_extension_texture(extra);
+		}
+		for (var i = 0; i < count; i++)
+		{
+			var card = bank.get_card(i);
+			var widget = AssetRegistry.instantiate(PACKET_SCENE) as SeedPacketWidget;
+			if (widget == null)
+			{
+				Log.Error($"SeedBankWidget：第 {i} 张卡的卡面场景建不起来");
+				continue;
+			}
+			// 先入树再 setup：卡面脚本的 `@onready` 节点在入树后才拿到
+			_packet_layer.AddChild(widget);
+			widget.setup(i, card);
+			widget.Position = new Vector2(get_packet_x(count, i), 8.0f);
+			widget.clicked += _on_packet_clicked;
+			_packets.Add(widget);
+		}
+		_refresh();
 	}
 
 	/// <summary>
@@ -219,7 +283,69 @@ public partial class SeedBankWidget : Control
 	/// </summary>
 	public void _setup_conveyor()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:151");
+		_clear_conveyor_ui();
+		_background.Visible = false;
+		_background_extension.Visible = false;
+		_sun_label.Visible = false;
+		Size = new Vector2(CONVEYOR_WIDTH, BANK_SIZE.Y);
+		_packet_layer.Size = Size;
+
+		_conveyor_layer = new Control
+		{
+			Name = "ConveyorLayer",
+			Size = Size,
+			MouseFilter = MouseFilterEnum.Ignore,
+		};
+		AddChild(_conveyor_layer);
+		MoveChild(_conveyor_layer, 0);
+
+		var backdrop = new TextureRect
+		{
+			Name = "Backdrop",
+			Texture = AssetRegistry.get_texture(CONVEYOR_BACKDROP),
+			Position = BELT_BACKDROP_POS,
+			MouseFilter = MouseFilterEnum.Ignore,
+		};
+		if (backdrop.Texture != null)
+		{
+			backdrop.Size = backdrop.Texture.GetSize();
+		}
+		_conveyor_layer.AddChild(backdrop);
+
+		var belt = new TextureRect
+		{
+			Name = "Belt",
+			Position = BELT_POS,
+			MouseFilter = MouseFilterEnum.Ignore,
+		};
+		var sheet = AssetRegistry.get_texture(CONVEYOR_BELT);
+		if (sheet != null)
+		{
+			_belt_texture = new AtlasTexture
+			{
+				Atlas = sheet,
+				Region = new Rect2(0.0f, 0.0f, BELT_FRAME_SIZE.X, BELT_FRAME_SIZE.Y),
+			};
+			belt.Texture = _belt_texture;
+			belt.Size = BELT_FRAME_SIZE;
+		}
+		_conveyor_layer.AddChild(belt);
+		_belt_time = 0.0f;
+
+		// 卡面单独放一层裁掉右半边：原版在画卡之前 SetClipRect(90, 0, 501, ...)，
+		// 还没滑到皮带上的新卡只露已进入区域的那条，不会整张悬在草坪上
+		_conveyor_clip = new Control
+		{
+			Name = "ConveyorClip",
+			Position = CONVEYOR_CLIP_POS,
+			Size = CONVEYOR_CLIP_SIZE,
+			ClipContents = true,
+			MouseFilter = MouseFilterEnum.Ignore,
+		};
+		AddChild(_conveyor_clip);
+
+		_rebuild_conveyor_packets();
+		_refresh();
 	}
 
 	/// <summary>
@@ -231,7 +357,15 @@ public partial class SeedBankWidget : Control
 	/// </summary>
 	public void _setup_slot_machine()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:208");
+		_clear_conveyor_ui();
+		_background.Texture = AssetRegistry.get_texture(SUN_BANK_TEXTURE);
+		_background.Size = SUN_BANK_SIZE;
+		_background_extension.Visible = false;
+		_packet_layer.Visible = false;
+		_sun_label.Visible = true;
+		// 整条仍按 446 占位：HUD 的铲子 / 菜单 / 卡槽点击区都按这条宽度算，拉霸关了铲子但别挪木牌
+		Size = BANK_SIZE;
+		_refresh();
 	}
 
 	/// <summary>
@@ -239,7 +373,21 @@ public partial class SeedBankWidget : Control
 	/// </summary>
 	public void attach_slot_view(Control view)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:221");
+		if (view == null)
+		{
+			return;
+		}
+		view.Name = "SlotMachineView";
+		var old = GetNodeOrNull<Control>("SlotMachineView");
+		if (old != null && old != view)
+		{
+			old.QueueFree();
+		}
+		if (view.GetParent() != this)
+		{
+			AddChild(view);
+		}
+		view.Position = Vector2.Zero;
 	}
 
 	/// <summary>
@@ -247,7 +395,28 @@ public partial class SeedBankWidget : Control
 	/// </summary>
 	public void _rebuild_conveyor_packets()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:234");
+		_clear_packets();
+		if (bank == null)
+		{
+			return;
+		}
+		for (var i = 0; i < bank.get_count(); i++)
+		{
+			var card = bank.get_card(i);
+			var widget = AssetRegistry.instantiate(PACKET_SCENE) as SeedPacketWidget;
+			if (widget == null)
+			{
+				Log.Error($"SeedBankWidget：传送带第 {i} 张卡的卡面场景建不起来");
+				continue;
+			}
+			_conveyor_clip.AddChild(widget);
+			widget.setup(i, card);
+			widget.set_conveyor_mode();
+			widget.Position = new Vector2(bank.get_conveyor_offset(i) - CONVEYOR_CLIP_POS.X, 8.0f);
+			widget.clicked += _on_packet_clicked;
+			_packets.Add(widget);
+		}
+		_built_conveyor_version = bank.conveyor_version;
 	}
 
 	/// <summary>
@@ -255,12 +424,52 @@ public partial class SeedBankWidget : Control
 	/// </summary>
 	public void _process_conveyor(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:254");
+		if (_belt_texture != null)
+		{
+			_belt_time += delta;
+			var frame = (int)(_belt_time / BELT_FRAME_TIME) % BELT_FRAME_COUNT;
+			_belt_texture.Region = new Rect2(0.0f, BELT_FRAME_SIZE.Y * frame,
+				BELT_FRAME_SIZE.X, BELT_FRAME_SIZE.Y);
+		}
+		if (bank == null)
+		{
+			return;
+		}
+		if (bank.conveyor_version != _built_conveyor_version)
+		{
+			_rebuild_conveyor_packets();
+		}
+		for (var i = 0; i < _packets.Count; i++)
+		{
+			if (i >= bank.get_count())
+			{
+				break;
+			}
+			var widget = _packets[i];
+			if (widget != null)
+			{
+				widget.Position = new Vector2(bank.get_conveyor_offset(i) - CONVEYOR_CLIP_POS.X, widget.Position.Y);
+			}
+		}
 	}
 
 	public void _clear_conveyor_ui()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:270");
+		if (_conveyor_clip != null && IsInstanceValid(_conveyor_clip))
+		{
+			_conveyor_clip.QueueFree();
+		}
+		_conveyor_clip = null;
+		if (_conveyor_layer != null && IsInstanceValid(_conveyor_layer))
+		{
+			_conveyor_layer.QueueFree();
+		}
+		_conveyor_layer = null;
+		_belt_texture = null;
+		_belt_time = 0.0f;
+		_built_conveyor_version = -1;
+		_background.Visible = true;
+		_sun_label.Visible = true;
 	}
 
 	/// <summary>
@@ -268,7 +477,16 @@ public partial class SeedBankWidget : Control
 	/// </summary>
 	public void set_packets_visible(bool value)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:285");
+		// 拉霸：卡面层永远藏（三根卷轴由 `SlotMachineView` 自己画），选卡模式切换也不许把它翻出来
+		if (bank != null && bank.is_slot_machine)
+		{
+			value = false;
+		}
+		_packet_layer.Visible = value;
+		if (_conveyor_clip != null && IsInstanceValid(_conveyor_clip))
+		{
+			_conveyor_clip.Visible = value;
+		}
 	}
 
 	/// <summary>
@@ -277,7 +495,15 @@ public partial class SeedBankWidget : Control
 	/// </summary>
 	public void set_packet_visible(int index, bool value)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:296");
+		if (index < 0 || index >= _packets.Count)
+		{
+			return;
+		}
+		var widget = _packets[index];
+		if (widget != null)
+		{
+			widget.Visible = value;
+		}
 	}
 
 	/// <summary>
@@ -285,7 +511,15 @@ public partial class SeedBankWidget : Control
 	/// </summary>
 	public void set_packet_face(int index, string texture_path)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:305");
+		if (index < 0 || index >= _packets.Count)
+		{
+			return;
+		}
+		var widget = _packets[index];
+		if (widget != null)
+		{
+			widget.set_custom_face(texture_path);
+		}
 	}
 
 	/// <summary>
@@ -296,7 +530,11 @@ public partial class SeedBankWidget : Control
 	/// </summary>
 	public void activate_packet(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:317");
+		if (bank == null || index < 0 || index >= _packets.Count)
+		{
+			return;
+		}
+		_on_packet_clicked(index);
 	}
 
 	/// <summary>
@@ -304,7 +542,16 @@ public partial class SeedBankWidget : Control
 	/// </summary>
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:324");
+		if (bank == null)
+		{
+			return;
+		}
+		_advance_clock((float)delta);
+		if (bank.is_conveyor)
+		{
+			_process_conveyor((float)delta);
+		}
+		_refresh();
 	}
 
 	#region 教程闪烁（原版 `SeedPacket::Draw()` 的 PICK_UP 状态）
@@ -315,7 +562,7 @@ public partial class SeedBankWidget : Control
 	/// </summary>
 	public void set_tutorial_flash(StringName plant_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:336");
+		_tutorial_flash_index = find_packet_index(plant_id);
 	}
 
 	/// <summary>
@@ -323,7 +570,7 @@ public partial class SeedBankWidget : Control
 	/// </summary>
 	public Rect2 get_card_rect(StringName plant_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:341");
+		return get_packet_rect(find_packet_index(plant_id));
 	}
 
 	/// <summary>
@@ -331,7 +578,19 @@ public partial class SeedBankWidget : Control
 	/// </summary>
 	public int find_packet_index(StringName plant_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:346");
+		if (bank == null || plant_id == "")
+		{
+			return -1;
+		}
+		for (var i = 0; i < bank.packets.Count; i++)
+		{
+			var card = bank.get_card(i);
+			if (card != null && card.plant_id == plant_id)
+			{
+				return i;
+			}
+		}
+		return -1;
 	}
 
 	/// <summary>
@@ -339,7 +598,16 @@ public partial class SeedBankWidget : Control
 	/// </summary>
 	public Rect2 get_packet_rect(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:357");
+		if (index < 0 || index >= _packets.Count)
+		{
+			return new Rect2();
+		}
+		var widget = _packets[index];
+		if (widget == null || !IsInstanceValid(widget))
+		{
+			return new Rect2();
+		}
+		return widget.GetGlobalRect();
 	}
 
 	#endregion
@@ -349,7 +617,19 @@ public partial class SeedBankWidget : Control
 	/// </summary>
 	public static float get_packet_x(int packet_count, int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:368");
+		if (packet_count <= 7)
+		{
+			return index * 59.0f + 85.0f;
+		}
+		if (packet_count == 8)
+		{
+			return index * 54.0f + 81.0f;
+		}
+		if (packet_count == 9)
+		{
+			return index * 52.0f + 80.0f;
+		}
+		return index * 51.0f + 79.0f;
 	}
 
 	/// <summary>
@@ -357,7 +637,23 @@ public partial class SeedBankWidget : Control
 	/// </summary>
 	public static float get_extra_width(int packet_count)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:379");
+		if (packet_count <= 6)
+		{
+			return 0.0f;
+		}
+		if (packet_count == 7)
+		{
+			return 60.0f;
+		}
+		if (packet_count == 8)
+		{
+			return 76.0f;
+		}
+		if (packet_count == 9)
+		{
+			return 112.0f;
+		}
+		return 153.0f;
 	}
 
 	/// <summary>
@@ -365,12 +661,50 @@ public partial class SeedBankWidget : Control
 	/// </summary>
 	public Texture2D _make_extension_texture(float extra)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:392");
+		var source = AssetRegistry.get_texture(BANK_TEXTURE);
+		if (source == null)
+		{
+			return null;
+		}
+		return new AtlasTexture
+		{
+			Atlas = source,
+			Region = new Rect2(BANK_SIZE.X - RIGHT_EDGE_WIDTH - extra, 0.0f,
+				extra + RIGHT_EDGE_WIDTH, BANK_SIZE.Y),
+		};
 	}
 
 	public void _refresh()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:403");
+		if (bank == null)
+		{
+			return;
+		}
+		var sun_text = bank.sun.ToString();
+		if (_sun_label.Text != sun_text)
+		{
+			_sun_label.Text = sun_text;
+		}
+		_refresh_sun_alert();
+		// 卡面灰不灰看「可支配」（含飞行途中的阳光），数字仍只显示到账的余额 ——
+		// 原版 `Draw()` 判 `CanTakeSunMoney()`，`mSunMoney` 那条数字是另一处
+		var available = bank.get_available_sun();
+		for (var i = 0; i < _packets.Count; i++)
+		{
+			if (i >= bank.packets.Count)
+			{
+				break;
+			}
+			var widget = _packets[i];
+			if (widget == null)
+			{
+				continue;
+			}
+			widget.set_tutorial_flash(i == _tutorial_flash_index);
+			// 冷却 / 阳光被模组放行（`card.use_check`）的卡照常亮度画：不压暗、不画冷却遮罩
+			widget.refresh(bank.packets[i], available, i == bank.selected_index,
+				_clock_seconds, bank.is_use_ignored(i));
+		}
 	}
 
 	/// <summary>
@@ -382,7 +716,33 @@ public partial class SeedBankWidget : Control
 	/// </summary>
 	public void _on_packet_clicked(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:427");
+		if (bank == null)
+		{
+			return;
+		}
+		if (!bank.select(index))
+		{
+			_play_sfx(BUZZER_SOUND);
+			var packet = index >= 0 && index < bank.packets.Count ? bank.packets[index] : null;
+			var card = bank.get_card(index);
+			if (packet != null && packet.is_ready() && card != null
+				&& bank.get_available_sun() < card.sun_cost)
+			{
+				_start_out_of_money_blink();
+			}
+			EmitSignal(SignalName.packet_rejected, index, bank.get_reject_reason(index));
+			return;
+		}
+		if (bank.selected_index == index)
+		{
+			_play_sfx(SEEDLIFT_SOUND);
+			EmitSignal(SignalName.packet_selected, index, bank.get_card(index));
+		}
+		else
+		{
+			_play_sfx(DROP_SOUND);
+			EmitSignal(SignalName.packet_deselected);
+		}
 	}
 
 	/// <summary>
@@ -390,7 +750,7 @@ public partial class SeedBankWidget : Control
 	/// </summary>
 	public void _start_out_of_money_blink()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:448");
+		_out_of_money_seconds = OUT_OF_MONEY_SECONDS;
 	}
 
 	/// <summary>
@@ -398,7 +758,7 @@ public partial class SeedBankWidget : Control
 	/// </summary>
 	public void flash_out_of_money()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:453");
+		_start_out_of_money_blink();
 	}
 
 	/// <summary>
@@ -406,38 +766,83 @@ public partial class SeedBankWidget : Control
 	/// </summary>
 	public void _bind_flash_signal(SeedBank seed_bank)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:458");
+		if (_flash_bank == seed_bank)
+		{
+			return;
+		}
+		if (_flash_bank != null)
+		{
+			_flash_bank.packets_now_affordable -= _on_packets_affordable;
+		}
+		_flash_bank = seed_bank;
+		if (_flash_bank != null)
+		{
+			_flash_bank.packets_now_affordable += _on_packets_affordable;
+		}
 	}
 
 	public void _on_packets_affordable(Godot.Collections.Array<int> indices)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:468");
+		foreach (var i in indices)
+		{
+			if (i < 0 || i >= _packets.Count)
+			{
+				continue;
+			}
+			var widget = _packets[i];
+			if (widget != null && IsInstanceValid(widget))
+			{
+				widget.flash_ready();
+			}
+		}
 	}
 
 	/// <summary>
 	/// 推进计时（秒）：`_clock_seconds` 给教程闪烁取相位，顺带倒计时阳光数红闪
-	/// （红闪到 0 时颜色由 `_refresh_sun_alert()` 收回黑色）
+	///（红闪到 0 时颜色由 `_refresh_sun_alert()` 收回黑色）
 	/// </summary>
 	public void _advance_clock(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:479");
+		_clock_seconds += delta;
+		if (_out_of_money_seconds > 0.0f)
+		{
+			_out_of_money_seconds = Mathf.Max(_out_of_money_seconds - delta, 0.0f);
+		}
 	}
 
 	/// <summary>
-	/// 阳光数颜色：原版 `mOutOfMoneyCounter &gt; 0 &amp;&amp; mOutOfMoneyCounter % 20 &lt; 10` → 红
+	/// 阳光数颜色：原版 `mOutOfMoneyCounter > 0 && mOutOfMoneyCounter % 20 < 10` → 红
 	/// </summary>
 	public void _refresh_sun_alert()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:486");
+		var alert = _out_of_money_seconds > 0.0f
+			&& _out_of_money_seconds % OUT_OF_MONEY_BLINK_PERIOD < OUT_OF_MONEY_BLINK_RED;
+		if (alert == _sun_alert)
+		{
+			return;
+		}
+		_sun_alert = alert;
+		_sun_label.AddThemeColorOverride("font_color", alert ? SUN_ALERT_COLOR : SUN_NORMAL_COLOR);
 	}
 
 	public void _play_sfx(string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:495");
+		var stream = AssetRegistry.get_audio(path);
+		if (stream != null)
+		{
+			SoundManager.Instance.play_sfx_with_pool(stream);
+		}
 	}
 
 	public void _clear_packets()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_bank_ui.gd:501");
+		foreach (var widget in _packets)
+		{
+			if (IsInstanceValid(widget))
+			{
+				widget.QueueFree();
+			}
+		}
+		_packets.Clear();
 	}
 }

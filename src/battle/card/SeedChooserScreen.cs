@@ -236,9 +236,45 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	private bool _imitater_picking = false;
 
+	private Control _card_view = null;
+	private Control _shadow_layer = null;
+	private Control _candidate_layer = null;
+	private Control _bank_layer = null;
+	private Control _bank_slot_layer = null;
+	private Control _flying_layer = null;
+	private TextureButton _start_button = null;
+	private Label _start_label = null;
+	private TextureRect _start_glow = null;
+	private Control _menu_button = null;
+	private Button _menu_click = null;
+	private Label _menu_label = null;
+	private TextureButton _almanac_button = null;
+
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:132");
+		_card_view = GetNode<Control>("CardView");
+		_shadow_layer = GetNode<Control>("CardView/Shadows");
+		_candidate_layer = GetNode<Control>("CardView/Candidates");
+		_bank_layer = GetNode<Control>("BankLayer");
+		_bank_slot_layer = GetNode<Control>("BankLayer/Slots");
+		_flying_layer = GetNode<Control>("FlyingLayer");
+		_start_button = GetNode<TextureButton>("StartButton");
+		_start_label = GetNode<Label>("StartButton/Label");
+		_start_glow = GetNode<TextureRect>("StartButton/Glow");
+		_menu_button = GetNode<Control>("MenuButton");
+		_menu_click = GetNode<Button>("MenuButton/Click");
+		_menu_label = GetNode<Label>("MenuButton/Label");
+		_almanac_button = GetNode<TextureButton>("AlmanacButton");
+
+		_start_button.Pressed += _on_start_pressed;
+		_start_button.MouseEntered += () => _on_start_hover(true);
+		_start_button.MouseExited += () => _on_start_hover(false);
+		_menu_click.Pressed += _on_menu_pressed;
+		_menu_click.MouseEntered += () => _on_menu_hover(true);
+		_menu_click.MouseExited += () => _on_menu_hover(false);
+		_almanac_button.Pressed += _on_almanac_pressed;
+		_start_glow.Hide();
+		_refresh_start_button();
 	}
 
 	/// <summary>
@@ -248,9 +284,12 @@ public partial class SeedChooserScreen : Control
 	/// [param locked_count] 把 `preselected` 的前 N 张锁进卡槽 0..N-1：点不回去（原版
 	/// `CrazyDavePicked`，点一下只播 `SOUND_BUZZER`）。固定卡组 / 生存旗间重选传 0。
 	/// </summary>
-	public bool setup(Godot.Collections.Array<CardDef> candidates, int slot_count, Godot.Collections.Array<CardDef> preselected, int locked_count = 0)
+	public bool setup(Godot.Collections.Array<CardDef> candidates, int slot_count,
+		Godot.Collections.Array<CardDef> preselected, int locked_count = 0)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:149");
+		var page = new GodotDictionary { { "title", "" }, { "cards", candidates } };
+		var pages = new GodotArray { page };
+		return setup_pages(pages, slot_count, preselected, locked_count);
 	}
 
 	/// <summary>
@@ -259,9 +298,74 @@ public partial class SeedChooserScreen : Control
 	/// 单页的调用走 [method setup] 即可（不画页签）；多页时左下角出现页签，点一下就换页。
 	/// 卡槽下标 / 已选状态都按**全局候选顺序**记，翻页不影响已选进卡槽的卡。
 	/// </summary>
-	public bool setup_pages(GodotArray pages, int slot_count, Godot.Collections.Array<CardDef> preselected, int locked_count = 0)
+	public bool setup_pages(GodotArray pages, int slot_count,
+		Godot.Collections.Array<CardDef> preselected, int locked_count = 0)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:158");
+		_pages.Clear();
+		_page_starts.Clear();
+		_candidates.Clear();
+		_page = 0;
+		foreach (var page_variant in pages)
+		{
+			if (!page_variant.VariantType.Equals(Variant.Type.Dictionary))
+			{
+				continue;
+			}
+			var entry = page_variant.AsGodotDictionary();
+			var cards = new Godot.Collections.Array<CardDef>();
+			if (entry.ContainsKey("cards"))
+			{
+				foreach (var card_variant in entry["cards"].AsGodotArray())
+				{
+					if (card_variant.Obj is CardDef card)
+					{
+						cards.Add(card);
+					}
+				}
+			}
+			if (cards.Count == 0)
+			{
+				continue;
+			}
+			_page_starts.Add(_candidates.Count);
+			_pages.Add(new GodotDictionary
+			{
+				{ "title", entry.ContainsKey("title") ? entry["title"].AsString() : "" },
+				{ "cards", cards },
+			});
+			foreach (var card in cards)
+			{
+				_candidates.Add(card);
+			}
+		}
+		_page_scroll.Clear();
+		_page_scroll.Resize(_pages.Count);
+		_page_scroll.Fill(0.0f);
+		if (_candidates.Count == 0)
+		{
+			Log.Warn("选卡界面：候选卡为空，界面没有内容");
+			return false;
+		}
+		_imitater_index = _find_candidate_index("pvz:imitater");
+		_imitater_original = _imitater_index >= 0 ? _candidates[_imitater_index] : null;
+		_imitater_source = -1;
+		_imitater_picking = false;
+		_locked_slots.Clear();
+		var slots = Mathf.Clamp(slot_count, 1, 10);
+		_bank_indices.Resize(slots);
+		_bank_indices.Fill(-1);
+		_states.Resize(_candidates.Count);
+		_states.Fill((int)State.IN_CHOOSER);
+		_build_grid();
+		_build_bank_slots(slots);
+		_build_page_bar();
+		_apply_preselected(preselected, Mathf.Clamp(locked_count, 0, slots));
+		_apply_grid_layout();
+		_update_thumbnails();
+		_refresh_start_button();
+		Log.Info($"选卡界面：就绪（候选 {_candidates.Count} 张 / {_pages.Count} 页 / 卡槽 {slots} 格 / " +
+			$"预选 {_count_in_bank()} 张 / 锁 {_locked_slots.Count} 格）");
+		return true;
 	}
 
 	/// <summary>
@@ -274,7 +378,23 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public void play_open()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:211");
+		_opening = true;
+		var target_y = Position.Y;
+		Position = new Vector2(Position.X, target_y + SLIDE_OFFSET);
+		_menu_button.Position = new Vector2(_menu_button.Position.X,
+			_menu_button.Position.Y - SLIDE_OFFSET - MENU_DROP);
+		_bank_layer.Position = new Vector2(_bank_layer.Position.X, _bank_layer.Position.Y - SLIDE_OFFSET);
+		var tween = CreateTween().SetParallel(true);
+		// 三条补间同一条曲线：面板 -620，木牌 +720（多 100 从上方落下），卡槽层 +620（钉住）
+		tween.TweenProperty(this, "position:y", target_y, SLIDE_TIME)
+			.SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
+		tween.TweenProperty(_menu_button, "position:y",
+			_menu_button.Position.Y + SLIDE_OFFSET + MENU_DROP, SLIDE_TIME)
+			.SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
+		tween.TweenProperty(_bank_layer, "position:y",
+			_bank_layer.Position.Y + SLIDE_OFFSET, SLIDE_TIME)
+			.SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
+		tween.Finished += () => _opening = false;
 	}
 
 	/// <summary>
@@ -282,7 +402,7 @@ public partial class SeedChooserScreen : Control
 	///
 	/// 照原版 `CutScene::AnimateBoard()` 的滑落段（4500 → 4750 tick）：**只有面板本体**往下走。
 	/// 菜单木牌与卡槽里的种子包在原版是换算成棋盘坐标再画的（`SeedChooserScreen::Draw()`：
-	/// `mMenuButton-&gt;Draw(&amp;aBoardFrameG)`、`SEED_IN_BANK` 的卡 `aPosX -= mX - mWideScreenOffsetX`），
+	/// `mMenuButton->Draw(&aBoardFrameG)`、`SEED_IN_BANK` 的卡 `aPosX -= mX - mWideScreenOffsetX`），
 	/// 所以它们停在原位、不跟着面板下滑 —— 跟着滑会与 HUD 上同样的木牌 / 卡槽位重叠成两份。
 	/// 这里用同一条曲线反向补间这两个子层，等于把它们钉在棋盘坐标上。
 	///
@@ -293,7 +413,22 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public Tween play_close()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:243");
+		_confirmed = true;
+		_start_button.Disabled = true;
+		_start_glow.Hide();
+		_menu_click.Disabled = true;
+		_almanac_button.Disabled = true;
+		var tween = CreateTween().SetParallel(true);
+		// 三条补间同一条曲线：面板往下 +620，木牌与卡槽层各自 -620，抵消成「留在棋盘坐标上」
+		tween.TweenProperty(this, "position:y", Position.Y + SLIDE_OFFSET, SLIDE_TIME)
+			.SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
+		tween.TweenProperty(_menu_button, "position:y",
+			_menu_button.Position.Y - SLIDE_OFFSET, SLIDE_TIME)
+			.SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
+		tween.TweenProperty(_bank_layer, "position:y",
+			_bank_layer.Position.Y - SLIDE_OFFSET, SLIDE_TIME)
+			.SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
+		return tween;
 	}
 
 	#region 建界面
@@ -303,7 +438,22 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public void _build_grid()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:264");
+		_grid_ghosts.Resize(_candidates.Count);
+		for (var i = 0; i < _candidates.Count; i++)
+		{
+			var widget = AssetRegistry.instantiate(CARD_SCENE) as SeedPacketWidget;
+			if (widget == null)
+			{
+				Log.Error($"选卡界面：第 {i} 张卡的卡面场景建不起来");
+				continue;
+			}
+			_candidate_layer.AddChild(widget);
+			// 卡面植物延迟到进可视区再建：一次开几十张卡，全建会卡一下
+			widget.setup(i, _candidates[i], true);
+			widget.set_chooser_mode();
+			widget.clicked += _on_card_clicked;
+			_candidate_widgets.Add(widget);
+		}
 	}
 
 	/// <summary>
@@ -311,7 +461,19 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public void _build_bank_slots(int slots)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:280");
+		for (var i = 0; i < slots; i++)
+		{
+			var shadow = new TextureRect
+			{
+				Name = $"Slot{i}",
+				Texture = AssetRegistry.get_texture(SILHOUETTE_TEXTURE),
+				Size = CARD_SIZE,
+				Position = _bank_position(i),
+				MouseFilter = Control.MouseFilterEnum.Ignore,
+			};
+			_bank_slot_layer.AddChild(shadow);
+			_bank_shadows.Add(shadow);
+		}
 	}
 
 	/// <summary>
@@ -322,7 +484,42 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public void _build_page_bar()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:296");
+		if (_pages.Count <= 1)
+		{
+			return;
+		}
+		if (_pages.Count > 2)
+		{
+			Log.Warn($"选卡界面：候选有 {_pages.Count} 页，页签会与开打按钮重叠（面板左下角只留了两格）");
+		}
+		_page_bar = new HBoxContainer
+		{
+			Name = "PageTabs",
+			Position = PAGE_BAR_POSITION,
+		};
+		_page_bar.AddThemeConstantOverride("separation", 6);
+		AddChild(_page_bar);
+		for (var i = 0; i < _pages.Count; i++)
+		{
+			var title = _pages[i].ContainsKey("title") ? _pages[i]["title"].AsString() : "";
+			if (string.IsNullOrEmpty(title))
+			{
+				title = $"第 {i + 1} 页";
+			}
+			var button = UiStyle.make_button(title);
+			button.ToggleMode = true;
+			button.FocusMode = Control.FocusModeEnum.None;
+			button.CustomMinimumSize = PAGE_TAB_SIZE;
+			button.Size = PAGE_TAB_SIZE;
+			button.AddThemeFontSizeOverride("font_size", 14);
+			// 开关型按钮还吃 `hover_pressed`：不补的话鼠标停在当前页会掉回引擎默认灰底
+			button.AddThemeStyleboxOverride("hover_pressed",
+				UiStyle.button_box(UiStyle.BUTTON_BG_PRESSED));
+			var page_index = i;
+			button.Pressed += () => _on_page_tab_pressed(page_index);
+			_page_bar.AddChild(button);
+		}
+		_refresh_page_bar();
 	}
 
 	/// <summary>
@@ -330,7 +527,17 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public void _refresh_page_bar()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:326");
+		if (_page_bar == null)
+		{
+			return;
+		}
+		for (var i = 0; i < _page_bar.GetChildCount(); i++)
+		{
+			if (_page_bar.GetChild(i) is Button button)
+			{
+				button.SetPressedNoSignal(i == _page);
+			}
+		}
 	}
 
 	/// <summary>
@@ -338,12 +545,30 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public void _set_page(int page)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:336");
+		if (page < 0 || page >= _pages.Count || page == _page)
+		{
+			return;
+		}
+		_page = page;
+		_apply_grid_layout();
+		_update_thumbnails();
+		_refresh_page_bar();
 	}
 
 	public void _on_page_tab_pressed(int page)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:345");
+		if (_confirmed || _opening)
+		{
+			return;
+		}
+		if (page == _page)
+		{
+			// 点了当前页：开关态被按下动作切掉了，摆回来
+			_refresh_page_bar();
+			return;
+		}
+		_play_sfx(SFX_TAP);
+		_set_page(page);
 	}
 
 	/// <summary>
@@ -353,12 +578,58 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public void _apply_preselected(Godot.Collections.Array<CardDef> preselected, int locked_count = 0)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:359");
+		var placed = 0;
+		foreach (var card in preselected)
+		{
+			if (card == null)
+			{
+				continue;
+			}
+			var index = _find_candidate_index(card.id);
+			if (index < 0 || _states[index] == (int)State.IN_BANK)
+			{
+				continue;
+			}
+			var slot = _bank_indices.IndexOf(-1);
+			if (slot < 0)
+			{
+				break;
+			}
+			_bank_indices[slot] = index;
+			_states[index] = (int)State.IN_BANK;
+			if (placed < locked_count)
+			{
+				_locked_slots.Add(slot);
+			}
+			placed += 1;
+			var widget = index < _candidate_widgets.Count ? _candidate_widgets[index] : null;
+			if (widget != null)
+			{
+				widget.Reparent(_bank_layer, false);
+				widget.Position = _bank_position(slot);
+				widget.ensure_thumbnail();
+			}
+		}
+		_update_bank_shadows();
+		for (var i = 0; i < _states.Count; i++)
+		{
+			if (_states[i] == (int)State.IN_BANK)
+			{
+				_show_grid_ghost(i);
+			}
+		}
 	}
 
 	public int _find_candidate_index(StringName card_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:386");
+		for (var i = 0; i < _candidates.Count; i++)
+		{
+			if (_candidates[i].id == card_id)
+			{
+				return i;
+			}
+		}
+		return -1;
 	}
 
 	/// <summary>
@@ -367,12 +638,33 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public void _show_grid_ghost(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:395");
+		var ghost = _get_grid_ghost(index);
+		if (ghost == null)
+		{
+			return;
+		}
+		// 模仿者换过模仿对象后，原地那张暗版卡也要跟着换（卡面 + 价格）
+		if (ghost.card != _candidates[index])
+		{
+			ghost.apply_card(_candidates[index]);
+		}
+		ghost.Position = _grid_position(index);
+		ghost.ensure_thumbnail();
+		// 这张卡在别的页上：暗版卡先藏着，翻过去由 `_apply_grid_layout()` 放出来
+		ghost.Visible = _page_of(index) == _page;
 	}
 
 	public void _hide_grid_ghost(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:408");
+		if (index < 0 || index >= _grid_ghosts.Count)
+		{
+			return;
+		}
+		var ghost = _grid_ghosts[index];
+		if (ghost != null)
+		{
+			ghost.Visible = false;
+		}
 	}
 
 	/// <summary>
@@ -380,7 +672,31 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public SeedPacketWidget _get_grid_ghost(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:417");
+		if (index < 0 || index >= _candidates.Count)
+		{
+			return null;
+		}
+		if (_grid_ghosts.Count < _candidates.Count)
+		{
+			_grid_ghosts.Resize(_candidates.Count);
+		}
+		if (_grid_ghosts[index] != null)
+		{
+			return _grid_ghosts[index];
+		}
+		var ghost = AssetRegistry.instantiate(CARD_SCENE) as SeedPacketWidget;
+		if (ghost == null)
+		{
+			Log.Error($"选卡界面：第 {index} 张卡的暗版卡建不起来");
+			return null;
+		}
+		_shadow_layer.AddChild(ghost);
+		ghost.Name = $"Ghost{index}";
+		ghost.setup(index, _candidates[index], true);
+		ghost.set_ghost_mode();
+		ghost.Position = _grid_position(index);
+		_grid_ghosts[index] = ghost;
+		return ghost;
 	}
 
 	#endregion
@@ -392,7 +708,11 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public int _page_start(int page)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:440");
+		if (page < 0 || page >= _page_starts.Count)
+		{
+			return 0;
+		}
+		return _page_starts[page];
 	}
 
 	/// <summary>
@@ -400,7 +720,12 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public int _page_size(int page)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:447");
+		if (page < 0 || page >= _pages.Count)
+		{
+			return 0;
+		}
+		var next = page + 1 < _pages.Count ? _page_start(page + 1) : _candidates.Count;
+		return Mathf.Max(next - _page_start(page), 0);
 	}
 
 	/// <summary>
@@ -408,7 +733,14 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public int _page_of(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:455");
+		for (var page = _page_starts.Count - 1; page >= 0; page--)
+		{
+			if (index >= _page_starts[page])
+			{
+				return page;
+			}
+		}
+		return 0;
 	}
 
 	/// <summary>
@@ -416,7 +748,11 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public float _page_scroll_value(int page)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:463");
+		if (page < 0 || page >= _page_scroll.Count)
+		{
+			return 0.0f;
+		}
+		return _page_scroll[page];
 	}
 
 	/// <summary>
@@ -426,7 +762,12 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public Vector2 _grid_position(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:472");
+		var page = _page_of(index);
+		var local = index - _page_start(page);
+		var col = local % GRID_COLUMNS;
+		var row = Mathf.FloorToInt((float)local / GRID_COLUMNS);
+		return GRID_ORIGIN + new Vector2(col * GRID_COLUMN_STEP,
+			row * GRID_ROW_STEP - _page_scroll_value(page));
 	}
 
 	/// <summary>
@@ -434,7 +775,7 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public Vector2 _bank_position(int slot)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:482");
+		return new Vector2(SeedBankWidget.get_packet_x(_bank_indices.Count, slot), 8.0f);
 	}
 
 	/// <summary>
@@ -444,7 +785,39 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public void _apply_grid_layout()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:489");
+		for (var i = 0; i < _candidate_widgets.Count; i++)
+		{
+			if (_states[i] != (int)State.IN_CHOOSER)
+			{
+				continue;
+			}
+			var widget = _candidate_widgets[i];
+			// 正在飞（`_flying_layer`）/ 刚退回还没落地（还在 `_bank_layer`）的不动，交给补间收尾
+			if (widget.GetParent() != _candidate_layer)
+			{
+				continue;
+			}
+			var on_page = _page_of(i) == _page;
+			widget.Visible = on_page;
+			if (on_page)
+			{
+				widget.Position = _grid_position(i);
+			}
+		}
+		for (var i = 0; i < _grid_ghosts.Count; i++)
+		{
+			var ghost = _grid_ghosts[i];
+			if (ghost == null)
+			{
+				continue;
+			}
+			var ghost_on_page = _states[i] == (int)State.IN_BANK && _page_of(i) == _page;
+			ghost.Visible = ghost_on_page;
+			if (ghost_on_page)
+			{
+				ghost.Position = _grid_position(i);
+			}
+		}
 	}
 
 	/// <summary>
@@ -452,12 +825,25 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public float _max_scroll()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:512");
+		var rows = Mathf.CeilToInt((float)_page_size(_page) / GRID_COLUMNS);
+		return Mathf.Max(rows * GRID_ROW_STEP - VIEW_SIZE.Y, 0.0f);
 	}
 
 	public void _scroll_by(float amount)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:517");
+		if (_page < 0 || _page >= _page_scroll.Count)
+		{
+			return;
+		}
+		var current = _page_scroll[_page];
+		var next = Mathf.Clamp(current + amount, 0.0f, _max_scroll());
+		if (Mathf.IsEqualApprox(next, current))
+		{
+			return;
+		}
+		_page_scroll[_page] = next;
+		_apply_grid_layout();
+		_update_thumbnails();
 	}
 
 	/// <summary>
@@ -465,7 +851,19 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public void _update_thumbnails()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:530");
+		var view = new Rect2(Vector2.Zero, VIEW_SIZE);
+		for (var i = 0; i < _candidate_widgets.Count; i++)
+		{
+			if (_states[i] != (int)State.IN_CHOOSER || _page_of(i) != _page)
+			{
+				continue;
+			}
+			var rect = new Rect2(_grid_position(i), CARD_SIZE);
+			if (view.Intersects(rect))
+			{
+				_candidate_widgets[i].ensure_thumbnail();
+			}
+		}
 	}
 
 	/// <summary>
@@ -473,7 +871,11 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public Vector2 _layer_origin(Node layer)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:541");
+		if (layer == _candidate_layer)
+		{
+			return _card_view.Position + _candidate_layer.Position;
+		}
+		return layer is Control control ? control.Position : Vector2.Zero;
 	}
 
 	#endregion
@@ -482,7 +884,48 @@ public partial class SeedChooserScreen : Control
 
 	public void _on_card_clicked(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:550");
+		if (_confirmed || _opening)
+		{
+			return;
+		}
+		if (index < 0 || index >= _states.Count)
+		{
+			return;
+		}
+		// 正在飞的卡不响应（原版 `SeedHitTest` 只看 `SEED_IN_CHOOSER` / `SEED_IN_BANK`），
+		// 其余卡可以继续点：飞行不阻塞下一次选择。
+		if (index < _candidate_widgets.Count
+			&& _candidate_widgets[index].GetParent() == _flying_layer)
+		{
+			return;
+		}
+		if (_imitater_picking)
+		{
+			_on_imitater_target_clicked(index);
+			return;
+		}
+		// 模仿者：第一次点只是「去挑要模仿谁」，挑完才真正落进卡槽
+		if (index == _imitater_index && _states[index] == (int)State.IN_CHOOSER
+			&& _imitater_source < 0)
+		{
+			_imitater_picking = true;
+			_play_sfx(SFX_TAP);
+			return;
+		}
+		if (_states[index] == (int)State.IN_BANK)
+		{
+			// 二周目戴夫锁住的卡：原版 `ClickedSeedInBank()` 直接弹回（`SOUND_BUZZER`）
+			if (_locked_slots.Contains(_bank_indices.IndexOf(index)))
+			{
+				_play_sfx(SFX_BUZZER);
+				return;
+			}
+			_return_to_chooser(index);
+		}
+		else
+		{
+			_place_in_bank(index);
+		}
 	}
 
 	/// <summary>
@@ -495,7 +938,42 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public void _on_imitater_target_clicked(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:585");
+		if (index == _imitater_index)
+		{
+			_imitater_picking = false;
+			_play_sfx(SFX_TAP);
+			return;
+		}
+		if (index < 0 || index >= _candidates.Count)
+		{
+			return;
+		}
+		if (_bank_indices.IndexOf(-1) < 0)
+		{
+			return;
+		}
+		var target = _candidates[index];
+		if (target.is_upgrade())
+		{
+			_play_sfx(SFX_TAP);
+			return;
+		}
+		_imitater_source = index;
+		_imitater_picking = false;
+		var copy = CardDef.make_imitater_copy(target);
+		if (copy == null)
+		{
+			return;
+		}
+		_candidates[_imitater_index] = copy;
+		var widget = _imitater_index < _candidate_widgets.Count
+			? _candidate_widgets[_imitater_index]
+			: null;
+		if (widget != null)
+		{
+			widget.apply_card(copy);
+		}
+		_place_in_bank(_imitater_index);
 	}
 
 	/// <summary>
@@ -503,7 +981,23 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public void _place_in_bank(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:612");
+		var slot = _bank_indices.IndexOf(-1);
+		if (slot < 0)
+		{
+			return;
+		}
+		_bank_indices[slot] = index;
+		_states[index] = (int)State.IN_BANK;
+		_play_sfx(SFX_TAP);
+		_update_bank_shadows();
+		_show_grid_ghost(index);
+		var widget = index < _candidate_widgets.Count ? _candidate_widgets[index] : null;
+		if (widget != null)
+		{
+			widget.ensure_thumbnail();
+			_fly(widget, _bank_layer, _bank_position(slot), FLY_TIME);
+		}
+		_refresh_start_button();
 	}
 
 	/// <summary>
@@ -511,7 +1005,45 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public void _return_to_chooser(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:629");
+		var slot = _bank_indices.IndexOf(index);
+		if (slot < 0)
+		{
+			return;
+		}
+		// 后面的卡整体前移一格（原版 `ClickedSeedInBank`：`mSeedIndexInBank = anIndex - 1`）
+		for (var i = slot + 1; i < _bank_indices.Count; i++)
+		{
+			_bank_indices[i - 1] = _bank_indices[i];
+		}
+		_bank_indices[_bank_indices.Count - 1] = -1;
+		_states[index] = (int)State.IN_CHOOSER;
+		_play_sfx(SFX_TAP);
+		// 这张卡在别的页上：先翻到那一页，否则它会飞回一个藏起来的格子
+		var card_page = _page_of(index);
+		if (card_page != _page)
+		{
+			_set_page(card_page);
+		}
+		_update_bank_shadows();
+		_hide_grid_ghost(index);
+		var widget = index < _candidate_widgets.Count ? _candidate_widgets[index] : null;
+		// 模仿者退回候选：清掉模仿对象，卡面换回自己那张（下次要重新挑）
+		if (index == _imitater_index && _imitater_original != null)
+		{
+			_candidates[index] = _imitater_original;
+			_imitater_source = -1;
+			_imitater_picking = false;
+			if (widget != null)
+			{
+				widget.apply_card(_imitater_original);
+			}
+		}
+		if (widget != null)
+		{
+			_fly(widget, _candidate_layer, _grid_position(index), FLY_TIME);
+		}
+		_shift_bank_cards();
+		_refresh_start_button();
 	}
 
 	/// <summary>
@@ -519,7 +1051,25 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public void _shift_bank_cards()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:660");
+		for (var slot = 0; slot < _bank_indices.Count; slot++)
+		{
+			var index = _bank_indices[slot];
+			if (index < 0 || index >= _candidate_widgets.Count)
+			{
+				continue;
+			}
+			var widget = _candidate_widgets[index];
+			if (widget.GetParent() != _bank_layer)
+			{
+				continue;
+			}
+			var target = _bank_position(slot);
+			if (widget.Position.DistanceTo(target) < 0.5f)
+			{
+				continue;
+			}
+			_fly(widget, _bank_layer, target, SHIFT_TIME);
+		}
 	}
 
 	/// <summary>
@@ -527,7 +1077,10 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public void _update_bank_shadows()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:675");
+		for (var i = 0; i < _bank_shadows.Count; i++)
+		{
+			_bank_shadows[i].Visible = _bank_indices[i] < 0;
+		}
 	}
 
 	/// <summary>
@@ -535,12 +1088,42 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public void _fly(Control widget, Control target_layer, Vector2 target_local, float duration)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:681");
+		_animating += 1;
+		var start_root = widget.Position + _layer_origin(widget.GetParent());
+		var target_root = target_local + _layer_origin(target_layer);
+		widget.Reparent(_flying_layer, false);
+		widget.Position = start_root;
+		var tween = CreateTween();
+		tween.TweenProperty(widget, "position", target_root, duration)
+			.SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
+		tween.Finished += () =>
+		{
+			if (IsInstanceValid(widget))
+			{
+				widget.Reparent(target_layer, false);
+				widget.Position = target_local;
+				// 飞回候选区的那张：落地的页不是当前页就藏起来（飞行途中可能被翻了页）
+				if (target_layer == _candidate_layer)
+				{
+					widget.Visible = _page_of((widget as SeedPacketWidget)?.index ?? -1) == _page;
+				}
+			}
+			_animating = Mathf.Max(_animating - 1, 0);
+			_refresh_start_button();
+		};
 	}
 
 	public int _count_in_bank()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:702");
+		var count = 0;
+		for (var slot = 0; slot < _bank_indices.Count; slot++)
+		{
+			if (_bank_indices[slot] >= 0)
+			{
+				count += 1;
+			}
+		}
+		return count;
 	}
 
 	/// <summary>
@@ -550,32 +1133,53 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public void _refresh_start_button()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:713");
+		var ready = !_confirmed && _animating == 0
+			&& _bank_indices.Count > 0 && !_bank_indices.Contains(-1);
+		_start_button.Disabled = !ready;
+		_start_label.AddThemeColorOverride("font_color",
+			ready ? READY_TEXT_COLOR : DISABLED_TEXT_COLOR);
+		if (!ready)
+		{
+			_start_glow.Hide();
+		}
 	}
 
 	public void _on_start_pressed()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:723");
+		if (_confirmed || _opening || _animating > 0 || _bank_indices.Contains(-1))
+		{
+			return;
+		}
+		_play_sfx(SFX_BUTTONCLICK);
+		var cards = new GodotArray();
+		for (var slot = 0; slot < _bank_indices.Count; slot++)
+		{
+			cards.Add(_candidates[_bank_indices[slot]]);
+		}
+		EmitSignal(SignalName.confirmed, cards);
 	}
 
 	public void _on_menu_pressed()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:733");
+		_play_sfx(SFX_BUTTONCLICK);
+		EmitSignal(SignalName.menu_requested);
 	}
 
 	public void _on_almanac_pressed()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:738");
+		_play_sfx(SFX_BUTTONCLICK);
+		EmitSignal(SignalName.almanac_requested);
 	}
 
 	public void _on_start_hover(bool hover)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:743");
+		_start_glow.Visible = hover && !_start_button.Disabled;
 	}
 
 	public void _on_menu_hover(bool hover)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:747");
+		_menu_label.AddThemeColorOverride("font_color",
+			hover ? BattleHud.MENU_TEXT_HOVER : BattleHud.MENU_TEXT_COLOR);
 	}
 
 	/// <summary>
@@ -583,12 +1187,29 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public override void _Input(InputEvent @event)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:753");
+		if (_confirmed || _opening)
+		{
+			return;
+		}
+		if (@event is InputEventMouseButton mouse_button && mouse_button.Pressed)
+		{
+			var button = mouse_button.ButtonIndex;
+			if (button != MouseButton.WheelUp && button != MouseButton.WheelDown)
+			{
+				return;
+			}
+			if (!new Rect2(VIEW_POSITION, VIEW_SIZE).HasPoint(GetLocalMousePosition()))
+			{
+				return;
+			}
+			_scroll_by(button == MouseButton.WheelUp ? -SCROLL_STEP : SCROLL_STEP);
+			GetViewport().SetInputAsHandled();
+		}
 	}
 
 	public void _play_sfx(string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_chooser_screen.gd:766");
+		SoundManager.Instance.play_sfx_with_pool(AssetRegistry.get_audio(path));
 	}
 
 	#endregion

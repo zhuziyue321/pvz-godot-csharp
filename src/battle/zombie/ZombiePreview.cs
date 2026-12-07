@@ -193,9 +193,22 @@ public partial class ZombiePreview : Node2D
 	/// <summary>
 	/// 接管一场战斗；`view_size` 传画布尺寸（`BattleScreen.size`）
 	/// </summary>
+	/// <summary>
+	/// 接管一场战斗；`view_size` 传画布尺寸（`BattleScreen.size`）
+	/// </summary>
 	public bool setup(BattleManager manager, BattleCamera camera, Vector2 view_size)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:110");
+		if (manager == null || manager.get_map() == null)
+		{
+			Log.Error("僵尸预览：战斗管理器或地图为空，无法建立");
+			return false;
+		}
+		_manager = manager;
+		_camera = camera;
+		_view_size = view_size;
+		_rng ??= new RandomNumberGenerator();
+		_rng.Randomize();
+		return true;
 	}
 
 	/// <summary>
@@ -203,7 +216,48 @@ public partial class ZombiePreview : Node2D
 	/// </summary>
 	public int build(Godot.Collections.Array<StringName> all_ids)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:122");
+		clear();
+		if (_manager == null)
+		{
+			return 0;
+		}
+		if (_manager.level != null && _manager.level.is_final_boss)
+		{
+			return 0;
+		}
+		var summary = _count_types(all_ids);
+		var total = summary["total"].AsInt32();
+		var counts = summary["counts"].AsGodotDictionary();
+		if (total <= 0 || counts.Count == 0)
+		{
+			return 0;
+		}
+		_compute_layout();
+		var capacity = _preview_capacity();
+		var grid = _make_grid();
+		var ordered = _ordered_ids(counts);
+		// 原版先摆大体型（2x2 巨人 / 冰车），再摆其余
+		foreach (var zombie_id in ordered)
+		{
+			if (_is_big(zombie_id) || zombie_id == ZOMBIE_ZAMBONI)
+			{
+				_find_and_place(zombie_id, grid);
+			}
+		}
+		foreach (var zombie_id in ordered)
+		{
+			if (_is_big(zombie_id) || zombie_id == ZOMBIE_ZAMBONI)
+			{
+				continue;
+			}
+			var count = counts[zombie_id].AsInt32();
+			var preview_count = Mathf.Clamp((int)((float)count * capacity / total), 1, count);
+			for (var i = 0; i < preview_count; i++)
+			{
+				_find_and_place(zombie_id, grid);
+			}
+		}
+		return _roots.Count;
 	}
 
 	/// <summary>
@@ -211,7 +265,14 @@ public partial class ZombiePreview : Node2D
 	/// </summary>
 	public void clear()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:152");
+		foreach (var root in _roots)
+		{
+			if (IsInstanceValid(root))
+			{
+				root.QueueFree();
+			}
+		}
+		_roots.Clear();
 	}
 
 	/// <summary>
@@ -219,7 +280,7 @@ public partial class ZombiePreview : Node2D
 	/// </summary>
 	public int get_count()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:160");
+		return _roots.Count;
 	}
 
 	#region 统计 / 放置
@@ -232,7 +293,35 @@ public partial class ZombiePreview : Node2D
 	/// </summary>
 	public GodotDictionary _count_types(Godot.Collections.Array<StringName> all_ids)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:169");
+		var counts = new GodotDictionary();
+		var total = 0;
+		foreach (var zombie_id in all_ids)
+		{
+			if (zombie_id == ZOMBIE_FLAG)
+			{
+				continue;
+			}
+			if (zombie_id == ZOMBIE_YETI && !_is_stormy_night())
+			{
+				continue;
+			}
+			if (zombie_id == ZOMBIE_BOBSLED && !_is_bobsled_bonanza())
+			{
+				continue;
+			}
+			counts[zombie_id] = (counts.ContainsKey(zombie_id) ? counts[zombie_id].AsInt32() : 0) + 1;
+			if (zombie_id == ZOMBIE_BUNGEE || zombie_id == ZOMBIE_BOBSLED)
+			{
+				counts[zombie_id] = 1;
+			}
+			total += 1;
+		}
+		// 泳池关：出过普僵 / 铁桶就补一只鸭子圈（原版同序，且不计入 total）
+		if (_is_pool_stage() && _has_any(counts, DUCKY_TRIGGER_IDS))
+		{
+			counts[ZOMBIE_DUCKY_TUBE] = 1;
+		}
+		return new GodotDictionary { { "total", total }, { "counts", counts } };
 	}
 
 	/// <summary>
@@ -240,7 +329,27 @@ public partial class ZombiePreview : Node2D
 	/// </summary>
 	public Godot.Collections.Array<StringName> _ordered_ids(GodotDictionary counts)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:190");
+		var ordered = new Godot.Collections.Array<StringName>();
+		if (_manager.registries != null)
+		{
+			foreach (var zombie_id in ZombieRegistry.get_registered_ids(_manager.registries))
+			{
+				if (counts.ContainsKey(zombie_id))
+				{
+					ordered.Add(zombie_id);
+				}
+			}
+		}
+		// 注册表里没有的（模组数据缺登记）退到最后，别让它们悄悄消失
+		foreach (var key in counts.Keys)
+		{
+			var zombie_id = key.AsStringName();
+			if (!ordered.Contains(zombie_id))
+			{
+				ordered.Add(zombie_id);
+			}
+		}
+		return ordered;
 	}
 
 	/// <summary>
@@ -248,7 +357,15 @@ public partial class ZombiePreview : Node2D
 	/// </summary>
 	public int _preview_capacity()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:204");
+		if (_is_little_trouble())
+		{
+			return CAPACITY_LITTLE_TROUBLE;
+		}
+		if (_is_stormy_night() || _is_mini_boss())
+		{
+			return CAPACITY_BIG;
+		}
+		return CAPACITY;
 	}
 
 	/// <summary>
@@ -256,7 +373,24 @@ public partial class ZombiePreview : Node2D
 	/// </summary>
 	public void _find_and_place(StringName zombie_id, GodotArray grid)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:213");
+		var cell = _find_place(zombie_id, grid);
+		if (zombie_id != ZOMBIE_BUNGEE)
+		{
+			SetCell(grid, cell.X, cell.Y, true);
+		}
+		if (_is_big(zombie_id))
+		{
+			SetCell(grid, cell.X - 1, cell.Y, true);
+			SetCell(grid, cell.X, cell.Y - 1, true);
+			SetCell(grid, cell.X - 1, cell.Y - 1, true);
+		}
+		_place(zombie_id, cell.X, cell.Y);
+		// 蹦极狂欢：同一行再补两只（原版 `IsBungeeBlitzLevel()`）
+		if (zombie_id == ZOMBIE_BUNGEE && _manager.level != null && _manager.level.is_bungee_blitz)
+		{
+			_place(ZOMBIE_BUNGEE, 1, cell.Y);
+			_place(ZOMBIE_BUNGEE, 2, cell.Y);
+		}
 	}
 
 	/// <summary>
@@ -264,7 +398,27 @@ public partial class ZombiePreview : Node2D
 	/// </summary>
 	public Vector2I _find_place(StringName zombie_id, GodotArray grid)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:229");
+		if (zombie_id == ZOMBIE_BUNGEE)
+		{
+			return Vector2I.Zero;
+		}
+		var picks = new System.Collections.Generic.List<Vector2I>();
+		for (var grid_x = 0; grid_x < GRID_SIZE; grid_x++)
+		{
+			for (var grid_y = 0; grid_y < GRID_SIZE; grid_y++)
+			{
+				if (_can_go_in_grid_spot(zombie_id, grid_x, grid_y, grid))
+				{
+					picks.Add(new Vector2I(grid_x, grid_y));
+				}
+			}
+		}
+		if (picks.Count == 0)
+		{
+			// 原版 `TodTrace("No place for street zombie!!")` + 回落到 (2,2)
+			return new Vector2I(2, 2);
+		}
+		return picks[_rng.RandiRange(0, picks.Count - 1)];
 	}
 
 	/// <summary>
@@ -272,7 +426,72 @@ public partial class ZombiePreview : Node2D
 	/// </summary>
 	public bool _can_go_in_grid_spot(StringName zombie_id, int grid_x, int grid_y, GodotArray grid)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:244");
+		if (GetCell(grid, grid_x, grid_y))
+		{
+			return false;
+		}
+		if (_is_big(zombie_id))
+		{
+			if (grid_x == 0 || grid_y == 0)
+			{
+				return false;
+			}
+			if (GetCell(grid, grid_x - 1, grid_y) || GetCell(grid, grid_x, grid_y - 1)
+				|| GetCell(grid, grid_x - 1, grid_y - 1))
+			{
+				return false;
+			}
+		}
+		if (grid_x == GRID_SIZE - 1)
+		{
+			if (grid_y == 0)
+			{
+				return false;
+			}
+		}
+		else
+		{
+			if (zombie_id == ZOMBIE_ZAMBONI)
+			{
+				return false;
+			}
+			if (grid_x == 0 && _is_pool_stage())
+			{
+				return false;
+			}
+		}
+		if (_is_roof_stage() && grid_x == 0 && grid_y == 0)
+		{
+			return false;
+		}
+		if (grid_x == GRID_SIZE - 1 && _is_fog_stage() && zombie_id == ZOMBIE_BALLOON)
+		{
+			return false;
+		}
+		if (_is_big(zombie_id) || zombie_id == ZOMBIE_ZAMBONI
+			|| zombie_id == ZOMBIE_BOBSLED || zombie_id == ZOMBIE_POLE_VAULTER)
+		{
+			if (grid_x == 0)
+			{
+				return false;
+			}
+			if (grid_x == 1 && (_is_pool_stage() || grid_y == 0))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private static bool GetCell(GodotArray grid, int x, int y)
+	{
+		return grid[x].AsGodotArray()[y].AsBool();
+	}
+
+	private static void SetCell(GodotArray grid, int x, int y, bool value)
+	{
+		var column = grid[x].AsGodotArray();
+		column[y] = value;
 	}
 
 	/// <summary>
@@ -280,7 +499,58 @@ public partial class ZombiePreview : Node2D
 	/// </summary>
 	public void _place(StringName zombie_id, int grid_x, int grid_y)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:276");
+		var x = grid_x * STEP_X + (_is_roof_stage() ? ROOF_START_X : ORIGIN_X);
+		var y = grid_y * STEP_Y + ORIGIN_Y;
+		if (grid_x % 2 == 1)
+		{
+			y += ODD_COLUMN_Y;
+		}
+		if (_is_roof_stage())
+		{
+			y -= (grid_y * 2 - grid_x * 7) + ROOF_OFFSET;
+			x -= 5.0f;
+		}
+		var order = (grid_x % 2) * 2 + grid_y * 4;
+		if (zombie_id == ZOMBIE_ZAMBONI)
+		{
+			y -= 10.0f;
+			x -= 30.0f;
+		}
+		else if (_is_little_trouble())
+		{
+			y += _rand(50) - 25;
+			x += _rand(50) - 25;
+		}
+		else if (_is_big(zombie_id))
+		{
+			x += _rand(15) - 20;
+		}
+		else if (grid_y == GRID_SIZE - 1 && _can_show_almanac())
+		{
+			x += _rand(15);
+		}
+		else
+		{
+			y += _rand(15);
+			x += _rand(15);
+		}
+		if (zombie_id == ZOMBIE_BUNGEE)
+		{
+			order = -1;
+			x = grid_x * 50.0f + 950.0f - WIDESCREEN_OFFSET_X / 2.0f;
+			y = BUNGEE_Y;
+		}
+		else if (zombie_id == ZOMBIE_BOBSLED)
+		{
+			order = 1000;
+			x = BOBSLED_POS.X;
+			y = BOBSLED_POS.Y;
+		}
+		else if (zombie_id == ZOMBIE_BALLOON)
+		{
+			y -= 30.0f;
+		}
+		_spawn(zombie_id, _project(new Vector2(x, y)), order);
 	}
 
 	/// <summary>
@@ -290,7 +560,8 @@ public partial class ZombiePreview : Node2D
 	/// </summary>
 	public Vector2 _project(Vector2 original)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:314");
+		return new Vector2(_view_left + (original.X - ORIGINAL_VIEW_LEFT) * _scale_x,
+			original.Y * _scale_y);
 	}
 
 	/// <summary>
@@ -298,7 +569,13 @@ public partial class ZombiePreview : Node2D
 	/// </summary>
 	public void _compute_layout()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:320");
+		_view_left = 0.0f;
+		if (_camera != null)
+		{
+			_view_left = _camera.get_look_zombie_position().X - _manager.get_map().get_battle_origin().X;
+		}
+		_scale_x = _view_size.X / ORIGINAL_VIEW_WIDTH;
+		_scale_y = BattleMap.BOARD_SIZE.Y > 0.0f ? _view_size.Y / BattleMap.BOARD_SIZE.Y : 1.0f;
 	}
 
 	/// <summary>
@@ -306,7 +583,17 @@ public partial class ZombiePreview : Node2D
 	/// </summary>
 	public GodotArray _make_grid()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:330");
+		var grid = new GodotArray();
+		for (var x = 0; x < GRID_SIZE; x++)
+		{
+			var column = new GodotArray();
+			for (var y = 0; y < GRID_SIZE; y++)
+			{
+				column.Add(false);
+			}
+			grid.Add(column);
+		}
+		return grid;
 	}
 
 	#endregion
@@ -318,7 +605,51 @@ public partial class ZombiePreview : Node2D
 	/// </summary>
 	public void _spawn(StringName zombie_id, Vector2 at, int order)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:343");
+		if (_manager.registries == null)
+		{
+			Log.Error($"僵尸预览：注册表为空，{zombie_id} 无法建立");
+			return;
+		}
+		var animator = ZombieRegistry.create_animator(_manager.registries, zombie_id);
+		if (animator == null)
+		{
+			return;
+		}
+		var root = new Node2D
+		{
+			Name = $"Preview_{zombie_id.ToString().Replace("pvz:", "")}_{_roots.Count}",
+			Position = at,
+			ZIndex = order,
+		};
+		// 小小大僵尸：预览里的僵尸也照场上缩到 0.5（原版预览建的是真 `Zombie`，同一个 `mScaleZombie`）
+		var body_scale = _zombie_scale();
+		// 影子先加：同层兄弟按子节点顺序绘制，影子要压在身体下面
+		var profile = ShadowProfile.for_zombie(zombie_id);
+		if (profile != null && profile.visible)
+		{
+			var shadow = new ShadowSprite { Name = "Shadow" };
+			root.AddChild(shadow);
+			shadow.apply(profile);
+			shadow.set_night(_is_night());
+			if (!Mathf.IsEqualApprox(body_scale, 1.0f))
+			{
+				shadow.set_scale_factor(profile.scale_factor * body_scale);
+				shadow.set_shadow_offset(profile.offset + new Vector2(20.0f * body_scale - 20.0f, 0.0f));
+			}
+		}
+		root.AddChild(animator);
+		AddChild(root);
+		if (!Mathf.IsEqualApprox(body_scale, 1.0f))
+		{
+			animator.set_draw_scale(body_scale);
+		}
+		_play_preview_anim(animator);
+		// 旗帜僵尸：预览里也得有旗杆（原版预览建的是真 `Zombie`，一样 `AttachReanim`）
+		if (animator.definition != null && animator.definition.has_flag_pole())
+		{
+			animator.install_flag_pole();
+		}
+		_roots.Add(root);
 	}
 
 	/// <summary>
@@ -328,7 +659,19 @@ public partial class ZombiePreview : Node2D
 	/// </summary>
 	public void _play_preview_anim(ZombieAnimator animator)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:381");
+		var def = animator.definition;
+		if (def == null)
+		{
+			return;
+		}
+		var entry = _preview_anim(def);
+		var anim_name = entry[0].AsStringName();
+		if (anim_name == "")
+		{
+			return;
+		}
+		animator.play(anim_name, true, entry[1].AsSingle() / REANIM_FPS,
+			_rng.RandfRange(0.0f, START_PHASE_MAX));
 	}
 
 	/// <summary>
@@ -336,7 +679,35 @@ public partial class ZombiePreview : Node2D
 	/// </summary>
 	public GodotArray _preview_anim(ZombieDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:394");
+		var override_entry = PREVIEW_OVERRIDES.ContainsKey(def.id)
+			? PREVIEW_OVERRIDES[def.id].AsGodotArray()
+			: new GodotArray();
+		if (override_entry.Count > 0)
+		{
+			return new GodotArray
+			{
+				new StringName(def.reanim_name + "_" + override_entry[0].AsString()),
+				override_entry[1].AsSingle(),
+			};
+		}
+		if (def.animations.Contains("idle2") && _rand(4) > 0)
+		{
+			return new GodotArray
+			{
+				new StringName(def.reanim_name + "_idle2"),
+				_rng.RandfRange(IDLE2_FPS.X, IDLE2_FPS.Y),
+			};
+		}
+		if (def.animations.Contains("idle"))
+		{
+			return new GodotArray
+			{
+				new StringName(def.reanim_name + "_idle"),
+				_rng.RandfRange(IDLE_FPS.X, IDLE_FPS.Y),
+			};
+		}
+		// 舞王 / 小鬼这类没有 idle 的：按角色别名退到 moonwalk / land …
+		return new GodotArray { def.get_animation_name(ZombieDef.ROLE_IDLE), REANIM_FPS };
 	}
 
 	#endregion
@@ -345,37 +716,44 @@ public partial class ZombiePreview : Node2D
 
 	public int _adventure_level()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:410");
+		return _manager != null && _manager.level != null ? _manager.level.adventure_level : 0;
 	}
 
 	public bool _is_big(StringName zombie_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:414");
+		return BIG_ZOMBIE_IDS.Contains(zombie_id);
 	}
 
 	public bool _has_any(GodotDictionary counts, Godot.Collections.Array<StringName> ids)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:418");
+		foreach (var zombie_id in ids)
+		{
+			if (counts.ContainsKey(zombie_id) && counts[zombie_id].AsInt32() > 0)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	public bool _is_night()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:425");
+		return _manager.get_map() != null && _manager.get_map().is_night();
 	}
 
 	public bool _is_pool_stage()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:429");
+		return _manager.get_map() != null && _manager.get_map().is_pool_stage();
 	}
 
 	public bool _is_roof_stage()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:433");
+		return _manager.get_map() != null && _manager.get_map().is_roof_stage();
 	}
 
 	public bool _is_fog_stage()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:437");
+		return _manager.get_map() != null && _manager.get_map().is_fog();
 	}
 
 	/// <summary>
@@ -383,7 +761,7 @@ public partial class ZombiePreview : Node2D
 	/// </summary>
 	public bool _is_stormy_night()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:442");
+		return _manager != null && _manager.level != null && _manager.level.has_storm;
 	}
 
 	/// <summary>
@@ -391,7 +769,7 @@ public partial class ZombiePreview : Node2D
 	/// </summary>
 	public bool _is_mini_boss()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:447");
+		return _manager != null && _manager.level != null && _manager.level.is_mini_boss;
 	}
 
 	/// <summary>
@@ -399,7 +777,7 @@ public partial class ZombiePreview : Node2D
 	/// </summary>
 	public bool _is_little_trouble()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:452");
+		return _manager != null && _manager.level != null && _manager.level.is_little_trouble;
 	}
 
 	/// <summary>
@@ -407,7 +785,11 @@ public partial class ZombiePreview : Node2D
 	/// </summary>
 	public float _zombie_scale()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:457");
+		if (_manager != null && _manager.level != null)
+		{
+			return Mathf.Max(_manager.level.zombie_scale, 0.01f);
+		}
+		return 1.0f;
 	}
 
 	/// <summary>
@@ -415,15 +797,15 @@ public partial class ZombiePreview : Node2D
 	/// </summary>
 	public bool _is_bobsled_bonanza()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:464");
+		return false;
 	}
 
 	/// <summary>
-	/// 原版 `CanShowAlmanac()`：通关一轮或当前关卡 &gt;= 15；本作图鉴常驻，按关卡进度判
+	/// 原版 `CanShowAlmanac()`：通关一轮或当前关卡 >= 15；本作图鉴常驻，按关卡进度判
 	/// </summary>
 	public bool _can_show_almanac()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:469");
+		return _adventure_level() >= 15;
 	}
 
 	/// <summary>
@@ -431,7 +813,7 @@ public partial class ZombiePreview : Node2D
 	/// </summary>
 	public int _rand(int count)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/zombie/zombie_preview.gd:474");
+		return _rng.RandiRange(0, Mathf.Max(count - 1, 0));
 	}
 
 	#endregion
