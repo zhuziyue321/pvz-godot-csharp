@@ -1,8 +1,8 @@
 [gd_scene format=3 uid="uid://hq162qq8rg02"]
 
-[ext_resource type="Script" uid="uid://b3j1o8slbcj6" path="res://src/menus/start_menu/start_menu.gd" id="1_root"]
-[ext_resource type="Script" uid="uid://co1sud6mwodkj" path="res://src/menus/start_menu/selector_button.gd" id="2_button"]
-[ext_resource type="Script" uid="uid://d14nv2860lus6" path="res://src/menus/start_menu/flower_button.gd" id="3_flower"]
+[ext_resource type="Script" path="res://src/menus/start_menu/StartMenu.cs" id="1_root"]
+[ext_resource type="Script" path="res://src/menus/start_menu/SelectorButton.cs" id="2_button"]
+[ext_resource type="Script" path="res://src/menus/start_menu/StartMenuFlowerButton.cs" id="3_flower"]
 [ext_resource type="Texture2D" uid="uid://dcisrnnsw68v3" path="res://pak/reanim/SelectorScreen_BG.jpg" id="4_bg"]
 [ext_resource type="Texture2D" uid="uid://2mjf5qsn0sqw" path="res://assets/image/ui/ui_start_menu/SelectorScreen_BG_Center.png" id="5_bg_center"]
 [ext_resource type="Texture2D" uid="uid://cdcol8ec6xbhe" path="res://assets/image/ui/ui_start_menu/SelectorScreen_BG_Left.png" id="6_bg_left"]

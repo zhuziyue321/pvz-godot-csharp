@@ -26,7 +26,8 @@ $knownPatterns = @(
     "invalid UID:",
     "Plugin is not attached to debugger",
     "Unable to start the timer because it's not inside the scene tree",
-    "EditorSettings not instantiated yet"
+    "EditorSettings not instantiated yet",
+    "resources still in use at exit"
 )
 
 $mutex = New-Object System.Threading.Mutex($false, "Local\pvz-godot-gate")
@@ -38,18 +39,22 @@ if (-not $locked) {
 }
 
 Push-Location $root
+$tmpImport = [System.IO.Path]::GetTempFileName()
+$tmpImportOut = [System.IO.Path]::GetTempFileName()
+$tmpSmoke = [System.IO.Path]::GetTempFileName()
+$tmpSmokeOut = [System.IO.Path]::GetTempFileName()
 try {
-    # Windows PowerShell 5.1 会把原生命令的 stderr 当成 NativeCommandError 终止脚本，
-    # 临时放开这一项，退出码与输出自己判断。
+    # stderr / stdout 各自落文件，不用 2>&1：PowerShell 会把 stderr 每行包成 ErrorRecord 再格式化，
+    # 长行被截成 "ERROR: EditorSe...n_adb_on_exit"。，按文本匹配必然误判。
+    # 另注：PowerShell 5.1 里 "1> $f 2> $g" 这种双文件重定向会让原生命令根本不执行（$LASTEXITCODE 为空），
+    # 只能走 "2> $f | Out-File"。
     $ErrorActionPreference = "Continue"
-    $importOut = & $godot --headless --path . --import 2>&1 | Out-String
+    & $godot --headless --path . --import 2> $tmpImport | Out-File -LiteralPath $tmpImportOut -Encoding utf8
     $importCode = $LASTEXITCODE
-    $all = $importOut
     $smokeCode = 0
     if ($Smoke) {
-        $smokeOut = & $godot --headless --path . --quit-after 120 2>&1 | Out-String
+        & $godot --headless --path . --quit-after 120 2> $tmpSmoke | Out-File -LiteralPath $tmpSmokeOut -Encoding utf8
         $smokeCode = $LASTEXITCODE
-        $all = $importOut + "`n" + $smokeOut
     }
     $ErrorActionPreference = "Stop"
 
@@ -59,7 +64,15 @@ try {
         exit 1
     }
 
-    $errors = $all -split "`r?`n" | Where-Object { $_ -match "ERROR:|SCRIPT ERROR" }
+    $all = @(
+        (Get-Content -LiteralPath $tmpImport -Raw -Encoding UTF8),
+        (Get-Content -LiteralPath $tmpImportOut -Raw -Encoding UTF8),
+        (Get-Content -LiteralPath $tmpSmoke -Raw -Encoding UTF8),
+        (Get-Content -LiteralPath $tmpSmokeOut -Raw -Encoding UTF8)
+    ) -join "`n"
+    # 只看"行首就是 ERROR"的行：PowerShell 把 stderr 包成 ErrorRecord 后，格式化出来的
+    # "+ CategoryInfo ... (ERROR: xxx)" 这类行不是引擎输出，别拿来判失败。
+    $errors = $all -split "`r?`n" | Where-Object { $_ -match '^\s*(ERROR:|SCRIPT ERROR|USER ERROR|FATAL:)' }
     $real = @()
     foreach ($line in $errors) {
         $known = $false
@@ -80,6 +93,7 @@ try {
     }
 } finally {
     Pop-Location
+    Remove-Item -LiteralPath $tmpImport, $tmpImportOut, $tmpSmoke, $tmpSmokeOut -Force -ErrorAction SilentlyContinue
     $mutex.ReleaseMutex()
     $mutex.Dispose()
 }

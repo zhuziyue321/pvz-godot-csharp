@@ -46,6 +46,8 @@ foreach ($f in $files) {
         $rel = $m.Groups[1].Value
         $dir = Split-Path -Path $rel -Parent
         $leaf = Split-Path -Path $rel -Leaf
+        # Split-Path 会把手上的 / 归一成 \，后面按 / 拼路径、比前缀，先转回来
+        if ($dir) { $dir = $dir.Replace('\', '/') }
 
         $cand = @()
         $pascal = ConvertTo-Pascal $leaf
@@ -54,6 +56,18 @@ foreach ($f in $files) {
         if (Test-Path -LiteralPath (Join-Path $root $same.Replace('/', '\'))) { $cand += $same }
 
         $hit = $cand | Select-Object -First 1
+        if (-not $hit) {
+            # 兜底：Agent 可能给类加了前缀（flower_button.gd -> StartMenuFlowerButton.cs）。
+            # 限定"同目录 + 类名以 Pascal(gd 名) 结尾 + 唯一命中"，避免张冠李戴。
+            if ($dir -and $dir -ne '.') { $prefix = "$dir/" } else { $prefix = '' }
+            $loose = New-Object System.Collections.ArrayList
+            foreach ($kv in $classMap.GetEnumerator()) {
+                if ($kv.Key.EndsWith($pascal) -and $kv.Value.StartsWith($prefix)) {
+                    [void]$loose.Add($kv.Value)
+                }
+            }
+            if ($loose.Count -eq 1) { $hit = $loose[0] }
+        }
         if ($hit) {
             return "type=`"Script`" path=`"res://$hit`""
         }

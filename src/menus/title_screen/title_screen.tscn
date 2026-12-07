@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://htrmscanlhj8"]
 
-[ext_resource type="Script" uid="uid://b3cnmuwekeb0x" path="res://src/menus/title_screen/title_screen.gd" id="1_script"]
+[ext_resource type="Script" path="res://src/menus/title_screen/TitleScreen.cs" id="1_script"]
 [ext_resource type="Texture2D" uid="uid://bkkqfv01yi6ap" path="res://assets/image/ui/ui_title_screen/title_background.png" id="2_bg"]
 [ext_resource type="Texture2D" uid="uid://cyvai7at85gth" path="res://assets/image/ui/ui_title_screen/PvZ_Logo.png" id="3_logo"]
 [ext_resource type="Texture2D" uid="uid://bk0j3buhkofri" path="res://pak/images/LoadBar_dirt.png" id="5_dirt"]
