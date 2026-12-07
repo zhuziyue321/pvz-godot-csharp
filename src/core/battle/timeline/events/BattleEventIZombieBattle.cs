@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -20,8 +21,15 @@ public partial class BattleEventIZombieBattle : BattleTimelineEvent
 	/// </summary>
 	public bool endless = false;
 
-	public override void run(Node host)
+	public override async Task run(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/timeline/events/battle_event_izombie_battle.gd:12");
-	}
+		if (host is not BattleScreen screen)
+		{
+			Log.Error("战斗流程事件：宿主没有 run_izombie_battle()，我是僵尸步骤被跳过");
+			return;
+		}
+		if (screen.is_flow_cancelled())
+			return;
+		screen.run_izombie_battle(endless);
+		await wait_seconds(host, 0.0f);	}
 }

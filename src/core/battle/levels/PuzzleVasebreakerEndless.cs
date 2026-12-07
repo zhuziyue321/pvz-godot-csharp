@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -11,8 +12,10 @@ namespace Pvz;
 /// </summary>
 public partial class PuzzleVasebreakerEndless : ScaryPotterLevel
 {
-	public void configure()
+	public override void configure()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/puzzle_vasebreaker_endless.gd:11");
+				challenge_index = 44;
+		display_name = "花瓶终结者(无限)";
+		is_pot_endless = true;
 	}
 }

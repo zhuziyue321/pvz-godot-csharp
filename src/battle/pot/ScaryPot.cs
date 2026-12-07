@@ -158,17 +158,63 @@ public partial class ScaryPot : Node2D
 	/// </summary>
 	public void setup(StringName pot_kind, StringName plant, StringName zombie, int pot_look, int pot_lane, int pot_col)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/pot/scary_pot.gd:84");
+		kind = pot_kind;
+		plant_id = plant;
+		zombie_id = zombie;
+		look = Mathf.Clamp(pot_look, 0, ATLAS_COLUMNS - 1);
+		lane = pot_lane;
+		col = pot_col;
+		Name = $"ScaryPot_{col}_{lane}";
+		// 植物层之上、僵尸之下（原版罐子是植物层的格道具，僵尸从前面走过）
+		ZIndex = lane * Entity.Z_INDEX_STEP + 20;
+		_build_art();
 	}
 
 	public void _build_art()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/pot/scary_pot.gd:98");
+		_shadow = _make_sprite(SHADOW_TEXTURE, "Shadow", SHADOW_OFFSET);
+		if (_shadow != null)
+		{
+			_shadow.Scale = SHADOW_SCALE;
+		}
+		_back = _make_sprite(POT_TEXTURE, "Back", BACK_OFFSET);
+		_front = _make_sprite(POT_TEXTURE, "Front", FRONT_OFFSET);
+		foreach (var sprite in new Sprite2D[] { _back, _front })
+		{
+			if (sprite == null)
+			{
+				continue;
+			}
+			sprite.Hframes = ATLAS_COLUMNS;
+			sprite.Vframes = ATLAS_ROWS;
+		}
+		// 后层 = 第 0 行，前层 = 第 1 行；列号就是外观
+		if (_back != null)
+		{
+			_back.Frame = look;
+		}
+		if (_front != null)
+		{
+			_front.Frame = ATLAS_COLUMNS + look;
+		}
 	}
 
 	public Sprite2D _make_sprite(string path, string node_name, Vector2 at)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/pot/scary_pot.gd:116");
+		var texture = AssetRegistry.get_texture(path);
+		if (texture == null)
+		{
+			Log.Error($"罐子：取不到贴图 {path}");
+			return null;
+		}
+		var sprite = new Sprite2D
+		{
+			Name = node_name,
+			Texture = texture,
+			Position = at,
+		};
+		AddChild(sprite);
+		return sprite;
 	}
 
 	/// <summary>
@@ -176,7 +222,15 @@ public partial class ScaryPot : Node2D
 	/// </summary>
 	public void set_look(int pot_look)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/pot/scary_pot.gd:130");
+		look = Mathf.Clamp(pot_look, 0, ATLAS_COLUMNS - 1);
+		if (_back != null)
+		{
+			_back.Frame = look;
+		}
+		if (_front != null)
+		{
+			_front.Frame = ATLAS_COLUMNS + look;
+		}
 	}
 
 	/// <summary>
@@ -184,7 +238,7 @@ public partial class ScaryPot : Node2D
 	/// </summary>
 	public Rect2 get_board_rect()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/pot/scary_pot.gd:139");
+		return new Rect2(Position + new Vector2(-FRAME_SIZE.X * 0.5f, -FRAME_SIZE.Y), FRAME_SIZE);
 	}
 
 	/// <summary>
@@ -192,7 +246,7 @@ public partial class ScaryPot : Node2D
 	/// </summary>
 	public Vector2I get_cell()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/pot/scary_pot.gd:144");
+		return new Vector2I(col, lane);
 	}
 
 	/// <summary>
@@ -203,22 +257,77 @@ public partial class ScaryPot : Node2D
 	/// </summary>
 	public void open()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/pot/scary_pot.gd:152");
+		if (is_open)
+		{
+			return;
+		}
+		is_open = true;
+		_play_hammer();
+		var tween = CreateTween();
+		tween.TweenInterval(SHATTER_SECONDS);
+		tween.TweenCallback(Callable.From(_finish_open));
 	}
 
 	public void _finish_open()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/pot/scary_pot.gd:162");
+		if (!IsInstanceValid(this) || !IsInsideTree())
+		{
+			return;
+		}
+		_shatter();
+		EmitSignal(SignalName.opened, this);
+		QueueFree();
 	}
 
 	public void _play_hammer()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/pot/scary_pot.gd:170");
+		// 罐子已经开了就别再摆锤子（防重复调用）
+		if (_hammer != null)
+		{
+			return;
+		}
+		_hammer = new Node2D
+		{
+			Name = "Hammer",
+			Position = HAMMER_START,
+			Rotation = -0.5f,
+		};
+		AddChild(_hammer);
+		var head = _make_hammer_sprite(HAMMER_HEAD_TEXTURE, "Head", Vector2.Zero);
+		var handle = _make_hammer_sprite(HAMMER_HANDLE_TEXTURE, "Handle", HAMMER_HANDLE_OFFSET);
+		if (head == null || handle == null)
+		{
+			return;
+		}
+		_safe_sfx(SWING_SFX);
+		var tween = CreateTween();
+		tween.TweenInterval(HAMMER_WINDUP_SECONDS);
+		tween.TweenProperty(_hammer, "position", HAMMER_END, 0.06f)
+			.SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.In);
+		tween.Parallel().TweenProperty(_hammer, "rotation", 0.25f, 0.06f)
+			.SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.In);
+		tween.TweenInterval(HAMMER_REST_SECONDS);
+		tween.TweenProperty(_hammer, "modulate:a", 0.0f, 0.1f);
 	}
 
 	public Sprite2D _make_hammer_sprite(string path, string node_name, Vector2 at)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/pot/scary_pot.gd:194");
+		var texture = AssetRegistry.get_texture(path);
+		if (texture == null)
+		{
+			Log.Error($"罐子：取不到锤子贴图 {path}");
+			return null;
+		}
+		var sprite = new Sprite2D
+		{
+			Name = node_name,
+			Texture = texture,
+			Position = at,
+			Rotation = HAMMER_HEAD_ROTATION,
+			Scale = new Vector2(HAMMER_SCALE, HAMMER_SCALE),
+		};
+		_hammer.AddChild(sprite);
+		return sprite;
 	}
 
 	/// <summary>
@@ -226,16 +335,74 @@ public partial class ScaryPot : Node2D
 	/// </summary>
 	public void _shatter()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/pot/scary_pot.gd:210");
+		if (_shatter_done)
+		{
+			return;
+		}
+		_shatter_done = true;
+		if (_shadow != null)
+		{
+			_shadow.Visible = false;
+		}
+		if (_back != null)
+		{
+			_back.Visible = false;
+		}
+		if (_front != null)
+		{
+			_front.Visible = false;
+		}
+		if (_hammer != null)
+		{
+			_hammer.Visible = false;
+		}
+		_safe_sfx(BONK_SFX);
+		_safe_sfx(BREAK_SFX);
+		var parent = GetParent();
+		if (parent != null)
+		{
+			// 原版粒子系统落在格子左上 (20, 0)，碎陶片往罐子里侧飞；地面 = 格子底边
+			TodParticle.spawn(parent, Position + new Vector2(20.0f, -FRAME_SIZE.Y), _shatter_definition());
+		}
 	}
 
 	public GodotDictionary _shatter_definition()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/pot/scary_pot.gd:230");
+		return new GodotDictionary
+		{
+			{ "texture", CHUNK_TEXTURE },
+			{ "cols", 9 },
+			{ "rows", 3 },
+			{ "frames", 9 },
+			{ "row", look },
+			{ "count", 16 },
+			{ "duration", 100 },
+			{ "system_duration", 100 },
+			{ "box_x", new GodotArray { -10.0f, 40.0f } },
+			{ "box_y", new GodotArray { 0.0f, 70.0f } },
+			{ "ground_y", FRAME_SIZE.Y },
+			{ "speed_min", 40.0f },
+			{ "speed_max", 80.0f },
+			{ "random_angle", true },
+			{ "scale_min", 0.8f },
+			{ "scale_max", 0.9f },
+			{ "accel_y", 7.0f },
+			{ "bounce", 0.4f },
+			{ "collision_spin_min", 0.0f },
+			{ "collision_spin_max", 0.0f },
+			{ "random_launch_spin", true },
+			{ "spin_min", -1120.0f },
+			{ "spin_max", 1120.0f },
+			{ "alpha_fade_from", 0.9f },
+		};
 	}
 
 	public void _safe_sfx(string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/pot/scary_pot.gd:260");
+		var stream = AssetRegistry.get_audio(path);
+		if (stream != null)
+		{
+			SoundManager.Instance.play_sfx_with_pool(stream);
+		}
 	}
 }

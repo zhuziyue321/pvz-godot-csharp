@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -24,8 +25,17 @@ public partial class BattleEventGain : BattleTimelineEvent
 {
 	public string loot = "";
 
-	public override void run(Node host)
+	public override async Task run(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/timeline/events/battle_event_gain.gd:18");
-	}
+		if (host is not BattleScreen screen)
+			return;
+		// 失败时整步空转：失败面板由宿主在战斗段结束后弹，流程不往「胜利收尾」走
+		if (screen.is_level_failed())
+			return;
+		screen.gain_level_loot(loot);
+		if (!GodotObject.IsInstanceValid(host) || !host.IsInsideTree())
+			return;
+		if (screen.is_flow_cancelled())
+			return;
+		screen.finish_level();	}
 }

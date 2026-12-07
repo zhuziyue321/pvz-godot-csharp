@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -62,9 +63,17 @@ public partial class BattleEventWaitAction : BattleTimelineEvent
 
 	private int _baseline = 0;
 
-	public override void run(Node host)
+	public override async Task run(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/timeline/events/battle_event_wait_action.gd:30");
+		if (host == null || !host.HasMethod("get_tutorial_progress"))
+			return;
+		var progress = _read(host);
+		_baseline = _dict_int(progress, "count");
+		// 阳光够不够看当前余额，不看增量；其余几种看「比这一步开始时多了几个」
+		await wait_until(host, Callable.From(() => _satisfied(host)), timeout);
+		// 玩家退关时宿主在这里已经被释放，`wait_until` 会直接返回：
+		// 这一下不能再把它塞进带 `Node` 类名的形参（会抛 previously freed），判定交给 `_satisfied` 里的判空
+		is_done = _satisfied(host);
 	}
 
 	/// <summary>
@@ -74,11 +83,35 @@ public partial class BattleEventWaitAction : BattleTimelineEvent
 	/// </summary>
 	public GodotDictionary _read(Variant host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/timeline/events/battle_event_wait_action.gd:45");
+		if (!_is_host_alive(host))
+			return new GodotDictionary();
+		if (host.AsGodotObject() is not BattleScreen screen)
+			return new GodotDictionary();
+		var raw = screen.get_tutorial_progress((int)kind, plant_id);
+		return raw ?? new GodotDictionary();
 	}
 
 	public bool _satisfied(Variant host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/timeline/events/battle_event_wait_action.gd:52");
+		if (!_is_host_alive(host))
+			return false;
+		var progress = _read(host);
+		if (kind == Kind.SUN_ENOUGH)
+			return _dict_int(progress, "value") >= sun_value;
+		// 拿铲子 / 铲光草坪 / 第一只僵尸是「已经做到」的绝对条件，不看增量：
+		// 玩家在提示条刚出来那 0.25 秒里就把三株全铲了，基线会直接落在完成态，增量判据就永远不成立
+		if (kind == Kind.TAKE_SHOVEL || kind == Kind.DIG_ALL || kind == Kind.ZOMBIE_APPEAR)
+			return _dict_int(progress, "count") >= 1;
+		return _dict_int(progress, "count") - _baseline >= Math.Max(count, 1);
+	}
+
+	/// <summary>
+	/// 从进度表里取一个整数（缺项当 0；宿主只给需要的那个键）
+	/// </summary>
+	public int _dict_int(GodotDictionary dict, string key)
+	{
+		if (dict == null || !dict.ContainsKey(key))
+			return 0;
+		return dict[key].AsInt32();
 	}
 }

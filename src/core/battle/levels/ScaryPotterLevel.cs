@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -75,20 +76,44 @@ public partial class ScaryPotterLevel : BattleLevel
 
 	public ScaryPotterLevel()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/scary_potter_level.gd:135");
+				display_name = "";
+		scene_id = BattleScenes.FRONT_NIGHT;
+		wave_count = 20;
+		camera_init_x = BattleCamera.CAM_POS_ORI;
+		can_choose_cards = false;
+		card_slot_count = 1;
+		starting_cards = new Godot.Collections.Array<StringName> { "pvz:cherry_bomb" };
+		starting_sun = 0;
+		drop_sky_sun = false;
+		has_lawn_mowers = false;
+		is_pot_mode = true;
+		// 子类只写挑战表下标 / 显示名 / 用第几盘：这里用虚调用拿到它们（与 GDScript 的动态派发同义）
+		configure();
+		if (is_pot_endless)
+			pot_batches = new Godot.Collections.Array<GodotDictionary> { (GodotDictionary)ENDLESS_OPENING[0] };
+		else
+			pot_batches = new Godot.Collections.Array<GodotDictionary> { (GodotDictionary)STAGES[Mathf.Clamp(stage_index, 0, STAGES.Count - 1)] };
 	}
 
 	/// <summary>
 	/// 子类覆写：写挑战表下标 / 显示名 / 用第几盘（无尽关把 [member is_pot_endless] 打开）
 	/// </summary>
-	public void configure()
+	public virtual void configure()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/scary_potter_level.gd:158");
+		
 	}
 
-	public override void run_flow(Node host)
+	public override async Task run_flow(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/scary_potter_level.gd:162");
+				bind_host(host);
+		await spawn_pots(0);
+		if (_is_cancelled())
+			return;
+		await set_seed_bank();
+		if (_is_cancelled())
+			return;
+		await pot_battle();
+		await gain();
 	}
 
 	/// <summary>
@@ -96,7 +121,19 @@ public partial class ScaryPotterLevel : BattleLevel
 	/// </summary>
 	public override GodotDictionary get_pot_stage(int stage)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/scary_potter_level.gd:176");
+				if (!is_pot_endless)
+			return base.get_pot_stage(stage);
+		if (stage < 0)
+			return new GodotDictionary();
+		if (stage < ENDLESS_OPENING.Count)
+			return (GodotDictionary)ENDLESS_OPENING[stage];
+		int extra = Mathf.Clamp(stage / 10, 0, 8);
+		var config = (GodotDictionary)ENDLESS_FULL.Duplicate(true);
+		var zombies = (GodotDictionary)config["zombies"];
+		zombies["pvz:normal"] = 8 - extra;
+		zombies["pvz:gargantuar"] = 1 + extra;
+		config["zombie_hint_pots"] = extra + 1;
+		return config;
 	}
 
 	/// <summary>
@@ -104,6 +141,9 @@ public partial class ScaryPotterLevel : BattleLevel
 	/// </summary>
 	public override void on_pot_round_cleared(int round)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/scary_potter_level.gd:195");
+				if (!is_pot_endless)
+			return;
+		int record = ChallengeProgress.save_pot_streak(challenge_index, round);
+		Log.Info($"砸罐子无尽：第 {round} 轮清完，最高记录 {record}");
 	}
 }

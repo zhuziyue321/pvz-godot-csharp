@@ -106,11 +106,11 @@ public partial class SkySunSpawner : Node
 	/// <summary>
 	/// 随机源（横向 / 落点 / 间隔抖动）
 	/// </summary>
-	private RandomNumberGenerator _rng;
+	private RandomNumberGenerator _rng = new RandomNumberGenerator();
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sky_sun_spawner.gd:55");
+		SetProcess(false);
 	}
 
 	#region 装配
@@ -124,7 +124,30 @@ public partial class SkySunSpawner : Node
 	/// </summary>
 	public bool setup(BattleManager manager, BattleSceneSetting scene_setting, Control layer, bool drop_sky = true)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sky_sun_spawner.gd:65");
+		_manager = manager;
+		_layer = layer;
+		_fallen = 0;
+		_rng.Randomize();
+		if (_manager == null || _layer == null)
+		{
+			_enabled = false;
+			SetProcess(false);
+			Log.Error("天降阳光：管理器或阳光层为空，本关不掉阳光");
+			return false;
+		}
+		_enabled = drop_sky && scene_setting != null && scene_setting.is_day_sun;
+		_can_drop_sky = _enabled;
+		if (!_enabled)
+		{
+			SetProcess(false);
+			Log.Info($"天降阳光：本关不掉天空阳光（{(scene_setting != null ? scene_setting.id.ToString() : "?")}）");
+			return false;
+		}
+		SetProcess(true);
+		_countdown = (float)_rng.RandiRange(FIRST_COUNTDOWN_MIN, FIRST_COUNTDOWN_MAX)
+			/ TICKS_PER_SECOND;
+		Log.Info($"天降阳光：就绪（首颗 {_countdown:F2} 秒后）");
+		return true;
 	}
 
 	/// <summary>
@@ -138,7 +161,12 @@ public partial class SkySunSpawner : Node
 	/// </summary>
 	public void set_enabled(bool value)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sky_sun_spawner.gd:96");
+		if (!_can_drop_sky)
+		{
+			return;
+		}
+		_enabled = value;
+		SetProcess(value);
 	}
 
 	/// <summary>
@@ -146,7 +174,11 @@ public partial class SkySunSpawner : Node
 	/// </summary>
 	public void set_pick_gate(Callable gate)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sky_sun_spawner.gd:104");
+		_pick_gate = gate;
+		foreach (var sun in get_suns())
+		{
+			sun.set_pick_gate(gate);
+		}
 	}
 
 	/// <summary>
@@ -154,7 +186,19 @@ public partial class SkySunSpawner : Node
 	/// </summary>
 	public Godot.Collections.Array<Sun> get_suns()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sky_sun_spawner.gd:111");
+		var suns = new Godot.Collections.Array<Sun>();
+		if (_layer == null || !IsInstanceValid(_layer))
+		{
+			return suns;
+		}
+		foreach (Node child in _layer.GetChildren())
+		{
+			if (child is Sun && IsInstanceValid(child))
+			{
+				suns.Add((Sun)child);
+			}
+		}
+		return suns;
 	}
 
 	/// <summary>
@@ -162,14 +206,32 @@ public partial class SkySunSpawner : Node
 	/// </summary>
 	public void auto_collect_all()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sky_sun_spawner.gd:122");
+		foreach (var sun in get_suns())
+		{
+			sun.auto_collect();
+		}
 	}
 
 	#endregion
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sky_sun_spawner.gd:128");
+		if (!_enabled || _manager == null)
+		{
+			return;
+		}
+		var flow = _manager.get_flow();
+		if (flow == null || flow.phase != BattleFlow.Phase.BATTLE)
+		{
+			return;
+		}
+		_countdown -= (float)delta;
+		if (_countdown > 0.0f)
+		{
+			return;
+		}
+		_spawn_sun();
+		_countdown = _next_countdown();
 	}
 
 	/// <summary>
@@ -177,7 +239,8 @@ public partial class SkySunSpawner : Node
 	/// </summary>
 	public float _next_countdown()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sky_sun_spawner.gd:142");
+		var base_value = Mathf.Min(COUNTDOWN_MAX, COUNTDOWN_BASE + _fallen * 10);
+		return (float)(base_value + _rng.RandiRange(0, COUNTDOWN_RANGE - 1)) / TICKS_PER_SECOND;
 	}
 
 	/// <summary>
@@ -185,7 +248,19 @@ public partial class SkySunSpawner : Node
 	/// </summary>
 	public void _spawn_sun()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sky_sun_spawner.gd:148");
+		_fallen += 1;
+		var sun = _create_sun(SUN_VALUE, SUN_SCALE);
+		if (sun == null)
+		{
+			return;
+		}
+		// 根节点是 reanim 原点，原版的 60x60 左上角要加 CENTER_OFFSET
+		var x = (float)_rng.RandiRange(SPAWN_X_MIN, SPAWN_X_MAX) + Sun.CENTER_OFFSET.X;
+		var ground_y = (float)_rng.RandiRange(GROUND_Y_MIN, GROUND_Y_MAX)
+			+ Sun.CENTER_OFFSET.Y;
+		sun.Position = new Vector2(x, SPAWN_START_Y + Sun.CENTER_OFFSET.Y);
+		_layer.AddChild(sun);
+		sun.begin_fall(ground_y);
 	}
 
 	/// <summary>
@@ -196,7 +271,20 @@ public partial class SkySunSpawner : Node
 	/// </summary>
 	public Sun spawn_from_plant(Vector2 at, int value, float spawn_scale = Sun.DEFAULT_SCALE)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sky_sun_spawner.gd:166");
+		if (_manager == null || _layer == null)
+		{
+			Log.Warn("植物阳光：阳光层或管理器还没接上，这一颗被丢弃");
+			return null;
+		}
+		var sun = _create_sun(value, spawn_scale);
+		if (sun == null)
+		{
+			return null;
+		}
+		sun.Position = at;
+		_layer.AddChild(sun);
+		sun.begin_pop();
+		return sun;
 	}
 
 	/// <summary>
@@ -210,7 +298,20 @@ public partial class SkySunSpawner : Node
 	/// </summary>
 	public Sun spawn_tutorial(Vector2 at, int value)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sky_sun_spawner.gd:187");
+		if (_manager == null || _layer == null)
+		{
+			Log.Warn("教程阳光：阳光层还没接上，这一颗被丢弃");
+			return null;
+		}
+		var sun = _create_sun(value, SUN_SCALE);
+		if (sun == null)
+		{
+			return null;
+		}
+		sun.Position = new Vector2(at.X, SPAWN_START_Y + Sun.CENTER_OFFSET.Y);
+		_layer.AddChild(sun);
+		sun.begin_fall(at.Y, 0.0f);
+		return sun;
 	}
 
 	/// <summary>
@@ -218,7 +319,22 @@ public partial class SkySunSpawner : Node
 	/// </summary>
 	public Sun _create_sun(int value, float spawn_scale)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sky_sun_spawner.gd:201");
+		var instance = AssetRegistry.instantiate(SUN_SCENE);
+		var sun = instance as Sun;
+		if (sun == null)
+		{
+			Log.Error($"阳光：阳光场景实例化失败（{SUN_SCENE}）");
+			if (instance != null)
+			{
+				instance.Free();
+			}
+			return null;
+		}
+		sun.setup(value, _get_collect_target(), spawn_scale);
+		sun.set_pick_gate(_pick_gate);
+		sun.picking += _on_sun_picking;
+		sun.collected += _on_sun_collected;
+		return sun;
 	}
 
 	/// <summary>
@@ -227,7 +343,10 @@ public partial class SkySunSpawner : Node
 	/// </summary>
 	public void _on_sun_picking(int value)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sky_sun_spawner.gd:218");
+		if (_manager != null)
+		{
+			_manager.add_pending_sun(value);
+		}
 	}
 
 	/// <summary>
@@ -235,7 +354,10 @@ public partial class SkySunSpawner : Node
 	/// </summary>
 	public void _on_sun_collected(int value)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sky_sun_spawner.gd:224");
+		if (_manager != null)
+		{
+			_manager.collect_sun(value);
+		}
 	}
 
 	/// <summary>
@@ -243,6 +365,6 @@ public partial class SkySunSpawner : Node
 	/// </summary>
 	public Vector2 _get_collect_target()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sky_sun_spawner.gd:230");
+		return new Vector2(15.0f, 0.0f) + Sun.CENTER_OFFSET;
 	}
 }

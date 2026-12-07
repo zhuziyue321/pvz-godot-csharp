@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -11,8 +12,10 @@ namespace Pvz;
 /// </summary>
 public partial class PuzzleIzombie08 : IzombieLevel
 {
-	public void configure()
+	public override void configure()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/puzzle_izombie_08.gd:5");
+				challenge_index = 52;
+		stage_index = 7;
+		display_name = "飞檐走壁";
 	}
 }

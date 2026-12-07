@@ -49,12 +49,22 @@ public partial class IzombieBrain : Node2D
 
 	public void setup(int lane_, Vector2 at)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/izombie/izombie_brain.gd:28");
+		lane = lane_;
+		Position = at;
+		ZIndex = lane_ * Entity.Z_INDEX_STEP + 12;
+		_sprite = new Sprite2D
+		{
+			Name = "Brain",
+			Texture = AssetRegistry.get_texture("res://pak/images/brain.png"),
+			// 原版 GridItem 的绘制原点在 `mPosX/mPosY`，贴图右下对齐；这里保持左上对齐
+			Centered = false,
+		};
+		AddChild(_sprite);
 	}
 
 	public bool is_alive()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/izombie/izombie_brain.gd:40");
+		return !_gone && health > 0;
 	}
 
 	/// <summary>
@@ -62,7 +72,20 @@ public partial class IzombieBrain : Node2D
 	/// </summary>
 	public bool take_bite(int amount)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/izombie/izombie_brain.gd:45");
+		if (!is_alive())
+		{
+			return false;
+		}
+		health = Mathf.Max(health - Mathf.Max(amount, 0), 0);
+		if (health > 0)
+		{
+			return false;
+		}
+		_gone = true;
+		Visible = false;
+		EmitSignal(SignalName.eaten, lane);
+		QueueFree();
+		return true;
 	}
 
 	/// <summary>
@@ -70,6 +93,14 @@ public partial class IzombieBrain : Node2D
 	/// </summary>
 	public void squish()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/izombie/izombie_brain.gd:59");
+		if (!is_alive())
+		{
+			return;
+		}
+		health = 0;
+		_gone = true;
+		Visible = false;
+		EmitSignal(SignalName.eaten, lane);
+		QueueFree();
 	}
 }

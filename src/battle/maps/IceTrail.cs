@@ -84,7 +84,21 @@ public partial class IceTrail : Control
 	/// </summary>
 	public void setup(BattleMap map)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/ice_trail.gd:44");
+		_map = map;
+		MouseFilter = MouseFilterEnum.Ignore;
+		Position = Vector2.Zero;
+		Size = BattleMap.BOARD_SIZE;
+		int rows = map != null ? map.rows : 0;
+		Array.Resize(ref _min_x, rows);
+		Array.Resize(ref _timer, rows);
+		for (int row = 0; row < rows; row++)
+		{
+			_min_x[row] = NO_ICE_X;
+			_timer[row] = 0.0f;
+		}
+		_ice_texture = AssetRegistry.get_texture(ICE_TEXTURE);
+		_cap_texture = AssetRegistry.get_texture(CAP_TEXTURE);
+		SetProcess(false);
 	}
 
 	/// <summary>
@@ -92,7 +106,17 @@ public partial class IceTrail : Control
 	/// </summary>
 	public void lay(int row, float min_x)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/ice_trail.gd:61");
+		if (row < 0 || row >= _timer.Length)
+		{
+			return;
+		}
+		_min_x[row] = Mathf.Min(_min_x[row], Mathf.Max(min_x, 0.0f));
+		_timer[row] = ICE_SECONDS;
+		if (!IsProcessing())
+		{
+			SetProcess(true);
+		}
+		QueueRedraw();
 	}
 
 	/// <summary>
@@ -100,7 +124,15 @@ public partial class IceTrail : Control
 	/// </summary>
 	public float get_min_x(int row)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/ice_trail.gd:72");
+		if (row < 0 || row >= _min_x.Length)
+		{
+			return NO_ICE_X;
+		}
+		if (_timer[row] <= 0.0f)
+		{
+			return NO_ICE_X;
+		}
+		return _min_x[row];
 	}
 
 	/// <summary>
@@ -108,7 +140,7 @@ public partial class IceTrail : Control
 	/// </summary>
 	public bool has_ice(int row, float x)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/ice_trail.gd:81");
+		return x + 10.0f >= get_min_x(row);
 	}
 
 	/// <summary>
@@ -116,7 +148,16 @@ public partial class IceTrail : Control
 	/// </summary>
 	public void melt(int row)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/ice_trail.gd:86");
+		if (row < 0 || row >= _timer.Length || _timer[row] <= 0.0f)
+		{
+			return;
+		}
+		_timer[row] = Mathf.Min(_timer[row], MELT_SECONDS);
+		if (!IsProcessing())
+		{
+			SetProcess(true);
+		}
+		QueueRedraw();
 	}
 
 	/// <summary>
@@ -124,16 +165,80 @@ public partial class IceTrail : Control
 	/// </summary>
 	public void clear_all()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/ice_trail.gd:96");
+		for (int row = 0; row < _timer.Length; row++)
+		{
+			_timer[row] = 0.0f;
+			_min_x[row] = NO_ICE_X;
+		}
+		QueueRedraw();
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/ice_trail.gd:103");
+		float dt = (float)delta;
+		bool active = false;
+		for (int row = 0; row < _timer.Length; row++)
+		{
+			if (_timer[row] <= 0.0f)
+			{
+				continue;
+			}
+			_timer[row] = Mathf.Max(_timer[row] - dt, 0.0f);
+			if (_timer[row] <= 0.0f)
+			{
+				_min_x[row] = NO_ICE_X;
+			}
+			else
+			{
+				active = true;
+			}
+		}
+		QueueRedraw();
+		if (!active)
+		{
+			SetProcess(false);
+		}
 	}
 
 	public override void _Draw()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/ice_trail.gd:118");
+		if (_ice_texture == null || _cap_texture == null || _map == null)
+		{
+			return;
+		}
+		float ice_height = (float)_ice_texture.GetHeight();
+		float tile_width = (float)_ice_texture.GetWidth();
+		for (int row = 0; row < _timer.Length; row++)
+		{
+			if (_timer[row] <= 0.0f)
+			{
+				continue;
+			}
+			float top = _map.grid_to_pixel(BattleMap.COLUMNS - 1, row).Y + ICE_TOP_OFFSET;
+			float alpha = Mathf.Clamp(_timer[row] / FADE_SECONDS, 0.0f, 1.0f);
+			Color color = new Color(1.0f, 1.0f, 1.0f, alpha);
+			float begin = _min_x[row] + ICE_START_OFFSET;
+			// 右沿对齐：第一块只画尾巴，之后每块整张铺（原版 `aRepeatSrcRect`）
+			// 用 C# 的 `%`（同 GDScript `fmod`：保留符号），负数那档由下面的兜底吃成整张
+			float first = (BattleMap.BOARD_SIZE.X - begin) % tile_width;
+			if (first <= 0.0f)
+			{
+				first = tile_width;
+			}
+			float x = begin;
+			DrawTextureRectRegion(_ice_texture,
+					new Rect2(x, top, first, ice_height),
+					new Rect2(tile_width - first, 0.0f, first, ice_height), color);
+			x += first;
+			while (x < BattleMap.BOARD_SIZE.X)
+			{
+				float width = Mathf.Min(tile_width, BattleMap.BOARD_SIZE.X - x);
+				DrawTextureRectRegion(_ice_texture,
+						new Rect2(x, top, width, ice_height),
+						new Rect2(0.0f, 0.0f, width, ice_height), color);
+				x += width;
+			}
+			DrawTexture(_cap_texture, new Vector2(_min_x[row], top), color);
+		}
 	}
 }

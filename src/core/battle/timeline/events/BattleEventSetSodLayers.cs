@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -30,8 +31,10 @@ public partial class BattleEventSetSodLayers : BattleTimelineEvent
 	/// </summary>
 	public Godot.Collections.Array<GodotDictionary> rolls = new Godot.Collections.Array<GodotDictionary> {  };
 
-	public override void run(Node host)
+	public override async Task run(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/timeline/events/battle_event_set_sod_layers.gd:19");
+		if (host is BattleScreen screen)
+			screen.set_sod_layers(BattleLevel.ToVariantArray(layers), BattleLevel.ToVariantArray(rolls));
+		await wait_seconds(host, 0.0f);
 	}
 }

@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -27,8 +28,10 @@ public partial class BattleEventSodFlash : BattleTimelineEvent
 	/// </summary>
 	public bool active = true;
 
-	public override void run(Node host)
+	public override async Task run(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/timeline/events/battle_event_sod_flash.gd:19");
+		if (host is BattleScreen screen)
+			screen.set_tutorial_sod_flash(active);
+		await wait_seconds(host, 0.0f);
 	}
 }

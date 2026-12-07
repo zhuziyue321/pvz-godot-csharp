@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -20,14 +21,30 @@ public partial class Adventure0506 : BattleLevel
 {
 	public Adventure0506()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_05_06.gd:10");
+		
+		adventure_level = 46;
+		display_name = "5-6";
+		scene_id = BattleScenes.ROOF;
+		wave_count = 20;
+		// 本关允许出怪（原版 `gZombieAllowedLevels` 第 46 关一行；旗帜只由旗帜波固定放）
+		allowed_zombies = new Godot.Collections.Array<StringName>
+		{
+			"pvz:normal", "pvz:flag", "pvz:cone", "pvz:catapult",
+		};
 	}
 
 	/// <summary>
 	/// 流程：铺花盆 → 预览僵尸 → 选卡 → 小推车 → 准备安放植物 → 开战 → 结算
 	/// </summary>
-	public override void run_flow(Node host)
+	public override async Task run_flow(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_05_06.gd:20");
+				bind_host(host);
+		await plant_flower_pot_columns(4);
+		await preview_zombie();
+		await choose_card();
+		await init_lawn_mover();
+		await ready_set_plant();
+		await start_battle();
+		await gain();
 	}
 }

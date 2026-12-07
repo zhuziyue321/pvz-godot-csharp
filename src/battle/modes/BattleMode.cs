@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -25,6 +26,11 @@ namespace Pvz;
 public partial class BattleMode : Node
 {
 	/// <summary>
+	/// 戴夫没被挂上来的最长等待（宿主 `play_dave_dialog` 提前返回时别把流程挂死）
+	/// </summary>
+	private const float _DAVE_SPAWN_TIMEOUT = 0.5f;
+
+	/// <summary>
 	/// 战斗管理器（实体 / 地图 / 卡槽 / 出怪都从这里拿）
 	/// </summary>
 	public BattleManager manager = null;
@@ -44,7 +50,15 @@ public partial class BattleMode : Node
 	/// </summary>
 	public virtual bool setup_mode(BattleManager battle_manager, BattleLevel level_def, Node host_node = null)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/modes/battle_mode.gd:26");
+		if (battle_manager == null)
+		{
+			Log.Error($"{Name}：管理器为空，模式不可用");
+			return false;
+		}
+		manager = battle_manager;
+		level = level_def;
+		host = host_node;
+		return true;
 	}
 
 	#region 共用查询
@@ -54,7 +68,11 @@ public partial class BattleMode : Node
 	/// </summary>
 	public BattleFlow get_flow()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/modes/battle_mode.gd:38");
+		if (host != null && IsInstanceValid(host) && host.HasMethod("get_battle_flow"))
+		{
+			return host.Call("get_battle_flow").As<BattleFlow>();
+		}
+		return manager != null ? manager.flow : null;
 	}
 
 	/// <summary>
@@ -62,7 +80,8 @@ public partial class BattleMode : Node
 	/// </summary>
 	public bool flow_is_idle()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/modes/battle_mode.gd:45");
+		var flow = get_flow();
+		return flow != null && flow.phase == BattleFlow.Phase.IDLE;
 	}
 
 	/// <summary>
@@ -70,7 +89,8 @@ public partial class BattleMode : Node
 	/// </summary>
 	public bool flow_is_running()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/modes/battle_mode.gd:51");
+		var flow = get_flow();
+		return flow != null && flow.is_running();
 	}
 
 	/// <summary>
@@ -78,7 +98,8 @@ public partial class BattleMode : Node
 	/// </summary>
 	public bool flow_is_lost()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/modes/battle_mode.gd:57");
+		var flow = get_flow();
+		return flow != null && flow.phase == BattleFlow.Phase.LOSE;
 	}
 
 	/// <summary>
@@ -86,17 +107,26 @@ public partial class BattleMode : Node
 	/// </summary>
 	public bool is_battle_over()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/modes/battle_mode.gd:63");
+		if (!IsInstanceValid(this))
+		{
+			return true;
+		}
+		if (host != null && IsInstanceValid(host) && host.HasMethod("is_battle_over"))
+		{
+			return (bool)host.Call("is_battle_over");
+		}
+		return manager == null || !IsInstanceValid(manager)
+			|| (manager.flow != null && manager.flow.phase == BattleFlow.Phase.LOSE);
 	}
 
 	public Node battlefield()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/modes/battle_mode.gd:72");
+		return manager != null ? manager.get_battlefield() : null;
 	}
 
 	public int rows()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/modes/battle_mode.gd:76");
+		return manager != null ? manager.get_row_count() : 0;
 	}
 
 	#endregion
@@ -105,26 +135,60 @@ public partial class BattleMode : Node
 
 	/// <summary>
 	/// 等一会儿；`process_always = false`：暂停菜单打开时这段流程跟着停
+	///
+	/// 源版是协程（`await get_tree().create_timer(...).timeout`）；C# 侧改成 `Task`，
+	/// 调用方写成 `await wait(1.0f)` 就与原版同语义。
 	/// </summary>
-	public void wait(float seconds)
+	public async Task wait(float seconds)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/modes/battle_mode.gd:83");
+		if (seconds <= 0.0f)
+		{
+			return;
+		}
+		var tree = GetTree();
+		if (tree == null)
+		{
+			return;
+		}
+		await ToSignal(tree.CreateTimer(seconds, false), SceneTreeTimer.SignalName.Timeout);
 	}
 
 	/// <summary>
 	/// 逐帧轮询条件，超时返回 false（条件本身用 Callable，别在每种模式里各写一遍循环）
 	/// </summary>
-	public bool wait_until(Callable condition, float timeout_seconds = 0.0f)
+	public async Task<bool> wait_until(Callable condition, float timeout_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/modes/battle_mode.gd:90");
+		var tree = GetTree();
+		if (tree == null)
+		{
+			return false;
+		}
+		var left = timeout_seconds;
+		while (!(bool)condition.Call())
+		{
+			if (is_battle_over())
+			{
+				return false;
+			}
+			await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+			if (timeout_seconds > 0.0f)
+			{
+				left -= (float)GetProcessDeltaTime();
+				if (left <= 0.0f)
+				{
+					return (bool)condition.Call();
+				}
+			}
+		}
+		return true;
 	}
 
 	/// <summary>
 	/// 轮询到条件成立（没有超时，靠 `is_battle_over()` 兜底退出）
 	/// </summary>
-	public bool wait_frames_until(Callable condition)
+	public async Task<bool> wait_frames_until(Callable condition)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/modes/battle_mode.gd:104");
+		return await wait_until(condition, 0.0f);
 	}
 
 	/// <summary>
@@ -132,15 +196,52 @@ public partial class BattleMode : Node
 	/// </summary>
 	public void hint(string text)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/modes/battle_mode.gd:109");
+		if (host != null && IsInstanceValid(host) && host.HasMethod("show_tutorial_hint_fast"))
+		{
+			host.Call("show_tutorial_hint_fast", text);
+		}
 	}
 
 	/// <summary>
 	/// 戴夫台词（`process_always = false`，暂停时跟着停）
+	///
+	/// 源版 `await host.play_dave_dialog(lines)` 是等戴夫离场；C# 侧宿主的
+	/// `play_dave_dialog` 冻结成 `void`（协程实现），拿不到完成点，
+	/// 这里按「宿主把 `CrazyDave` 挂上来 → 等它自己的 `finished`」接上同一段时序。
 	/// </summary>
-	public void dave(GodotArray lines)
+	public async Task dave(GodotArray lines)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/modes/battle_mode.gd:115");
+		if (host == null || !IsInstanceValid(host) || !host.HasMethod("play_dave_dialog"))
+		{
+			return;
+		}
+		var tree = GetTree();
+		if (tree == null)
+		{
+			return;
+		}
+		host.Call("play_dave_dialog", lines);
+		Node dave_node = null;
+		var waited = 0.0f;
+		while (waited < _DAVE_SPAWN_TIMEOUT)
+		{
+			dave_node = host.FindChild("CrazyDave", true, false);
+			if (dave_node != null)
+			{
+				break;
+			}
+			await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+			if (!IsInstanceValid(host))
+			{
+				return;
+			}
+			waited += (float)GetProcessDeltaTime();
+		}
+		if (dave_node == null)
+		{
+			return;
+		}
+		await ToSignal(dave_node, BattleCrazyDave.SignalName.finished);
 	}
 
 	/// <summary>
@@ -148,12 +249,19 @@ public partial class BattleMode : Node
 	/// </summary>
 	public void start_flow_if_idle()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/modes/battle_mode.gd:121");
+		if (flow_is_idle())
+		{
+			get_flow().start_battle();
+		}
 	}
 
 	public void finish_flow()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/modes/battle_mode.gd:126");
+		var flow = get_flow();
+		if (flow != null)
+		{
+			flow.finish_battle();
+		}
 	}
 
 	#endregion

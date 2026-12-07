@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -38,7 +39,16 @@ public partial class Adventure0501 : BattleLevel
 
 	public Adventure0501()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_05_01.gd:26");
+		
+		adventure_level = 41;
+		display_name = "5-1";
+		scene_id = BattleScenes.ROOF;
+		wave_count = 10;
+		// 本关允许出怪（原版 `gZombieAllowedLevels` 第 41 关一行；旗帜只由旗帜波固定放）
+		allowed_zombies = new Godot.Collections.Array<StringName>
+		{
+			"pvz:normal", "pvz:flag", "pvz:cone", "pvz:bungee",
+		};
 	}
 
 	/// <summary>
@@ -47,8 +57,18 @@ public partial class Adventure0501 : BattleLevel
 	///
 	/// 花盆必须排在戴夫开口之前：屋顶没有盆就无处可种，玩家在台词期间就该看见种植位。
 	/// </summary>
-	public override void run_flow(Node host)
+	public override async Task run_flow(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_05_01.gd:39");
+				bind_host(host);
+		// 花盆排在最前：屋顶没有盆就无处可种
+		await plant_flower_pot_columns(4);
+		if (!is_cleared())
+			await dave_dialog(DAVE_OPENING);
+		await preview_zombie();
+		await choose_card();
+		await init_lawn_mover();
+		await ready_set_plant();
+		await start_battle();
+		await gain();
 	}
 }

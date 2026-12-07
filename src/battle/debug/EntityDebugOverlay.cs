@@ -95,17 +95,64 @@ public partial class EntityDebugOverlay : Node2D
 	/// </summary>
 	public bool setup(BattleManager manager)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/debug/entity_debug_overlay.gd:53");
+		if (manager == null)
+		{
+			Log.Error("调试显示：管理器为空，碰撞箱 / 血量不可用");
+			return false;
+		}
+		_manager = manager;
+		ZIndex = Z_INDEX;
+		// 空场时不跑重画；开关打开后自己会恢复
+		Visible = false;
+		SetProcess(true);
+		return true;
 	}
 
 	public override void _Process(double _delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/debug/entity_debug_overlay.gd:65");
+		var any = GameplaySettings.Instance.is_any_debug_show();
+		if (Visible != any)
+		{
+			Visible = any;
+		}
+		if (any)
+		{
+			QueueRedraw();
+		}
 	}
 
 	public override void _Draw()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/debug/entity_debug_overlay.gd:73");
+		if (_manager == null)
+		{
+			return;
+		}
+		var plant_box = GameplaySettings.Instance.is_show_plant_box();
+		var plant_health = GameplaySettings.Instance.is_show_plant_health();
+		if (plant_box || plant_health)
+		{
+			foreach (var plant in _manager.get_plants())
+			{
+				if (!IsInstanceValid(plant) || !plant.is_alive() || plant.health == null)
+				{
+					continue;
+				}
+				_draw_entity(plant.get_collision_rect(), plant, plant_box, plant_health);
+			}
+		}
+		var zombie_box = GameplaySettings.Instance.is_show_zombie_box();
+		var zombie_health = GameplaySettings.Instance.is_show_zombie_health();
+		if (zombie_box || zombie_health)
+		{
+			foreach (var zombie in _manager.get_zombies())
+			{
+				if (!IsInstanceValid(zombie) || !zombie.is_alive() || zombie.health == null)
+				{
+					continue;
+				}
+				_draw_entity(zombie.get_zombie_rect(), zombie, zombie_box, zombie_health);
+			}
+		}
 	}
 
 	/// <summary>
@@ -113,7 +160,14 @@ public partial class EntityDebugOverlay : Node2D
 	/// </summary>
 	public void _draw_entity(Rect2 rect, Entity entity, bool draw_box, bool draw_health)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/debug/entity_debug_overlay.gd:93");
+		if (draw_box)
+		{
+			DrawRect(rect, BOX_COLOR, false, BOX_WIDTH);
+		}
+		if (draw_health)
+		{
+			_draw_health_bars(rect, entity.get_health(), entity.get_max_health());
+		}
 	}
 
 	/// <summary>
@@ -124,7 +178,36 @@ public partial class EntityDebugOverlay : Node2D
 	/// </summary>
 	public void _draw_health_bars(Rect2 rect, int current, int maximum)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/debug/entity_debug_overlay.gd:104");
+		var width = Mathf.Max(rect.Size.X * BAR_WIDTH_RATIO, BAR_MIN_WIDTH) - BAR_SHORTEN;
+		var left = rect.Position.X + (rect.Size.X - width) * 0.5f;
+		// 两段共用一条带子：顶边 = 框中心往上半个条高
+		var bar_top = rect.GetCenter().Y - BAR_HEIGHT * 0.5f;
+		// 上限：整条（底）
+		_draw_capsule(new Rect2(left, bar_top, width, BAR_HEIGHT), BAR_TRACK_COLOR);
+		// 当前：同一位置，从左边起长（至少留一个圆头的宽度，短血也看得见），后画压在上限之上
+		var ratio = 0.0f;
+		if (maximum > 0)
+		{
+			ratio = Mathf.Clamp((float)current / (float)maximum, 0.0f, 1.0f);
+		}
+		if (ratio > 0.0f)
+		{
+			_draw_capsule(new Rect2(left, bar_top, Mathf.Max(width * ratio, BAR_HEIGHT), BAR_HEIGHT),
+				BAR_FILL_COLOR);
+		}
+		// 数字：压在胶囊之上（后画），竖直居中于胶囊（先描黑边再压白字）
+		var font = _get_text_font();
+		if (font == null)
+		{
+			return;
+		}
+		var text = current.ToString();
+		var baseline = bar_top + BAR_HEIGHT * 0.5f
+			+ (font.GetAscent(TEXT_SIZE) - font.GetDescent(TEXT_SIZE)) * 0.5f;
+		var text_pos = new Vector2(left, baseline);
+		DrawStringOutline(font, text_pos, text, HorizontalAlignment.Center, width,
+			TEXT_SIZE, TEXT_OUTLINE_SIZE, TEXT_OUTLINE_COLOR);
+		DrawString(font, text_pos, text, HorizontalAlignment.Center, width, TEXT_SIZE, TEXT_COLOR);
 	}
 
 	/// <summary>
@@ -132,7 +215,18 @@ public partial class EntityDebugOverlay : Node2D
 	/// </summary>
 	public void _draw_capsule(Rect2 rect, Color color)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/debug/entity_debug_overlay.gd:132");
+		var radius = Mathf.Min(rect.Size.Y * 0.5f, rect.Size.X * 0.5f);
+		if (rect.Size.X <= rect.Size.Y)
+		{
+			DrawCircle(rect.GetCenter(), radius, color, true, -1.0f, true);
+			return;
+		}
+		DrawRect(new Rect2(rect.Position.X + radius, rect.Position.Y,
+			rect.Size.X - radius * 2.0f, rect.Size.Y), color);
+		DrawCircle(new Vector2(rect.Position.X + radius, rect.Position.Y + radius), radius,
+			color, true, -1.0f, true);
+		DrawCircle(new Vector2(rect.End.X - radius, rect.Position.Y + radius), radius,
+			color, true, -1.0f, true);
 	}
 
 	/// <summary>
@@ -140,6 +234,19 @@ public partial class EntityDebugOverlay : Node2D
 	/// </summary>
 	public FontVariation _get_text_font()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/debug/entity_debug_overlay.gd:146");
+		if (_text_font == null)
+		{
+			var base_font = UiStyle.font();
+			if (base_font == null)
+			{
+				base_font = ThemeDB.FallbackFont;
+			}
+			_text_font = new FontVariation
+			{
+				BaseFont = base_font,
+				VariationEmbolden = TEXT_EMBOLDEN,
+			};
+		}
+		return _text_font;
 	}
 }

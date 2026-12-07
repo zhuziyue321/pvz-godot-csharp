@@ -65,7 +65,14 @@ public partial class LootEffects : RefCounted
 	/// </summary>
 	public static void burst(Node parent, Vector2 at, int z_index = 0)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_effects.gd:33");
+		if (parent == null)
+		{
+			return;
+		}
+		foreach (GodotDictionary emitter in _emitters(z_index, false))
+		{
+			TodParticle.spawn(parent, at, emitter);
+		}
 	}
 
 	/// <summary>
@@ -73,7 +80,14 @@ public partial class LootEffects : RefCounted
 	/// </summary>
 	public static void present_pickup(Node parent, Vector2 at, int z_index = 0)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_effects.gd:41");
+		if (parent == null)
+		{
+			return;
+		}
+		foreach (GodotDictionary emitter in _emitters(z_index, true))
+		{
+			TodParticle.spawn(parent, at, emitter);
+		}
 	}
 
 	/// <summary>
@@ -104,7 +118,81 @@ public partial class LootEffects : RefCounted
 	/// </summary>
 	public static void seed_packet_pickup(Node parent, Vector2 at, int z_index = 0, Variant follow = default)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_effects.gd:72");
+		if (parent == null)
+		{
+			return;
+		}
+		// 8 条光线：图 / 初始角 `ParticleSpinAngle` / 亮度 / 转速 / 保底数量轨道
+		var rays = new GodotArray
+		{
+			(Variant)new GodotArray { (Variant)AWARD_RAYS1_TEXTURE, (Variant)0.0f, (Variant)0.1f, (Variant)(-30.0f), (Variant)(-60.0f), (Variant)RAY_TRACK_EARLY },
+			(Variant)new GodotArray { (Variant)AWARD_RAYS2_TEXTURE, (Variant)90.0f, (Variant)0.3f, (Variant)(-30.0f), (Variant)(-60.0f), (Variant)RAY_TRACK_EARLY },
+			(Variant)new GodotArray { (Variant)AWARD_RAYS1_TEXTURE, (Variant)180.0f, (Variant)0.2f, (Variant)(-30.0f), (Variant)(-60.0f), (Variant)RAY_TRACK_EARLY },
+			(Variant)new GodotArray { (Variant)AWARD_RAYS2_TEXTURE, (Variant)270.0f, (Variant)0.4f, (Variant)(-30.0f), (Variant)(-60.0f), (Variant)RAY_TRACK_EARLY },
+			(Variant)new GodotArray { (Variant)AWARD_RAYS1_TEXTURE, (Variant)0.0f, (Variant)0.1f, (Variant)(-41.0f), (Variant)(-70.0f), (Variant)RAY_TRACK_LATE },
+			(Variant)new GodotArray { (Variant)AWARD_RAYS1_TEXTURE, (Variant)180.0f, (Variant)0.2f, (Variant)(-41.0f), (Variant)(-70.0f), (Variant)RAY_TRACK_LATE },
+			(Variant)new GodotArray { (Variant)AWARD_RAYS2_TEXTURE, (Variant)90.0f, (Variant)0.3f, (Variant)(-41.0f), (Variant)(-70.0f), (Variant)RAY_TRACK_LATE },
+			(Variant)new GodotArray { (Variant)AWARD_RAYS2_TEXTURE, (Variant)270.0f, (Variant)0.4f, (Variant)(-41.0f), (Variant)(-70.0f), (Variant)RAY_TRACK_LATE },
+		};
+		foreach (Variant ray in rays)
+		{
+			TodParticle.spawn(parent, at, _award_ray(z_index, ray.AsGodotArray(), follow));
+		}
+		// `AwardGlow`：第 18% 出现，0.1 → 150 倍在寿命前 25% 里撑开，一直亮到系统结束
+		TodParticle.spawn(parent, at, _award_glow(z_index, new GodotDictionary
+		{
+			{ (Variant)"spawn", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.18f }, (Variant)new GodotArray { (Variant)1.0f, (Variant)0.18f } } },
+			{ (Variant)"scale", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.1f, (Variant)0.0f, (Variant)"ease_in" }, (Variant)new GodotArray { (Variant)150.0f, (Variant)0.25f } } },
+			{ (Variant)"duration", (Variant)1500 },
+			{ (Variant)"system_duration", (Variant)1500 },
+			{ (Variant)"fade_from", (Variant)0.0f },
+			{ (Variant)"tint", (Variant)Colors.White },
+			{ (Variant)"additive", (Variant)true },
+		}, follow));
+		// `AwardFlash1~4`：整段寿命 1→25 倍、前半段恒定后半段淡到 0
+		var flashes = new GodotArray
+		{
+			(Variant)new GodotDictionary
+			{
+				{ (Variant)"spawn", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f } } },
+				{ (Variant)"duration", (Variant)30 },
+				{ (Variant)"system_duration", (Variant)30 },
+				{ (Variant)"fade_from", (Variant)0.6f },
+				{ (Variant)"tint", (Variant)new Color(0.5f, 0.5f, 0.25f) },
+				{ (Variant)"additive", (Variant)true },
+			},
+			(Variant)new GodotDictionary
+			{
+				{ (Variant)"spawn", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.4f }, (Variant)new GodotArray { (Variant)1.0f, (Variant)0.4f } } },
+				{ (Variant)"duration", (Variant)40 },
+				{ (Variant)"system_duration", (Variant)200 },
+				{ (Variant)"fade_from", (Variant)0.2f },
+				{ (Variant)"tint", (Variant)new Color(1.0f, 1.0f, 0.8f) },
+				{ (Variant)"additive", (Variant)false },
+			},
+			(Variant)new GodotDictionary
+			{
+				{ (Variant)"spawn", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.6f }, (Variant)new GodotArray { (Variant)1.0f, (Variant)0.6f } } },
+				{ (Variant)"duration", (Variant)40 },
+				{ (Variant)"system_duration", (Variant)200 },
+				{ (Variant)"fade_from", (Variant)0.2f },
+				{ (Variant)"tint", (Variant)new Color(1.0f, 1.0f, 0.8f) },
+				{ (Variant)"additive", (Variant)false },
+			},
+			(Variant)new GodotDictionary
+			{
+				{ (Variant)"spawn", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.8f }, (Variant)new GodotArray { (Variant)1.0f, (Variant)0.8f } } },
+				{ (Variant)"duration", (Variant)40 },
+				{ (Variant)"system_duration", (Variant)200 },
+				{ (Variant)"fade_from", (Variant)0.2f },
+				{ (Variant)"tint", (Variant)new Color(1.0f, 1.0f, 0.8f) },
+				{ (Variant)"additive", (Variant)false },
+			},
+		};
+		foreach (Variant flash in flashes)
+		{
+			TodParticle.spawn(parent, at, _award_glow(z_index, flash.AsGodotDictionary(), follow));
+		}
 	}
 
 	/// <summary>
@@ -112,7 +200,33 @@ public partial class LootEffects : RefCounted
 	/// </summary>
 	public static GodotDictionary _award_ray(int z_index, GodotArray ray, Variant follow = default)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_effects.gd:115");
+		var definition = new GodotDictionary
+		{
+			{ (Variant)"texture", (Variant)ray[0].AsString() },
+			{ (Variant)"cols", (Variant)1 },
+			{ (Variant)"rows", (Variant)1 },
+			{ (Variant)"frames", (Variant)1 },
+			{ (Variant)"count", (Variant)0 },
+			{ (Variant)"spawn_min_active_track", (Variant)ray[5] },
+			{ (Variant)"duration", (Variant)1500 },
+			{ (Variant)"system_duration", (Variant)1500 },
+			// `ParticleScale .4 EaseIn 10,10`
+			{ (Variant)"scale_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.4f, (Variant)0.0f, (Variant)"ease_in" }, (Variant)new GodotArray { (Variant)10.0f, (Variant)0.10f } } },
+			{ (Variant)"spin_start", (Variant)ray[1] },
+			{ (Variant)"spin_min", (Variant)ray[3] },
+			{ (Variant)"spin_max", (Variant)ray[4] },
+			// `ParticleAlpha .7 .9,50`
+			{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.7f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.9f, (Variant)0.5f } } },
+			// `ParticleBrightness` 原版是乘在 RGB 上，这里折成灰度 tint
+			{ (Variant)"tint", (Variant)new Color(ray[2].AsSingle(), ray[2].AsSingle(), ray[2].AsSingle()) },
+			{ (Variant)"additive", (Variant)true },
+			{ (Variant)"z_index", (Variant)z_index },
+		};
+		if (follow.VariantType == Variant.Type.Callable)
+		{
+			definition["follow"] = follow;
+		}
+		return definition;
 	}
 
 	/// <summary>
@@ -120,7 +234,41 @@ public partial class LootEffects : RefCounted
 	/// </summary>
 	public static GodotDictionary _award_glow(int z_index, GodotDictionary spec, Variant follow = default)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_effects.gd:143");
+		int duration = spec.ContainsKey("duration") ? spec["duration"].AsInt32() : 1500;
+		float fade_from = spec.ContainsKey("fade_from") ? spec["fade_from"].AsSingle() : 0.2f;
+		var definition = new GodotDictionary
+		{
+			{ (Variant)"texture", (Variant)AWARD_GLOW_TEXTURE },
+			{ (Variant)"cols", (Variant)1 },
+			{ (Variant)"rows", (Variant)1 },
+			{ (Variant)"frames", (Variant)1 },
+			{ (Variant)"count", (Variant)0 },
+			{ (Variant)"spawn_min_active_track", (Variant)(spec.ContainsKey("spawn")
+				? spec["spawn"]
+				: (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f } }) },
+			{ (Variant)"duration", (Variant)duration },
+			{ (Variant)"system_duration", (Variant)(spec.ContainsKey("system_duration") ? spec["system_duration"].AsInt32() : duration) },
+			{ (Variant)"scale_track", (Variant)(spec.ContainsKey("scale")
+				? spec["scale"]
+				: (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)25.0f, (Variant)1.0f } }) },
+			{ (Variant)"tint", (Variant)(spec.ContainsKey("tint") ? spec["tint"].AsColor() : Colors.White) },
+			{ (Variant)"additive", (Variant)(spec.ContainsKey("additive") ? spec["additive"].AsBool() : true) },
+			{ (Variant)"z_index", (Variant)z_index },
+		};
+		// `ParticleAlpha .2,50 0`：前半段恒定、后半段淡到 0（`0` 表示没这条轨道 = 恒 1）
+		if (fade_from > 0.0f)
+		{
+			definition["alpha_track"] = new GodotArray
+			{
+				(Variant)new GodotArray { (Variant)fade_from, (Variant)0.0f },
+				(Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f },
+			};
+		}
+		if (follow.VariantType == Variant.Type.Callable)
+		{
+			definition["follow"] = follow;
+		}
+		return definition;
 	}
 
 	/// <summary>
@@ -130,7 +278,12 @@ public partial class LootEffects : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<GodotDictionary> _emitters(int z_index, bool heavy)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_effects.gd:171");
+		return new Godot.Collections.Array<GodotDictionary>
+		{
+			_emitter(STAR40_TEXTURE, 25, new Color(1.0f, 0.9f, 0.2f), z_index, heavy),
+			_emitter(STAR40_TEXTURE, 20, new Color(1.0f, 1.0f, 0.7f), z_index, heavy),
+			_emitter(AWARD_STAR_TEXTURE, 5, new Color(1.0f, 0.65f, 0.0f), z_index, heavy),
+		};
 	}
 
 	/// <summary>
@@ -138,6 +291,32 @@ public partial class LootEffects : RefCounted
 	/// </summary>
 	public static GodotDictionary _emitter(string texture, int count, Color tint, int z_index, bool heavy)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_effects.gd:180");
+		return new GodotDictionary
+		{
+			{ (Variant)"texture", (Variant)texture },
+			{ (Variant)"cols", (Variant)1 },
+			{ (Variant)"rows", (Variant)1 },
+			{ (Variant)"frames", (Variant)1 },
+			{ (Variant)"count", (Variant)count },
+			{ (Variant)"radius_min", (Variant)1.0f },
+			{ (Variant)"radius_max", (Variant)(heavy ? 50.0f : 75.0f) },
+			{ (Variant)"speed_min", (Variant)(heavy ? 300.0f : 500.0f) },
+			{ (Variant)"speed_max", (Variant)(heavy ? 600.0f : 1800.0f) },
+			{ (Variant)"duration", (Variant)50 },
+			{ (Variant)"system_duration", (Variant)50 },
+			{ (Variant)"scale_min", (Variant)(heavy ? 0.2f : 0.1f) },
+			{ (Variant)"scale_max", (Variant)(heavy ? 0.5f : 0.3f) },
+			{ (Variant)"random_angle", (Variant)true },
+			{ (Variant)"friction_x", (Variant)0.05f },
+			{ (Variant)"friction_y", (Variant)0.05f },
+			{ (Variant)"accel_y", (Variant)(heavy ? 5.0f : 0.5f) },
+			{ (Variant)"spin_min", (Variant)(-720.0f) },
+			{ (Variant)"spin_max", (Variant)720.0f },
+			{ (Variant)"random_launch_spin", (Variant)true },
+			{ (Variant)"alpha_fade_from", (Variant)0.8f },
+			{ (Variant)"additive", (Variant)true },
+			{ (Variant)"tint", (Variant)tint },
+			{ (Variant)"z_index", (Variant)z_index },
+		};
 	}
 }

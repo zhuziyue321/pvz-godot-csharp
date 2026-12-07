@@ -27,9 +27,28 @@ public partial class DaveSellDialog : Control
 
 	public const string SFX_BLEEP = "res://pak/sounds/bleep.ogg";
 
+	private Label _title = null;
+
+	private Label _prompt = null;
+
+	private PvzStoneButton _yes = null;
+
+	private PvzStoneButton _no = null;
+
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/dave_sell_dialog.gd:22");
+		_title = GetNode<Label>("Panel/Title");
+		_prompt = GetNode<Label>("Panel/Prompt");
+		_yes = GetNode<PvzStoneButton>("Panel/Yes");
+		_no = GetNode<PvzStoneButton>("Panel/No");
+		Visible = false;
+		_yes.Pressed += () => _answer(true);
+		_no.Pressed += () => _answer(false);
+		foreach (var button in new PvzStoneButton[] { _yes, _no })
+		{
+			button.MouseEntered += () => _play_sfx(SFX_BLEEP);
+			button.Pressed += () => _play_sfx(SFX_TAP);
+		}
 	}
 
 	/// <summary>
@@ -37,12 +56,28 @@ public partial class DaveSellDialog : Control
 	/// </summary>
 	public void open(int next_slots, string price_text)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/dave_sell_dialog.gd:32");
+		// 原版 `DoDialog` 的标题与正文：「买下这个物品？」+ `UPGRADE_DIALOG_BODY`
+		_title.Text = "买下这个物品？";
+		_prompt.Text = $"升级到 {next_slots} 个卡片槽？\n价格：{price_text}";
+		Visible = true;
 	}
 
 	public override void _Input(InputEvent @event)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/dave_sell_dialog.gd:39");
+		if (!Visible)
+		{
+			return;
+		}
+		if (@event.IsActionPressed("ui_cancel"))
+		{
+			GetViewport().SetInputAsHandled();
+			_answer(false);
+		}
+		else if (@event.IsActionPressed("ui_accept"))
+		{
+			GetViewport().SetInputAsHandled();
+			_answer(true);
+		}
 	}
 
 	/// <summary>
@@ -53,16 +88,25 @@ public partial class DaveSellDialog : Control
 	/// </summary>
 	public void _answer(bool accepted)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/dave_sell_dialog.gd:54");
+		if (!Visible)
+		{
+			return;
+		}
+		Visible = false;
+		CallDeferred("_emit_answer", accepted);
 	}
 
 	public void _emit_answer(bool accepted)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/dave_sell_dialog.gd:61");
+		EmitSignal(SignalName.answered, accepted);
 	}
 
 	public void _play_sfx(string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/dave_sell_dialog.gd:65");
+		var stream = AssetRegistry.get_audio(path);
+		if (stream != null)
+		{
+			SoundManager.Instance.play_sfx_with_pool(stream);
+		}
 	}
 }

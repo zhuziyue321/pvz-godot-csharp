@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -33,8 +34,14 @@ public partial class BattleEventSetSeedBank : BattleTimelineEvent
 	/// </summary>
 	public Godot.Collections.Array<StringName> cards = new Godot.Collections.Array<StringName> {  };
 
-	public override void run(Node host)
+	public override async Task run(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/timeline/events/battle_event_set_seed_bank.gd:25");
-	}
+		if (host is not BattleScreen screen)
+		{
+			Log.Warn("设置卡槽：宿主没有 set_seed_bank()，卡槽不会出现");
+			return;
+		}
+		// 宿主返回「卡槽滑到位还要多久」，流程在这里停一下再走下一步（原版小推车排在落位之后）
+		var hold = screen.set_seed_bank(cards);
+		await wait_seconds(host, hold);	}
 }

@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -23,8 +24,12 @@ public partial class BattleEventInitLawnMover : BattleTimelineEvent
 	/// </summary>
 	public static readonly StringName HOST_METHOD = "play_lawn_mower_intro";
 
-	public override void run(Node host)
+	public override async Task run(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/timeline/events/battle_event_init_lawn_mover.gd:14");
+		if (host is BattleScreen screen)
+			screen.play_lawn_mower_intro();
+		else
+			Log.Warn("初始化小推车：宿主没有 play_lawn_mower_intro()，车不会入场");
+		await wait_seconds(host, 0.0f);
 	}
 }

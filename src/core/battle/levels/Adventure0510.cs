@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -44,7 +45,56 @@ public partial class Adventure0510 : BattleLevel
 
 	public Adventure0510()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_05_10.gd:28");
+		
+		adventure_level = 50;
+		display_name = "5-10";
+		scene_id = BattleScenes.BOSS;
+		wave_count = 30;
+		// 开战 2 秒后摄像机归位（本关没有自然波次，这个值只影响流程里的等待）
+		first_wave_delay = 2.0f;
+		// 进关直接停草坪，不走「先拍房子」的入场镜头（原版僵王关 CAM_POS_ORI）
+		camera_init_x = BattleCamera.CAM_POS_ORI;
+		// 原版 `gZombieAllowedLevels` 第 50 关一行：只作兜底，实际出怪走 `boss_zombie_pool`
+		allowed_zombies = new Godot.Collections.Array<StringName>
+		{
+			"pvz:normal", "pvz:flag", "pvz:cone", "pvz:bucket", "pvz:jack_in_the_box",
+			"pvz:bungee", "pvz:ladder", "pvz:catapult", "pvz:gargantuar", "pvz:imp",
+		};
+		// 僵王投放表（原版 `gBossZombieList`）：35 秒后从这里随机，第 1 行去掉巨人
+		boss_zombie_pool = new Godot.Collections.Array<StringName>
+		{
+			"pvz:cone", "pvz:bucket", "pvz:football", "pvz:pole_vaulter",
+			"pvz:jack_in_the_box", "pvz:ladder", "pvz:zomboni", "pvz:catapult",
+			"pvz:pogo", "pvz:newspaper", "pvz:screen_door", "pvz:gargantuar",
+		};
+		is_final_boss = true;
+		// 传送带关：不选卡、没有阳光账户、不掉天降阳光
+		can_choose_cards = false;
+		starting_sun = 0;
+		drop_sky_sun = false;
+		conveyor_mode = true;
+		// 开局塞 4 张（原版 `Challenge::StartLevel()`），并把补卡计时推到 10 秒
+		conveyor_initial_cards = new Godot.Collections.Array<StringName>
+		{
+			"pvz:cabbage_pult", "pvz:jalapeno", "pvz:cabbage_pult", "pvz:ice_shroom",
+		};
+		conveyor_initial_delay = 10.0f;
+		// 原版 `aConveyorSpeedMultiplier = 0.875`（间隔 400 / 425 / 500 / 1000 tick 各乘一遍）
+		conveyor_interval_scale = 0.875f;
+		conveyor_cards = new Godot.Collections.Array<StringName>
+		{
+			"pvz:flower_pot", "pvz:melon_pult", "pvz:jalapeno",
+			"pvz:cabbage_pult", "pvz:kernel_pult", "pvz:ice_shroom",
+		};
+		conveyor_weights = new Godot.Collections.Array<GodotDictionary>
+		{
+			new GodotDictionary { { "card", "pvz:flower_pot" }, { "weight", 55 } },
+			new GodotDictionary { { "card", "pvz:melon_pult" }, { "weight", 10 } },
+			new GodotDictionary { { "card", "pvz:jalapeno" }, { "weight", 12 } },
+			new GodotDictionary { { "card", "pvz:cabbage_pult" }, { "weight", 10 } },
+			new GodotDictionary { { "card", "pvz:kernel_pult" }, { "weight", 5 } },
+			new GodotDictionary { { "card", "pvz:ice_shroom" }, { "weight", 8 } },
+		};
 	}
 
 	/// <summary>
@@ -53,9 +103,17 @@ public partial class Adventure0510 : BattleLevel
 	///
 	/// 没有预览僵尸 / 选卡：本关一只都不自然出，僵王开战即出场。
 	/// </summary>
-	public override void run_flow(Node host)
+	public override async Task run_flow(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_05_10.gd:74");
+				bind_host(host);
+		await plant_flower_pot_columns(4);
+		await camera_back();
+		await show_seed_bank();
+		await init_lawn_mover();
+		await ready_set_plant();
+		await start_conveyor();
+		await start_battle();
+		await gain();
 	}
 
 	/// <summary>
@@ -63,7 +121,9 @@ public partial class Adventure0510 : BattleLevel
 	/// </summary>
 	public override string get_cell_plant_reject_reason(PlantDef _def, int _lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_05_10.gd:87");
+				if (col > LAST_PLANTABLE_COLUMN)
+			return BOSS_FEET_ADVICE;
+		return "";
 	}
 
 	/// <summary>
@@ -76,7 +136,37 @@ public partial class Adventure0510 : BattleLevel
 	/// </summary>
 	public override int conveyor_weight_for(StringName card_id, int weight, SeedBank bank, Node battlefield)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_05_10.gd:99");
+				if (bank == null)
+			return weight;
+		var manager = battlefield as BattleManager;
+		int on_belt = bank.count_conveyor_card(card_id);
+		int total = on_belt;
+		if (manager != null)
+			total += _count_plants(manager, card_id);
+		int result = weight;
+		if (card_id == "pvz:flower_pot")
+		{
+			// 35 个（场上 + 带上）时衰减到 1：`TodAnimateCurve` 的线性插值
+			float t = Mathf.Clamp((float)total / 35.0f, 0.0f, 1.0f);
+			result = Mathf.RoundToInt(Mathf.Lerp((float)weight, 1.0f, t));
+			if (manager != null && manager.is_boss_dropping_rv())
+				result = 500;
+		}
+		else if (PULT_IDS.Contains(card_id) && manager != null)
+		{
+			int empty = manager.count_empty_flower_pots();
+			if (empty <= 2)
+				result = (int)(result / 5.0f);
+			else if (empty <= 5)
+				result = (int)(result / 3.0f);
+		}
+		if (on_belt >= 4)
+			result = 1;
+		else if (on_belt >= 3)
+			result = Mathf.Min(result, 5);
+		if (bank.last_conveyor_card == card_id)
+			result = (int)(result / 2.0f);
+		return Mathf.Max(result, 0);
 	}
 
 	/// <summary>
@@ -84,6 +174,12 @@ public partial class Adventure0510 : BattleLevel
 	/// </summary>
 	public int _count_plants(BattleManager manager, StringName plant_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_05_10.gd:131");
+				int count = 0;
+		foreach (Plant plant in manager.get_plants())
+		{
+			if (plant != null && GodotObject.IsInstanceValid(plant) && plant.is_alive() && plant.id == plant_id)
+				count += 1;
+		}
+		return count;
 	}
 }

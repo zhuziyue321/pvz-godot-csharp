@@ -77,7 +77,17 @@ public partial class BattleFlowSurvival : BattleFlow
 	/// </summary>
 	public void configure_survival(BattleLevel level_def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow_survival.gd:41");
+		waves_per_stage = Mathf.Max(level_def.survival_waves_per_stage, 1);
+		wave_count = waves_per_stage;
+		flags_per_stage = Mathf.Max(Mathf.FloorToInt((float)waves_per_stage / (float)FLAG_WAVE_EVERY), 1);
+		flags_required = Mathf.Max(level_def.survival_flags, 0);
+		endless = flags_required <= 0;
+		survival_stage = 0;
+		_waiting_next_stage = false;
+		// 原版生存每面旗都只是「大波」，不出 `REANIM_FINAL_WAVE` 大字
+		use_final_wave_banner = false;
+		Log.Info(string.Format("生存流程：{0} 阶 × {1} 波（每阶 {2} 面旗，共需 {3} 面）",
+			endless ? "无限" : "有限", waves_per_stage, flags_per_stage, flags_required));
 	}
 
 	/// <summary>
@@ -85,7 +95,9 @@ public partial class BattleFlowSurvival : BattleFlow
 	/// </summary>
 	public bool is_final_stage()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow_survival.gd:56");
+		if (endless)
+			return false;
+		return (survival_stage + 1) * flags_per_stage >= flags_required;
 	}
 
 	/// <summary>
@@ -97,7 +109,11 @@ public partial class BattleFlowSurvival : BattleFlow
 	/// </summary>
 	public int get_flags_completed()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow_survival.gd:67");
+		var base_flags = (int)((float)(survival_stage * waves_per_stage) / (float)FLAG_WAVE_EVERY);
+		var current = wave;
+		if (!_waiting_next_stage && phase != Phase.WIN && is_flag_wave(current))
+			current = Mathf.Max(current - 1, 0);
+		return base_flags + (int)((float)current / (float)FLAG_WAVE_EVERY);
 	}
 
 	/// <summary>
@@ -105,7 +121,7 @@ public partial class BattleFlowSurvival : BattleFlow
 	/// </summary>
 	public bool is_waiting_next_stage()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow_survival.gd:76");
+		return _waiting_next_stage;
 	}
 
 	/// <summary>
@@ -113,7 +129,16 @@ public partial class BattleFlowSurvival : BattleFlow
 	/// </summary>
 	public override void notify_battle_cleared()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow_survival.gd:81");
+		if (phase != Phase.BATTLE || !all_waves_are_spawned || _waiting_next_stage)
+			return;
+		if (is_final_stage())
+		{
+			base.notify_battle_cleared();
+			return;
+		}
+		_waiting_next_stage = true;
+		Log.Info(string.Format("生存流程：第 {0} 阶守住（共 {1} 面旗）", survival_stage + 1, get_flags_completed()));
+		EmitSignal(SignalName.stage_cleared, survival_stage, get_flags_completed(), false);
 	}
 
 	/// <summary>
@@ -123,7 +148,20 @@ public partial class BattleFlowSurvival : BattleFlow
 	/// </summary>
 	public void start_next_stage()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow_survival.gd:95");
+		if (!_waiting_next_stage)
+			return;
+		_waiting_next_stage = false;
+		survival_stage += 1;
+		wave = 0;
+		all_waves_are_spawned = false;
+		_huge_wave_left = 0.0f;
+		_final_wave_sound_left = 0.0f;
+		_health_to_next_wave = -1;
+		_wave_health_start = 0;
+		_countdown = FIRST_WAVE_DELAY_SECONDS;
+		_countdown_start = _countdown;
+		Log.Info(string.Format("生存流程：进入第 {0} 阶（已守 {1} 面旗）", survival_stage + 1, get_flags_completed()));
+		EmitSignal(SignalName.next_stage_started, survival_stage, get_flags_completed());
 	}
 
 	/// <summary>
@@ -131,6 +169,8 @@ public partial class BattleFlowSurvival : BattleFlow
 	/// </summary>
 	public override void advance(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow_survival.gd:114");
+		if (_waiting_next_stage)
+			return;
+		base.advance(delta);
 	}
 }

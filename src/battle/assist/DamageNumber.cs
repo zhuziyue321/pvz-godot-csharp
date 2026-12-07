@@ -87,16 +87,57 @@ public partial class DamageNumber : Node2D
 	/// </summary>
 	public static void spawn(Node parent, Vector2 at, int z, int amount)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/assist/damage_number.gd:48");
+		if (parent == null || amount <= 0)
+		{
+			return;
+		}
+		var number = new DamageNumber();
+		number.Name = "DamageNumber";
+		number._build(amount);
+		number.Position = at + CENTER_OFFSET + new Vector2(
+			(float)GD.RandRange(-SPREAD_X, SPREAD_X),
+			(float)GD.RandRange(-SPREAD_Y, 0.0));
+		number.ZIndex = z;
+		parent.AddChild(number);
 	}
 
 	public void _build(int amount)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/assist/damage_number.gd:61");
+		Label label = UiStyle.label(amount.ToString(), FONT_SIZE, TEXT_COLOR);
+		label.Size = LABEL_SIZE;
+		label.Position = -LABEL_SIZE * 0.5f;
+		label.HorizontalAlignment = HorizontalAlignment.Center;
+		label.VerticalAlignment = VerticalAlignment.Center;
+		label.MouseFilter = Control.MouseFilterEnum.Ignore;
+		label.AddThemeColorOverride("font_outline_color", OUTLINE_COLOR);
+		label.AddThemeConstantOverride("outline_size", OUTLINE_SIZE);
+		AddChild(label);
+		_velocity = new Vector2(
+			(float)GD.RandRange(-SPEED_SIDE, SPEED_SIDE),
+			-(float)GD.RandRange(SPEED_UP_MIN, SPEED_UP_MAX));
+		Scale = Vector2.One * START_SCALE;
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/assist/damage_number.gd:77");
+		float dt = (float)delta;
+		_age += dt;
+		_velocity.Y += GRAVITY * dt;
+		Position += _velocity * dt;
+		if (_age < POP_SECONDS)
+		{
+			Scale = Vector2.One * Mathf.Lerp(START_SCALE, 1.0f, _age / POP_SECONDS);
+		}
+		float fade_start = LIFETIME - FADE_SECONDS;
+		if (_age >= fade_start)
+		{
+			Color modulate = Modulate;
+			modulate.A = Mathf.Clamp((LIFETIME - _age) / FADE_SECONDS, 0.0f, 1.0f);
+			Modulate = modulate;
+		}
+		if (_age >= LIFETIME)
+		{
+			QueueFree();
+		}
 	}
 }

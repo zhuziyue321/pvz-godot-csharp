@@ -23,21 +23,21 @@ public partial class SilverCoin : CoinBase
 
 	public override int coin_value()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/silver_coin.gd:14");
+		return VALUE;
 	}
 
 	public override StringName coin_kind()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/silver_coin.gd:18");
+		return "silver";
 	}
 
 	public override string coin_label()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/silver_coin.gd:22");
+		return "银币";
 	}
 
 	public override void build_face()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/silver_coin.gd:26");
+		make_face_anim(FACE_SCENE, COIN_BOX_SIZE);
 	}
 }

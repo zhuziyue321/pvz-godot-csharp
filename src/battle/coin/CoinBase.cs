@@ -199,7 +199,10 @@ public partial class CoinBase : DropItem
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:99");
+		base._Ready();
+		SetProcess(_armed);
+		set_button_enabled(_armed);
+		_start_face_anim();
 	}
 
 	/// <summary>
@@ -207,7 +210,7 @@ public partial class CoinBase : DropItem
 	/// </summary>
 	public override int z_layer()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:107");
+		return Z_INDEX;
 	}
 
 	/// <summary>
@@ -215,7 +218,7 @@ public partial class CoinBase : DropItem
 	/// </summary>
 	public override bool can_be_picked()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:112");
+		return !is_picked() && (_state == State.FAN || _state == State.FALL || _state == State.IDLE);
 	}
 
 	/// <summary>
@@ -223,7 +226,8 @@ public partial class CoinBase : DropItem
 	/// </summary>
 	public override void request_collect()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:117");
+		play_sfx(PICK_SOUND);
+		_start_collect();
 	}
 
 	#region 子类接口
@@ -233,7 +237,7 @@ public partial class CoinBase : DropItem
 	/// </summary>
 	public virtual int coin_value()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:124");
+		return 1;
 	}
 
 	/// <summary>
@@ -241,7 +245,7 @@ public partial class CoinBase : DropItem
 	/// </summary>
 	public virtual StringName coin_kind()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:129");
+		return "coin";
 	}
 
 	/// <summary>
@@ -249,7 +253,7 @@ public partial class CoinBase : DropItem
 	/// </summary>
 	public virtual string coin_label()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:134");
+		return "钱币";
 	}
 
 	/// <summary>
@@ -257,7 +261,7 @@ public partial class CoinBase : DropItem
 	/// </summary>
 	public virtual float disappear_seconds()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:139");
+		return DISAPPEAR_SECONDS;
 	}
 
 	/// <summary>
@@ -265,7 +269,7 @@ public partial class CoinBase : DropItem
 	/// </summary>
 	public virtual bool plays_land_sound()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:144");
+		return false;
 	}
 
 	/// <summary>
@@ -273,7 +277,6 @@ public partial class CoinBase : DropItem
 	/// </summary>
 	public virtual void build_face()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:149");
 	}
 
 	#endregion
@@ -287,7 +290,10 @@ public partial class CoinBase : DropItem
 	/// </summary>
 	public void setup(Vector2 bank_target)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:158");
+		_target = bank_target;
+		_value = coin_value();
+		build_face();
+		fit_hit_box(_size, 0.0f, HIT_MIN_SIZE);
 	}
 
 	/// <summary>
@@ -299,7 +305,19 @@ public partial class CoinBase : DropItem
 	/// </summary>
 	public void setup_ground(float ground_y, Rect2 bounds, Variant with_arrow = default)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:170");
+		_value = coin_value();
+		build_face();
+		fit_hit_box(_size, 0.0f, HIT_MIN_SIZE);
+		_ground_y = ground_y;
+		_bounds = bounds;
+		var want_arrow = with_arrow.VariantType != Variant.Type.Nil && with_arrow.AsBool();
+		// 原版：`mVelY = -3 - Rand(2)`、`mVelX = -0.5 + Rand(1)`（px/tick → px/s）
+		_velocity = new Vector2((float)GD.RandRange(-0.5, 0.5), -3.0f - (float)GD.RandRange(0.0, 2.0)) * TICK_RATE;
+		// 原版 `GetDisappearTime()`：钻石 / 挂了拾取箭头的钱停 15 秒，其余 7.5 秒
+		_disappear_left = want_arrow ? DISAPPEAR_DIAMOND_SECONDS : disappear_seconds();
+		_needs_arrow = want_arrow;
+		_state = State.FALL;
+		_armed = true;
 	}
 
 	/// <summary>
@@ -307,7 +325,11 @@ public partial class CoinBase : DropItem
 	/// </summary>
 	public void launch(Vector2 velocity)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:186");
+		_velocity = velocity * TICK_RATE;
+		_state = State.FAN;
+		_armed = true;
+		set_button_enabled(true);
+		SetProcess(true);
 	}
 
 	/// <summary>
@@ -315,7 +337,11 @@ public partial class CoinBase : DropItem
 	/// </summary>
 	public void collect_now()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:195");
+		_state = State.FLY;
+		_armed = true;
+		set_button_enabled(false);
+		SetProcess(true);
+		_start_collect();
 	}
 
 	#endregion
@@ -324,22 +350,22 @@ public partial class CoinBase : DropItem
 
 	public int get_value()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:205");
+		return _value;
 	}
 
 	public StringName get_kind()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:209");
+		return coin_kind();
 	}
 
 	public string get_label()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:213");
+		return coin_label();
 	}
 
 	public State get_state()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:217");
+		return _state;
 	}
 
 	/// <summary>
@@ -347,7 +373,7 @@ public partial class CoinBase : DropItem
 	/// </summary>
 	public bool has_hit_ground()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:222");
+		return _state == State.IDLE || _state == State.FLY;
 	}
 
 	#endregion
@@ -356,7 +382,39 @@ public partial class CoinBase : DropItem
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:228");
+		var d = (float)delta;
+		if (d <= 0.0f)
+		{
+			return;
+		}
+		_age += d;
+		// 原版 `Coin::Update()`：`mFadeCount != 0` 时只走淡出，压过抛落 / 收集
+		if (is_fading())
+		{
+			return;
+		}
+		switch (_state)
+		{
+			case State.FAN:
+				Position += _velocity * d;
+				_velocity *= Mathf.Pow(FAN_FRICTION, d * TICK_RATE);
+				if (_age >= FAN_SECONDS)
+				{
+					_start_collect();
+				}
+				break;
+			case State.FALL:
+				_fall_step(d);
+				break;
+			case State.IDLE:
+				_idle_step(d);
+				break;
+			case State.FLY:
+				_fly_step(d);
+				break;
+			default:
+				break;
+		}
 	}
 
 	/// <summary>
@@ -364,7 +422,39 @@ public partial class CoinBase : DropItem
 	/// </summary>
 	public void _fall_step(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:252");
+		if (Position.Y + _velocity.Y * delta < _ground_y)
+		{
+			Position += _velocity * delta;
+			_velocity.Y += GROUND_GRAVITY * TICK_RATE * TICK_RATE * delta;
+			if (_bounds.Size.X > 0.0f)
+			{
+				if (Position.X > _bounds.End.X)
+				{
+					Position = new Vector2(_bounds.End.X, Position.Y);
+					_velocity.X = -(WALL_BOUNCE_MIN + (float)GD.Randf() * (WALL_BOUNCE_MAX - WALL_BOUNCE_MIN))
+						* TICK_RATE;
+				}
+				else if (Position.X < _bounds.Position.X)
+				{
+					Position = new Vector2(_bounds.Position.X, Position.Y);
+					_velocity.X = (WALL_BOUNCE_MIN + (float)GD.Randf() * (WALL_BOUNCE_MAX - WALL_BOUNCE_MIN))
+						* TICK_RATE;
+				}
+			}
+			return;
+		}
+		// 落地：钉在草坪高度，金币补一声闷响（原版 `PlayGroundSound()` 只给金币）
+		Position = new Vector2(Mathf.Round(Position.X), _ground_y);
+		_state = State.IDLE;
+		_bob_arrow();
+		if (plays_land_sound())
+		{
+			play_sfx(LAND_SOUND);
+		}
+		if (_needs_arrow)
+		{
+			_add_pickup_arrow();
+		}
 	}
 
 	/// <summary>
@@ -372,7 +462,12 @@ public partial class CoinBase : DropItem
 	/// </summary>
 	public void _idle_step(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:278");
+		_bob_arrow();
+		_disappear_left -= delta;
+		if (_disappear_left <= 0.0f)
+		{
+			_start_fade();
+		}
 	}
 
 	/// <summary>
@@ -380,7 +475,12 @@ public partial class CoinBase : DropItem
 	/// </summary>
 	public void _start_fade()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:286");
+		if (is_fading())
+		{
+			return;
+		}
+		set_button_enabled(false);
+		start_fade(FADE_SECONDS, Callable.From(_expire));
 	}
 
 	/// <summary>
@@ -388,7 +488,13 @@ public partial class CoinBase : DropItem
 	/// </summary>
 	public void _expire()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:294");
+		if (_state == State.DONE)
+		{
+			return;
+		}
+		_state = State.DONE;
+		SetProcess(false);
+		EmitSignal(SignalName.expired);
 	}
 
 	/// <summary>
@@ -396,7 +502,10 @@ public partial class CoinBase : DropItem
 	/// </summary>
 	public void _fly_step(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:303");
+		if (fly_step(_target, delta) < SCORE_DISTANCE)
+		{
+			_score();
+		}
 	}
 
 	/// <summary>
@@ -404,7 +513,20 @@ public partial class CoinBase : DropItem
 	/// </summary>
 	public void _score()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:309");
+		if (_state == State.DONE)
+		{
+			return;
+		}
+		_state = State.DONE;
+		SetProcess(false);
+		EmitSignal(SignalName.scored, _value);
+		CoreEvents.emit(CoreEvents.BATTLE_COIN_COLLECTED, new GodotDictionary
+		{
+			{ "value", _value },
+			{ "kind", get_kind() },
+			{ "position", GlobalPosition },
+		});
+		QueueFree();
 	}
 
 	#endregion
@@ -416,7 +538,23 @@ public partial class CoinBase : DropItem
 	/// </summary>
 	public void _add_pickup_arrow()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:326");
+		if (_arrow != null && IsInstanceValid(_arrow))
+		{
+			return;
+		}
+		var texture = AssetRegistry.get_texture(ARROW_TEXTURE);
+		if (texture == null)
+		{
+			return;
+		}
+		_arrow = new Sprite2D
+		{
+			Name = "PickupArrow",
+			Texture = texture,
+			Modulate = ARROW_TINT,
+			ZIndex = 1,
+		};
+		AddChild(_arrow);
 	}
 
 	/// <summary>
@@ -424,7 +562,12 @@ public partial class CoinBase : DropItem
 	/// </summary>
 	public void _bob_arrow()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:341");
+		if (_arrow == null || !IsInstanceValid(_arrow))
+		{
+			return;
+		}
+		var phase = Mathf.PosMod(_age, ARROW_PERIOD_SECONDS) / ARROW_PERIOD_SECONDS;
+		_arrow.Position = new Vector2(_arrow.Position.X, ARROW_BOB * 0.5f * (1.0f - Mathf.Cos(Mathf.Tau * phase)));
 	}
 
 	#endregion
@@ -444,7 +587,27 @@ public partial class CoinBase : DropItem
 	/// </summary>
 	public void make_face_anim(string scene_path, Vector2 face_size, float rate_min = COIN_ANIM_RATE_MIN, float rate_max = COIN_ANIM_RATE_MAX)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:359");
+		_size = face_size;
+		var instance = AssetRegistry.instantiate(scene_path);
+		var face = instance as Node2D;
+		if (face == null)
+		{
+			Log.Error($"钱币：挂件动画场景实例化失败（{scene_path}）");
+			if (instance != null)
+			{
+				instance.Free();
+			}
+			return;
+		}
+		face.Name = "Face";
+		AddChild(face);
+		_anim_player = face.GetNodeOrNull<AnimationPlayer>("AnimLib");
+		if (_anim_player == null)
+		{
+			Log.Error($"钱币：挂件动画场景里没有 AnimLib（{scene_path}）");
+			return;
+		}
+		_anim_player.SpeedScale = (float)GD.RandRange(rate_min, rate_max);
 	}
 
 	/// <summary>
@@ -453,7 +616,16 @@ public partial class CoinBase : DropItem
 	/// </summary>
 	public void _start_face_anim()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:380");
+		if (_anim_player == null || !IsInstanceValid(_anim_player))
+		{
+			return;
+		}
+		_anim_player.Play(COIN_ANIM);
+		var length = _anim_player.CurrentAnimationLength;
+		if (length > 0.0f)
+		{
+			_anim_player.Seek((float)GD.Randf() * length, true);
+		}
 	}
 
 	/// <summary>
@@ -461,7 +633,16 @@ public partial class CoinBase : DropItem
 	/// </summary>
 	public void _start_collect()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/coin_base.gd:390");
+		if (_state == State.DONE)
+		{
+			return;
+		}
+		cancel_fade();
+		_state = State.FLY;
+		mark_picked();
+		set_button_enabled(false);
+		_velocity = Vector2.Zero;
+		// 原版转收集那一拍还会让钱袋亮一次（`Board::ShowCoinBank()`），宿主在 `scored` 里做
 	}
 
 	#endregion

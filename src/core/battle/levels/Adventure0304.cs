@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -24,14 +25,28 @@ public partial class Adventure0304 : BattleLevel
 {
 	public Adventure0304()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_03_04.gd:15");
+		
+		adventure_level = 24;
+		display_name = "3-4";
+		scene_id = BattleScenes.BACKYARD;
+		wave_count = 30;
+		// 本关允许出怪（原版 `gZombieAllowedLevels` 第 24 关一行；权重 0 的只由固定规则放）
+		allowed_zombies = new Godot.Collections.Array<StringName> { "pvz:normal", "pvz:flag", "pvz:cone", "pvz:bucket", "pvz:pole_vaulter", "pvz:newspaper", "pvz:snorkel" };
 	}
 
 	/// <summary>
 	/// 流程：戴夫推销卡槽 → 预览僵尸 → 选卡 → 小推车 → 准备安放植物 → 开战 → 结算
 	/// </summary>
-	public override void run_flow(Node host)
+	public override async Task run_flow(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_03_04.gd:25");
+				bind_host(host);
+		// 戴夫的卡槽推销排在开场预览之前（原版 `CutScene` 的开场段）
+		await dave_sell_card_slot();
+		await preview_zombie();
+		await choose_card();
+		await init_lawn_mover();
+		await ready_set_plant();
+		await start_battle();
+		await gain();
 	}
 }

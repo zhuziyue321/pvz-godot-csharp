@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -90,12 +91,79 @@ public partial class Adventure0105 : BattleLevel
 
 	public Adventure0105()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_01_05.gd:66");
+				adventure_level = 5;
+		display_name = "1-5";
+		scene_id = BattleScenes.FRONT_DAY;
+		wave_count = 8;
+		// 原版坚果保龄球 `mZombieCountDown = 200` tick
+		first_wave_delay = 2.0f;
+		// 本关允许出怪（原版 `gZombieAllowedLevels` 第 5 关一行；旗帜只由旗帜波固定放）
+		allowed_zombies = new Godot.Collections.Array<StringName> { "pvz:normal", "pvz:flag", "pvz:cone" };
+		// 保龄球：不选卡、没有阳光账户、点草坪发射而不是种植
+		can_choose_cards = false;
+		starting_sun = 0;
+		is_bowling = true;
+		// 原版 `aZombiePoints *= 4`（`Board.cpp` 的 `IsWallnutBowlingLevel` 分支）
+		zombie_points_multiplier = 4.0f;
+		// 旗帜波之后 45 秒才来下一波（`ZOMBIE_COUNTDOWN_BEFORE_FLAG`）
+		flag_wave_gap = true;
+		// 传送带：开局一张坚果，之后坚果 85% / 爆炸坚果 15%
+		conveyor_mode = true;
+		conveyor_cards = new Godot.Collections.Array<StringName> { "pvz:wall_nut_bowling", "pvz:explode_o_nut" };
+		conveyor_weights = new Godot.Collections.Array<GodotDictionary>
+		{
+			new GodotDictionary { { "card", "pvz:wall_nut_bowling" }, { "weight", 85 } },
+			new GodotDictionary { { "card", "pvz:explode_o_nut" }, { "weight", 15 } },
+		};
+		conveyor_initial_cards = new Godot.Collections.Array<StringName> { "pvz:wall_nut_bowling" };
+		starting_cards = new Godot.Collections.Array<StringName> { "pvz:wall_nut_bowling" };
+		// 不掉天降阳光；铲子要画（首周目铲子教学就靠它）
+		drop_sky_sun = false;
+		show_shovel = true;
+		// 保龄球关是非滚动过场：进关镜头直接停在草坪（原版 `camera_init_x = CAM_POS_ORI`）
+		camera_init_x = BattleCamera.CAM_POS_ORI;
+		// 首周目开场草坪上就站着 3 株豌豆射手；`first_time = true`：重打草坪要空着
+		initial_plants = new Godot.Collections.Array<GodotDictionary>
+		{
+			new GodotDictionary
+			{
+				{ "plant", PEASHOOTER },
+				{ "cells", PEASHOOTER_CELLS },
+				{ "first_time", true },
+			},
+		};
 	}
 
-	public override void run_flow(Node host)
+	public override async Task run_flow(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_01_05.gd:109");
+				bind_host(host);
+		// 镜头已由 `camera_init_x` 停在草坪；进关就画铲子（卡槽仍藏着、板子仍锁着）
+		await reveal_shovel();
+		if (!is_cleared())
+		{
+			// 3 株豌豆射手已由 `initial_plants` 在流程起播前摆好
+			await dave_dialog(DAVE_OPENING);
+			// 只开手、不放卡槽：教学期间传送带整条藏在上方，铲子单独画
+			await allow_operation(false);
+			await _shovel_tutorial();
+			await dave_dialog(DAVE_SURPRISE);
+			// 兜底：戴夫那句被跳过时也保证红线在（幂等）
+			await bowling_stripe(true);
+		}
+		else
+		{
+			// 重打：红线一进关就有，戴夫只从「我们去玩保龄球！」说起
+			await bowling_stripe(true);
+			await dave_dialog(DAVE_SURPRISE_REPLAY);
+		}
+		// 本关没有预览僵尸：原版坚果保龄球走「非滚动过场」
+		// 传送带三步自己排：装配 → 整条落下 → 小推车 → 皮带开转
+		await setup_conveyor();
+		await show_seed_bank();
+		await init_lawn_mover();
+		await start_conveyor();
+		await start_battle(wave_count, allowed_zombies, complete_loot);
+		await gain();
 	}
 
 	/// <summary>
@@ -104,8 +172,17 @@ public partial class Adventure0105 : BattleLevel
 	/// 传送带在开战之前是停住的（`SeedBank.conveyor_paused`）且整条藏着，教学期间不会掉卡；
 	/// 这一步只教「拿 / 铲」，不碰卡槽。
 	/// </summary>
-	public void _shovel_tutorial()
+	public async Task _shovel_tutorial()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_01_05.gd:145");
+				await arrow_shovel();
+		await hint(HINT_PICK_SHOVEL);
+		await wait_take_shovel();
+		// 拿起就收箭头（原版进 TUTORIAL_SHOVEL_DIG 时 `TutorialArrowRemove()`）
+		await hide_arrow();
+		await hint(HINT_DIG_PLANT);
+		await wait_dig_plant(1);
+		await hint(HINT_KEEP_DIGGING);
+		await wait_dig_all();
+		await hint("");
 	}
 }

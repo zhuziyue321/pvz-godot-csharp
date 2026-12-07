@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -13,6 +14,6 @@ public partial class Minigame08BeghouledTwist : BeghouledLevel
 {
 	public Minigame08BeghouledTwist()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_08_beghouled_twist.gd:7");
+				_configure_beghouled(true);
 	}
 }

@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -15,8 +16,11 @@ namespace Pvz;
 /// </summary>
 public partial class BattleEventCameraBack : BattleTimelineEvent
 {
-	public override void run(Node host)
+	public override async Task run(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/timeline/events/battle_event_camera_back.gd:9");
+		if (host is BattleScreen screen)
+			screen.play_camera_back();
+		else
+			await wait_seconds(host, 0.0f);
 	}
 }

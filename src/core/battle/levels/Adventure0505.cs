@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -84,7 +85,43 @@ public partial class Adventure0505 : BattleLevel
 
 	public Adventure0505()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_05_05.gd:58");
+		
+		adventure_level = 45;
+		display_name = "5-5";
+		scene_id = BattleScenes.ROOF;
+		wave_count = 20;
+		// 原版 `Challenge::StartLevel()` 的 `mZombieCountDown = 200`：开战 2 秒就来第一波
+		first_wave_delay = 2.0f;
+		// 本关允许出怪（原版 `gZombieAllowedLevels` 第 45 关一行）
+		allowed_zombies = new Godot.Collections.Array<StringName>
+		{
+			"pvz:normal", "pvz:flag", "pvz:cone", "pvz:bucket", "pvz:ladder",
+		};
+		// 蹦极闪电战出怪点数 ×2（原版 `Board::PickZombieWaves()` 的同一支）
+		zombie_points_multiplier = 2.0f;
+		// 蹦极狂欢：出怪预览给每只蹦极在同一行补两只（原版 `IsBungeeBlitzLevel()`）
+		is_bungee_blitz = true;
+		// 传送带关：不选卡、没有阳光账户、不掉天降阳光
+		can_choose_cards = false;
+		starting_sun = 0;
+		drop_sky_sun = false;
+		conveyor_mode = true;
+		// 原版同一支写 `mConveyorBeltCounter = 200`：开转 2 秒后滑进第一张卡
+		conveyor_initial_delay = 2.0f;
+		// 卡池与权重照原版 `Challenge.cpp` 的 `IsBungeeBlitzLevel()` 分支
+		conveyor_cards = new Godot.Collections.Array<StringName>
+		{
+			"pvz:flower_pot", "pvz:chomper", "pvz:pumpkin", "pvz:cherry_bomb",
+		};
+		conveyor_weights = new Godot.Collections.Array<GodotDictionary>
+		{
+			new GodotDictionary { { "card", "pvz:flower_pot" }, { "weight", 50 } },
+			new GodotDictionary { { "card", "pvz:chomper" }, { "weight", 25 } },
+			new GodotDictionary { { "card", "pvz:pumpkin" }, { "weight", 15 } },
+			new GodotDictionary { { "card", "pvz:cherry_bomb" }, { "weight", 10 } },
+		};
+		// 不写 `complete_loot`：第 45 关按 `LootAwards.award_seed_index(45) = 36`
+		// （`SEED_GARLIC`）算成大蒜种子包；重打 / 二周目由宿主改判钱袋
 	}
 
 	/// <summary>
@@ -94,9 +131,27 @@ public partial class Adventure0505 : BattleLevel
 	/// 花盆排在最前：屋顶没有盆就无处可种。传送带关没有 `choose_card()`，
 	/// 镜头归位要自己写（`camera_back()`），卡槽用 `show_seed_bank()` 落下。
 	/// </summary>
-	public override void run_flow(Node host)
+	public override async Task run_flow(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_05_05.gd:100");
+				bind_host(host);
+		// 花盆排在最前：屋顶没有盆就无处可种
+		await plant_flower_pot_columns(4);
+		if (is_cleared())
+			await dave_dialog(DAVE_REPLAY);
+		else
+			await dave_dialog(DAVE_OPENING);
+		await preview_zombie(new Godot.Collections.Array<StringName>
+		{
+			"pvz:normal", "pvz:cone", "pvz:bucket", "pvz:ladder",
+		});
+		// 传送带关没有 `choose_card()`：镜头归位与卡槽落下都要自己写
+		await camera_back();
+		await show_seed_bank();
+		await init_lawn_mover();
+		await ready_set_plant();
+		await start_conveyor();
+		await start_battle();
+		await gain();
 	}
 
 	/// <summary>
@@ -107,7 +162,35 @@ public partial class Adventure0505 : BattleLevel
 	/// </summary>
 	public override Godot.Collections.Array<Zombie> spawn_wave_zombies(ZombieSpawner spawner, Godot.Collections.Array<StringName> zombie_ids, int wave, bool is_flag)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_05_05.gd:121");
+				var manager = spawner.manager;
+		if (manager == null || !GodotObject.IsInstanceValid(manager))
+			return spawner.spawn_wave(zombie_ids, wave, is_flag);
+		int total = get_wave_count(manager.round_index);
+		var spawned = new Godot.Collections.Array<Zombie>();
+		if (is_flag)
+		{
+			var thieves = new Godot.Collections.Array<StringName>();
+			for (int index = 0; index < FLAG_BUNGEE_COUNT; index++)
+				thieves.Add(BUNGEE_ID);
+			spawned.AddRange(spawner.spawn_wave(thieves, wave, true));
+			if (wave < total)
+			{
+				// 非最终旗帜波：原版塞完 5 只就 `continue`，整波没有常规僵尸
+				Log.Info($"5-5：第 {wave} 波旗帜波只来 {FLAG_BUNGEE_COUNT} 只偷植物的蹦极");
+				return spawned;
+			}
+		}
+		_drop_cells.Clear();
+		foreach (StringName zombie_id in zombie_ids)
+		{
+			var carried = _drop_zombie(manager, zombie_id, wave);
+			if (carried != null)
+				spawned.Add(carried);
+			else
+				// 格子耗尽 / 蹦极建不出来：宁可普通进场，也不要本波少一只
+				spawned.AddRange(spawner.spawn_wave(new Godot.Collections.Array<StringName> { zombie_id }, wave, false));
+		}
+		return spawned;
 	}
 
 	#region 空投
@@ -117,7 +200,28 @@ public partial class Adventure0505 : BattleLevel
 	/// </summary>
 	public Zombie _drop_zombie(BattleManager manager, StringName zombie_id, int wave)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_05_05.gd:150");
+				var cell = _take_drop_cell(manager);
+		if (cell.X < 0)
+		{
+			Log.Warn($"5-5：这一波没有空投格了，{zombie_id} 改为普通进场");
+			return null;
+		}
+		int lane = cell.Y;
+		var carried = manager.spawn_zombie(zombie_id, lane, 0.0f, wave);
+		if (carried == null)
+			return null;
+		// 落地前不画、不走、不啃（原版 `HEIGHT_GETTING_BUNGEE_DROPPED`）
+		carried.Visible = false;
+		carried.set_motion_hold(true);
+		carried.set_eat_blocked(true);
+		var bungee = manager.spawn_zombie(BUNGEE_ID, lane, 0.0f, wave);
+		if (bungee == null || bungee.bungee == null)
+		{
+			_release_without_bungee(manager, carried, cell);
+			return carried;
+		}
+		bungee.bungee.setup_drop(carried, cell);
+		return carried;
 	}
 
 	/// <summary>
@@ -125,7 +229,14 @@ public partial class Adventure0505 : BattleLevel
 	/// </summary>
 	public Vector2I _take_drop_cell(BattleManager manager)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_05_05.gd:172");
+				if (_drop_cells.Count == 0)
+			_fill_drop_cells(manager);
+		if (_drop_cells.Count == 0)
+			return new Vector2I(-1, -1);
+		int index = (int)(GD.Randi() % (uint)_drop_cells.Count);
+		Vector2I cell = _drop_cells[index];
+		_drop_cells.RemoveAt(index);
+		return cell;
 	}
 
 	/// <summary>
@@ -133,7 +244,17 @@ public partial class Adventure0505 : BattleLevel
 	/// </summary>
 	public void _fill_drop_cells(BattleManager manager)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_05_05.gd:181");
+				_drop_cells.Clear();
+		var map = manager.get_map();
+		for (int col = DROP_FIRST_COL; col <= DROP_LAST_COL; col++)
+		{
+			for (int lane = 0; lane < manager.get_row_count(); lane++)
+			{
+				if (map != null && !map.can_use_row(lane))
+					continue;
+				_drop_cells.Add(new Vector2I(col, lane));
+			}
+		}
 	}
 
 	/// <summary>
@@ -141,7 +262,19 @@ public partial class Adventure0505 : BattleLevel
 	/// </summary>
 	public void _release_without_bungee(BattleManager manager, Zombie carried, Vector2I cell)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_05_05.gd:192");
+				var map = manager.get_map();
+		if (map != null)
+		{
+			float drop_x = map.get_cell_center(cell.X, cell.Y).X - ZombieBungeeComponent.DROP_X_OFFSET;
+			carried.Position = new Vector2(drop_x, map.get_zombie_y(drop_x, cell.Y));
+		}
+		carried.set_cell(cell.Y);
+		carried.Visible = true;
+		carried.set_motion_hold(false);
+		carried.set_eat_blocked(false);
+		if (carried.shadow != null)
+			carried.shadow.Visible = true;
+		carried.play_walk(0.0f);
 	}
 
 	#endregion

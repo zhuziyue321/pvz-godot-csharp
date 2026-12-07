@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -51,7 +52,7 @@ public partial class IzombieDirector : BattleMode
 	/// </summary>
 	public const float ROUND_GAP_SECONDS = 1.0f;
 
-	private RandomNumberGenerator _rng;
+	private RandomNumberGenerator _rng = new RandomNumberGenerator();
 
 	/// <summary>
 	/// 纸板植物：实例 id → true（伤害 / 死亡回调只认这些）
@@ -60,12 +61,29 @@ public partial class IzombieDirector : BattleMode
 
 	public bool setup(BattleManager battle_manager, Node host_node, BattleLevel level_def)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/izombie/izombie_director.gd:34");
+		if (level_def == null)
+		{
+			Log.Error("我是僵尸导演：关卡为空，导演不可用");
+			return false;
+		}
+		if (!setup_mode(battle_manager, level_def, host_node))
+		{
+			return false;
+		}
+		_rng.Randomize();
+		if (ModLoader.Instance.events != null)
+		{
+			ModLoader.Instance.events.subscribe(CoreEvents.ENTITY_DAMAGED, _on_plant_damaged, 0, this);
+		}
+		return true;
 	}
 
 	public override void _ExitTree()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/izombie/izombie_director.gd:46");
+		if (ModLoader.Instance.events != null)
+		{
+			ModLoader.Instance.events.unsubscribe_owner(this);
+		}
 	}
 
 	#region 整关流程
@@ -76,9 +94,46 @@ public partial class IzombieDirector : BattleMode
 	/// 原版解谜没有波次、没有小推车：僵尸走进房子不判负，只从场上消失（见
 	/// `BattleManager._on_zombie_reached_house()`），输只有一种可能——阳光花光且一只僵尸都放不出。
 	/// </summary>
-	public void run_battle(bool endless = false)
+	public async void run_battle(bool endless = false)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/izombie/izombie_director.gd:56");
+		start_flow_if_idle();
+		var stage = 0;
+		while (true)
+		{
+			if (is_battle_over())
+			{
+				return;
+			}
+			if (!start_round(stage))
+			{
+				return;
+			}
+			if (endless && stage > 0)
+			{
+				hint($"第 {stage + 1} 轮");
+			}
+			else
+			{
+				hint("我是僵尸：吃掉所有脑子！");
+			}
+			await _wait_round();
+			if (is_battle_over() || flow_is_lost())
+			{
+				return;
+			}
+			if (!endless)
+			{
+				finish_flow();
+				return;
+			}
+			stage += 1;
+			if (level != null)
+			{
+				level.on_izombie_round_cleared(stage);
+			}
+			hint($"第 {stage} 轮完成！");
+			await wait(ROUND_GAP_SECONDS);
+		}
 	}
 
 	/// <summary>
@@ -87,9 +142,43 @@ public partial class IzombieDirector : BattleMode
 	/// 死局兜底：场上没有僵尸、阳光又买不起最便宜的一张卡，且持续 [constant STUCK_SECONDS]
 	/// （留时间捡场上已经掉的太阳），按「僵尸进屋」判负。原版解谜也是这样收场。
 	/// </summary>
-	public void _wait_round()
+	public async Task _wait_round()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/izombie/izombie_director.gd:85");
+		var stuck_since = ulong.MaxValue;
+		var tree = GetTree();
+		while (true)
+		{
+			if (is_battle_over())
+			{
+				return;
+			}
+			if (is_round_cleared() || flow_is_lost())
+			{
+				return;
+			}
+			if (flow_is_running() && _is_stuck())
+			{
+				if (stuck_since == ulong.MaxValue)
+				{
+					stuck_since = Time.GetTicksMsec();
+				}
+				else if (Time.GetTicksMsec() - stuck_since >= (ulong)(STUCK_SECONDS * 1000.0f))
+				{
+					hint("没有阳光了……");
+					get_flow().notify_house_reached();
+					return;
+				}
+			}
+			else
+			{
+				stuck_since = ulong.MaxValue;
+			}
+			if (tree == null)
+			{
+				return;
+			}
+			await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+		}
 	}
 
 	/// <summary>
@@ -97,7 +186,33 @@ public partial class IzombieDirector : BattleMode
 	/// </summary>
 	public bool _is_stuck()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/izombie/izombie_director.gd:105");
+		if (manager == null)
+		{
+			return false;
+		}
+		var seed_bank = manager.seed_bank;
+		if (seed_bank == null)
+		{
+			return false;
+		}
+		if (manager.get_zombies().Count != 0)
+		{
+			return false;
+		}
+		var cheapest = 1 << 30;
+		for (var index = 0; index < seed_bank.get_count(); index++)
+		{
+			var card = seed_bank.get_card(index);
+			if (card != null)
+			{
+				cheapest = Mathf.Min(cheapest, card.sun_cost);
+			}
+		}
+		if (cheapest == 1 << 30)
+		{
+			return true;
+		}
+		return seed_bank.sun < cheapest;
 	}
 
 	#endregion
@@ -109,7 +224,20 @@ public partial class IzombieDirector : BattleMode
 	/// </summary>
 	public bool start_round(int stage = 0)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/izombie/izombie_director.gd:126");
+		if (manager == null || level == null)
+		{
+			return false;
+		}
+		clear_field();
+		_place_layout(level.get_izombie_layout(stage));
+		for (var lane = 0; lane < manager.get_row_count(); lane++)
+		{
+			manager.spawn_brain(lane);
+		}
+		var plants = manager.get_plants().Count;
+		var brains = manager.get_brain_count();
+		Log.Info($"我是僵尸：第 {stage + 1} 轮开局（植物 {plants} 株 / 脑子 {brains} 颗）");
+		return brains > 0;
 	}
 
 	/// <summary>
@@ -117,7 +245,7 @@ public partial class IzombieDirector : BattleMode
 	/// </summary>
 	public bool is_round_cleared()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/izombie/izombie_director.gd:140");
+		return manager == null || manager.get_brain_count() <= 0;
 	}
 
 	/// <summary>
@@ -125,7 +253,26 @@ public partial class IzombieDirector : BattleMode
 	/// </summary>
 	public void clear_field()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/izombie/izombie_director.gd:145");
+		// 换轮清场不算「被吃死」，纸板植物不掉阳光
+		foreach (var plant in manager.get_plants())
+		{
+			if (plant != null && IsInstanceValid(plant))
+			{
+				plant.set_death_cause("izombie_clear");
+				plant.die();
+			}
+		}
+		foreach (var zombie in manager.get_zombies())
+		{
+			if (zombie != null && IsInstanceValid(zombie) && zombie.is_alive())
+			{
+				zombie.set_death_cause("izombie_clear");
+				zombie.die();
+			}
+		}
+		_paper.Clear();
+		manager.clear_brains();
+		Log.Info("我是僵尸：换轮清场");
 	}
 
 	#endregion
@@ -141,7 +288,56 @@ public partial class IzombieDirector : BattleMode
 	/// </summary>
 	public string reject_reason(int card_index, int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/izombie/izombie_director.gd:167");
+		if (manager == null)
+		{
+			return "战斗已经结束";
+		}
+		var seed_bank = manager.seed_bank;
+		if (seed_bank == null)
+		{
+			return "卡槽不可用";
+		}
+		var reason = seed_bank.get_reject_reason(card_index);
+		if (reason.Length != 0)
+		{
+			return reason;
+		}
+		if (lane < 0 || lane >= manager.get_row_count())
+		{
+			return "这里不能放（行号越界）";
+		}
+		var map = manager.get_map();
+		if (map != null && !map.can_use_row(lane))
+		{
+			return "这一行还没铺草皮";
+		}
+		if (col < 0 || col >= BattleManager.PLANT_COLUMNS)
+		{
+			return "这里不能放（列号越界）";
+		}
+		var card = seed_bank.get_card(card_index);
+		if (card == null || !card.is_zombie())
+		{
+			return "这张卡不是僵尸";
+		}
+		var def = ZombieRegistry.find(ModLoader.Instance.registries, card.zombie_id);
+		if (def == null)
+		{
+			return "这张卡没有对应的僵尸";
+		}
+		var limit = manager.get_izombie_plant_columns();
+		if (def.is_bungee())
+		{
+			if (col >= limit)
+			{
+				return "蹦极僵尸只能投到植物那边";
+			}
+		}
+		else if (col < limit)
+		{
+			return "僵尸只能放在红线右边";
+		}
+		return "";
 	}
 
 	/// <summary>
@@ -149,7 +345,54 @@ public partial class IzombieDirector : BattleMode
 	/// </summary>
 	public Zombie place_card(int card_index, int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/izombie/izombie_director.gd:200");
+		var reason = reject_reason(card_index, lane, col);
+		if (reason.Length != 0)
+		{
+			Log.Warn($"我是僵尸：放僵尸被拒（{lane}, {col}）：{reason}");
+			return null;
+		}
+		var seed_bank = manager.seed_bank;
+		var map = manager.get_map();
+		if (seed_bank == null || map == null)
+		{
+			return null;
+		}
+		var card = seed_bank.get_card(card_index);
+		if (card == null)
+		{
+			return null;
+		}
+		var def = ZombieRegistry.find(ModLoader.Instance.registries, card.zombie_id);
+		if (def == null)
+		{
+			return null;
+		}
+		var anchor = map.get_plant_anchor(col, lane);
+		// 原版 `mPosX = GridToPixelX(theGridX) - 30`（蹦极不挪，直接落在目标列）
+		var x = !def.is_bungee() ? anchor.X - 30.0f : anchor.X;
+		var zombie = manager.spawn_summoned_zombie(card.zombie_id, lane, new Vector2(x, 0.0f), 0);
+		if (zombie == null)
+		{
+			return null;
+		}
+		if (def.is_bungee())
+		{
+			zombie.set_izombie_bungee_target(new Vector2I(col, lane));
+		}
+		if (!seed_bank.try_use(card_index))
+		{
+			zombie.QueueFree();
+			return null;
+		}
+		_apply_zombie_rules(zombie);
+		CoreEvents.emit(CoreEvents.CARD_USED, new GodotDictionary
+		{
+			{ "index", card_index },
+			{ "card_id", card.id },
+			{ "sun_cost", card.sun_cost },
+		});
+		manager.EmitSignal(BattleManager.SignalName.izombie_zombie_placed, zombie);
+		return zombie;
 	}
 
 	/// <summary>
@@ -157,7 +400,18 @@ public partial class IzombieDirector : BattleMode
 	/// </summary>
 	public void _apply_zombie_rules(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/izombie/izombie_director.gd:237");
+		zombie.is_izombie_mode = true;
+		zombie.brain_target = manager.get_brain_at(zombie.lane);
+		zombie.plant_sun_drop_service = Callable.From((Plant plant, int count) => drop_plant_sun(plant, count));
+		// 只有 I, Zombie 关的小鬼是 70 血（普通关 270）
+		if (zombie.definition != null && zombie.definition.id == "pvz:imp")
+		{
+			zombie.override_body_health(70);
+		}
+		if (zombie.definition != null && zombie.definition.is_balloon())
+		{
+			zombie.configure_izombie_balloon(50.0f);
+		}
 	}
 
 	#endregion
@@ -166,17 +420,107 @@ public partial class IzombieDirector : BattleMode
 
 	public void _place_layout(Godot.Collections.Array<GodotDictionary> layout)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/izombie/izombie_director.gd:250");
+		var columns = manager.get_izombie_plant_columns();
+		var rows = manager.get_row_count();
+		var occupied = new GodotDictionary();
+		// 先落定点，保证关卡作者写死的关键格一定在
+		foreach (var entry in layout)
+		{
+			if (!entry.ContainsKey("col") || !entry.ContainsKey("row"))
+			{
+				continue;
+			}
+			var plant_id = new StringName(entry.ContainsKey("plant") ? entry["plant"].AsString() : "");
+			var col = entry.ContainsKey("col") ? entry["col"].AsInt32() : -1;
+			var row = entry.ContainsKey("row") ? entry["row"].AsInt32() : -1;
+			if (!_is_valid_cell(plant_id, col, row, columns, rows))
+			{
+				continue;
+			}
+			_spawn_paper_plant(plant_id, row, col);
+			occupied[new Vector2I(col, row)] = true;
+		}
+		// 再落随机条目；`count` 个空格，尽量铺满
+		foreach (var entry in layout)
+		{
+			if (entry.ContainsKey("col") && entry.ContainsKey("row"))
+			{
+				continue;
+			}
+			var plant_id = new StringName(entry.ContainsKey("plant") ? entry["plant"].AsString() : "");
+			var count = entry.ContainsKey("count") ? entry["count"].AsInt32() : 1;
+			var row = entry.ContainsKey("row") ? entry["row"].AsInt32() : -1;
+			var right_only = entry.ContainsKey("right_only") && entry["right_only"].AsBool();
+			for (var index = 0; index < count; index++)
+			{
+				var cell = _pick_free_cell(occupied, columns, rows, row, right_only);
+				if (cell.X < 0)
+				{
+					Log.Warn($"我是僵尸：植物盘放不下 {plant_id.ToString()}（第 {index + 1} 株），条目被丢弃");
+					break;
+				}
+				_spawn_paper_plant(plant_id, cell.Y, cell.X);
+				occupied[cell] = true;
+			}
+		}
+		// 多退少补：原版每关刚好铺满植物列 × 5 格
+		var total = columns * rows;
+		if (occupied.Count < total)
+		{
+			Log.Warn($"我是僵尸：植物盘只有 {occupied.Count}/{total} 格，空位用 {DEFAULT_FILLER.ToString()} 补齐");
+			for (var row = 0; row < rows; row++)
+			{
+				for (var col = 0; col < columns; col++)
+				{
+					var cell = new Vector2I(col, row);
+					if (occupied.ContainsKey(cell))
+					{
+						continue;
+					}
+					_spawn_paper_plant(DEFAULT_FILLER, row, col);
+					occupied[cell] = true;
+				}
+			}
+		}
 	}
 
 	public bool _is_valid_cell(StringName plant_id, int col, int row, int columns, int rows)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/izombie/izombie_director.gd:294");
+		if (string.IsNullOrEmpty(plant_id.ToString()) || col < 0 || col >= columns || row < 0 || row >= rows)
+		{
+			return false;
+		}
+		return manager.get_plant_at(row, col) == null;
 	}
 
-	public Vector2I _pick_free_cell(GodotDictionary occupied, int columns, int rows, int row, bool right_only)
+	public Vector2I _pick_free_cell(GodotDictionary occupied, int columns, int rows,
+		int row, bool right_only)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/izombie/izombie_director.gd:300");
+		var candidates = new Godot.Collections.Array<Vector2I>();
+		var start_col = right_only ? Mathf.Max(columns - RIGHT_ONLY_COLUMNS, 0) : 0;
+		var row_start = row >= 0 ? row : 0;
+		var row_end = row >= 0 ? row + 1 : rows;
+		for (var lane = row_start; lane < Mathf.Min(row_end, rows); lane++)
+		{
+			for (var col = start_col; col < columns; col++)
+			{
+				var cell = new Vector2I(col, lane);
+				if (occupied.ContainsKey(cell))
+				{
+					continue;
+				}
+				if (manager.get_plant_at(lane, col) != null)
+				{
+					continue;
+				}
+				candidates.Add(cell);
+			}
+		}
+		if (candidates.Count == 0)
+		{
+			return new Vector2I(-1, -1);
+		}
+		return candidates[_rng.RandiRange(0, candidates.Count - 1)];
 	}
 
 	/// <summary>
@@ -184,7 +528,18 @@ public partial class IzombieDirector : BattleMode
 	/// </summary>
 	public Plant _spawn_paper_plant(StringName plant_id, int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/izombie/izombie_director.gd:320");
+		var plant = manager.spawn_plant_at(plant_id, lane, col);
+		if (plant == null)
+		{
+			return null;
+		}
+		if (plant.animator != null)
+		{
+			plant.animator.Modulate = PAPER_TINT;
+		}
+		_paper[plant.GetInstanceId()] = true;
+		plant.died += () => _on_paper_plant_died(plant);
+		return plant;
 	}
 
 	#endregion
@@ -196,7 +551,29 @@ public partial class IzombieDirector : BattleMode
 	/// </summary>
 	public void _on_plant_damaged(GodotDictionary damage)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/izombie/izombie_director.gd:334");
+		var plant = damage.ContainsKey(DamageKeys.ENTITY) ? damage[DamageKeys.ENTITY].As<Plant>() : null;
+		if (plant == null || !_paper.ContainsKey(plant.GetInstanceId()))
+		{
+			return;
+		}
+		if (plant.id != "pvz:sunflower")
+		{
+			return;
+		}
+		var applied = damage.ContainsKey(DamageKeys.APPLIED) ? damage[DamageKeys.APPLIED].AsInt32() : 0;
+		if (applied <= 0)
+		{
+			return;
+		}
+		var after = damage.ContainsKey(DamageKeys.HEALTH)
+			? damage[DamageKeys.HEALTH].AsInt32()
+			: plant.get_health();
+		var before = after + applied;
+		var drops = Mathf.Max(before / SUN_PER_HEALTH - Mathf.Max(after, 0) / SUN_PER_HEALTH, 0);
+		if (drops > 0)
+		{
+			drop_plant_sun(plant, drops);
+		}
 	}
 
 	/// <summary>
@@ -204,7 +581,16 @@ public partial class IzombieDirector : BattleMode
 	/// </summary>
 	public void _on_paper_plant_died(Plant plant)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/izombie/izombie_director.gd:352");
+		if (plant == null || !IsInstanceValid(plant))
+		{
+			return;
+		}
+		_paper.Remove(plant.GetInstanceId());
+		if (plant.id != "pvz:sunflower" || plant.death_cause == "izombie_clear")
+		{
+			return;
+		}
+		drop_plant_sun(plant, 1);
 	}
 
 	/// <summary>
@@ -212,7 +598,20 @@ public partial class IzombieDirector : BattleMode
 	/// </summary>
 	public void drop_plant_sun(Plant plant, int count = 1)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/izombie/izombie_director.gd:362");
+		if (plant == null || !IsInstanceValid(plant))
+		{
+			return;
+		}
+		for (var index = 0; index < Mathf.Max(count, 1); index++)
+		{
+			CoreEvents.emit(CoreEvents.BATTLE_SUN_SPAWN_REQUESTED, new GodotDictionary
+			{
+				{ "position", plant.Position + new Vector2(5.0f * index, 0.0f) + Sun.CENTER_OFFSET },
+				{ "value", Sun.DEFAULT_VALUE },
+				{ "scale", 1.0f },
+				{ "plant", plant },
+			});
+		}
 	}
 
 	#endregion

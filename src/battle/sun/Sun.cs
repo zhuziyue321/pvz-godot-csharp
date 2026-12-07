@@ -185,7 +185,9 @@ public partial class Sun : DropItem
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sun.gd:88");
+		base._Ready();
+		fit_hit_box(new Vector2(60.0f, 60.0f), 15.0f, 90.0f);
+		SetProcess(true);
 	}
 
 	/// <summary>
@@ -193,7 +195,7 @@ public partial class Sun : DropItem
 	/// </summary>
 	public override int z_layer()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sun.gd:95");
+		return Z_INDEX;
 	}
 
 	/// <summary>
@@ -201,7 +203,7 @@ public partial class Sun : DropItem
 	/// </summary>
 	public override bool can_be_picked()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sun.gd:100");
+		return !is_picked() && _state != State.COLLECTED && _state != State.DONE;
 	}
 
 	/// <summary>
@@ -209,7 +211,7 @@ public partial class Sun : DropItem
 	/// </summary>
 	public override void request_collect()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sun.gd:105");
+		_start_collect();
 	}
 
 	#region 装配
@@ -219,7 +221,10 @@ public partial class Sun : DropItem
 	/// </summary>
 	public void setup(int sun_value, Vector2 collect_target, float spawn_scale = DEFAULT_SCALE)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sun.gd:111");
+		value = Mathf.Max(sun_value, 1);
+		_collect_target = collect_target;
+		sun_scale = Mathf.Max(spawn_scale, 0.01f);
+		Scale = Vector2.One * sun_scale;
 	}
 
 	/// <summary>
@@ -231,7 +236,10 @@ public partial class Sun : DropItem
 	/// </summary>
 	public void begin_fall(float ground_y, float linger_seconds = LINGER_SECONDS)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sun.gd:124");
+		_ground_y = ground_y;
+		_linger = linger_seconds;
+		_linger_left = _linger;
+		_state = State.FALLING;
 	}
 
 	/// <summary>
@@ -241,7 +249,14 @@ public partial class Sun : DropItem
 	/// </summary>
 	public void begin_pop()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sun.gd:134");
+		_ground_y = Position.Y + (float)GD.RandRange(POP_GROUND_MIN, POP_GROUND_MAX);
+		_vel = new Vector2(
+			(POP_VEL_X_BASE + (float)GD.Randf() * POP_VEL_X_RANDOM) * TICKS_PER_SECOND,
+			(POP_VEL_Y_BASE - (float)GD.Randf() * POP_VEL_Y_RANDOM) * TICKS_PER_SECOND);
+		_accel_y = POP_ACCEL_PER_TICK * TICKS_PER_SECOND * TICKS_PER_SECOND;
+		Scale = Vector2.One * (POP_START_SCALE * sun_scale);
+		_state = State.POPPING;
+		_linger_left = LINGER_SECONDS;
 	}
 
 	#endregion
@@ -250,12 +265,12 @@ public partial class Sun : DropItem
 
 	public int get_value()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sun.gd:147");
+		return value;
 	}
 
 	public State get_state()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sun.gd:151");
+		return _state;
 	}
 
 	/// <summary>
@@ -265,14 +280,44 @@ public partial class Sun : DropItem
 	/// </summary>
 	public bool will_fade()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sun.gd:158");
+		return _linger > 0.0f;
 	}
 
 	#endregion
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sun.gd:163");
+		var d = (float)delta;
+		switch (_state)
+		{
+			case State.FALLING:
+				Position = new Vector2(Position.X, Mathf.Min(Position.Y + FALL_SPEED * d, _ground_y));
+				if (Position.Y >= _ground_y)
+				{
+					_state = State.LANDED;
+					_linger_left = _linger;
+				}
+				break;
+			case State.POPPING:
+				_drive_pop(d);
+				break;
+			case State.LANDED:
+				// `_linger <= 0`（教程阳光）= 不淡出，等玩家自己点
+				if (_linger > 0.0f)
+				{
+					_linger_left -= d;
+					if (_linger_left <= 0.0f)
+					{
+						_fade_out();
+					}
+				}
+				break;
+			case State.COLLECTED:
+				_drive_collected(d);
+				break;
+			default:
+				break;
+		}
 	}
 
 	/// <summary>
@@ -280,7 +325,28 @@ public partial class Sun : DropItem
 	/// </summary>
 	public void _drive_pop(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sun.gd:185");
+		_vel.Y += _accel_y * delta;
+		Position += _vel * delta;
+		if (Position.X < CENTER_OFFSET.X)
+		{
+			Position = new Vector2(CENTER_OFFSET.X, Position.Y);
+			_vel.X = Mathf.Abs(_vel.X);
+		}
+		else if (Position.X > BOARD_WIDTH - CENTER_OFFSET.X)
+		{
+			Position = new Vector2(BOARD_WIDTH - CENTER_OFFSET.X, Position.Y);
+			_vel.X = -Mathf.Abs(_vel.X);
+		}
+		var grew = Mathf.Min(Scale.X + POP_GROW_PER_TICK * TICKS_PER_SECOND * delta, sun_scale);
+		Scale = Vector2.One * grew;
+		if (Position.Y < _ground_y)
+		{
+			return;
+		}
+		Position = new Vector2(Position.X, _ground_y);
+		_vel = Vector2.Zero;
+		_state = State.LANDED;
+		_linger_left = LINGER_SECONDS;
 	}
 
 	/// <summary>
@@ -290,7 +356,11 @@ public partial class Sun : DropItem
 	/// </summary>
 	public void _drive_collected(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sun.gd:207");
+		var distance = fly_step(_collect_target, delta, sun_scale);
+		if (distance < FLY_SCORE_DISTANCE)
+		{
+			_finish_collect();
+		}
 	}
 
 	/// <summary>
@@ -298,12 +368,21 @@ public partial class Sun : DropItem
 	/// </summary>
 	public void auto_collect()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sun.gd:214");
+		_start_collect();
 	}
 
 	public void _start_collect()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sun.gd:218");
+		if (is_picked() || _state == State.COLLECTED || _state == State.DONE)
+		{
+			return;
+		}
+		// 淡出中也能被点走（原版 `Collect()` 只挡 `mDead`）：掐掉淡出、恢复不透明再飞
+		cancel_fade();
+		mark_picked();
+		_state = State.COLLECTED;
+		play_sfx(PICK_SOUND);
+		EmitSignal(SignalName.picking, value);
 	}
 
 	/// <summary>
@@ -311,7 +390,18 @@ public partial class Sun : DropItem
 	/// </summary>
 	public void _finish_collect()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sun.gd:230");
+		if (_state != State.COLLECTED)
+		{
+			return;
+		}
+		_state = State.DONE;
+		EmitSignal(SignalName.collected, value);
+		CoreEvents.emit(CoreEvents.BATTLE_SUN_COLLECTED, new GodotDictionary
+		{
+			{ "value", value },
+			{ "position", GlobalPosition },
+		});
+		QueueFree();
 	}
 
 	/// <summary>
@@ -319,6 +409,11 @@ public partial class Sun : DropItem
 	/// </summary>
 	public void _fade_out()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sun.gd:243");
+		if (_state == State.FADING)
+		{
+			return;
+		}
+		_state = State.FADING;
+		start_fade(FADE_SECONDS);
 	}
 }

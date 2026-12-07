@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -102,9 +103,23 @@ public partial class Minigame07SeeingStars : BattleLevel
 	/// </summary>
 	private SeeingStarsOutline _outline = null;
 
+	/// <summary>
+	/// 本局战斗管理器（_spawn_outline() 拿到后留一份：判胜与计数要按它在场上找星星果）
+	/// </summary>
+	private BattleManager _manager = null;
+
 	public Minigame07SeeingStars()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_07_seeing_stars.gd:63");
+				adventure_level = 0;
+		display_name = "观星";
+		scene_id = BattleScenes.FRONT_DAY;
+		wave_count = FLAG_COUNT * WAVES_PER_FLAG;
+		zombie_points_multiplier = 1.0f;
+		// 本关允许出怪（原版 `gZombieAllowedLevels` 的观星一行）
+		allowed_zombies = new Godot.Collections.Array<StringName>
+		{
+			"pvz:normal", "pvz:flag", "pvz:cone", "pvz:bucket",
+		};
 	}
 
 	/// <summary>
@@ -112,15 +127,27 @@ public partial class Minigame07SeeingStars : BattleLevel
 	/// </summary>
 	public override Godot.Collections.Array<CardDef> get_preselected_cards(ModRegistries registries)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_07_seeing_stars.gd:82");
+				var cards = new Godot.Collections.Array<CardDef>();
+		var card = CardRegistry.find(registries, STAR_FRUIT_ID);
+		if (card != null)
+			cards.Add(card);
+		return cards;
 	}
 
 	/// <summary>
 	/// 流程：预览僵尸 → 选卡 → 挂星星虚影 → 小推车 → 准备安放 → 开战（种满即胜）
 	/// </summary>
-	public override void run_flow(Node host)
+	public override async Task run_flow(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_07_seeing_stars.gd:91");
+				bind_host(host);
+		await preview_zombie();
+		await choose_card();
+		_spawn_outline(host);
+		await init_lawn_mover();
+		await ready_set_plant();
+		fast_hint(FILL_IN_ADVICE);
+		await start_battle();
+		await gain();
 	}
 
 	#region 一关专属：轮廓点 / 限种 / 判胜
@@ -130,7 +157,7 @@ public partial class Minigame07SeeingStars : BattleLevel
 	/// </summary>
 	public bool is_star_cell(int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_07_seeing_stars.gd:106");
+				return STAR_CELLS.Contains(new Vector2I(col, lane));
 	}
 
 	/// <summary>
@@ -139,7 +166,11 @@ public partial class Minigame07SeeingStars : BattleLevel
 	/// </summary>
 	public override string get_cell_plant_reject_reason(PlantDef def, int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_07_seeing_stars.gd:112");
+				if (def == null || !is_star_cell(lane, col))
+			return "";
+		if (def.id == STAR_FRUIT_ID || STAR_CELL_CARRIERS.Contains(def.id))
+			return "";
+		return WRONG_ART_ADVICE;
 	}
 
 	/// <summary>
@@ -147,7 +178,7 @@ public partial class Minigame07SeeingStars : BattleLevel
 	/// </summary>
 	public override bool has_custom_victory()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_07_seeing_stars.gd:123");
+				return true;
 	}
 
 	/// <summary>
@@ -155,7 +186,14 @@ public partial class Minigame07SeeingStars : BattleLevel
 	/// </summary>
 	public override bool is_custom_victory_met()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_07_seeing_stars.gd:128");
+				if (_manager == null || !GodotObject.IsInstanceValid(_manager))
+			return false;
+		foreach (Vector2I cell in STAR_CELLS)
+		{
+			if (!is_star_cell_planted(_manager, cell))
+				return false;
+		}
+		return true;
 	}
 
 	/// <summary>
@@ -163,7 +201,7 @@ public partial class Minigame07SeeingStars : BattleLevel
 	/// </summary>
 	public override bool loses_when_waves_cleared()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_07_seeing_stars.gd:143");
+				return true;
 	}
 
 	/// <summary>
@@ -171,7 +209,14 @@ public partial class Minigame07SeeingStars : BattleLevel
 	/// </summary>
 	public bool is_star_cell_planted(BattleManager manager, Vector2I cell)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_07_seeing_stars.gd:148");
+				if (manager == null)
+			return false;
+		foreach (Plant plant in manager.get_plants_at(cell.Y, cell.X))
+		{
+			if (plant != null && GodotObject.IsInstanceValid(plant) && plant.id == STAR_FRUIT_ID)
+				return true;
+		}
+		return false;
 	}
 
 	/// <summary>
@@ -179,7 +224,15 @@ public partial class Minigame07SeeingStars : BattleLevel
 	/// </summary>
 	public int get_unplanted_count()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_07_seeing_stars.gd:158");
+				if (_manager == null || !GodotObject.IsInstanceValid(_manager))
+			return STAR_CELLS.Count;
+		int unplanted = 0;
+		foreach (Vector2I cell in STAR_CELLS)
+		{
+			if (!is_star_cell_planted(_manager, cell))
+				unplanted += 1;
+		}
+		return unplanted;
 	}
 
 	#endregion
@@ -191,7 +244,25 @@ public partial class Minigame07SeeingStars : BattleLevel
 	/// </summary>
 	public void _spawn_outline(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_07_seeing_stars.gd:174");
+				var screen = host as BattleScreen;
+		var manager = screen != null ? screen.get_battle_manager() : null;
+		if (manager == null)
+			return;
+		// 记一份给 `is_custom_victory_met()` / `get_unplanted_count()` 用（基类句柄是私有的）
+		_manager = manager;
+		var battlefield = manager.get_battlefield();
+		if (battlefield == null)
+		{
+			Log.Error("观星：取不到战场层，星星轮廓没有挂上");
+			return;
+		}
+		if (_outline != null && GodotObject.IsInstanceValid(_outline))
+			_outline.QueueFree();
+		_outline = new SeeingStarsOutline();
+		_outline.Name = "SeeingStarsOutline";
+		_outline.setup(manager, STAR_CELLS, STAR_FRUIT_ID,
+			Callable.From<Vector2I, bool>(cell => is_star_cell_planted(manager, cell)));
+		battlefield.AddChild(_outline);
 	}
 
 	#endregion

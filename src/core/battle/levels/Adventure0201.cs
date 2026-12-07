@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -40,15 +41,39 @@ public partial class Adventure0201 : BattleLevel
 
 	public Adventure0201()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_02_01.gd:28");
+				adventure_level = 11;
+		display_name = "2-1";
+		scene_id = BattleScenes.FRONT_NIGHT;
+		wave_count = 10;
+		// 本关允许出怪（原版 `gZombieAllowedLevels` 第 11 关一行；权重 0 的只由固定规则放）
+		allowed_zombies = new Godot.Collections.Array<StringName> { "pvz:normal", "pvz:flag", "pvz:newspaper" };
+		// 开场墓碑：第 6 列 1 座、第 7 列 1 座、第 8 列 2 座
+		grave_stones = new Godot.Collections.Array<GodotDictionary>
+		{
+			new GodotDictionary { { "col", 6 }, { "count", 1 } },
+			new GodotDictionary { { "col", 7 }, { "count", 1 } },
+			new GodotDictionary { { "col", 8 }, { "count", 2 } },
+		};
+		// 第一枚钱教学：第 5 波之后的僵尸必掉一枚带箭头的金币（原版第 11 关 `DropLoot()` 那一支）
+		first_coin_after_wave = 5;
 	}
 
 	/// <summary>
 	/// 流程：戴夫开场（仅首周目）→ 预览僵尸 → 立墓碑 → 选卡 → 小推车 → 准备安放植物 → 开战 → 结算
 	/// （墓碑在选卡时就从土里升起来，原版 `TimeGraveStoneStart` 与卡槽是同一拍）
 	/// </summary>
-	public override void run_flow(Node host)
+	public override async Task run_flow(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_02_01.gd:47");
+				bind_host(host);
+		// 戴夫在镜头还对着房子时讲完（原版开场演出排在镜头右移看僵尸之前）
+		if (!is_cleared())
+			await dave_dialog(DAVE_OPENING);
+		await preview_zombie();
+		await spawn_graves();
+		await choose_card();
+		await init_lawn_mover();
+		await ready_set_plant();
+		await start_battle();
+		await gain();
 	}
 }

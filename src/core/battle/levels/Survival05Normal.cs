@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -14,6 +15,6 @@ public partial class Survival05Normal : SurvivalLevel
 {
 	public Survival05Normal()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/survival_05_normal.gd:3");
+				setup_survival((int)SurvivalProgress.Area.ROOF, (int)SurvivalProgress.Difficulty.NORMAL);
 	}
 }

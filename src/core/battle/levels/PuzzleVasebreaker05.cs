@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -11,8 +12,10 @@ namespace Pvz;
 /// </summary>
 public partial class PuzzleVasebreaker05 : ScaryPotterLevel
 {
-	public void configure()
+	public override void configure()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/puzzle_vasebreaker_05.gd:7");
+				challenge_index = 39;
+		stage_index = 4;
+		display_name = "金属狂潮";
 	}
 }

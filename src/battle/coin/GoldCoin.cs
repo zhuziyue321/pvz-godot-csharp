@@ -23,26 +23,26 @@ public partial class GoldCoin : CoinBase
 
 	public override int coin_value()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/gold_coin.gd:14");
+		return VALUE;
 	}
 
 	public override StringName coin_kind()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/gold_coin.gd:18");
+		return "gold";
 	}
 
 	public override string coin_label()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/gold_coin.gd:22");
+		return "金币";
 	}
 
 	public override bool plays_land_sound()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/gold_coin.gd:26");
+		return true;
 	}
 
 	public override void build_face()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/gold_coin.gd:30");
+		make_face_anim(FACE_SCENE, COIN_BOX_SIZE);
 	}
 }

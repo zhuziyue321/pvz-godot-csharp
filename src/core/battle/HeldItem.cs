@@ -84,7 +84,10 @@ public partial class HeldItem : RefCounted
 	/// </summary>
 	public HeldItem setup(StringName item_id, string name_text, Callable on_trigger)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/held_item.gd:45");
+		id = item_id;
+		display_name = name_text;
+		callback = on_trigger;
+		return this;
 	}
 
 	/// <summary>
@@ -92,6 +95,6 @@ public partial class HeldItem : RefCounted
 	/// </summary>
 	public bool is_valid()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/held_item.gd:53");
+		return id != "" && (callback.Method != "" || callback.Delegate != null);
 	}
 }

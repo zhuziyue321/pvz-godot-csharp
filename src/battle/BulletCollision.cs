@@ -44,12 +44,66 @@ public partial class BulletCollision : Node
 	/// </summary>
 	public void setup(BattleManager manager)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/bullet_collision.gd:27");
+		_manager = manager;
+		SetProcess(manager != null);
 	}
 
 	public override void _Process(double _delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/bullet_collision.gd:32");
+		if (_manager == null)
+		{
+			return;
+		}
+		var field = _manager.get_battlefield();
+		if (field == null || !IsInstanceValid(field))
+		{
+			return;
+		}
+		var zombies = _manager.get_zombies();
+		if (zombies.Count == 0)
+		{
+			// 场上没僵尸也要回收飞出棋盘的子弹（打植物的子弹仍要判植物）
+			foreach (Node child in field.GetChildren())
+			{
+				if (!IsInstanceValid(child))
+				{
+					continue;
+				}
+				var bullet = child as Bullet;
+				if (bullet == null || !bullet.is_alive())
+				{
+					continue;
+				}
+				_cull(bullet);
+				if (bullet.is_alive())
+				{
+					_resolve(bullet, zombies);
+				}
+			}
+			return;
+		}
+		foreach (Node child in field.GetChildren())
+		{
+			if (!IsInstanceValid(child))
+			{
+				continue;
+			}
+			var bullet = child as Bullet;
+			if (bullet == null)
+			{
+				continue;
+			}
+			if (!bullet.is_alive())
+			{
+				continue;
+			}
+			_cull(bullet);
+			if (!bullet.is_alive())
+			{
+				continue;
+			}
+			_resolve(bullet, zombies);
+		}
 	}
 
 	#region 内部
@@ -59,7 +113,20 @@ public partial class BulletCollision : Node
 	/// </summary>
 	public void _cull(Bullet bullet)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/bullet_collision.gd:67");
+		if (bullet.definition == null || !bullet.is_alive())
+		{
+			return;
+		}
+		// 僵尸豌豆往左飞，右沿出屏不代表它没用了（原版把它排除在这条规则外）
+		if (!bullet.definition.hits_plants() && bullet.Position.X > BOARD_WIDTH)
+		{
+			bullet.die();
+			return;
+		}
+		if (bullet.Position.X + BULLET_WIDTH < 0.0f)
+		{
+			bullet.die();
+		}
 	}
 
 	/// <summary>
@@ -67,7 +134,54 @@ public partial class BulletCollision : Node
 	/// </summary>
 	public void _resolve(Bullet bullet, Godot.Collections.Array<Zombie> zombies)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/bullet_collision.gd:79");
+		if (bullet.definition == null)
+		{
+			return;
+		}
+		if (bullet.definition.hits_plants())
+		{
+			_resolve_plants(bullet);
+			return;
+		}
+		var rect = bullet.get_collision_rect();
+		Zombie best = null;
+		var best_x = 0.0f;
+		foreach (var zombie in zombies)
+		{
+			if (zombie == null || !IsInstanceValid(zombie) || !zombie.is_alive())
+			{
+				continue;
+			}
+			// 原版 `aZombie->mZombieType == ZOMBIE_BOSS || aZombie->mRow == mRow`
+			if (bullet.lane >= 0 && zombie.lane != bullet.lane && !zombie.is_boss())
+			{
+				continue;
+			}
+			if (!bullet.can_hit(zombie))
+			{
+				continue;
+			}
+			if (_rect_overlap(rect, zombie.get_zombie_rect()) <= 0.0f)
+			{
+				continue;
+			}
+			// 投手弹是「落在僵尸头上」：原版只卡 `mPosZ` 高度，本项目坐标里直接连 y 一起判，
+			// 免得弧线在屋顶斜面上空按 X 擦到前面的僵尸
+			if (bullet.is_lob_aimed() && !rect.Intersects(zombie.get_zombie_rect()))
+			{
+				continue;
+			}
+			var zombie_x = zombie.get_zombie_rect().Position.X;
+			if (best == null || zombie_x < best_x)
+			{
+				best = zombie;
+				best_x = zombie_x;
+			}
+		}
+		if (best != null)
+		{
+			bullet.hit(best);
+		}
 	}
 
 	/// <summary>
@@ -77,7 +191,50 @@ public partial class BulletCollision : Node
 	/// </summary>
 	public void _resolve_plants(Bullet bullet)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/bullet_collision.gd:113");
+		var plants = _manager.get_plants();
+		if (plants.Count == 0)
+		{
+			return;
+		}
+		var rect = bullet.get_collision_rect();
+		Plant best = null;
+		foreach (var plant in plants)
+		{
+			if (plant == null || !IsInstanceValid(plant) || !plant.is_alive())
+			{
+				continue;
+			}
+			if (bullet.lane >= 0 && plant.lane != bullet.lane)
+			{
+				continue;
+			}
+			if (!bullet.can_hit(plant))
+			{
+				continue;
+			}
+			var plant_rect = plant.get_collision_rect();
+			if (bullet.is_lob_aimed())
+			{
+				if (!rect.Intersects(plant_rect))
+				{
+					continue;
+				}
+			}
+			else if (_rect_overlap(rect, plant_rect) <= 0.0f)
+			{
+				continue;
+			}
+			// 同一格叠种（花盆 / 莲叶在下）只打最上面那株；不同格取最靠右（最靠前）的一列
+			if (best == null || plant.col > best.col
+				|| (plant.col == best.col && plant.stack_level > best.stack_level))
+			{
+				best = plant;
+			}
+		}
+		if (best != null)
+		{
+			bullet.hit(best);
+		}
 	}
 
 	/// <summary>
@@ -85,7 +242,8 @@ public partial class BulletCollision : Node
 	/// </summary>
 	public static float _rect_overlap(Rect2 a, Rect2 b)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/bullet_collision.gd:141");
+		// 与 Bullet.rect_overlap_x 同一公式，复用子弹侧那份
+		return Bullet.rect_overlap_x(a, b);
 	}
 
 	#endregion

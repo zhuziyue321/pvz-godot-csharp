@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -47,15 +48,60 @@ public partial class Adventure0205 : BattleLevel
 
 	public Adventure0205()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_02_05.gd:35");
+				adventure_level = 15;
+		display_name = "2-5";
+		scene_id = BattleScenes.FRONT_NIGHT;
+		// 原版 `PickZombieWaves()` 的 `IsWhackAZombieLevel()` 分支：写死 8 组
+		wave_count = 8;
+		// 原版 `Challenge::StartLevel()` 对打僵尸把 `mZombieCountDown` 压到 200 tick = 2 秒
+		first_wave_delay = 2.0f;
+		is_whack_a_zombie = true;
+		// 最后一波由导演自己排（墓碑各冒一只），关掉夜晚关「墓碑里再爬一轮」
+		rise_zombies_from_graves = false;
+		// 原版 `GetNumSeedsInBank()` 在这一关是 3：固定卡组，不弹选卡
+		can_choose_cards = false;
+		card_slot_count = 3;
+		starting_cards = new Godot.Collections.Array<StringName>
+		{
+			"pvz:potato_mine", "pvz:grave_buster", "pvz:cherry_bomb",
+		};
+		// 原版 `Board::InitLevel()`：打僵尸关 `mSunMoney = 0`
+		starting_sun = 0;
+		drop_sky_sun = false;
+		// 原版 `CutScene::ShowShovel()` 对打僵尸关直接 return：没有铲子
+		show_shovel = false;
+		// 出怪表只当「允许名单」用；真正的放怪由 `WhackAZombieDirector` 从墓碑里做
+		allowed_zombies = new Godot.Collections.Array<StringName> { "pvz:normal", "pvz:cone", "pvz:bucket" };
+		respect_zombie_first_wave = false;
+		// 非滚动过场：一进关镜头就停在草坪
+		camera_init_x = BattleCamera.CAM_POS_ORI;
+		// 开局 9 座墓碑（原版 `WhackAZombiePlaceGraves(9)`）：第 4~9 列
+		grave_stones = new Godot.Collections.Array<GodotDictionary>
+		{
+			new GodotDictionary { { "col", 3 }, { "count", 2 } },
+			new GodotDictionary { { "col", 4 }, { "count", 2 } },
+			new GodotDictionary { { "col", 5 }, { "count", 1 } },
+			new GodotDictionary { { "col", 6 }, { "count", 1 } },
+			new GodotDictionary { { "col", 7 }, { "count", 1 } },
+			new GodotDictionary { { "col", 8 }, { "count", 2 } },
+		};
 	}
 
 	/// <summary>
 	/// 流程（原版这一关没有「看僵尸」和「选卡」，也没有「准备…安放…植物」）：
 	/// 墓碑升起 → 卡槽落下 → 戴夫开场（仅首周目）→ 小推车 → 开打 → 结算
 	/// </summary>
-	public override void run_flow(Node host)
+	public override async Task run_flow(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_02_05.gd:80");
+				bind_host(host);
+		// 原版墓碑在 `Board::InitLevel()` 就摆好，戴夫讲话时它们正在从土里升起来
+		await spawn_graves();
+		// 卡槽也在过场里落下，戴夫说话时三张卡已经挂在那儿
+		await show_seed_bank();
+		if (!is_cleared())
+			await dave_dialog(DAVE_OPENING);
+		await init_lawn_mover();
+		await start_battle();
+		await gain();
 	}
 }

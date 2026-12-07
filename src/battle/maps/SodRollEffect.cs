@@ -213,17 +213,34 @@ public partial class SodRollEffect : Node2D
 	/// </summary>
 	public static SodRollEffect spawn(Node parent, float seconds, Variant offset = default, Variant particle_origin = default)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/sod_roll_effect.gd:115");
+		if (parent == null)
+		{
+			return null;
+		}
+		var effect = new SodRollEffect();
+		effect.Name = "SodRoll";
+		effect._offset = offset.VariantType == Variant.Type.Nil ? Vector2.Zero : offset.AsVector2();
+		effect._particle_origin = particle_origin.VariantType == Variant.Type.Nil ? PARTICLE_ORIGIN : particle_origin.AsVector2();
+		parent.AddChild(effect);
+		effect.start(seconds);
+		return effect;
 	}
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/sod_roll_effect.gd:128");
+		_body = _make_sprite("SodRoll", BODY_TEXTURE);
+		_cap = _make_sprite("SodRollCap", CAP_TEXTURE);
 	}
 
 	public Sprite2D _make_sprite(string node_name, string texture_path)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/sod_roll_effect.gd:133");
+		var sprite = new Sprite2D();
+		sprite.Name = node_name;
+		sprite.Texture = AssetRegistry.get_texture(texture_path);
+		// reanim 的 x/y 是左上角，旋转/缩放也绕左上角（见文件头）
+		sprite.Centered = false;
+		AddChild(sprite);
+		return sprite;
 	}
 
 	/// <summary>
@@ -231,31 +248,79 @@ public partial class SodRollEffect : Node2D
 	/// </summary>
 	public void start(float seconds)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/sod_roll_effect.gd:144");
+		if (_finished)
+		{
+			return;
+		}
+		_seconds = Mathf.Max(seconds, 0.01f);
+		_apply_frame(0.0f);
+		_player = SoundManager.Instance.play_sfx_looped(AssetRegistry.get_audio(DIGGER_FOLEY));
+		TodParticle.spawn(this, _particle_origin, SOD_ROLL_DIRT);
+		SetProcess(true);
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/sod_roll_effect.gd:154");
+		_elapsed += (float)delta;
+		float t = Mathf.Clamp(_elapsed / _seconds, 0.0f, 1.0f);
+		_apply_frame(t);
+		if (t >= 1.0f)
+		{
+			_finish();
+		}
 	}
 
 	public void _apply_frame(float t)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/sod_roll_effect.gd:162");
+		float cursor = t * (float)(FRAME_COUNT - 1);
+		int index = Math.Min((int)cursor, FRAME_COUNT - 2);
+		float weight = cursor - (float)index;
+		_apply_track(_body, BODY_FRAMES, index, weight);
+		_apply_track(_cap, CAP_FRAMES, index, weight);
 	}
 
 	public void _apply_track(Sprite2D sprite, GodotArray frames, int index, float weight)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/sod_roll_effect.gd:170");
+		if (sprite == null)
+		{
+			return;
+		}
+		GodotArray a = (GodotArray)frames[index];
+		GodotArray b = (GodotArray)frames[index + 1];
+		sprite.Position = new Vector2(
+			Mathf.Lerp((float)a[0], (float)b[0], weight),
+			Mathf.Lerp((float)a[1], (float)b[1], weight)) + _offset;
+		sprite.Scale = new Vector2(
+			Mathf.Lerp((float)a[2], (float)b[2], weight),
+			Mathf.Lerp((float)a[3], (float)b[3], weight));
+		sprite.Rotation = Mathf.DegToRad(Mathf.Lerp((float)a[4], (float)b[4], weight));
 	}
 
 	public void _finish()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/sod_roll_effect.gd:184");
+		if (_finished)
+		{
+			return;
+		}
+		_finished = true;
+		SetProcess(false);
+		if (_body != null)
+		{
+			_body.Visible = false;
+		}
+		if (_cap != null)
+		{
+			_cap.Visible = false;
+		}
+		SoundManager.Instance.stop_sfx_looped(_player);
+		_player = null;
+		QueueFree();
 	}
 
 	public override void _ExitTree()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/sod_roll_effect.gd:198");
+		// 中途退关 / 重开地图时也别把 digger 循环音留在 SoundManager 上
+		SoundManager.Instance.stop_sfx_looped(_player);
+		_player = null;
 	}
 }

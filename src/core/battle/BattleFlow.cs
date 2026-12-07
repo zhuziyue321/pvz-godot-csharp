@@ -299,32 +299,32 @@ public partial class BattleFlow : RefCounted
 	/// <summary>
 	/// 距下一波还有多少秒（原版 `mZombieCountDown`）；IDLE / 胜负阶段不用
 	/// </summary>
-	private float _countdown = 0.0f;
+	protected float _countdown = 0.0f;
 
 	/// <summary>
 	/// 本次间隔开始时是多少秒（原版 `mZombieCountDownStart`，提前发波判据用）
 	/// </summary>
-	private float _countdown_start = 0.0f;
+	protected float _countdown_start = 0.0f;
 
 	/// <summary>
 	/// 大波倒计时（秒；原版 `mHugeWaveCountDown`；&gt; 0 期间正常倒计时冻结）
 	/// </summary>
-	private float _huge_wave_left = 0.0f;
+	protected float _huge_wave_left = 0.0f;
 
 	/// <summary>
 	/// 最后一波音效倒计时（秒；原版 `mFinalWaveSoundCounter`）
 	/// </summary>
-	private float _final_wave_sound_left = 0.0f;
+	protected float _final_wave_sound_left = 0.0f;
 
 	/// <summary>
 	/// 本波开波时的总血量（原版 `mZombieHealthWaveStart`）
 	/// </summary>
-	private int _wave_health_start = 0;
+	protected int _wave_health_start = 0;
 
 	/// <summary>
 	/// 提前发波的血量门槛（原版 `mZombieHealthToNextWave`；-1 = 还没掷过）
 	/// </summary>
-	private int _health_to_next_wave = -1;
+	protected int _health_to_next_wave = -1;
 
 	/// <summary>
 	/// 血量门槛随机（原版 `RandRangeFloat`）
@@ -372,7 +372,27 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public void setup(BattleSceneSetting scene_setting, int level_number, int round_number, int waves, float first_delay)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow.gd:178");
+		scene = scene_setting;
+		level = level_number;
+		round = round_number;
+		wave_count = Mathf.Max(waves, 1);
+		first_wave_delay = Mathf.Max(first_delay, 0.0f);
+		_rng ??= new RandomNumberGenerator();
+		_rng.Randomize();
+		wave = 0;
+		elapsed = 0.0f;
+		_countdown = 0.0f;
+		_countdown_start = 0.0f;
+		_huge_wave_left = 0.0f;
+		_final_wave_sound_left = 0.0f;
+		_wave_health_start = 0;
+		_health_to_next_wave = -1;
+		_meter_width = 0.0f;
+		_meter_clock = 0.0f;
+		_meter_tick = 0;
+		_meter_wave_length = 1.0f;
+		all_waves_are_spawned = false;
+		_set_phase(Phase.IDLE);
 	}
 
 	/// <summary>
@@ -383,7 +403,7 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public void set_wave_health_provider(Callable provider)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow.gd:206");
+		_wave_health_provider = provider;
 	}
 
 	/// <summary>
@@ -394,7 +414,14 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public void start_battle()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow.gd:214");
+		if (phase != Phase.IDLE)
+		{
+			Log.Warn(string.Format("BattleFlow：流程已在 {0} 阶段，重复 start_battle 被忽略", (int)phase));
+			return;
+		}
+		_countdown = Mathf.Max(first_wave_delay, 0.0f);
+		_countdown_start = _countdown;
+		_set_phase(Phase.BATTLE);
 	}
 
 	/// <summary>
@@ -405,7 +432,27 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public virtual void advance(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow.gd:227");
+		if (delta <= 0.0f || phase != Phase.BATTLE)
+			return;
+		// 关卡自定义判胜：达标这一刻就结算，不看出怪走到第几波（观星）
+		if (_callable_valid(victory_provider))
+		{
+			var reached = victory_provider.Call();
+			if (reached.VariantType == Variant.Type.Bool && reached.AsBool())
+			{
+				all_waves_are_spawned = true;
+				_set_phase(Phase.WIN);
+				EmitSignal(SignalName.finished, true);
+				return;
+			}
+		}
+		if (!spawn_waves)
+		{
+			// 没有波次的模式（砸罐子）：流程只当「在战斗中」的牌子，不推进倒计时
+			return;
+		}
+		elapsed += delta;
+		_step(Mathf.Min(delta, MAX_STEP_SECONDS));
 	}
 
 	/// <summary>
@@ -413,7 +460,25 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public virtual void notify_battle_cleared()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow.gd:246");
+		if (phase != Phase.BATTLE)
+			return;
+		if (!all_waves_are_spawned)
+			return;
+		// 关卡自定义判胜的关：波次打完但条件还没达成 → 判负（观星 4 面旗帜内没种满）
+		if (_callable_valid(victory_provider) && lose_on_waves_cleared)
+		{
+			var reached = victory_provider.Call();
+			var is_reached = reached.VariantType == Variant.Type.Bool && reached.AsBool();
+			if (!is_reached)
+			{
+				Log.Info("战斗流程：波次已打完，关卡自定义目标未达成，判负");
+				_set_phase(Phase.LOSE);
+				EmitSignal(SignalName.finished, false);
+				return;
+			}
+		}
+		_set_phase(Phase.WIN);
+		EmitSignal(SignalName.finished, true);
 	}
 
 	/// <summary>
@@ -427,7 +492,20 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public bool request_next_wave()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow.gd:270");
+		if (phase != Phase.BATTLE || all_waves_are_spawned || !spawn_waves)
+			return false;
+		if (_huge_wave_left > 0.0f)
+			return false;
+		var next_wave = wave + 1;
+		if (is_flag_wave(next_wave))
+		{
+			_huge_wave_left = HUGE_WAVE_SECONDS;
+			EmitSignal(SignalName.huge_wave_incoming, next_wave);
+			return true;
+		}
+		_next_wave_coming();
+		_countdown = 0.0f;
+		return true;
 	}
 
 	/// <summary>
@@ -435,7 +513,11 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public void finish_battle()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow.gd:286");
+		if (phase != Phase.BATTLE)
+			return;
+		all_waves_are_spawned = true;
+		_set_phase(Phase.WIN);
+		EmitSignal(SignalName.finished, true);
 	}
 
 	/// <summary>
@@ -443,7 +525,10 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public void notify_house_reached()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow.gd:295");
+		if (phase != Phase.BATTLE)
+			return;
+		_set_phase(Phase.LOSE);
+		EmitSignal(SignalName.finished, false);
 	}
 
 	/// <summary>
@@ -451,7 +536,7 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public bool is_running()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow.gd:303");
+		return phase == Phase.BATTLE;
 	}
 
 	/// <summary>
@@ -459,7 +544,7 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public bool is_finished()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow.gd:308");
+		return phase == Phase.WIN || phase == Phase.LOSE;
 	}
 
 	/// <summary>
@@ -470,7 +555,9 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public int get_waves_per_flag()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow.gd:316");
+		if (round <= 1 && wave_count < FLAG_WAVE_EVERY)
+			return Mathf.Max(wave_count, 1);
+		return FLAG_WAVE_EVERY;
 	}
 
 	/// <summary>
@@ -480,7 +567,16 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public bool is_flag_wave(int wave_index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow.gd:325");
+		if (wave_index <= 0)
+			return false;
+		if (!use_flag_waves)
+			return false;
+		if (round <= 1 && level == 1)
+			return false;
+		var waves_per_flag = get_waves_per_flag();
+		if (waves_per_flag <= 0)
+			return false;
+		return wave_index % waves_per_flag == 0;
 	}
 
 	/// <summary>
@@ -488,7 +584,7 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public float get_progress()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow.gd:339");
+		return Mathf.Clamp((float)wave / (float)Mathf.Max(wave_count, 1), 0.0f, 1.0f);
 	}
 
 	/// <summary>
@@ -500,7 +596,13 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public float get_meter_progress()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow.gd:348");
+		if (_callable_valid(meter_progress_provider))
+		{
+			var value = meter_progress_provider.Call();
+			if (value.VariantType == Variant.Type.Float || value.VariantType == Variant.Type.Int)
+				return Mathf.Clamp(value.AsSingle(), 0.0f, 1.0f);
+		}
+		return Mathf.Clamp(_meter_width / METER_WIDTH_MAX, 0.0f, 1.0f);
 	}
 
 	/// <summary>
@@ -511,7 +613,11 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public bool progress_meter_visible()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow.gd:360");
+		if (wave_count <= 0 || wave <= 0)
+			return false;
+		if (_callable_valid(meter_progress_provider))
+			return get_meter_progress() > 0.0f;
+		return true;
 	}
 
 	/// <summary>
@@ -522,7 +628,9 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public bool progress_meter_has_flags()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow.gd:372");
+		if (!meter_flags_enabled || !use_flag_waves)
+			return false;
+		return !(round <= 1 && level == 1);
 	}
 
 	/// <summary>
@@ -530,7 +638,7 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public float get_countdown()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow.gd:379");
+		return Mathf.Max(_countdown, 0.0f);
 	}
 
 	/// <summary>
@@ -538,14 +646,27 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public float get_huge_wave_countdown()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow.gd:384");
+		return Mathf.Max(_huge_wave_left, 0.0f);
 	}
 
 	#region 内部
 
+	/// <summary>
+	/// `Callable` 是否有效（源版 `Callable.is_valid()`；Godot 4.7 的 C# 绑定已去掉该方法，
+	/// 用「方法名非空或绑定了 C# 委托」等价判断）
+	/// </summary>
+	public static bool _callable_valid(Callable callback)
+	{
+		return callback.Method != "" || callback.Delegate != null;
+	}
+
 	public void _set_phase(Phase next)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow.gd:389");
+		if (phase == next)
+			return;
+		var previous = phase;
+		phase = next;
+		EmitSignal(SignalName.phase_changed, (int)phase, (int)previous);
 	}
 
 	/// <summary>
@@ -553,7 +674,50 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public void _step(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow.gd:398");
+		// 进度条刻度独立于出怪推进（原版 `Board::Update()` 里和 `UpdateZombieSpawning()` 并列），
+		// 大波倒计时冻结期间它也照爬
+		_step_meter(delta);
+		if (_final_wave_sound_left > 0.0f)
+		{
+			_final_wave_sound_left -= delta;
+			if (_final_wave_sound_left <= 0.0f)
+			{
+				_final_wave_sound_left = 0.0f;
+				EmitSignal(SignalName.final_wave_sound);
+			}
+		}
+		// 大波倒计时期间正常倒计时冻结（原版在这里 return，一秒也不漏）
+		if (_huge_wave_left > 0.0f)
+		{
+			var before = _huge_wave_left;
+			_huge_wave_left = Mathf.Max(_huge_wave_left - delta, 0.0f);
+			if (before > HUGE_WAVE_SOUND_SECONDS && _huge_wave_left <= HUGE_WAVE_SOUND_SECONDS)
+				EmitSignal(SignalName.huge_wave_sound);
+			if (_huge_wave_left <= 0.0f)
+			{
+				_next_wave_coming();
+				_countdown = 0.01f;
+			}
+			return;
+		}
+		if (all_waves_are_spawned)
+			return;
+		var previous = _countdown;
+		_countdown = Mathf.Max(_countdown - delta, 0.0f);
+		_apply_wave_skip();
+		if (previous > NEXT_WAVE_PREVIEW_SECONDS && _countdown <= NEXT_WAVE_PREVIEW_SECONDS)
+		{
+			if (is_flag_wave(wave + 1))
+			{
+				_huge_wave_left = HUGE_WAVE_SECONDS;
+				EmitSignal(SignalName.huge_wave_incoming, wave + 1);
+				return;
+			}
+			_next_wave_coming();
+			return;
+		}
+		if (_countdown <= 0.0f)
+			_spawn_next_wave();
 	}
 
 	/// <summary>
@@ -566,7 +730,20 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public void _apply_wave_skip()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow.gd:439");
+		if (!use_health_skip)
+			return;
+		if (!_callable_valid(_wave_health_provider) || wave <= 0)
+			return;
+		if (_countdown <= SKIP_WAVE_FLOOR_SECONDS)
+			return;
+		if (_countdown_start - _countdown <= SKIP_WAVE_AFTER_SECONDS)
+			return;
+		if (is_flag_wave(wave + 1))
+			return;
+		var current_health = _query_wave_health(wave);
+		if (current_health > Mathf.Max(_health_to_next_wave, 0))
+			return;
+		_countdown = SKIP_WAVE_FLOOR_SECONDS;
 	}
 
 	/// <summary>
@@ -574,7 +751,13 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public void _next_wave_coming()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow.gd:457");
+		var next_wave = wave + 1;
+		if (use_final_wave_banner && next_wave == wave_count)
+		{
+			_final_wave_sound_left = FINAL_WAVE_SOUND_DELAY_SECONDS;
+			EmitSignal(SignalName.final_wave_incoming);
+		}
+		EmitSignal(SignalName.next_wave_coming, next_wave, is_flag_wave(next_wave));
 	}
 
 	/// <summary>
@@ -585,12 +768,67 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public void _spawn_next_wave()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow.gd:469");
+		// 僵尸迷阵：原版 `IsContinuousChallenge()` 发完最后一波后 `mCurrentWave` 继续涨，
+		// 但出怪表在 `mNumWaves` 之后全是空波（`mZombiesInWave` 不再预生成）。
+		// 这里等价成「只转倒计时、不再发怪」，让流程一直停在 BATTLE，等配对次数达标。
+		if (continuous_waves && wave >= wave_count)
+		{
+			_countdown = wave_interval_seconds + _rng.RandfRange(0.0f, wave_interval_range_seconds);
+			_countdown_start = _countdown;
+			_health_to_next_wave = -1;
+			_wave_health_start = 0;
+			return;
+		}
+		wave += 1;
+		var is_flag = is_flag_wave(wave);
+		EmitSignal(SignalName.wave_started, wave, wave_count, is_flag);
+		if (wave >= wave_count && continuous_waves)
+		{
+			_countdown = wave_interval_seconds + _rng.RandfRange(0.0f, wave_interval_range_seconds);
+			_countdown_start = _countdown;
+			_health_to_next_wave = -1;
+			_wave_health_start = 0;
+			return;
+		}
+		if (wave >= wave_count && repeat_last_wave)
+		{
+			// 原版 `IsContinuousChallenge()`：最后一波发完不清场、不冻结倒计时，
+			// 继续按「波号 +1」发（`mCurrentWave` 一直涨，`IsFlagWave()` 每 10 波自然又给一面旗）
+			_wave_health_start = _query_wave_health(wave);
+			var ratio_continuous = _rng.RandfRange(HEALTH_TO_NEXT_WAVE_MIN, HEALTH_TO_NEXT_WAVE_MAX);
+			_health_to_next_wave = Mathf.RoundToInt(ratio_continuous * (float)_wave_health_start);
+			if (is_flag && use_flag_wave_gap)
+				_countdown = FLAG_GAP_SECONDS;
+			else
+				_countdown = wave_interval_seconds + _rng.RandfRange(0.0f, wave_interval_range_seconds);
+			_countdown_start = _countdown;
+			return;
+		}
+		if (wave >= wave_count)
+		{
+			all_waves_are_spawned = true;
+			_countdown = 0.0f;
+			EmitSignal(SignalName.all_waves_spawned);
+			return;
+		}
+		_wave_health_start = _query_wave_health(wave);
+		var ratio = _rng.RandfRange(HEALTH_TO_NEXT_WAVE_MIN, HEALTH_TO_NEXT_WAVE_MAX);
+		_health_to_next_wave = Mathf.RoundToInt(ratio * (float)_wave_health_start);
+		// 原版：旗帜波发完（`IsFlagWave(mCurrentWave) && (IsWallnutBowlingLevel || IsLastStand)`）
+		// 直接把倒计时置成 45 秒，不走 25~31 秒的普通间隔。
+		if (is_flag && use_flag_wave_gap)
+			_countdown = FLAG_GAP_SECONDS;
+		else
+			_countdown = wave_interval_seconds + _rng.RandfRange(0.0f, wave_interval_range_seconds);
+		_countdown_start = _countdown;
 	}
 
 	public int _query_wave_health(int wave_number)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow.gd:521");
+		if (!_callable_valid(_wave_health_provider))
+			return 0;
+		var result = _wave_health_provider.Call(wave_number);
+		return result.AsInt32();
 	}
 
 	/// <summary>
@@ -604,7 +842,30 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public void _step_meter(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow.gd:534");
+		if (wave <= 0)
+		{
+			_meter_width = 0.0f;
+			_meter_clock = 0.0f;
+			_meter_tick = 0;
+			return;
+		}
+		if (wave_count <= 1)
+		{
+			// 单波关原版会除以 `mNumWaves - 1`（= 0），这里直接当「一格顶满」
+			_meter_width = METER_WIDTH_MAX;
+			return;
+		}
+		var target = _target_meter_width();
+		_meter_clock += delta;
+		while (_meter_clock >= METER_TICK_SECONDS)
+		{
+			_meter_clock -= METER_TICK_SECONDS;
+			_meter_tick += 1;
+			var gap = target - _meter_width;
+			if ((gap > _meter_wave_length && _meter_tick % 5 == 0)
+				|| (gap > 0.0f && _meter_tick % 20 == 0))
+				_meter_width = Mathf.Min(_meter_width + 1.0f, METER_WIDTH_MAX);
+		}
 	}
 
 	/// <summary>
@@ -612,7 +873,37 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public float _target_meter_width()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flow.gd:556");
+		var total = Mathf.Max(wave_count, 1);
+		if (total <= 1 || wave <= 0)
+			return METER_WIDTH_MAX;
+		var has_flags = progress_meter_has_flags();
+		var per_flag = Mathf.Max(get_waves_per_flag(), 1);
+		var total_width = METER_WIDTH_MAX;
+		if (has_flags)
+			total_width -= METER_FLAG_BONUS * (float)(total / per_flag);
+		var wave_length = total_width / (float)(total - 1);
+		var current_length = (float)(wave - 1) * total_width / (float)(total - 1);
+		var next_length = (float)wave * total_width / (float)(total - 1);
+		if (has_flags)
+		{
+			var extra = (float)(wave / per_flag) * METER_FLAG_BONUS;
+			current_length += extra;
+			next_length += extra;
+		}
+		_meter_wave_length = wave_length;
+
+		var fraction = 0.0f;
+		if (_countdown_start > 0.0f)
+			fraction = Mathf.Clamp((_countdown_start - _countdown) / _countdown_start, 0.0f, 1.0f);
+		if (_health_to_next_wave >= 0 && _callable_valid(_wave_health_provider))
+		{
+			var current_health = (float)_query_wave_health(wave);
+			var damage_target = Mathf.Max((float)(_wave_health_start - _health_to_next_wave), 1.0f);
+			var health_fraction = (damage_target - current_health + (float)_health_to_next_wave) / damage_target;
+			fraction = Mathf.Max(health_fraction, fraction);
+		}
+		var length = Mathf.Round(current_length + (next_length - current_length) * fraction);
+		return Mathf.Clamp(length, 1.0f, METER_WIDTH_MAX);
 	}
 
 	#endregion

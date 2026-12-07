@@ -81,7 +81,40 @@ public partial class SurvivalWaves : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<StringName> allowed_for_stage(ModRegistries registries, int stage, int area, int difficulty, int waves_per_stage, RandomNumberGenerator rng)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/survival_waves.gd:46");
+		var ids = ZombieRegistry.get_registered_ids(registries);
+		if (ids.Count == 0)
+		{
+			Log.Warn("生存出怪：僵尸表为空，先按空表处理");
+			return new Godot.Collections.Array<StringName>();
+		}
+		if (stage <= 0)
+			return _first_stage(ids, difficulty);
+		if (rng == null)
+		{
+			rng = new RandomNumberGenerator();
+			rng.Randomize();
+		}
+
+		var picked = new Godot.Collections.Array<StringName> { "pvz:normal" };
+		// 原版：1/5 报纸、4/5 路障（二者只出其一）
+		if (rng.RandiRange(0, 4) == 0)
+			picked.Add("pvz:newspaper");
+		else
+			picked.Add("pvz:cone");
+
+		var flags_completed = (int)((float)waves_per_stage * (float)(stage + 1) / 10.0f);
+		var capacity = Mathf.Min(stage + 1, 9);
+		var guard = 0;
+		while (capacity > 0 && guard < PICK_GUARD)
+		{
+			guard += 1;
+			var candidate = ids[rng.RandiRange(0, ids.Count - 1)];
+			if (picked.Contains(candidate) || !_is_pickable(candidate, ids, area, difficulty, flags_completed))
+				continue;
+			picked.Add(candidate);
+			capacity -= 1;
+		}
+		return _in_registry_order(picked, ids);
 	}
 
 	/// <summary>
@@ -89,7 +122,10 @@ public partial class SurvivalWaves : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<StringName> _first_stage(Godot.Collections.Array<StringName> ids, int difficulty)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/survival_waves.gd:79");
+		var picked = new Godot.Collections.Array<StringName> { "pvz:normal", "pvz:cone" };
+		if (difficulty != NORMAL)
+			picked.Add("pvz:bucket");
+		return _in_registry_order(picked, ids);
 	}
 
 	/// <summary>
@@ -97,7 +133,31 @@ public partial class SurvivalWaves : RefCounted
 	/// </summary>
 	public static bool _is_pickable(StringName zombie_id, Godot.Collections.Array<StringName> ids, int area, int difficulty, int flags_completed)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/survival_waves.gd:87");
+		if (SPAWNED_ONLY_IDS.Contains(zombie_id))
+			return false;
+		if (POOL_ONLY_IDS.Contains(zombie_id) && area != AREA_POOL && area != AREA_FOG)
+			return false;
+		if (area == AREA_ROOF && ROOF_BANNED_IDS.Contains(zombie_id))
+			return false;
+		if ((area == AREA_NIGHT || area == AREA_FOG) && zombie_id == "pvz:zomboni")
+			return false;
+		if (zombie_id == "pvz:bungee" && area != AREA_ROOF && difficulty != ENDLESS)
+			return false;
+		var index = ids.IndexOf(zombie_id);
+		if (index < 0)
+			return false;
+		// 红眼巨人：还没守住 10 面旗不出
+		var redeye = ids.IndexOf("pvz:redeye_gargantuar");
+		if (redeye >= 0 && flags_completed < 10 && index >= redeye)
+			return false;
+		// 普通难度只到潜水僵尸为止
+		if (difficulty == NORMAL)
+		{
+			var snorkel = ids.IndexOf("pvz:snorkel");
+			if (snorkel >= 0 && index > snorkel)
+				return false;
+		}
+		return true;
 	}
 
 	/// <summary>
@@ -105,6 +165,12 @@ public partial class SurvivalWaves : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<StringName> _in_registry_order(Godot.Collections.Array<StringName> picked, Godot.Collections.Array<StringName> ids)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/survival_waves.gd:115");
+		var ordered = new Godot.Collections.Array<StringName>();
+		foreach (var zombie_id in ids)
+		{
+			if (picked.Contains(zombie_id))
+				ordered.Add(zombie_id);
+		}
+		return ordered;
 	}
 }

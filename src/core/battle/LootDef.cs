@@ -115,6 +115,10 @@ public partial class LootDef : RefCounted
 	/// </summary>
 	public bool is_valid()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/loot_def.gd:66");
+		if (id == "" || string.IsNullOrEmpty(display_name))
+			return false;
+		if (kind == Kind.SEED_PACKET)
+			return plant_id != "";
+		return !string.IsNullOrEmpty(texture_path);
 	}
 }

@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -36,14 +37,32 @@ public partial class Adventure0401 : BattleLevel
 
 	public Adventure0401()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_04_01.gd:24");
+		
+		adventure_level = 31;
+		display_name = "4-1";
+		scene_id = BattleScenes.FOG;
+		wave_count = 10;
+		// 本关允许出怪（原版 `gZombieAllowedLevels` 第 31 关一行；旗帜只由旗帜波固定放）
+		allowed_zombies = new Godot.Collections.Array<StringName>
+		{
+			"pvz:normal", "pvz:flag", "pvz:cone", "pvz:jack_in_the_box",
+		};
 	}
 
 	/// <summary>
 	/// 流程：戴夫开场（仅首周目）→ 预览僵尸 → 选卡 → 小推车 → 准备安放植物 → 开战 → 结算
 	/// </summary>
-	public override void run_flow(Node host)
+	public override async Task run_flow(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_04_01.gd:34");
+				bind_host(host);
+		// 戴夫在镜头还对着房子时讲完（原版开场演出排在镜头右移看僵尸之前）
+		if (!is_cleared())
+			await dave_dialog(DAVE_OPENING);
+		await preview_zombie();
+		await choose_card();
+		await init_lawn_mover();
+		await ready_set_plant();
+		await start_battle();
+		await gain();
 	}
 }

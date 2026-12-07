@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -16,8 +17,8 @@ public partial class BattleEventWait : BattleTimelineEvent
 {
 	public float wait_time = 1.0f;
 
-	public override void run(Node host)
+	public override async Task run(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/timeline/events/battle_event_wait.gd:10");
+		await wait_seconds(host, wait_time);
 	}
 }

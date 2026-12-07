@@ -65,7 +65,35 @@ public partial class BossServices : BattleMode
 	/// </summary>
 	public Zombie spawn()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/boss/boss_services.gd:33");
+		if (level == null || !level.is_final_boss)
+		{
+			return null;
+		}
+		if (_boss != null && IsInstanceValid(_boss) && _boss.is_alive())
+		{
+			return _boss;
+		}
+		var zombie = ZombieRegistry.create_zombie(manager.registries, "pvz:boss");
+		if (zombie == null)
+		{
+			Log.Error("僵王：建不出来（`pvz:boss` 缺失）");
+			return null;
+		}
+		zombie.set_shadow_night(manager.is_night_stage());
+		zombie.set_cell(0);
+		zombie.Position = POSITION;
+		zombie.ZIndex = ZombieBossComponent.TOP_Z_INDEX;
+		if (zombie.boss == null)
+		{
+			Log.Error("僵王：没挂上行为组件");
+			zombie.Free();
+			return null;
+		}
+		zombie.boss.configure(services(), level.boss_zombie_pool);
+		manager.attach_zombie(zombie);
+		_boss = zombie;
+		Log.Info($"僵王登场（血量 {zombie.get_health()}）");
+		return zombie;
 	}
 
 	/// <summary>
@@ -73,12 +101,17 @@ public partial class BossServices : BattleMode
 	/// </summary>
 	public Zombie get_boss()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/boss/boss_services.gd:58");
+		if (_boss != null && IsInstanceValid(_boss) && _boss.is_alive())
+		{
+			return _boss;
+		}
+		return null;
 	}
 
 	public int health()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/boss/boss_services.gd:64");
+		var zombie = get_boss();
+		return zombie != null ? zombie.get_health() : 0;
 	}
 
 	/// <summary>
@@ -86,7 +119,8 @@ public partial class BossServices : BattleMode
 	/// </summary>
 	public int max_health()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/boss/boss_services.gd:70");
+		var zombie = get_boss();
+		return zombie != null ? zombie.get_max_health() : 0;
 	}
 
 	/// <summary>
@@ -94,7 +128,20 @@ public partial class BossServices : BattleMode
 	/// </summary>
 	public GodotDictionary services()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/boss/boss_services.gd:76");
+		return new GodotDictionary
+		{
+			{ "has_plants", Callable.From((int a, int b, int c, int d) => has_plants(a, b, c, d)) },
+			{ "squish_plants", Callable.From((int a, int b, int c, int d) => squish_plants(a, b, c, d)) },
+			{ "spawn_zombie", Callable.From((StringName id, int lane, float x) => spawn_zombie(id, lane, x)) },
+			{ "spawn_bungee", Callable.From((int col) => spawn_bungee(col)) },
+			{ "spawn_ball", Callable.From((bool fire, int lane) => spawn_ball(fire, lane)) },
+			{ "kill_all", Callable.From(burn_all_except_boss) },
+			{ "kill_balls", Callable.From(destroy_balls) },
+			{ "boss_explosion", Callable.From(boss_explosion) },
+			{ "boss_small_explosion", Callable.From(boss_small_explosion) },
+			{ "boss_shake", Callable.From(boss_shake) },
+			{ "boss_defeated", Callable.From(notify_defeated) },
+		};
 	}
 
 	/// <summary>
@@ -105,7 +152,12 @@ public partial class BossServices : BattleMode
 	/// </summary>
 	public bool is_dropping_rv()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/boss/boss_services.gd:96");
+		var zombie = get_boss();
+		if (zombie == null || zombie.boss == null)
+		{
+			return false;
+		}
+		return zombie.boss.get_phase() == (int)ZombieBossComponent.Phase.RV;
 	}
 
 	/// <summary>
@@ -113,7 +165,17 @@ public partial class BossServices : BattleMode
 	/// </summary>
 	public int count_empty_flower_pots()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/boss/boss_services.gd:104");
+		var count = 0;
+		foreach (var plant in manager.get_plants())
+		{
+			if (plant != null && IsInstanceValid(plant) && plant.is_alive()
+				&& plant.id == "pvz:flower_pot"
+				&& manager.get_plants_at(plant.lane, plant.col).Count == 1)
+			{
+				count += 1;
+			}
+		}
+		return count;
 	}
 
 	/// <summary>
@@ -121,7 +183,20 @@ public partial class BossServices : BattleMode
 	/// </summary>
 	public bool has_plants(int lane_from, int lane_to, int col_from, int col_to)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/boss/boss_services.gd:115");
+		for (var lane = lane_from; lane <= lane_to; lane++)
+		{
+			for (var col = col_from; col <= col_to; col++)
+			{
+				foreach (var plant in manager.get_plants_at(lane, col))
+				{
+					if (IsInstanceValid(plant) && plant.is_alive())
+					{
+						return true;
+					}
+				}
+			}
+		}
+		return false;
 	}
 
 	/// <summary>
@@ -129,7 +204,19 @@ public partial class BossServices : BattleMode
 	/// </summary>
 	public void squish_plants(int lane_from, int lane_to, int col_from, int col_to)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/boss/boss_services.gd:125");
+		for (var lane = lane_from; lane <= lane_to; lane++)
+		{
+			for (var col = col_from; col <= col_to; col++)
+			{
+				foreach (var plant in manager.get_plants_at(lane, col))
+				{
+					if (IsInstanceValid(plant) && plant.is_alive())
+					{
+						plant.die();
+					}
+				}
+			}
+		}
 	}
 
 	/// <summary>
@@ -137,7 +224,7 @@ public partial class BossServices : BattleMode
 	/// </summary>
 	public Zombie spawn_zombie(StringName zombie_id, int lane, float x)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/boss/boss_services.gd:134");
+		return manager.spawn_summoned_zombie(zombie_id, lane, new Vector2(x, 0.0f));
 	}
 
 	/// <summary>
@@ -149,7 +236,33 @@ public partial class BossServices : BattleMode
 	/// </summary>
 	public Zombie spawn_bungee(int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/boss/boss_services.gd:143");
+		var cell = manager.pick_bungee_target(new GodotArray(), col);
+		if (cell.X < 0)
+		{
+			cell = new Vector2I(col, manager.get_spawn_rng().RandiRange(0, Mathf.Max(manager.get_row_count() - 1, 0)));
+		}
+		var row = cell.Y;
+		var zombie = ZombieRegistry.create_zombie(manager.registries, "pvz:bungee");
+		if (zombie == null || zombie.bungee == null)
+		{
+			return null;
+		}
+		zombie.set_shadow_night(manager.is_night_stage());
+		zombie.from_wave = 0;
+		zombie.set_cell(row);
+		zombie.bungee.target_cell = cell;
+		zombie.bungee.start_height = BUNGEE_START_HEIGHT;
+		zombie.bungee.dive_seconds = BUNGEE_START_HEIGHT / BUNGEE_DROP_SPEED;
+		var x = 700.0f;
+		var map = manager.get_map();
+		var y = (float)row * 100.0f;
+		if (map != null)
+		{
+			y = map.get_zombie_y(x, row);
+		}
+		zombie.Position = new Vector2(x, y);
+		manager.attach_zombie(zombie);
+		return zombie;
 	}
 
 	/// <summary>
@@ -158,7 +271,25 @@ public partial class BossServices : BattleMode
 	/// </summary>
 	public BossBall spawn_ball(bool fire, int lane)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/boss/boss_services.gd:169");
+		if (lane < 0 || lane >= manager.get_row_count())
+		{
+			return null;
+		}
+		destroy_balls();
+		var ball = new BossBall();
+		ball.setup(fire, lane);
+		ball.squish_service = Callable.From((int row, float x) => squish_plants_at_ball(row, x));
+		var map = manager.get_map();
+		ball.row_map = map;
+		var y = (float)lane * 100.0f;
+		if (map != null)
+		{
+			y = map.get_zombie_y(BALL_X, lane);
+		}
+		ball.Position = new Vector2(BALL_X, y + BALL_Y_OFFSET);
+		manager.get_battlefield().AddChild(ball);
+		_ball = ball;
+		return ball;
 	}
 
 	/// <summary>
@@ -166,7 +297,11 @@ public partial class BossServices : BattleMode
 	/// </summary>
 	public void destroy_balls()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/boss/boss_services.gd:188");
+		if (_ball != null && IsInstanceValid(_ball))
+		{
+			_ball.QueueFree();
+		}
+		_ball = null;
 	}
 
 	/// <summary>
@@ -177,7 +312,25 @@ public partial class BossServices : BattleMode
 	/// </summary>
 	public void squish_plants_at_ball(int lane, float x)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/boss/boss_services.gd:198");
+		foreach (var plant in manager.get_plants())
+		{
+			if (!IsInstanceValid(plant) || !plant.is_alive() || plant.lane != lane)
+			{
+				continue;
+			}
+			var rect = plant.get_collision_rect();
+			if (Mathf.Abs(rect.GetCenter().X - x) <= BossBall.SQUISH_HALF_WIDTH
+				&& x >= rect.Position.X - 20.0f && x <= rect.Position.X + rect.Size.X + 20.0f)
+			{
+				plant.die();
+			}
+		}
+		var mower = manager.get_mower_for_lane(lane);
+		if (mower != null && IsInstanceValid(mower)
+			&& mower.Position.X > x && mower.Position.X < x + 50.0f)
+		{
+			mower.squish_by_ball();
+		}
 	}
 
 	/// <summary>
@@ -185,7 +338,15 @@ public partial class BossServices : BattleMode
 	/// </summary>
 	public void burn_all_except_boss()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/boss/boss_services.gd:213");
+		// 复制一份再遍历：`die()` 会走 `_zombies` 的摘除回调，直接遍历会漏掉后面的
+		foreach (var zombie in manager.get_zombies().Duplicate())
+		{
+			if (zombie == _boss || !IsInstanceValid(zombie) || !zombie.is_alive())
+			{
+				continue;
+			}
+			zombie.die(DeathMethods.ASH);
+		}
 	}
 
 	/// <summary>
@@ -193,7 +354,9 @@ public partial class BossServices : BattleMode
 	/// </summary>
 	public void boss_explosion()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/boss/boss_services.gd:222");
+		BossParticles.explode(manager.get_battlefield(), BossParticles.EXPLOSION_AT);
+		SoundManager.Instance.play_sfx_with_pool(AssetRegistry.get_audio(EXPLOSION_SOUND));
+		SoundManager.Instance.play_sfx_with_pool(AssetRegistry.get_audio(DEATH_FOLEY));
 	}
 
 	/// <summary>
@@ -202,7 +365,15 @@ public partial class BossServices : BattleMode
 	/// </summary>
 	public void boss_small_explosion()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/boss/boss_services.gd:230");
+		var battlefield = manager.get_battlefield();
+		if (battlefield == null)
+		{
+			return;
+		}
+		var rng = manager.get_spawn_rng();
+		var at = new Vector2(rng.RandfRange(600.0f, 750.0f), rng.RandfRange(50.0f, 300.0f));
+		BossParticles.explode(battlefield, at);
+		SoundManager.Instance.play_sfx_with_pool(AssetRegistry.get_audio(SMALL_EXPLOSION_SOUND));
 	}
 
 	/// <summary>
@@ -210,7 +381,20 @@ public partial class BossServices : BattleMode
 	/// </summary>
 	public void boss_shake()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/boss/boss_services.gd:241");
+		Node source = _boss != null && IsInstanceValid(_boss) ? _boss : null;
+		if (source == null)
+		{
+			source = manager.get_battlefield();
+		}
+		if (source == null || !source.IsInsideTree())
+		{
+			return;
+		}
+		var camera = source.GetViewport().GetCamera2D() as BattleCamera;
+		if (camera != null)
+		{
+			camera.shake(new Vector2(2.0f, -3.0f), 0.2f);
+		}
 	}
 
 	/// <summary>
@@ -218,6 +402,6 @@ public partial class BossServices : BattleMode
 	/// </summary>
 	public void notify_defeated()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/boss/boss_services.gd:253");
+		finish_flow();
 	}
 }

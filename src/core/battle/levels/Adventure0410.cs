@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -45,7 +46,49 @@ public partial class Adventure0410 : BattleLevel
 
 	public Adventure0410()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_04_10.gd:28");
+		
+		adventure_level = 40;
+		display_name = "4-10";
+		scene_id = BattleScenes.FOG;
+		wave_count = 20;
+		// 原版迷你 boss `mZombieCountDown = 100` tick：开战 1 秒就发第一波
+		first_wave_delay = 1.0f;
+		// 本关允许出怪（原版 `gZombieAllowedLevels` 第 40 关一行；旗帜只由旗帜波固定放）
+		allowed_zombies = new Godot.Collections.Array<StringName>
+		{
+			"pvz:normal", "pvz:flag", "pvz:cone", "pvz:bucket",
+			"pvz:jack_in_the_box", "pvz:balloon", "pvz:digger", "pvz:pogo",
+		};
+		// 迷你 boss：二周目波数停在 20（原版 `PickZombieWaves()` 的 `!IsMiniBossLevel()` 分支）
+		is_mini_boss = true;
+		// 暴雨夜：雨 + 黑幕 + 闪电整关挂上（原版 `IsStormyNightLevel()`）
+		has_storm = true;
+		// 传送带关：不选卡、没有阳光账户、不掉天降阳光（原版传送带卡不花阳光）
+		can_choose_cards = false;
+		starting_sun = 0;
+		drop_sky_sun = false;
+		conveyor_mode = true;
+		// 原版 `Challenge::StartLevel()` 给暴雨夜 / 迷你 boss 都写 `mConveyorBeltCounter = 200`
+		conveyor_initial_delay = 2.0f;
+		// 卡池与权重照原版 `Challenge::UpdateConveyorBelt()` 的 `mLevel == 40` 分支
+		conveyor_cards = new Godot.Collections.Array<StringName>
+		{
+			"pvz:lily_pad", "pvz:sea_shroom", "pvz:magnet_shroom", "pvz:blover",
+			"pvz:cactus", "pvz:starfruit", "pvz:split_pea", "pvz:pumpkin",
+		};
+		conveyor_weights = new Godot.Collections.Array<GodotDictionary>
+		{
+			new GodotDictionary { { "card", "pvz:lily_pad" }, { "weight", 25 } },
+			new GodotDictionary { { "card", "pvz:sea_shroom" }, { "weight", 10 } },
+			new GodotDictionary { { "card", "pvz:magnet_shroom" }, { "weight", 5 } },
+			new GodotDictionary { { "card", "pvz:blover" }, { "weight", 5 } },
+			new GodotDictionary { { "card", "pvz:cactus" }, { "weight", 15 } },
+			new GodotDictionary { { "card", "pvz:starfruit" }, { "weight", 25 } },
+			new GodotDictionary { { "card", "pvz:split_pea" }, { "weight", 5 } },
+			new GodotDictionary { { "card", "pvz:pumpkin" }, { "weight", 10 } },
+		};
+		// 不写 `complete_loot`：第 40 关按 `LootAwards.award_seed_index(40) = 32`
+		// （`SEED_CABBAGEPULT`）算成卷心菜投手种子包；重打 / 二周目由宿主改判钱袋
 	}
 
 	/// <summary>
@@ -56,9 +99,17 @@ public partial class Adventure0410 : BattleLevel
 	/// 皮带与第一波同一拍启动。暴雨夜排在第一拍：原版 `Challenge::StartLevel()` 进关就把
 	/// 黑幕拉上，过场也是黑着过的。
 	/// </summary>
-	public override void run_flow(Node host)
+	public override async Task run_flow(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_04_10.gd:85");
+				bind_host(host);
+		await start_storm_weather();
+		await preview_zombie();
+		await show_seed_bank();
+		await init_lawn_mover();
+		await ready_set_plant();
+		await start_conveyor();
+		await start_battle();
+		await gain();
 	}
 
 	/// <summary>
@@ -69,7 +120,17 @@ public partial class Adventure0410 : BattleLevel
 	/// </summary>
 	public override Godot.Collections.Array<StringName> decorate_wave(Godot.Collections.Array<StringName> wave_ids, int wave, int total, int _round_index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_04_10.gd:101");
+				if (_yeti_seen || !can_spawn_yeti())
+		{
+			_yeti_wave = 0;
+			return wave_ids;
+		}
+		var mid_wave = Mathf.FloorToInt(total / 2.0f) + 1;
+		_yeti_wave = mid_wave;
+		if (wave != mid_wave)
+			return wave_ids;
+		wave_ids.Add(YETI_ID);
+		return wave_ids;
 	}
 
 	/// <summary>
@@ -78,7 +139,8 @@ public partial class Adventure0410 : BattleLevel
 	/// </summary>
 	public override void on_wave_started(BattleFlow _flow, int wave, bool _is_flag)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_04_10.gd:116");
+				if (_yeti_wave > 0 && wave == _yeti_wave)
+			_yeti_seen = true;
 	}
 
 	/// <summary>
@@ -87,6 +149,9 @@ public partial class Adventure0410 : BattleLevel
 	/// </summary>
 	public bool can_spawn_yeti()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_04_10.gd:123");
+				var profile = UserManager.Instance.get_current_profile();
+		if (profile == null || profile.finished_adventure <= 0)
+			return false;
+		return profile.finished_adventure >= 2 || profile.level >= adventure_level;
 	}
 }

@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -21,14 +22,26 @@ public partial class Adventure0102Round2 : BattleLevel
 {
 	public Adventure0102Round2()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_01_02_round2.gd:11");
+				adventure_level = 2;
+		display_name = "1-2";
+		scene_id = BattleScenes.FRONT_DAY;
+		wave_count = 6;
+		// 本关允许出怪（原版 `gZombieAllowedLevels` 第 2 关一行；权重 0 的只由固定规则放）
+		allowed_zombies = new Godot.Collections.Array<StringName> { "pvz:normal", "pvz:flag" };
 	}
 
 	/// <summary>
 	/// 流程：预览僵尸 → 选卡 → 小推车 → 准备安放植物 → 开战 → 结算
 	/// </summary>
-	public override void run_flow(Node host)
+	public override async Task run_flow(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_01_02_round2.gd:21");
+				bind_host(host);
+		var zombie_list = new Godot.Collections.Array<StringName> { "pvz:normal" };
+		await preview_zombie(zombie_list);
+		await choose_card();
+		await init_lawn_mover();
+		await ready_set_plant();
+		await start_battle();
+		await gain();
 	}
 }

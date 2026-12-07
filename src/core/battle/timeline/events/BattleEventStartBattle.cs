@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -31,8 +32,62 @@ public partial class BattleEventStartBattle : BattleTimelineEvent
 	/// </summary>
 	public Godot.Collections.Array<StringName> allowed_zombies = new Godot.Collections.Array<StringName> {  };
 
-	public override void run(Node host)
+	public override async Task run(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/timeline/events/battle_event_start_battle.gd:20");
-	}
+		if (host is not BattleScreen screen)
+		{
+			Log.Error("战斗流程事件：宿主没有 get_battle_flow()，开战步骤被跳过");
+			return;
+		}
+		if (screen.is_flow_cancelled())
+			return;
+		var flow = screen.get_battle_flow();
+		if (flow == null)
+		{
+			Log.Error("战斗流程事件：宿主没有可用的 BattleFlow，开战步骤被跳过");
+			return;
+		}
+
+		// 覆盖在开打前一刻应用（重新配流程 / 重生成出怪计划），排到 `start_battle()` 之后就不生效了
+		if (wave_count > 0 || allowed_zombies.Count > 0)
+			screen.apply_battle_overrides(wave_count, allowed_zombies);
+
+		flow.start_battle();
+
+		// 僵王战：本关不自然出怪，boss 由开战这一刻登场（原版 `boss_spawn_wave = 0`）
+		screen.spawn_final_boss();
+
+		// 生存：一关多阶，每阶清完先等宿主演「更多僵尸即将到来 + 重选卡」，再进下一阶。
+		// 这一步夹在同一个循环里，所以草坪 / 阳光 / 小推车的状态天然不断（不重进场景）。
+		var survival = flow as BattleFlowSurvival;
+		var in_interlude = false;
+
+		// 每帧推进一步；倒计时归流程，事件只负责「什么时候算打完」
+		while (flow.is_running())
+		{
+			await host.ToSignal(host.GetTree(), SceneTree.SignalName.ProcessFrame);
+			if (!GodotObject.IsInstanceValid(host) || !host.IsInsideTree())
+				return;
+			if (screen.is_flow_cancelled())
+				return;
+			// 暂停面板打开时整棵树暂停（原版 `Board::Update()` 也停），波长 / 大波预告都该冻住
+			if (host.GetTree().Paused)
+				continue;
+			if (survival != null && survival.is_waiting_next_stage())
+			{
+				if (!in_interlude)
+				{
+					in_interlude = true;
+					screen.run_survival_stage_interlude(survival);
+					if (!GodotObject.IsInstanceValid(host) || !host.IsInsideTree())
+						return;
+					if (screen.is_flow_cancelled())
+						return;
+					survival.start_next_stage();
+					in_interlude = false;
+				}
+				continue;
+			}
+			flow.advance((float)host.GetProcessDeltaTime());
+		}	}
 }

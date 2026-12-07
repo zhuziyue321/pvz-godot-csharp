@@ -129,7 +129,29 @@ public partial class StormWeather : Control
 	/// </summary>
 	public void setup(BattleMap map, Variant holes_provider = default)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/storm_weather.gd:72");
+		MouseFilter = MouseFilterEnum.Ignore;
+		ClipContents = true;
+		_holes_provider = holes_provider.VariantType == Variant.Type.Nil ? default : holes_provider.AsCallable();
+		_board_offset_x = _resolve_board_offset(map != null ? map.get_battle_origin().X : 0.0f);
+		_state = (int)StormState.FLASH_1;
+		_counter = START_COUNTER;
+		_tick_clock = 0.0f;
+		_flicker_bucket = -1;
+		// 源版在字段声明处 `RandomNumberGenerator.new()`，骨架丢了初始化，按本仓惯例在这里补
+		_rng ??= new RandomNumberGenerator();
+		_rng.Randomize();
+		_rain_texture = AssetRegistry.get_texture(RAIN_TEXTURE);
+		if (_rain_texture != null)
+		{
+			// 平铺要打开重复采样（`draw_texture_rect(..., tile = true)`）
+			TextureRepeat = TextureRepeatEnum.Enabled;
+		}
+		else
+		{
+			Log.Error($"StormWeather：取不到雨贴图 {RAIN_TEXTURE}");
+		}
+		_start_rain_audio();
+		QueueRedraw();
 	}
 
 	/// <summary>
@@ -137,7 +159,8 @@ public partial class StormWeather : Control
 	/// </summary>
 	public override void _ExitTree()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/storm_weather.gd:93");
+		SoundManager.Instance.stop_sfx_looped(_rain_player);
+		_rain_player = null;
 	}
 
 	/// <summary>
@@ -145,14 +168,43 @@ public partial class StormWeather : Control
 	/// </summary>
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/storm_weather.gd:99");
+		float ticks = (float)delta * TICKS_PER_SECOND;
+		_tick_clock += ticks;
+		int bucket = (int)(_tick_clock / FLICKER_TICKS);
+		if (bucket != _flicker_bucket)
+		{
+			_flicker_bucket = bucket;
+			_flicker = (float)_rng.RandiRange(-32, 31);
+		}
+		float prev = _counter;
+		_counter = Mathf.Max(_counter - ticks, 0.0f);
+		// 原版：FLASH_1/2 在 counter == 300 响一次，FLASH_1/3 在 == 150 再响一次
+		bool thunder = false;
+		if (_state == (int)StormState.FLASH_1 || _state == (int)StormState.FLASH_2)
+		{
+			thunder = _crossed(prev, 300.0f);
+		}
+		if (_state == (int)StormState.FLASH_1 || _state == (int)StormState.FLASH_3)
+		{
+			thunder = thunder || _crossed(prev, STORM_FLASH_TIME);
+		}
+		if (thunder)
+		{
+			_play_thunder();
+		}
+		if (_counter <= 0.0f)
+		{
+			_next_cycle();
+		}
+		QueueRedraw();
 	}
 
 	#region 绘制（原版 `DrawWeather()` / `DrawRain()` / `DrawStormNight()` / `DrawStormFlash()`）
 
 	public override void _Draw()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/storm_weather.gd:122");
+		_draw_rain();
+		_draw_storm_night();
 	}
 
 	/// <summary>
@@ -160,7 +212,21 @@ public partial class StormWeather : Control
 	/// </summary>
 	public void _draw_rain()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/storm_weather.gd:128");
+		if (_rain_texture == null)
+		{
+			return;
+		}
+		float far_x = _curve(0.0f, 100.0f, _tick_clock % 100.0f, 0.0f, -100.0f);
+		float far_y = _curve(0.0f, 20.0f, _tick_clock % 20.0f, -100.0f, 0.0f);
+		DrawTextureRect(_rain_texture,
+			new Rect2(new Vector2(far_x + _board_offset_x, far_y), Size + new Vector2(200.0f, 200.0f)), true);
+		float near_x = _curve(0.0f, 161.0f, _tick_clock % 161.0f, 0.0f, -100.0f);
+		float near_y = _curve(0.0f, 33.0f, _tick_clock % 33.0f, -100.0f, 0.0f);
+		DrawSetTransform(Vector2.Zero, 0.0f, new Vector2(NEAR_RAIN_SCALE, NEAR_RAIN_SCALE));
+		DrawTextureRect(_rain_texture,
+			new Rect2(new Vector2((near_x + _board_offset_x) / NEAR_RAIN_SCALE, near_y / NEAR_RAIN_SCALE),
+				Size / NEAR_RAIN_SCALE + new Vector2(200.0f, 200.0f)), true);
+		DrawSetTransform(Vector2.Zero, 0.0f, Vector2.One);
 	}
 
 	/// <summary>
@@ -168,7 +234,29 @@ public partial class StormWeather : Control
 	/// </summary>
 	public void _draw_storm_night()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/storm_weather.gd:145");
+		if (_state == (int)StormState.FLASH_1 && _counter < 300.0f)
+		{
+			if (_counter > STORM_FLASH_TIME)
+			{
+				_draw_storm_flash(_counter - STORM_FLASH_TIME, 255.0f);
+			}
+			else
+			{
+				_draw_storm_flash(_counter, FLASH_DIM_AMOUNT);
+			}
+		}
+		else if (_state == (int)StormState.FLASH_2 && _counter < 300.0f)
+		{
+			_draw_storm_flash(_counter * 0.5f, 255.0f);
+		}
+		else if (_state == (int)StormState.FLASH_3 && _counter < STORM_FLASH_TIME)
+		{
+			_draw_storm_flash(_counter, 255.0f);
+		}
+		else
+		{
+			_fill_except_holes(Colors.Black);
+		}
 	}
 
 	/// <summary>
@@ -179,7 +267,11 @@ public partial class StormWeather : Control
 	/// </summary>
 	public void _draw_storm_flash(float the_time, float the_max_amount)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/storm_weather.gd:163");
+		float darkness = _curve(STORM_FLASH_TIME, 0.0f, the_time,
+			255.0f - the_max_amount, 255.0f) + _flicker;
+		_fill_except_holes(new Color(0.0f, 0.0f, 0.0f, Mathf.Clamp(darkness, 0.0f, 255.0f) / 255.0f));
+		float light = _curve(STORM_FLASH_TIME, 75.0f, the_time, the_max_amount, 0.0f);
+		_fill_except_holes(new Color(1.0f, 1.0f, 1.0f, Mathf.Clamp(light, 0.0f, 255.0f) / 255.0f));
 	}
 
 	/// <summary>
@@ -190,7 +282,54 @@ public partial class StormWeather : Control
 	/// </summary>
 	public void _fill_except_holes(Color color)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/storm_weather.gd:175");
+		Rect2 rect = _full_rect();
+		Godot.Collections.Array<Rect2> holes = _local_holes(rect);
+		if (holes.Count == 0)
+		{
+			DrawRect(rect, color);
+			return;
+		}
+		var cuts = new System.Collections.Generic.List<float> { rect.Position.Y, rect.End.Y };
+		foreach (Rect2 hole in holes)
+		{
+			cuts.Add(hole.Position.Y);
+			cuts.Add(hole.End.Y);
+		}
+		var sorted = new System.Collections.Generic.List<float>(cuts);
+		sorted.Sort();
+		for (int index = 0; index < sorted.Count - 1; index++)
+		{
+			float top = sorted[index];
+			float bottom = sorted[index + 1];
+			if (bottom - top <= 0.01f)
+			{
+				continue;
+			}
+			float middle = (top + bottom) * 0.5f;
+			var spans = new System.Collections.Generic.List<Vector2> { };
+			foreach (Rect2 hole in holes)
+			{
+				if (middle < hole.Position.Y || middle > hole.End.Y)
+				{
+					continue;
+				}
+				spans.Add(new Vector2(hole.Position.X, hole.End.X));
+			}
+			spans.Sort((a, b) => a.X.CompareTo(b.X));
+			float cursor = rect.Position.X;
+			foreach (Vector2 span in spans)
+			{
+				if (span.X > cursor)
+				{
+					DrawRect(new Rect2(cursor, top, span.X - cursor, bottom - top), color);
+				}
+				cursor = Mathf.Max(cursor, span.Y);
+			}
+			if (cursor < rect.End.X)
+			{
+				DrawRect(new Rect2(cursor, top, rect.End.X - cursor, bottom - top), color);
+			}
+		}
 	}
 
 	/// <summary>
@@ -198,7 +337,32 @@ public partial class StormWeather : Control
 	/// </summary>
 	public Godot.Collections.Array<Rect2> _local_holes(Rect2 rect)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/storm_weather.gd:209");
+		var holes = new Godot.Collections.Array<Rect2> { };
+		if (!_callable_valid(_holes_provider))
+		{
+			return holes;
+		}
+		Variant raw = _holes_provider.Call();
+		if (raw.VariantType != Variant.Type.Array)
+		{
+			return holes;
+		}
+		foreach (Variant item in raw.AsGodotArray())
+		{
+			if (item.VariantType != Variant.Type.Rect2)
+			{
+				continue;
+			}
+			Rect2 hole = item.AsRect2();
+			hole.Position -= Position;
+			hole = hole.Intersection(rect);
+			if (hole.Size.X <= 0.0f || hole.Size.Y <= 0.0f)
+			{
+				continue;
+			}
+			holes.Add(hole);
+		}
+		return holes;
 	}
 
 	/// <summary>
@@ -206,7 +370,7 @@ public partial class StormWeather : Control
 	/// </summary>
 	public Rect2 _full_rect()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/storm_weather.gd:229");
+		return new Rect2(new Vector2(-1000.0f, -1000.0f), Size + new Vector2(2000.0f, 2000.0f));
 	}
 
 	#endregion
@@ -218,7 +382,9 @@ public partial class StormWeather : Control
 	/// </summary>
 	public void _next_cycle()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/storm_weather.gd:236");
+		int upper = _rng.RandiRange(0, 1) == 1 ? 400 : 750;
+		_counter = STORM_FLASH_TIME + (float)_rng.RandiRange(300, upper);
+		_state = _rng.RandiRange((int)StormState.FLASH_1, (int)StormState.FLASH_3);
 	}
 
 	/// <summary>
@@ -226,7 +392,7 @@ public partial class StormWeather : Control
 	/// </summary>
 	public bool _crossed(float prev, float value)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/storm_weather.gd:243");
+		return prev > value && _counter <= value;
 	}
 
 	/// <summary>
@@ -234,7 +400,22 @@ public partial class StormWeather : Control
 	/// </summary>
 	public void _start_rain_audio()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/storm_weather.gd:248");
+		AudioStream stream = AssetRegistry.get_audio(RAIN_FOLEY);
+		if (stream == null)
+		{
+			Log.Error($"StormWeather：取不到雨声 {RAIN_FOLEY}");
+			return;
+		}
+		var looped = (AudioStream)stream.Duplicate();
+		if (looped is AudioStreamOggVorbis ogg)
+		{
+			ogg.Loop = true;
+		}
+		_rain_player = SoundManager.Instance.play_sfx_looped(looped);
+		if (_rain_player != null)
+		{
+			_rain_player.ProcessMode = ProcessModeEnum.Pausable;
+		}
 	}
 
 	/// <summary>
@@ -244,7 +425,13 @@ public partial class StormWeather : Control
 	/// </summary>
 	public void _play_thunder()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/storm_weather.gd:264");
+		AudioStream stream = AssetRegistry.get_audio(THUNDER_FOLEY);
+		if (stream == null)
+		{
+			Log.Error($"StormWeather：取不到雷声 {THUNDER_FOLEY}");
+			return;
+		}
+		SoundManager.Instance.play_foley(stream);
 	}
 
 	#endregion
@@ -256,7 +443,11 @@ public partial class StormWeather : Control
 	/// </summary>
 	public float _resolve_board_offset(float board_x)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/storm_weather.gd:275");
+		if (board_x > 0.0f)
+		{
+			return (float)((int)((board_x + 100.0f) / 100.0f) * -100);
+		}
+		return (float)((int)(board_x / 100.0f) * -100);
 	}
 
 	/// <summary>
@@ -264,8 +455,23 @@ public partial class StormWeather : Control
 	/// </summary>
 	public float _curve(float a_start, float a_end, float a_age, float a_pos_start, float a_pos_end)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/storm_weather.gd:282");
+		float span = a_end - a_start;
+		if (Mathf.IsZeroApprox(span))
+		{
+			return a_pos_start;
+		}
+		return Mathf.Lerp(a_pos_start, a_pos_end, Mathf.Clamp((a_age - a_start) / span, 0.0f, 1.0f));
 	}
 
 	#endregion
+
+	/// <summary>
+	/// 对应 GDScript 的 `callable.is_valid()`：4.7 的 C# `Callable` 没有 `IsValid()`，
+	/// 只有 `Target` / `Method` / `Delegate`，绑对象方法的有 `Target`、`Callable.From(...)` 的有 `Delegate`
+	/// （与 `Bullet` / `SeedBank` / `Zombie` / `TodParticle` 里同名私有方法同一写法）
+	/// </summary>
+	private static bool _callable_valid(Callable callable)
+	{
+		return callable.Delegate != null || callable.Target != null;
+	}
 }

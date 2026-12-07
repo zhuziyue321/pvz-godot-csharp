@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -102,7 +103,23 @@ public partial class Adventure0405 : BattleLevel
 
 	public Adventure0405()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_04_05.gd:69");
+				adventure_level = 35;
+		display_name = "4-5";
+		scene_id = BattleScenes.FRONT_NIGHT;
+		wave_count = WAVE_COUNT;
+		// 砸罐子关一进关就停在草坪（原版镜头直接拍棋盘，没有看僵尸 / 选卡那两段）
+		camera_init_x = BattleCamera.CAM_POS_ORI;
+		// 不选卡：卡槽只有一张樱桃炸弹（原版 `mLevel == 35` 的 `SEED_CHERRYBOMB`）
+		can_choose_cards = false;
+		card_slot_count = 1;
+		starting_cards = new Godot.Collections.Array<StringName> { "pvz:cherry_bomb" };
+		// 原版砸罐子关 `mSunMoney = 0`，天空也不掉阳光
+		starting_sun = 0;
+		drop_sky_sun = false;
+		// 罐子层：三批配置 + 批间台词
+		is_pot_mode = true;
+		pot_batches = new Godot.Collections.Array<GodotDictionary> { BATCH_1, BATCH_2, BATCH_3 };
+		pot_batch_dialogs = new GodotArray { DIALOG_MORE_VASES, DIALOG_LAST_VASES };
 	}
 
 	/// <summary>
@@ -111,8 +128,14 @@ public partial class Adventure0405 : BattleLevel
 	/// 本作第一批罐子在戴夫开口前就摆好（玩家在台词期间看得见），其余时序照原版：
 	/// 没有看僵尸预览、没有选卡、没有「准备…安放…植物」。
 	/// </summary>
-	public override void run_flow(Node host)
+	public override async Task run_flow(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_04_05.gd:93");
+				bind_host(host);
+		await spawn_pots(0);
+		await dave_dialog(DIALOG_OPENING);
+		await set_seed_bank();
+		await init_lawn_mover();
+		await pot_battle();
+		await gain();
 	}
 }

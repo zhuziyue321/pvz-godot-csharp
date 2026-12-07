@@ -131,7 +131,7 @@ public partial class SurvivalProgress : RefCounted
 	/// </summary>
 	public static bool is_survival_slot(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/survival_progress.gd:71");
+		return index >= 0 && index < ENTRY_COUNT;
 	}
 
 	/// <summary>
@@ -140,7 +140,9 @@ public partial class SurvivalProgress : RefCounted
 	/// </summary>
 	public static bool is_survival_index(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/survival_progress.gd:77");
+		if (index < 0 || index >= ENTRY_COUNT)
+			return false;
+		return index < 10 || index == ENDLESS_INDEX;
 	}
 
 	/// <summary>
@@ -148,7 +150,9 @@ public partial class SurvivalProgress : RefCounted
 	/// </summary>
 	public static int area_of(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/survival_progress.gd:84");
+		if (index < 0 || index >= ENTRY_COUNT)
+			return 0;
+		return index % 5 + 1;
 	}
 
 	/// <summary>
@@ -156,7 +160,13 @@ public partial class SurvivalProgress : RefCounted
 	/// </summary>
 	public static int difficulty_of(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/survival_progress.gd:91");
+		if (index < 0 || index >= ENTRY_COUNT)
+			return 0;
+		if (index < 5)
+			return (int)Difficulty.NORMAL;
+		if (index < 10)
+			return (int)Difficulty.HARD;
+		return (int)Difficulty.ENDLESS;
 	}
 
 	/// <summary>
@@ -164,7 +174,7 @@ public partial class SurvivalProgress : RefCounted
 	/// </summary>
 	public static int waves_per_stage_of(int difficulty)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/survival_progress.gd:102");
+		return difficulty == (int)Difficulty.NORMAL ? NORMAL_WAVES_PER_STAGE : HARD_WAVES_PER_STAGE;
 	}
 
 	/// <summary>
@@ -172,7 +182,15 @@ public partial class SurvivalProgress : RefCounted
 	/// </summary>
 	public static int flags_required_of(int difficulty)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/survival_progress.gd:107");
+		switch (difficulty)
+		{
+			case (int)Difficulty.NORMAL:
+				return NORMAL_FLAGS;
+			case (int)Difficulty.HARD:
+				return HARD_FLAGS;
+			default:
+				return 0;
+		}
 	}
 
 	/// <summary>
@@ -180,7 +198,7 @@ public partial class SurvivalProgress : RefCounted
 	/// </summary>
 	public static StringName scene_of(int area)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/survival_progress.gd:118");
+		return AREA_SCENES.TryGetValue(area, out var value) ? new StringName(value.AsString()) : "";
 	}
 
 	/// <summary>
@@ -188,7 +206,9 @@ public partial class SurvivalProgress : RefCounted
 	/// </summary>
 	public static string display_name(int area, int difficulty)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/survival_progress.gd:123");
+		var area_name = AREA_NAMES.TryGetValue(area, out var name_value) ? name_value.AsString() : "?";
+		var suffix = DIFFICULTY_SUFFIXES.TryGetValue(difficulty, out var suffix_value) ? suffix_value.AsString() : "";
+		return string.Format("{0}{1}", area_name, suffix);
 	}
 
 	/// <summary>
@@ -196,7 +216,7 @@ public partial class SurvivalProgress : RefCounted
 	/// </summary>
 	public static string display_name_of(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/survival_progress.gd:128");
+		return display_name(area_of(index), difficulty_of(index));
 	}
 
 	/// <summary>
@@ -204,7 +224,10 @@ public partial class SurvivalProgress : RefCounted
 	/// </summary>
 	public static StringName level_id(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/survival_progress.gd:133");
+		if (!is_survival_index(index))
+			return "";
+		var key = DIFFICULTY_KEYS[difficulty_of(index)].AsString();
+		return new StringName(string.Format("pvz:survival_{0:D2}_{1}", area_of(index), key));
 	}
 
 	/// <summary>
@@ -212,7 +235,12 @@ public partial class SurvivalProgress : RefCounted
 	/// </summary>
 	public static int entry_index_of(StringName level_id_value)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/survival_progress.gd:142");
+		for (int index = 0; index < ENTRY_COUNT; index++)
+		{
+			if (is_survival_index(index) && level_id(index) == level_id_value)
+				return index;
+		}
+		return -1;
 	}
 
 	/// <summary>
@@ -220,7 +248,14 @@ public partial class SurvivalProgress : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<StringName> get_all_level_ids()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/survival_progress.gd:150");
+		var ids = new Godot.Collections.Array<StringName>();
+		for (int index = 0; index < ENTRY_COUNT; index++)
+		{
+			if (!is_survival_index(index))
+				continue;
+			ids.Add(level_id(index));
+		}
+		return ids;
 	}
 
 	#endregion
@@ -232,7 +267,10 @@ public partial class SurvivalProgress : RefCounted
 	/// </summary>
 	public static int record_of(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/survival_progress.gd:162");
+		var profile = UserManager.Instance.get_current_profile();
+		if (profile == null || !is_survival_index(index))
+			return 0;
+		return profile.get_challenge_record(index);
 	}
 
 	/// <summary>
@@ -240,7 +278,10 @@ public partial class SurvivalProgress : RefCounted
 	/// </summary>
 	public static bool is_beaten(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/survival_progress.gd:170");
+		if (!is_survival_index(index))
+			return false;
+		var required = flags_required_of(difficulty_of(index));
+		return required > 0 && record_of(index) >= required;
 	}
 
 	/// <summary>
@@ -248,7 +289,7 @@ public partial class SurvivalProgress : RefCounted
 	/// </summary>
 	public static bool is_endless(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/survival_progress.gd:178");
+		return is_survival_index(index) && difficulty_of(index) == (int)Difficulty.ENDLESS;
 	}
 
 	/// <summary>
@@ -256,7 +297,15 @@ public partial class SurvivalProgress : RefCounted
 	/// </summary>
 	public static void save_score(int index, int flags)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/survival_progress.gd:183");
+		var profile = UserManager.Instance.get_current_profile();
+		if (profile == null || !is_survival_index(index) || flags <= 0)
+			return;
+		var old = profile.get_challenge_record(index);
+		if (flags <= old)
+			return;
+		profile.set_challenge_record(index, flags);
+		UserManager.Instance.save_users();
+		Log.Info(string.Format("生存进度：「{0}」记录更新到 {1} 面旗", display_name_of(index), flags));
 	}
 
 	/// <summary>
@@ -266,7 +315,41 @@ public partial class SurvivalProgress : RefCounted
 	/// </summary>
 	public static GodotDictionary complete(int index, int flags, int coins, string challenge_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/survival_progress.gd:198");
+		var profile = UserManager.Instance.get_current_profile();
+		if (profile == null)
+		{
+			Log.Error("生存进度：没有当前用户，通关结算被忽略");
+			return new GodotDictionary { { "ok", false } };
+		}
+		if (!is_survival_index(index))
+		{
+			Log.Error(string.Format("生存进度：挑战表下标越界（{0}），通关结算被忽略", index));
+			return new GodotDictionary { { "ok", false } };
+		}
+		var required = flags_required_of(difficulty_of(index));
+		var old = profile.get_challenge_record(index);
+		var first_clear = required > 0 && old < required;
+		profile.set_challenge_record(index, Mathf.Max(old, flags));
+		profile.add_coins(coins);
+		var unlocked = new Godot.Collections.Array<string>();
+		if (first_clear)
+		{
+			profile.has_new_survival = true;
+			unlocked.Add("survival");
+		}
+		UserManager.Instance.save_users();
+		Log.Info(string.Format("生存进度：「{0}」通关（下标 {1}，{2} 面旗{3}，金币 {4}）",
+			challenge_name, index, flags, first_clear ? "，首次" : "，重玩", coins));
+		return new GodotDictionary
+		{
+			{ "ok", true },
+			{ "challenge_index", index },
+			{ "challenge_name", challenge_name },
+			{ "first_clear", first_clear },
+			{ "record", profile.get_challenge_record(index) },
+			{ "unlocked", unlocked },
+			{ "coins", coins },
+		};
 	}
 
 	#endregion

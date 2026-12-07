@@ -47,7 +47,24 @@ public partial class AwardLauncher : RefCounted
 	/// </summary>
 	public static bool prepare(GodotDictionary payload)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_launcher.gd:32");
+		if (payload.Count == 0)
+		{
+			Log.Error("AwardLauncher：颁奖屏参数为空，无法进入");
+			return false;
+		}
+		string loot_id = payload.ContainsKey("loot_id") ? payload["loot_id"].AsString() : "";
+		if (string.IsNullOrEmpty(loot_id))
+		{
+			Log.Error("AwardLauncher：颁奖屏参数缺少 loot_id");
+			return false;
+		}
+		if ((payload.ContainsKey("level") ? payload["level"].AsInt32() : 0) < 0)
+		{
+			Log.Error($"AwardLauncher：颁奖屏参数 level 非法（{(payload.ContainsKey("level") ? payload["level"].AsString() : "")}）");
+			return false;
+		}
+		_pending_payload = (GodotDictionary)payload.Duplicate(true);
+		return true;
 	}
 
 	/// <summary>
@@ -55,7 +72,9 @@ public partial class AwardLauncher : RefCounted
 	/// </summary>
 	public static GodotDictionary take()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_launcher.gd:47");
+		GodotDictionary payload = _pending_payload;
+		_pending_payload = new GodotDictionary { };
+		return payload;
 	}
 
 	/// <summary>
@@ -63,7 +82,7 @@ public partial class AwardLauncher : RefCounted
 	/// </summary>
 	public static bool has_pending()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_launcher.gd:54");
+		return _pending_payload.Count != 0;
 	}
 
 	/// <summary>
@@ -71,7 +90,7 @@ public partial class AwardLauncher : RefCounted
 	/// </summary>
 	public static void clear()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_launcher.gd:59");
+		_pending_payload = new GodotDictionary { };
 	}
 
 	#endregion
@@ -83,7 +102,16 @@ public partial class AwardLauncher : RefCounted
 	/// </summary>
 	public static bool enter(GodotDictionary payload)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_launcher.gd:66");
+		if (!prepare(payload))
+		{
+			return false;
+		}
+		string loot_id = payload.ContainsKey("loot_id") ? payload["loot_id"].AsString() : "";
+		string level = payload.ContainsKey("level") ? payload["level"].AsString() : "0";
+		string next_level = payload.ContainsKey("next_level") ? payload["next_level"].AsString() : "0";
+		Log.Info($"AwardLauncher：进入颁奖屏（战利品 {loot_id} / 第 {level} 关 / 下一关 {next_level}）→ {AWARD_SCENE_PATH}");
+		GlobalUtils.Instance.change_scene(AWARD_SCENE_PATH);
+		return true;
 	}
 
 	/// <summary>
@@ -91,7 +119,13 @@ public partial class AwardLauncher : RefCounted
 	/// </summary>
 	public static bool launch()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_launcher.gd:77");
+		if (_pending_payload.Count == 0)
+		{
+			Log.Error("AwardLauncher：没有待进的颁奖屏参数，launch 被忽略");
+			return false;
+		}
+		GlobalUtils.Instance.change_scene(AWARD_SCENE_PATH);
+		return true;
 	}
 
 	#endregion

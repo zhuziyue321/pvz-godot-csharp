@@ -154,7 +154,23 @@ public partial class BattleScenes : RefCounted
 	/// </summary>
 	public static int register_into(ModRegistries registries)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_scenes.gd:95");
+		if (registries == null)
+		{
+			Log.Error("BattleScenes：注册表集合不可用，场景登记被跳过");
+			return 0;
+		}
+		var registered = 0;
+		foreach (var setting in build_all())
+		{
+			if (!setting.is_valid())
+			{
+				Log.Error(string.Format("BattleScenes：场景数据不完整，登记被跳过（id={0}）", setting.id.ToString()));
+				continue;
+			}
+			if (registries.register(TABLE, setting.id, setting))
+				registered += 1;
+		}
+		return registered;
 	}
 
 	/// <summary>
@@ -162,7 +178,24 @@ public partial class BattleScenes : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<BattleSceneSetting> build_all()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_scenes.gd:110");
+		return new Godot.Collections.Array<BattleSceneSetting>
+		{
+			_make(FRONT_DAY, "前院·白天", BattleSceneSetting.Stage.FRONT,
+				FRONT_ROW_TERRAIN, true, false, true, true, BG_FRONT_DAY, MAP_FRONT_DAY),
+			_make(FRONT_NIGHT, "前院·夜晚", BattleSceneSetting.Stage.FRONT,
+				FRONT_ROW_TERRAIN, false, false, false, true, BG_FRONT_NIGHT, MAP_FRONT_NIGHT),
+			_make(BACKYARD, "后院·泳池", BattleSceneSetting.Stage.POOL,
+				POOL_ROW_TERRAIN, true, false, true, true, BG_BACKYARD, MAP_BACKYARD),
+			_make(FOG, "后院·浓雾", BattleSceneSetting.Stage.POOL,
+				POOL_ROW_TERRAIN, false, true, false, true, BG_FOG, MAP_FOG),
+			_make(ROOF, "屋顶·白天", BattleSceneSetting.Stage.ROOF,
+				ROOF_ROW_TERRAIN, true, false, true, true, BG_ROOF, MAP_ROOF),
+			_make(MOON_ROOF, "月夜屋顶", BattleSceneSetting.Stage.ROOF,
+				ROOF_ROW_TERRAIN, false, false, false, true, BG_ROOF, MAP_MOON_ROOF,
+				MOON_ROOF_TINT),
+			_make(BOSS, "屋顶·僵王", BattleSceneSetting.Stage.ROOF,
+				ROOF_ROW_TERRAIN, false, false, false, true, BG_BOSS, MAP_BOSS),
+		};
 	}
 
 	/// <summary>
@@ -170,7 +203,27 @@ public partial class BattleScenes : RefCounted
 	/// </summary>
 	public static BattleSceneSetting _make(StringName scene_id, string scene_display_name, BattleSceneSetting.Stage scene_stage, GodotArray row_terrain, bool day, bool fog, bool day_sun, bool lawn_mower, string background, string map_scene, Color tint = default)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_scenes.gd:131");
+		// 待核对：契约冻结时 `tint` 的默认值被写成 `default`（全 0），源版是 `Color.WHITE`；
+		// 这里把「全 0」当作没传，还原成白色，保证不传 tint 的六个场景与源版一致。
+		if (tint == default(Color))
+			tint = Colors.White;
+		var setting = new BattleSceneSetting();
+		setting.id = scene_id;
+		setting.display_name = scene_display_name;
+		setting.stage = scene_stage;
+		setting.row_terrain.Clear();
+		foreach (var terrain in row_terrain)
+			setting.row_terrain.Add((BattleSceneSetting.Terrain)terrain.AsInt32());
+		setting.is_day = day;
+		setting.is_fog = fog;
+		setting.is_day_sun = day_sun;
+		setting.has_lawn_mower = lawn_mower;
+		setting.background_path = background;
+		setting.map_scene = map_scene;
+		// pak 里没有原版曲子（只有 .ogg 音效），BGM 一律留空；换上素材后再填
+		setting.bgm_path = "";
+		setting.color_tint = tint;
+		return setting;
 	}
 
 	#endregion
@@ -182,7 +235,16 @@ public partial class BattleScenes : RefCounted
 	/// </summary>
 	public static BattleSceneSetting find(ModRegistries registries, Variant scene_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_scenes.gd:164");
+		if (registries == null)
+			return null;
+		var table = registries.get_registry(TABLE);
+		if (table == null)
+		{
+			Log.Warn(string.Format("BattleScenes：`{0}` 表还不存在（核心内容没登记？）", TABLE.ToString()));
+			return null;
+		}
+		var entry = table.get_entry(scene_id);
+		return entry.VariantType == Variant.Type.Nil ? null : entry.AsGodotObject() as BattleSceneSetting;
 	}
 
 	/// <summary>
@@ -190,7 +252,15 @@ public partial class BattleScenes : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<StringName> get_registered_ids(ModRegistries registries)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_scenes.gd:175");
+		var ids = new Godot.Collections.Array<StringName>();
+		if (registries == null)
+			return ids;
+		var table = registries.get_registry(TABLE);
+		if (table == null)
+			return ids;
+		foreach (var id in table.get_ids())
+			ids.Add(id);
+		return ids;
 	}
 
 	#endregion

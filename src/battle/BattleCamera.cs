@@ -107,14 +107,34 @@ public partial class BattleCamera : Camera2D
 
 	private float _shake_x_sign = 1.0f;
 
-	public void _Ready()
+	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_camera.gd:68");
+		MakeCurrent();
+		GetViewport().SizeChanged += _on_viewport_resized;
 	}
 
-	public void _Process(double delta)
+	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_camera.gd:73");
+		float dt = (float)delta;
+		if (_shake_left <= 0.0f)
+		{
+			return;
+		}
+		_shake_left = Mathf.Max(_shake_left - dt, 0.0f);
+		if (_shake_left <= 0.0f)
+		{
+			Offset = Vector2.Zero;
+			return;
+		}
+		// 原版：`TodAnimateCurve(12, 0, counter, 0, amount, CURVE_BOUNCE)`，
+		// `TodCurveBounce(t) = 1 - |2t - 1|`，峰值在中间
+		float age = 1.0f - _shake_left / _shake_total;
+		float bounce = 1.0f - Mathf.Abs(2.0f * age - 1.0f);
+		if (GD.Randf() < SHAKE_FLIP_CHANCE)
+		{
+			_shake_x_sign = -_shake_x_sign;
+		}
+		Offset = new Vector2(_shake_amount.X * bounce * _shake_x_sign, _shake_amount.Y * bounce);
 	}
 
 	/// <summary>
@@ -122,7 +142,14 @@ public partial class BattleCamera : Camera2D
 	/// </summary>
 	public void shake(Vector2 amount, float seconds = SHAKE_SECONDS)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_camera.gd:90");
+		if (seconds <= 0.0f)
+		{
+			return;
+		}
+		_shake_amount = amount;
+		_shake_total = seconds;
+		_shake_left = seconds;
+		_shake_x_sign = 1.0f;
 	}
 
 	/// <summary>
@@ -132,7 +159,18 @@ public partial class BattleCamera : Camera2D
 	/// </summary>
 	public void bind(BattleMap map, float start_x = float.NaN)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_camera.gd:102");
+		_map = map;
+		_resize_pending = false;
+		if (float.IsNaN(start_x))
+		{
+			_dock = Dock.ENTRY;
+		}
+		else
+		{
+			_dock = Dock.CUSTOM;
+			_custom_x = start_x;
+		}
+		GlobalPosition = _dock_position((int)_dock);
 	}
 
 	/// <summary>
@@ -140,7 +178,7 @@ public partial class BattleCamera : Camera2D
 	/// </summary>
 	public Vector2 get_entry_position()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_camera.gd:114");
+		return new Vector2(_background_left(), 0.0f);
 	}
 
 	/// <summary>
@@ -149,7 +187,7 @@ public partial class BattleCamera : Camera2D
 	/// </summary>
 	public Vector2 get_home_position()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_camera.gd:120");
+		return new Vector2(CAM_POS_ORI, 0.0f);
 	}
 
 	/// <summary>
@@ -157,15 +195,20 @@ public partial class BattleCamera : Camera2D
 	/// </summary>
 	public Vector2 get_look_zombie_position()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_camera.gd:125");
+		float view_width = GetViewportRect().Size.X;
+		float right_edge = _background_left() + BACKGROUND_WIDTH - view_width;
+		// 视口比底图还宽时右贴会让画面跑出底图左边，退到「拍房子」那个停靠点
+		return new Vector2(Mathf.Max(get_entry_position().X, right_edge), 0.0f);
 	}
 
 	/// <summary>
-	/// 看僵尸：事件里摆好预览僵尸、停一会儿再 await 本方法
+	/// 看僵尸：事件里摆好预览僵尸、停一会儿再调本方法
+	/// （源版 `await move_to(...)` 要等落地；C# 冻结签名是 void，等落地的一方自己收 tween）
 	/// </summary>
 	public void move_look_zombie()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_camera.gd:133");
+		_dock = Dock.LOOK_ZOMBIE;
+		move_to(get_look_zombie_position());
 	}
 
 	/// <summary>
@@ -173,7 +216,8 @@ public partial class BattleCamera : Camera2D
 	/// </summary>
 	public void move_back_ori()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_camera.gd:139");
+		_dock = Dock.HOME;
+		move_to(get_home_position(), BACK_SECONDS);
 	}
 
 	/// <summary>
@@ -183,12 +227,37 @@ public partial class BattleCamera : Camera2D
 	/// </summary>
 	public void move_entry()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_camera.gd:147");
+		_dock = Dock.ENTRY;
+		move_to(get_entry_position());
 	}
 
 	public void move_to(Vector2 target, float duration = MOVE_SECONDS)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_camera.gd:152");
+		if (_move_tween != null && _move_tween.IsValid())
+		{
+			_move_tween.Kill();
+		}
+		_resize_pending = false;
+		if (duration <= 0.0f || GlobalPosition.IsEqualApprox(target))
+		{
+			GlobalPosition = target;
+			return;
+		}
+		_move_tween = CreateTween();
+		_move_tween.TweenProperty(this, "global_position", target, duration)
+			.SetTrans(Tween.TransitionType.Sine)
+			.SetEase(Tween.EaseType.InOut);
+		// 源版 `await _move_tween.finished`：签名冻结成 void，落地后的补吸附改走回调
+		Tween tween = _move_tween;
+		tween.Finished += () =>
+		{
+			// 这趟横移途中改过窗口比例：目的地已经按新视口重算了，落地后补一次吸附
+			if (_resize_pending)
+			{
+				_resize_pending = false;
+				GlobalPosition = _dock_position((int)_dock);
+			}
+		};
 	}
 
 	/// <summary>
@@ -199,12 +268,31 @@ public partial class BattleCamera : Camera2D
 	/// </summary>
 	public void _on_viewport_resized()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_camera.gd:174");
+		if (_map == null)
+		{
+			return;
+		}
+		if (_move_tween != null && _move_tween.IsValid() && _move_tween.IsRunning())
+		{
+			_resize_pending = true;
+			return;
+		}
+		GlobalPosition = _dock_position((int)_dock);
 	}
 
 	public Vector2 _dock_position(int dock)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_camera.gd:183");
+		switch ((Dock)dock)
+		{
+			case Dock.CUSTOM:
+				return new Vector2(_custom_x, 0.0f);
+			case Dock.LOOK_ZOMBIE:
+				return get_look_zombie_position();
+			case Dock.HOME:
+				return get_home_position();
+			default:
+				return get_entry_position();
+		}
 	}
 
 	/// <summary>
@@ -212,6 +300,11 @@ public partial class BattleCamera : Camera2D
 	/// </summary>
 	public float _background_left()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_camera.gd:196");
+		float board_left = -BattleMap.BACKGROUND_OFFSET_X;
+		if (_map != null)
+		{
+			board_left = _map.get_battle_origin().X - BattleMap.BACKGROUND_OFFSET_X;
+		}
+		return board_left;
 	}
 }

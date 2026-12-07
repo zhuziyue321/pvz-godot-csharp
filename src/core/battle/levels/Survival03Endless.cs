@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -14,6 +15,6 @@ public partial class Survival03Endless : SurvivalLevel
 {
 	public Survival03Endless()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/survival_03_endless.gd:3");
+				setup_survival((int)SurvivalProgress.Area.POOL, (int)SurvivalProgress.Difficulty.ENDLESS);
 	}
 }

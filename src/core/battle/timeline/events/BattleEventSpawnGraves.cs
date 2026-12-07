@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -28,8 +29,13 @@ public partial class BattleEventSpawnGraves : BattleTimelineEvent
 	/// </summary>
 	public static readonly StringName HOST_METHOD = "spawn_graves";
 
-	public override void run(Node host)
+	public override async Task run(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/timeline/events/battle_event_spawn_graves.gd:18");
-	}
+		if (host is not BattleScreen screen || graves.Count == 0)
+		{
+			await wait_seconds(host, 0.0f);
+			return;
+		}
+		screen.spawn_graves(graves);
+		await wait_seconds(host, 0.0f);	}
 }

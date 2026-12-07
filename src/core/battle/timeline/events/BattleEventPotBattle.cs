@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -43,8 +44,16 @@ public partial class BattleEventPotBattle : BattleTimelineEvent
 	/// </summary>
 	public bool endless = false;
 
-	public override void run(Node host)
+	public override async Task run(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/timeline/events/battle_event_pot_battle.gd:26");
-	}
+		if (host is not BattleScreen screen)
+			return;
+		// 只摆第 N 批（进关就摆第一批，戴夫开场时看得见）
+		if (spawn_index >= 0)
+		{
+			screen.spawn_pot_batch(spawn_index, batches);
+			return;
+		}
+		screen.run_pot_battle(batches, dialogs, endless);
+		await wait_seconds(host, 0.0f);	}
 }

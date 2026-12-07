@@ -204,7 +204,9 @@ public partial class LootDrop : DropItem
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_drop.gd:102");
+		base._Ready();
+		set_button_enabled(false);
+		SetProcess(false);
 	}
 
 	/// <summary>
@@ -212,7 +214,7 @@ public partial class LootDrop : DropItem
 	/// </summary>
 	public override int z_layer()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_drop.gd:109");
+		return Z_INDEX;
 	}
 
 	/// <summary>
@@ -220,7 +222,7 @@ public partial class LootDrop : DropItem
 	/// </summary>
 	public override bool can_be_picked()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_drop.gd:114");
+		return !_clicked && _state == State.LANDED;
 	}
 
 	/// <summary>
@@ -228,7 +230,7 @@ public partial class LootDrop : DropItem
 	/// </summary>
 	public override void request_collect()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_drop.gd:119");
+		_collect();
 	}
 
 	#region 装配
@@ -242,7 +244,43 @@ public partial class LootDrop : DropItem
 	/// </summary>
 	public bool setup(LootDef def, CanvasItem icon, Rect2 board_rect)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_drop.gd:129");
+		if (def == null)
+		{
+			Log.Error("战利品：定义为空，掉落物没有建出来");
+			return false;
+		}
+		_def = def;
+		_board_rect = board_rect;
+		var slot = GetNodeOrNull<Node2D>("IconSlot");
+		if (slot == null)
+		{
+			Log.Error("战利品：场景缺 IconSlot，掉落物没有建出来");
+			return false;
+		}
+		_icon = icon;
+		if (_icon == null)
+		{
+			_icon = _make_texture_icon(def);
+		}
+		if (_icon != null)
+		{
+			_icon_final_scale = _icon_scale();
+			_icon.Visible = true;
+			// 宿主可能已经把图标挂在自己身上（种子包卡面要先进树才能装配），这里统一挪进槽里
+			Node parent = _icon.GetParent();
+			if (parent != null)
+			{
+				parent.RemoveChild(_icon);
+			}
+			slot.AddChild(_icon);
+		}
+		_resize_hit_box();
+		_fly_target = _board_rect.Position + new Vector2(400.0f, 200.0f);
+		if (def.glow)
+		{
+			_make_glow();
+		}
+		return true;
 	}
 
 	/// <summary>
@@ -250,7 +288,16 @@ public partial class LootDrop : DropItem
 	/// </summary>
 	public void begin_drop(Vector2 spawn)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_drop.gd:158");
+		Position = spawn;
+		_velocity = new Vector2(
+			_randf_range(-VEL_X_HALF, VEL_X_HALF),
+			_randf_range(VEL_Y_MIN, VEL_Y_MAX)) * TICK_RATE;
+		float ground = spawn.Y + GROUND_OFFSET + GD.Randf() * GROUND_RAND - GROUND_LIFT;
+		float top = _board_rect.Position.Y + GROUND_MIN;
+		float bottom = _board_rect.Position.Y + GROUND_MAX;
+		_ground_y = Mathf.Clamp(ground, Mathf.Min(top, bottom), Mathf.Max(top, bottom));
+		_state = State.DROPPING;
+		SetProcess(true);
 	}
 
 	/// <summary>
@@ -260,7 +307,7 @@ public partial class LootDrop : DropItem
 	/// </summary>
 	public void _resize_hit_box()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_drop.gd:174");
+		fit_hit_box(_size(), HIT_PADDING, HIT_MIN_SIZE);
 	}
 
 	/// <summary>
@@ -270,7 +317,36 @@ public partial class LootDrop : DropItem
 	/// </summary>
 	public void _make_glow()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_drop.gd:181");
+		var slot = GetNodeOrNull<Node2D>("IconSlot");
+		if (slot == null)
+		{
+			return;
+		}
+		Texture2D texture = AssetRegistry.get_texture(GLOW_TEXTURE);
+		if (texture != null)
+		{
+			_glow = new Sprite2D();
+			_glow.Name = "PickupGlow";
+			_glow.Texture = texture;
+			_glow.ZIndex = -1;
+			_glow.Modulate = new Color(1.0f, 1.0f, 1.0f, GLOW_ALPHA_MIN);
+			slot.AddChild(_glow);
+		}
+		Texture2D arrow_texture = AssetRegistry.get_texture(ARROW_TEXTURE);
+		if (arrow_texture == null)
+		{
+			return;
+		}
+		_arrow = new Sprite2D();
+		_arrow.Name = "PickupArrow";
+		_arrow.Texture = arrow_texture;
+		_arrow.Modulate = ARROW_TINT;
+		_arrow.ZIndex = 1;
+		// 原版的发射点在图上方（`mPosY + mHeight/2 - 60`），这里按图标尺寸顶到图顶外留一点缝
+		Vector2 size = _size();
+		_arrow_base_y = -size.Y * 0.5f - ARROW_GAP - arrow_texture.GetHeight() * 0.5f;
+		_arrow.Position = new Vector2(0.0f, _arrow_base_y);
+		slot.AddChild(_arrow);
 	}
 
 	#endregion
@@ -282,7 +358,21 @@ public partial class LootDrop : DropItem
 	/// </summary>
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_drop.gd:211");
+		float dt = (float)delta;
+		if (dt <= 0.0f)
+		{
+			return;
+		}
+		_age += dt;
+		switch (_state)
+		{
+			case State.DROPPING:
+				_step_drop(dt);
+				break;
+			case State.LANDED:
+				_update_flash();
+				break;
+		}
 	}
 
 	/// <summary>
@@ -290,7 +380,13 @@ public partial class LootDrop : DropItem
 	/// </summary>
 	public void _step_drop(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_drop.gd:225");
+		Position += _velocity * delta;
+		_velocity.Y += GRAVITY * TICK_RATE * TICK_RATE * delta;
+		_step_bounce();
+		if (_velocity.Y > 0.0f && Position.Y >= _ground_y)
+		{
+			_land();
+		}
 	}
 
 	/// <summary>
@@ -298,7 +394,19 @@ public partial class LootDrop : DropItem
 	/// </summary>
 	public void _step_bounce()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_drop.gd:234");
+		float left = _board_rect.Position.X;
+		float right = _board_rect.Position.X + _board_rect.Size.X;
+		float half = _hit_radius();
+		if (Position.X > right - half)
+		{
+			Position = new Vector2(right - half, Position.Y);
+			_velocity.X = -Mathf.Abs(_velocity.X);
+		}
+		else if (Position.X < left + half)
+		{
+			Position = new Vector2(left + half, Position.Y);
+			_velocity.X = Mathf.Abs(_velocity.X);
+		}
 	}
 
 	/// <summary>
@@ -306,7 +414,10 @@ public partial class LootDrop : DropItem
 	/// </summary>
 	public void _land()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_drop.gd:247");
+		Position = new Vector2(Position.X, _ground_y);
+		_velocity = Vector2.Zero;
+		_state = State.LANDED;
+		set_button_enabled(true);
 	}
 
 	/// <summary>
@@ -314,7 +425,28 @@ public partial class LootDrop : DropItem
 	/// </summary>
 	public void _update_flash()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_drop.gd:255");
+		float period = FLASH_HALF_SECONDS * 2.0f;
+		float phase = (_age % period) / FLASH_HALF_SECONDS;
+		float value = phase <= 1.0f ? phase : 2.0f - phase;
+		float gray = Mathf.Lerp(1.0f, FLASH_MIN, value);
+		// 只闪图标本身：头顶光效是独立粒子层，不跟着闪
+		if (_icon != null && GodotObject.IsInstanceValid(_icon))
+		{
+			_icon.Modulate = new Color(gray, gray, gray, 1.0f);
+		}
+		if (_glow != null && GodotObject.IsInstanceValid(_glow))
+		{
+			float glow_swing = 0.5f - 0.5f * Mathf.Cos(_age / GLOW_PERIOD * Mathf.Tau);
+			Color glow_color = _glow.Modulate;
+			glow_color.A = Mathf.Lerp(GLOW_ALPHA_MIN, GLOW_ALPHA_MAX, glow_swing);
+			_glow.Modulate = glow_color;
+		}
+		if (_arrow != null && GodotObject.IsInstanceValid(_arrow))
+		{
+			// 原版 `0 EaseInOutWeak 10 EaseInOutWeak 0`：上去再回来
+			float bob = 0.5f - 0.5f * Mathf.Cos(_age / ARROW_PERIOD * Mathf.Tau);
+			_arrow.Position = new Vector2(_arrow.Position.X, _arrow_base_y - ARROW_BOB * bob);
+		}
 	}
 
 	#endregion
@@ -323,12 +455,12 @@ public partial class LootDrop : DropItem
 
 	public LootDef get_def()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_drop.gd:274");
+		return _def;
 	}
 
 	public State get_state()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_drop.gd:278");
+		return _state;
 	}
 
 	/// <summary>
@@ -336,7 +468,7 @@ public partial class LootDrop : DropItem
 	/// </summary>
 	public bool is_clicked()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_drop.gd:283");
+		return _clicked;
 	}
 
 	/// <summary>
@@ -344,7 +476,7 @@ public partial class LootDrop : DropItem
 	/// </summary>
 	public bool is_finished()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_drop.gd:288");
+		return _state == State.DONE;
 	}
 
 	#endregion
@@ -357,7 +489,30 @@ public partial class LootDrop : DropItem
 	/// </summary>
 	public void _collect()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_drop.gd:296");
+		if (_clicked || _state != State.LANDED)
+		{
+			return;
+		}
+		_clicked = true;
+		mark_picked();
+		_state = State.FLYING;
+		if (_icon != null && GodotObject.IsInstanceValid(_icon))
+		{
+			_icon.Modulate = Colors.White;
+		}
+		play_sfx(_def.sound_path);
+		if (_glow != null && GodotObject.IsInstanceValid(_glow))
+		{
+			_glow.QueueFree();
+			_glow = null;
+		}
+		if (_arrow != null && GodotObject.IsInstanceValid(_arrow))
+		{
+			_arrow.QueueFree();
+			_arrow = null;
+		}
+		EmitSignal(SignalName.picked, _def);
+		_start_fly();
 	}
 
 	/// <summary>
@@ -369,7 +524,16 @@ public partial class LootDrop : DropItem
 	/// </summary>
 	public void _start_fly()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_drop.gd:320");
+		Vector2 half = _size();
+		_fly_from = Position;
+		_fly_to = _fly_target - half * 0.5f;
+		Scale = Vector2.One * FLY_SCALE_START;
+		Tween move = CreateTween();
+		move.TweenMethod(Callable.From<float>(_apply_fly_move), 0.0f, 1.0f, FLY_MOVE_SECONDS);
+		Tween grow = CreateTween();
+		grow.TweenMethod(Callable.From<float>(_apply_fly_scale), 0.0f, 1.0f, FLY_SCALE_SECONDS);
+		grow.Finished += _on_fly_finished;
+		SetProcess(false);
 	}
 
 	/// <summary>
@@ -377,7 +541,7 @@ public partial class LootDrop : DropItem
 	/// </summary>
 	public void _apply_fly_move(float t)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_drop.gd:334");
+		Position = _fly_from.Lerp(_fly_to, 2.0f * t - t * t);
 	}
 
 	/// <summary>
@@ -386,7 +550,9 @@ public partial class LootDrop : DropItem
 	/// </summary>
 	public void _apply_fly_scale(float t)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_drop.gd:340");
+		float eased = t * t * (3.0f - 2.0f * t);
+		eased = eased * eased * (3.0f - 2.0f * eased);
+		Scale = Vector2.One * Mathf.Lerp(FLY_SCALE_START, FLY_SCALE_END, eased);
 	}
 
 	/// <summary>
@@ -397,7 +563,7 @@ public partial class LootDrop : DropItem
 	/// </summary>
 	public void _on_fly_finished()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_drop.gd:350");
+		_state = State.DONE;
 	}
 
 	#endregion
@@ -409,7 +575,18 @@ public partial class LootDrop : DropItem
 	/// </summary>
 	public Vector2 _size()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_drop.gd:357");
+		if (_icon is Sprite2D sprite)
+		{
+			if (sprite.Texture != null)
+			{
+				return sprite.Texture.GetSize() * sprite.Scale.Abs();
+			}
+		}
+		if (_icon is Control control)
+		{
+			return control.Size * control.Scale.Abs();
+		}
+		return new Vector2(50.0f, 70.0f);
 	}
 
 	/// <summary>
@@ -417,7 +594,7 @@ public partial class LootDrop : DropItem
 	/// </summary>
 	public float _hit_radius()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_drop.gd:368");
+		return Mathf.Max(_size().X, _size().Y) * 0.5f + HIT_PADDING;
 	}
 
 	/// <summary>
@@ -427,7 +604,36 @@ public partial class LootDrop : DropItem
 	/// </summary>
 	public Sprite2D _make_texture_icon(LootDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/loot_drop.gd:375");
+		Sprite2D sprite = add_sprite(def.texture_path, def.texture_scale, def.texture_region);
+		if (sprite != null)
+		{
+			sprite.Name = "Icon";
+		}
+		return sprite;
+	}
+
+	/// <summary>
+	/// 区间随机 float（`GD.RandRange` 返回 double，这里统一折成 float）
+	/// </summary>
+	private static float _randf_range(float from, float to)
+	{
+		return (float)GD.RandRange((double)from, (double)to);
+	}
+
+	/// <summary>
+	/// 图标当前的缩放（`CanvasItem` 本身没有 `Scale`，只有 `Node2D` / `Control` 各带一份）
+	/// </summary>
+	private Vector2 _icon_scale()
+	{
+		if (_icon is Node2D node2d)
+		{
+			return node2d.Scale;
+		}
+		if (_icon is Control control)
+		{
+			return control.Scale;
+		}
+		return Vector2.One;
 	}
 
 	#endregion

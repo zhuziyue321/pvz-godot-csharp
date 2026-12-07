@@ -210,12 +210,64 @@ public partial class SlotMachineMode : BattleMode
 	/// </summary>
 	public bool setup_slot(Node host_node)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:101");
+		var battle_manager = host_node != null && host_node.HasMethod("get_battle_manager")
+			? host_node.Call("get_battle_manager").As<BattleManager>()
+			: null;
+		var level_def = host_node != null && host_node.HasMethod("get_battle_level")
+			? host_node.Call("get_battle_level").As<BattleLevel>()
+			: null;
+		if (!setup_mode(battle_manager, level_def, host_node))
+		{
+			Log.Error("SlotMachineMode：管理器或关卡为空，拉霸没有装上");
+			return false;
+		}
+		var hud = host_node.HasMethod("get_battle_hud")
+			? host_node.Call("get_battle_hud").As<BattleHud>()
+			: null;
+		if (hud == null)
+		{
+			Log.Error("SlotMachineMode：战斗 HUD 缺失，拉霸不可用");
+			return false;
+		}
+		var widget = hud.get_seed_bank_widget();
+		if (widget == null || widget.bank == null)
+		{
+			Log.Error("SlotMachineMode：卡槽控件缺失，拉霸不可用");
+			return false;
+		}
+		_bank = widget.bank;
+		_view = new SlotMachineView();
+		widget.attach_slot_view(_view);
+		if (!_view.setup())
+		{
+			Log.Error("SlotMachineMode：拉霸视图装配失败");
+			_view.QueueFree();
+			_view = null;
+			return false;
+		}
+		_view.lever_pressed += _on_lever_pressed;
+		for (var i = 0; i < SlotMachineView.REEL_COUNT; i++)
+		{
+			var reel = _view.get_reel(i);
+			if (reel == null)
+			{
+				continue;
+			}
+			reel.set_faces(_face_spec(_faces[i]), _face_spec(_faces[i]));
+			reel.set_spinning(false);
+		}
+		_view.set_message(ADVICE_PULL);
+		_view.set_lever_flash(_roll_count < LEVER_FLASH_ROLLS);
+		// 原版第一次拉杆之前不掉天降阳光：先掐住，拉到第一把再放开
+		_pause_sky_sun();
+		_rng = new RandomNumberGenerator();
+		_rng.Randomize();
+		return true;
 	}
 
 	public SlotMachineView get_view()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:142");
+		return _view;
 	}
 
 	/// <summary>
@@ -223,19 +275,70 @@ public partial class SlotMachineMode : BattleMode
 	/// </summary>
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:147");
+		if (_bank == null || _view == null)
+		{
+			return;
+		}
+		var step = (float)delta;
+		_advance_tick_clock(step);
+		_render_reels();
+		_check_win();
+		if (!_spinning && !_win_reported)
+		{
+			_refresh_idle_advice();
+		}
 	}
 
 	public void clear_packets()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:157");
+		foreach (var packet in _packets)
+		{
+			if (IsInstanceValid(packet))
+			{
+				packet.QueueFree();
+			}
+		}
+		_packets.Clear();
 	}
 
 	#region 拉杆 / 卷轴
 
 	public void _on_lever_pressed()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:165");
+		if (_spinning || _win_reported || _view == null || !_view.is_lever_ready())
+		{
+			return;
+		}
+		// 手上端着免费植物时，原版把光标当成「非普通」状态，拉杆不响应
+		if (host != null && host.HasMethod("get_hand_system"))
+		{
+			var hand = host.Call("get_hand_system").As<HandSystem>();
+			if (hand != null && hand.has_item())
+			{
+				return;
+			}
+		}
+		if (_bank.get_available_sun() < PULL_COST)
+		{
+			_play_sfx(BUZZER_SOUND);
+			_flash_sun();
+			return;
+		}
+		_bank.set_sun(_bank.get_available_sun() - PULL_COST);
+		_play_sfx(SPIN_SOUND);
+		_roll_count += 1;
+		_view.set_lever_flash(_roll_count < LEVER_FLASH_ROLLS);
+		_view.set_message("");
+		_view.play_pull();
+		_resume_sky_sun_once();
+		for (var i = 0; i < SlotMachineView.REEL_COUNT; i++)
+		{
+			_countdowns[i] = SPIN_COUNTDOWN;
+			_positions[i] = 0.0f;
+			_next_faces[i] = _pick_next_face(i);
+		}
+		_spinning = true;
+		_tick_accum = 0.0f;
 	}
 
 	/// <summary>
@@ -243,12 +346,68 @@ public partial class SlotMachineMode : BattleMode
 	/// </summary>
 	public void _advance_tick_clock(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:193");
+		if (!_spinning)
+		{
+			return;
+		}
+		_tick_accum += delta * TICKS_PER_SECOND;
+		var ticks = Mathf.Min((int)_tick_accum, 20);
+		if (ticks <= 0)
+		{
+			return;
+		}
+		_tick_accum -= (int)_tick_accum;
+		for (var tick = 0; tick < ticks; tick++)
+		{
+			var any_spinning = false;
+			for (var i = 0; i < SlotMachineView.REEL_COUNT; i++)
+			{
+				if (_countdowns[i] <= 0)
+				{
+					continue;
+				}
+				any_spinning = true;
+				_countdowns[i] -= 1;
+				_positions[i] += _flips_per_tick(_countdowns[i]) * SECONDS_PER_TICK;
+				if (_positions[i] >= 1.0f)
+				{
+					_faces[i] = _next_faces[i];
+					if (_countdowns[i] <= 0)
+					{
+						_positions[i] = 0.0f;
+					}
+					else
+					{
+						_positions[i] -= 1.0f;
+						_next_faces[i] = _pick_next_face(i);
+					}
+				}
+				else if (_countdowns[i] <= 0)
+				{
+					_countdowns[i] = 1;
+				}
+			}
+			if (!any_spinning)
+			{
+				break;
+			}
+		}
+		if (!_any_reel_spinning())
+		{
+			_finish_spin();
+		}
 	}
 
 	public bool _any_reel_spinning()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:224");
+		foreach (var countdown in _countdowns)
+		{
+			if (countdown > 0)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/// <summary>
@@ -256,17 +415,46 @@ public partial class SlotMachineMode : BattleMode
 	/// </summary>
 	public float _flips_per_tick(int countdown)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:232");
+		var progress = Mathf.Clamp((SPIN_TIME - countdown) / SPIN_TIME, 0.0f, 1.0f);
+		return Mathf.Lerp(FLIPS_PER_SEC_FAST, FLIPS_PER_SEC_SLOW, progress);
 	}
 
 	public void _render_reels()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:237");
+		if (_view == null)
+		{
+			return;
+		}
+		for (var i = 0; i < SlotMachineView.REEL_COUNT; i++)
+		{
+			var reel = _view.get_reel(i);
+			if (reel == null)
+			{
+				continue;
+			}
+			reel.set_faces(_face_spec(_faces[i]), _face_spec(_next_faces[i]));
+			reel.set_scroll(_positions[i]);
+			reel.set_spinning(_countdowns[i] > 0);
+		}
 	}
 
 	public void _finish_spin()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:249");
+		_spinning = false;
+		for (var i = 0; i < SlotMachineView.REEL_COUNT; i++)
+		{
+			_positions[i] = 0.0f;
+			_next_faces[i] = _faces[i];
+		}
+		_render_reels();
+		_play_sfx(WIN_SOUND);
+		_view.play_return();
+		_award();
+		if (_win_reported)
+		{
+			return;
+		}
+		_view.set_message(ADVICE_SPIN_AGAIN);
 	}
 
 	#endregion
@@ -275,7 +463,22 @@ public partial class SlotMachineMode : BattleMode
 
 	public int _pick_next_face(int reel)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:265");
+		var weights = _face_weights(reel);
+		var total = 0;
+		foreach (var weight in weights)
+		{
+			total += weight;
+		}
+		var roll = _rng.RandiRange(0, Mathf.Max(total - 1, 0));
+		for (var face = 0; face < FACE_COUNT; face++)
+		{
+			roll -= weights[face];
+			if (roll < 0)
+			{
+				return face;
+			}
+		}
+		return FACE_COUNT - 1;
 	}
 
 	/// <summary>
@@ -284,7 +487,30 @@ public partial class SlotMachineMode : BattleMode
 	/// </summary>
 	public Godot.Collections.Array<int> _face_weights(int reel)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:280");
+		var weights = new Godot.Collections.Array<int>();
+		var peashooters = _count_plants(PEASHOOTER_PLANT);
+		for (var face = 0; face < FACE_COUNT; face++)
+		{
+			var weight = BASE_WEIGHT;
+			if (face == (int)Face.PEASHOOTER)
+			{
+				var ratio = Mathf.Clamp((float)peashooters / PEASHOOTER_FULL_COUNT, 0.0f, 1.0f);
+				weight = (int)Mathf.Round(Mathf.Lerp(PEASHOOTER_WEIGHT_MAX, PEASHOOTER_WEIGHT_MIN, ratio));
+			}
+			else if (face == (int)Face.DIAMOND)
+			{
+				weight = DIAMOND_WEIGHT;
+			}
+			if (reel == SlotMachineView.REEL_COUNT - 1 && face != (int)Face.DIAMOND)
+			{
+				if (face == _next_faces[0] || face == _next_faces[1])
+				{
+					weight = (int)Mathf.Round(weight * THIRD_REEL_BONUS);
+				}
+			}
+			weights.Add(weight);
+		}
+		return weights;
 	}
 
 	#endregion
@@ -296,17 +522,71 @@ public partial class SlotMachineMode : BattleMode
 	/// </summary>
 	public void _award()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:301");
+		var a = _faces[0];
+		var b = _faces[1];
+		var c = _faces[2];
+		if (a == b && b == c)
+		{
+			_award_all_same(a);
+		}
+		else if (a == b || b == c || a == c)
+		{
+			var matched = (a == b || a == c) ? a : b;
+			_award_pair(matched);
+		}
+		_check_win();
 	}
 
 	public void _award_all_same(int face)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:313");
+		switch ((Face)face)
+		{
+			case Face.DIAMOND:
+				_view.set_message(ADVICE_DIAMOND_JACKPOT);
+				for (var i = 0; i < 5; i++)
+				{
+					_drop_coin(COIN_START_X + THREE_DIAMOND_STEP * i);
+				}
+				break;
+			case Face.SUN:
+				_view.set_message(ADVICE_SUN_JACKPOT);
+				for (var i = 0; i < 20; i++)
+				{
+					_drop_sun(COIN_START_X + THREE_SUN_STEP * i);
+				}
+				break;
+			default:
+				_view.set_message(ADVICE_THREE_OF_A_KIND);
+				for (var i = 0; i < 3; i++)
+				{
+					_drop_seed_packet(FACE_PLANTS[face], COIN_START_X + THREE_PACKET_STEP * i);
+				}
+				_point_out_packets();
+				break;
+		}
 	}
 
 	public void _award_pair(int face)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:330");
+		switch ((Face)face)
+		{
+			case Face.DIAMOND:
+				_view.set_message(ADVICE_TWO_DIAMONDS);
+				_drop_coin(PAIR_X);
+				break;
+			case Face.SUN:
+				_view.set_message(ADVICE_TWO_SUNS);
+				for (var i = 0; i < 4; i++)
+				{
+					_drop_sun(COIN_START_X + PAIR_SUN_STEP * i);
+				}
+				break;
+			default:
+				_view.set_message(ADVICE_TWO_OF_A_KIND);
+				_drop_seed_packet(FACE_PLANTS[face], PAIR_X);
+				_point_out_packets();
+				break;
+		}
 	}
 
 	/// <summary>
@@ -314,7 +594,20 @@ public partial class SlotMachineMode : BattleMode
 	/// </summary>
 	public void _flash_sun()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:346");
+		if (host == null || !host.HasMethod("get_battle_hud"))
+		{
+			return;
+		}
+		var hud = host.Call("get_battle_hud").As<BattleHud>();
+		if (hud == null)
+		{
+			return;
+		}
+		var widget = hud.get_seed_bank_widget();
+		if (widget != null)
+		{
+			widget.flash_out_of_money();
+		}
 	}
 
 	/// <summary>
@@ -322,7 +615,11 @@ public partial class SlotMachineMode : BattleMode
 	/// </summary>
 	public void _drop_coin(float screen_x)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:358");
+		if (host == null || !host.HasMethod("drop_bowling_coin"))
+		{
+			return;
+		}
+		host.Call("drop_bowling_coin", new StringName("diamond"), new Vector2(screen_x, REWARD_Y));
 	}
 
 	/// <summary>
@@ -330,7 +627,16 @@ public partial class SlotMachineMode : BattleMode
 	/// </summary>
 	public void _drop_sun(float screen_x)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:365");
+		if (host == null || !host.HasMethod("get_sun_spawner"))
+		{
+			return;
+		}
+		var spawner = host.Call("get_sun_spawner").As<Node>();
+		if (spawner == null || !spawner.HasMethod("spawn_from_plant"))
+		{
+			return;
+		}
+		spawner.Call("spawn_from_plant", new Vector2(screen_x, REWARD_Y) + Sun.CENTER_OFFSET, SUN_VALUE);
 	}
 
 	/// <summary>
@@ -338,17 +644,109 @@ public partial class SlotMachineMode : BattleMode
 	/// </summary>
 	public void _drop_seed_packet(StringName plant_id, float screen_x)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:375");
+		if (manager == null)
+		{
+			return;
+		}
+		var card = _find_card(plant_id);
+		if (card == null)
+		{
+			Log.Error($"SlotMachineMode：{plant_id.ToString()} 没有登记卡片，免费种子包没有掉出来");
+			return;
+		}
+		var battlefield = manager.get_battlefield();
+		if (battlefield == null)
+		{
+			return;
+		}
+		var packet = AssetRegistry.instantiate(PACKET_SCENE) as SeedPacketWidget;
+		if (packet == null)
+		{
+			Log.Error("SlotMachineMode：卡面场景取不到，免费种子包没有掉出来");
+			return;
+		}
+		packet.Name = $"SlotPrizePacket_{plant_id.ToString()}";
+		packet.ZIndex = PACKET_Z_INDEX;
+		packet.Size = PACKET_SIZE;
+		battlefield.AddChild(packet);
+		if (!packet.setup(0, card))
+		{
+			packet.QueueFree();
+			return;
+		}
+		// 免费卡口径：不画价格、不判冷却（原版 `aDrawCost = false`）
+		packet.set_conveyor_mode();
+		packet.clicked += (int index) => _on_seed_packet_clicked(index, packet);
+		var land = new Vector2(screen_x - PACKET_SIZE.X * 0.5f, REWARD_Y + PACKET_SIZE.Y * 0.5f);
+		packet.Position = land - new Vector2(0.0f, PACKET_DROP_HEIGHT);
+		var tween = packet.CreateTween();
+		tween.TweenProperty(packet, "position", land, 0.28)
+			.SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.In);
+		_packets.Add(packet);
+		// 到点没收：原版这张卡只存在 15 秒
+		GetTree().CreateTimer(PACKET_LIFE_SECONDS, false).Timeout += () =>
+		{
+			if (!IsInstanceValid(packet))
+			{
+				return;
+			}
+			_packets.Remove(packet);
+			packet.QueueFree();
+		};
 	}
 
 	public void _point_out_packets()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:414");
+		hint("点一下免费种子包，端着去种！");
 	}
 
 	public void _on_seed_packet_clicked(int _index, SeedPacketWidget packet)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:418");
+		if (!IsInstanceValid(packet) || _win_reported)
+		{
+			return;
+		}
+		if (host == null || !host.HasMethod("get_hand_system"))
+		{
+			return;
+		}
+		var hand = host.Call("get_hand_system").As<HandSystem>();
+		if (hand == null || hand.has_item())
+		{
+			return;
+		}
+		var card = packet.card;
+		if (card == null)
+		{
+			return;
+		}
+		var item = new HeldItem();
+		item.setup(card.id, $"{card.display_name}（免费）",
+			Callable.From((HeldItem held, Vector2 at) => _on_hand_place(held, at)));
+		item.payload = new GodotDictionary
+		{
+			{ "plant_id", card.plant_id },
+			{ "slot_packet", true },
+		};
+		item.preview_node = host.HasMethod("make_plant_preview")
+			? host.Call("make_plant_preview", card).As<Node2D>()
+			: null;
+		item.cursor_offset = HAND_PREVIEW_OFFSET;
+		item.hint_filter = Callable.From((Vector2I cell) => _can_plant_hint(cell));
+		if (!hand.take(item))
+		{
+			if (item.preview_node != null && IsInstanceValid(item.preview_node))
+			{
+				item.preview_node.Free();
+			}
+			return;
+		}
+		if (item.preview_node is PlantAnimator animator)
+		{
+			animator.play_static(card.thumbnail_animation);
+		}
+		_packets.Remove(packet);
+		packet.QueueFree();
 	}
 
 	/// <summary>
@@ -356,7 +754,35 @@ public partial class SlotMachineMode : BattleMode
 	/// </summary>
 	public bool _on_hand_place(HeldItem item, Vector2 at)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:446");
+		if (manager == null || item == null || item.payload.VariantType != Variant.Type.Dictionary)
+		{
+			return false;
+		}
+		if (!_is_operation_allowed())
+		{
+			return false;
+		}
+		var payload = item.payload.AsGodotDictionary();
+		var plant_id = payload.ContainsKey("plant_id")
+			? new StringName(payload["plant_id"].AsString())
+			: new StringName("");
+		var map = manager.get_map();
+		if (map == null)
+		{
+			return false;
+		}
+		var cell = map.get_cell_at(at);
+		if (cell.X < 0)
+		{
+			return false;
+		}
+		var plant = manager.place_free_plant(plant_id, cell.Y, cell.X);
+		if (plant == null)
+		{
+			return false;
+		}
+		_play_sfx(PLANT_SOUND);
+		return true;
 	}
 
 	/// <summary>
@@ -364,12 +790,36 @@ public partial class SlotMachineMode : BattleMode
 	/// </summary>
 	public bool _can_plant_hint(Vector2I cell)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:466");
+		if (manager == null || cell.X < 0 || !_is_operation_allowed())
+		{
+			return false;
+		}
+		var hand = host != null && host.HasMethod("get_hand_system")
+			? host.Call("get_hand_system").As<HandSystem>()
+			: null;
+		if (hand == null || !hand.has_item())
+		{
+			return false;
+		}
+		var item = hand.get_item();
+		if (item == null || item.payload.VariantType != Variant.Type.Dictionary)
+		{
+			return false;
+		}
+		var payload = item.payload.AsGodotDictionary();
+		var plant_id = payload.ContainsKey("plant_id")
+			? new StringName(payload["plant_id"].AsString())
+			: new StringName("");
+		return manager.get_plant_place_reject_reason(plant_id, cell.Y, cell.X) == "";
 	}
 
 	public bool _is_operation_allowed()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:479");
+		if (host != null && host.HasMethod("is_operation_allowed"))
+		{
+			return (bool)host.Call("is_operation_allowed");
+		}
+		return true;
 	}
 
 	/// <summary>
@@ -377,7 +827,25 @@ public partial class SlotMachineMode : BattleMode
 	/// </summary>
 	public void _check_win()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:486");
+		if (_win_reported || _bank == null || level == null || level.slot_win_sun <= 0)
+		{
+			return;
+		}
+		var sun = _bank.get_available_sun();
+		if (sun >= level.slot_win_sun)
+		{
+			_win_reported = true;
+			level.slot_award_ready = true;
+			_view.set_message("");
+			_view.set_lever_flash(false);
+		}
+		else if (sun >= level.slot_win_sun - 100)
+		{
+			if (_view != null && _view.get_message() == "")
+			{
+				_view.set_message(ADVICE_ALMOST_THERE);
+			}
+		}
 	}
 
 	/// <summary>
@@ -385,7 +853,14 @@ public partial class SlotMachineMode : BattleMode
 	/// </summary>
 	public void _refresh_idle_advice()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:501");
+		if (_view == null || _spinning)
+		{
+			return;
+		}
+		if (_view.get_message() == "")
+		{
+			_view.set_message(_roll_count == 0 ? ADVICE_PULL : ADVICE_SPIN_AGAIN);
+		}
 	}
 
 	#endregion
@@ -394,32 +869,76 @@ public partial class SlotMachineMode : BattleMode
 
 	public GodotDictionary _face_spec(int face)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:510");
+		switch ((Face)face)
+		{
+			case Face.SUN:
+				return new GodotDictionary { { "prize", 5 } };
+			case Face.DIAMOND:
+				return new GodotDictionary { { "prize", 6 } };
+		}
+		return new GodotDictionary { { "plant_id", FACE_PLANTS[face] } };
 	}
 
 	public CardDef _find_card(StringName plant_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:519");
+		return CardRegistry.find(ModLoader.Instance.registries, plant_id);
 	}
 
 	public int _count_plants(StringName plant_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:523");
+		if (manager == null)
+		{
+			return 0;
+		}
+		var count = 0;
+		foreach (var plant in manager.get_plants())
+		{
+			if (plant != null && IsInstanceValid(plant) && plant.id == plant_id)
+			{
+				count += 1;
+			}
+		}
+		return count;
 	}
 
 	public void _play_sfx(string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:533");
+		var stream = AssetRegistry.get_audio(path);
+		if (stream != null)
+		{
+			SoundManager.Instance.play_sfx_with_pool(stream);
+		}
 	}
 
 	public void _pause_sky_sun()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:539");
+		if (host == null || !host.HasMethod("get_sun_spawner"))
+		{
+			return;
+		}
+		var spawner = host.Call("get_sun_spawner").As<Node>();
+		if (spawner != null && spawner.HasMethod("set_enabled"))
+		{
+			spawner.Call("set_enabled", false);
+		}
 	}
 
 	public void _resume_sky_sun_once()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_mode.gd:547");
+		if (_sky_sun_resumed)
+		{
+			return;
+		}
+		_sky_sun_resumed = true;
+		if (host == null || !host.HasMethod("get_sun_spawner"))
+		{
+			return;
+		}
+		var spawner = host.Call("get_sun_spawner").As<Node>();
+		if (spawner != null && spawner.HasMethod("set_enabled"))
+		{
+			spawner.Call("set_enabled", true);
+		}
 	}
 
 	#endregion

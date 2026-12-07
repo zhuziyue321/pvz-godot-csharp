@@ -73,32 +73,81 @@ public partial class HammerCursor : Node2D
 	/// </summary>
 	public void setup(Callable can_show)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/whack/hammer_cursor.gd:38");
+		_can_show = can_show;
+		ZIndex = CURSOR_Z_INDEX;
+		Visible = false;
+		_build_art();
+		SetProcess(true);
 	}
 
 	public void _build_art()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/whack/hammer_cursor.gd:46");
+		if (_art != null)
+		{
+			return;
+		}
+		_art = new Node2D { Name = "Art" };
+		AddChild(_art);
+		var head = _make_sprite(HEAD_TEXTURE, "Head");
+		if (head != null)
+		{
+			head.Position = Vector2.Zero;
+		}
+		var handle = _make_sprite(HANDLE_TEXTURE, "Handle");
+		if (handle != null)
+		{
+			handle.Position = HANDLE_OFFSET;
+		}
 	}
 
 	public Sprite2D _make_sprite(string path, string node_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/whack/hammer_cursor.gd:60");
+		var texture = AssetRegistry.get_texture(path);
+		if (texture == null)
+		{
+			Log.Error($"锤子光标：取不到贴图 {path}");
+			return null;
+		}
+		var sprite = new Sprite2D
+		{
+			Name = node_name,
+			Texture = texture,
+			Rotation = SPRITE_ROTATION,
+			Scale = new Vector2(SPRITE_SCALE, SPRITE_SCALE),
+		};
+		_art.AddChild(sprite);
+		return sprite;
 	}
 
 	public override void _Process(double _delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/whack/hammer_cursor.gd:74");
+		var allowed = true;
+		var can_show_valid = _can_show.Delegate != null || _can_show.Target != null;
+		if (can_show_valid)
+		{
+			allowed = (bool)_can_show.Call();
+		}
+		Visible = allowed;
+		_set_system_cursor_hidden(allowed);
+		if (Visible)
+		{
+			Position = GetViewport().GetMousePosition();
+		}
 	}
 
 	public void _set_system_cursor_hidden(bool hidden)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/whack/hammer_cursor.gd:84");
+		if (hidden == _cursor_hidden)
+		{
+			return;
+		}
+		_cursor_hidden = hidden;
+		Input.MouseMode = hidden ? Input.MouseModeEnum.Hidden : Input.MouseModeEnum.Visible;
 	}
 
 	public override void _ExitTree()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/whack/hammer_cursor.gd:91");
+		_set_system_cursor_hidden(false);
 	}
 
 	/// <summary>
@@ -106,6 +155,19 @@ public partial class HammerCursor : Node2D
 	/// </summary>
 	public void play_swing()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/whack/hammer_cursor.gd:96");
+		if (_art == null)
+		{
+			return;
+		}
+		if (_tween != null && _tween.IsValid())
+		{
+			_tween.Kill();
+		}
+		_art.Rotation = SWING_BACK;
+		_tween = CreateTween();
+		_tween.TweenProperty(_art, "rotation", SWING_FORWARD, SWING_SECONDS * 0.35f)
+			.SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
+		_tween.TweenProperty(_art, "rotation", SWING_BACK, SWING_SECONDS * 0.65f)
+			.SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.In);
 	}
 }

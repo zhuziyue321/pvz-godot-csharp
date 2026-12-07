@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -20,8 +21,10 @@ public partial class BattleEventDaveSell : BattleTimelineEvent
 	/// </summary>
 	public bool money_hint_level = false;
 
-	public override void run(Node host)
+	public override async Task run(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/timeline/events/battle_event_dave_sell.gd:12");
+		if (host is BattleScreen screen)
+			screen.play_dave_sell(money_hint_level);
+		await wait_seconds(host, 0.0f);
 	}
 }

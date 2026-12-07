@@ -92,7 +92,13 @@ public partial class DropItem : Node2D
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/drop/drop_item.gd:52");
+		ZIndex = z_layer();
+		AddToGroup(GROUP);
+		_button = GetNodeOrNull<Button>("Button");
+		if (_button != null)
+		{
+			_button.Pressed += _on_button_pressed;
+		}
 	}
 
 	#region 子类接口
@@ -102,7 +108,7 @@ public partial class DropItem : Node2D
 	/// </summary>
 	public virtual int z_layer()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/drop/drop_item.gd:62");
+		return 4000;
 	}
 
 	/// <summary>
@@ -110,7 +116,7 @@ public partial class DropItem : Node2D
 	/// </summary>
 	public virtual bool can_be_picked()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/drop/drop_item.gd:67");
+		return !_picked;
 	}
 
 	/// <summary>
@@ -118,7 +124,6 @@ public partial class DropItem : Node2D
 	/// </summary>
 	public virtual void request_collect()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/drop/drop_item.gd:72");
 	}
 
 	#endregion
@@ -130,7 +135,7 @@ public partial class DropItem : Node2D
 	/// </summary>
 	public void set_hit_half(Vector2 half)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/drop/drop_item.gd:79");
+		_hit_half = half;
 	}
 
 	/// <summary>
@@ -140,7 +145,20 @@ public partial class DropItem : Node2D
 	/// </summary>
 	public void fit_hit_box(Vector2 icon_size, float padding = 0.0f, float min_side = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/drop/drop_item.gd:86");
+		var side = Mathf.Max(Mathf.Max(icon_size.X, icon_size.Y) + padding * 2.0f, min_side);
+		_hit_half = Vector2.One * side * 0.5f;
+		if (_button == null)
+		{
+			_button = GetNodeOrNull<Button>("Button");
+		}
+		if (_button == null)
+		{
+			return;
+		}
+		_button.OffsetLeft = -side * 0.5f;
+		_button.OffsetTop = -side * 0.5f;
+		_button.OffsetRight = side * 0.5f;
+		_button.OffsetBottom = side * 0.5f;
 	}
 
 	/// <summary>
@@ -148,7 +166,12 @@ public partial class DropItem : Node2D
 	/// </summary>
 	public bool hit_test(Vector2 at_canvas)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/drop/drop_item.gd:100");
+		if (!can_be_picked())
+		{
+			return false;
+		}
+		var offset = at_canvas - GlobalPosition;
+		return Mathf.Abs(offset.X) <= _hit_half.X && Mathf.Abs(offset.Y) <= _hit_half.Y;
 	}
 
 	/// <summary>
@@ -156,7 +179,16 @@ public partial class DropItem : Node2D
 	/// </summary>
 	public bool accepts_click(Vector2 at_canvas)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/drop/drop_item.gd:108");
+		if (!hit_test(at_canvas))
+		{
+			return false;
+		}
+		var gate_valid = _pick_gate.Delegate != null || _pick_gate.Target != null;
+		if (gate_valid && !(bool)_pick_gate.Call(at_canvas))
+		{
+			return false;
+		}
+		return true;
 	}
 
 	/// <summary>
@@ -164,7 +196,7 @@ public partial class DropItem : Node2D
 	/// </summary>
 	public void set_pick_gate(Callable gate)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/drop/drop_item.gd:117");
+		_pick_gate = gate;
 	}
 
 	#endregion
@@ -176,7 +208,7 @@ public partial class DropItem : Node2D
 	/// </summary>
 	public bool is_picked()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/drop/drop_item.gd:124");
+		return _picked;
 	}
 
 	/// <summary>
@@ -184,7 +216,11 @@ public partial class DropItem : Node2D
 	/// </summary>
 	public void mark_picked()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/drop/drop_item.gd:129");
+		_picked = true;
+		if (_button != null && IsInstanceValid(_button))
+		{
+			_button.Disabled = true;
+		}
 	}
 
 	/// <summary>
@@ -192,12 +228,19 @@ public partial class DropItem : Node2D
 	/// </summary>
 	public void set_button_enabled(bool enabled)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/drop/drop_item.gd:136");
+		if (_button == null)
+		{
+			_button = GetNodeOrNull<Button>("Button");
+		}
+		if (_button != null)
+		{
+			_button.Disabled = !enabled;
+		}
 	}
 
 	public bool is_fading()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/drop/drop_item.gd:143");
+		return _fade_tween != null && _fade_tween.IsValid();
 	}
 
 	#endregion
@@ -209,7 +252,23 @@ public partial class DropItem : Node2D
 	/// </summary>
 	public void start_fade(float seconds = FADE_SECONDS, Callable on_done = default)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/drop/drop_item.gd:150");
+		if (is_fading())
+		{
+			return;
+		}
+		_fade_tween = CreateTween();
+		_fade_tween.TweenProperty(this, "modulate:a", 0.0f, seconds);
+		_fade_tween.Finished += () =>
+		{
+			if (on_done.Delegate != null || on_done.Target != null)
+			{
+				on_done.Call();
+			}
+			if (IsInstanceValid(this))
+			{
+				QueueFree();
+			}
+		};
 	}
 
 	/// <summary>
@@ -217,7 +276,18 @@ public partial class DropItem : Node2D
 	/// </summary>
 	public void cancel_fade()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/drop/drop_item.gd:164");
+		if (_fade_tween == null)
+		{
+			return;
+		}
+		if (_fade_tween.IsValid())
+		{
+			_fade_tween.Kill();
+		}
+		_fade_tween = null;
+		var color = Modulate;
+		color.A = 1.0f;
+		Modulate = color;
 	}
 
 	#endregion
@@ -231,7 +301,14 @@ public partial class DropItem : Node2D
 	/// </summary>
 	public float fly_step(Vector2 target, float delta, float scale_multiplier = 1.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/drop/drop_item.gd:178");
+		var remaining = Mathf.Pow(1.0f - FLY_STEP_PER_TICK, delta * TICK_RATE);
+		Position = target + (Position - target) * remaining;
+		var distance = Position.DistanceTo(target);
+		Scale = Vector2.One * (Mathf.Clamp(distance * FLY_SCALE_PER_PX, FLY_SCALE_MIN, 1.0f) * scale_multiplier);
+		var color = Modulate;
+		color.A = Mathf.Clamp(distance * FLY_ALPHA_PER_PX, FLY_ALPHA_MIN, 1.0f);
+		Modulate = color;
+		return distance;
 	}
 
 	#endregion
@@ -243,7 +320,15 @@ public partial class DropItem : Node2D
 	/// </summary>
 	public void play_sfx(string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/drop/drop_item.gd:190");
+		if (string.IsNullOrEmpty(path))
+		{
+			return;
+		}
+		var stream = AssetRegistry.get_audio(path);
+		if (stream != null)
+		{
+			SoundManager.Instance.play_sfx_with_pool(stream);
+		}
 	}
 
 	/// <summary>
@@ -253,7 +338,23 @@ public partial class DropItem : Node2D
 	/// </summary>
 	public Sprite2D add_sprite(string texture_path, float sprite_scale = 1.0f, Rect2 region = default)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/drop/drop_item.gd:201");
+		if (string.IsNullOrEmpty(texture_path))
+		{
+			return null;
+		}
+		var texture = AssetRegistry.get_texture(texture_path);
+		if (texture == null)
+		{
+			Log.Error($"掉落物：贴图取不到（{texture_path}）");
+			return null;
+		}
+		var sprite = new Sprite2D
+		{
+			Texture = region_texture(texture, region),
+			Scale = Vector2.One * sprite_scale,
+		};
+		AddChild(sprite);
+		return sprite;
 	}
 
 	/// <summary>
@@ -261,7 +362,16 @@ public partial class DropItem : Node2D
 	/// </summary>
 	public Texture2D region_texture(Texture2D texture, Rect2 region)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/drop/drop_item.gd:217");
+		if (region.Size.X <= 0.0f || region.Size.Y <= 0.0f)
+		{
+			return texture;
+		}
+		var atlas = new AtlasTexture
+		{
+			Atlas = texture,
+			Region = region,
+		};
+		return atlas;
 	}
 
 	#endregion
@@ -271,6 +381,10 @@ public partial class DropItem : Node2D
 	/// </summary>
 	public void _on_button_pressed()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/drop/drop_item.gd:228");
+		if (!can_be_picked())
+		{
+			return;
+		}
+		request_collect();
 	}
 }

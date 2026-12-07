@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -72,25 +73,63 @@ public partial class IzombieLevel : BattleLevel
 
 	public IzombieLevel()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/izombie_level.gd:185");
+				display_name = "";
+		adventure_level = 0;
+		scene_id = BattleScenes.FRONT_DAY;
+		wave_count = 20;
+		camera_init_x = BattleCamera.CAM_POS_ORI;
+		can_choose_cards = false;
+		starting_sun = 150;
+		drop_sky_sun = false;
+		has_lawn_mowers = false;
+		show_shovel = false;
+		is_izombie = true;
+		// 子类只写挑战表下标 / 显示名 / 用第几盘：这里用虚调用拿到它们（与 GDScript 的动态派发同义）
+		configure();
+		var stage = (GodotDictionary)STAGES[Mathf.Clamp(stage_index, 0, STAGES.Count - 1)];
+		izombie_plant_columns = stage["columns"].AsInt32();
+		starting_cards = _to_card_ids((GodotArray)stage["cards"]);
+		card_slot_count = starting_cards.Count;
+		foreach (Variant raw_entry in (GodotArray)stage["layout"])
+			izombie_layout.Add((GodotDictionary)raw_entry);
+		if (is_izombie_endless)
+		{
+			izombie_plant_columns = 5;
+			starting_cards = new Godot.Collections.Array<StringName>();
+			foreach (StringName card in ENDLESS_CARDS)
+				starting_cards.Add(card);
+			card_slot_count = starting_cards.Count;
+		}
 	}
 
 	public Godot.Collections.Array<StringName> _to_card_ids(GodotArray raw)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/izombie_level.gd:215");
+				var cards = new Godot.Collections.Array<StringName>();
+		foreach (Variant card in raw)
+			cards.Add(card.AsStringName());
+		return cards;
 	}
 
 	/// <summary>
 	/// 子类覆写：写挑战表下标 / 显示名 / 用第几盘（无尽关把 [member is_izombie_endless] 打开）
 	/// </summary>
-	public void configure()
+	public virtual void configure()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/izombie_level.gd:223");
+		
 	}
 
-	public override void run_flow(Node host)
+	public override async Task run_flow(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/izombie_level.gd:227");
+				bind_host(host);
+		await set_seed_bank();
+		if (_is_cancelled())
+			return;
+		await izombie_battle();
+		if (_is_cancelled())
+			return;
+		// 无尽关不结算：一轮清完直接续下一轮（原版 `PuzzleNextStageClear()`）
+		if (!is_izombie_endless)
+			await gain();
 	}
 
 	/// <summary>
@@ -101,7 +140,49 @@ public partial class IzombieLevel : BattleLevel
 	/// </summary>
 	public override Godot.Collections.Array<GodotDictionary> get_izombie_layout(int stage = 0)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/izombie_level.gd:244");
+				if (!is_izombie_endless)
+			return izombie_layout;
+		int puff = 0;
+		if (stage == 1)
+			puff = 1;
+		else if (stage >= 2)
+			puff = Mathf.Clamp(2 + Mathf.FloorToInt((float)stage / 3.0f), 2, 5);
+		var layout = new Godot.Collections.Array<GodotDictionary>
+		{
+			new GodotDictionary { { "plant", "pvz:sunflower" }, { "count", ENDLESS_SUN_PLANTS - puff } },
+		};
+		if (puff > 0)
+			layout.Add(new GodotDictionary { { "plant", "pvz:puff_shroom" }, { "count", puff } });
+		switch (stage % 3)
+		{
+			case 0:
+				layout.Add(new GodotDictionary { { "plant", "pvz:snow_pea" }, { "count", 9 } });
+				layout.Add(new GodotDictionary { { "plant", "pvz:split_pea" }, { "count", 4 } });
+				layout.Add(new GodotDictionary { { "plant", "pvz:repeater" }, { "count", 4 } });
+				break;
+			case 1:
+				layout.Add(new GodotDictionary { { "plant", "pvz:potato_mine" }, { "count", 9 } });
+				layout.Add(new GodotDictionary { { "plant", "pvz:chomper" }, { "count", 8 } });
+				break;
+			default:
+				layout.Add(new GodotDictionary { { "plant", "pvz:wall_nut" }, { "count", 1 }, { "right_only", true } });
+				layout.Add(new GodotDictionary { { "plant", "pvz:torchwood" }, { "count", 1 }, { "right_only", true } });
+				layout.Add(new GodotDictionary { { "plant", "pvz:potato_mine" }, { "count", 1 } });
+				layout.Add(new GodotDictionary { { "plant", "pvz:chomper" }, { "count", 2 } });
+				layout.Add(new GodotDictionary { { "plant", "pvz:peashooter" }, { "count", 1 } });
+				layout.Add(new GodotDictionary { { "plant", "pvz:split_pea" }, { "count", 1 } });
+				layout.Add(new GodotDictionary { { "plant", "pvz:kernel_pult" }, { "count", 1 } });
+				layout.Add(new GodotDictionary { { "plant", "pvz:threepeater" }, { "count", 1 } });
+				layout.Add(new GodotDictionary { { "plant", "pvz:snow_pea" }, { "count", 1 } });
+				layout.Add(new GodotDictionary { { "plant", "pvz:squash" }, { "count", 1 } });
+				layout.Add(new GodotDictionary { { "plant", "pvz:fume_shroom" }, { "count", 1 } });
+				layout.Add(new GodotDictionary { { "plant", "pvz:umbrella_leaf" }, { "count", 1 } });
+				layout.Add(new GodotDictionary { { "plant", "pvz:starfruit" }, { "count", 1 } });
+				layout.Add(new GodotDictionary { { "plant", "pvz:magnet_shroom" }, { "count", 1 } });
+				layout.Add(new GodotDictionary { { "plant", "pvz:spikeweed" }, { "count", 2 } });
+				break;
+		}
+		return layout;
 	}
 
 	/// <summary>
@@ -109,6 +190,9 @@ public partial class IzombieLevel : BattleLevel
 	/// </summary>
 	public override void on_izombie_round_cleared(int round)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/izombie_level.gd:285");
+				if (!is_izombie_endless)
+			return;
+		int record = ChallengeProgress.save_izombie_streak(challenge_index, round);
+		Log.Info($"我是僵尸无尽：第 {round} 轮清完，最高记录 {record}");
 	}
 }

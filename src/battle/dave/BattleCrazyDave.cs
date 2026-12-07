@@ -69,7 +69,7 @@ public partial class BattleCrazyDave : Node2D
 	public const string FONT_PATH = "res://assets/fonts/方正少儿_GBK.ttf";
 
 	/// <summary>
-	/// 原版 `{SHOW_WALLNUT}` 举在手里的坚果：`AttachReanim(手部轨道, REANIM_WALLNUT, 100, 393)`，缩放 1.2
+	/// 原版 `{SHOW_WALLNUT}` 举在手里的坚果：`AttachReanim(手部轨道, 坚果, 100, 393)`，缩放 1.2
 	/// </summary>
 	public const string WALLNUT_SCENE = "res://assets/reanim/plants/wall_nut/Wallnut.tscn";
 
@@ -185,8 +185,8 @@ public partial class BattleCrazyDave : Node2D
 
 	public const float BLINK_MAX_SECONDS = 8.0f;
 
-	// 待核对：_animator 的类型拿不准，暂用 Variant
-	private Variant _animator;
+	// 契约壳里写的是 `Variant`（类型拿不准），实现层确定为内嵌的 DaveAnimator
+	private DaveAnimator _animator = null;
 
 	private Panel _bubble = null;
 
@@ -234,7 +234,10 @@ public partial class BattleCrazyDave : Node2D
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/battle_crazy_dave.gd:128");
+		ZIndex = 4090;
+		_build_press_panel();
+		_build_animator();
+		_build_bubble();
 	}
 
 	/// <summary>
@@ -242,32 +245,153 @@ public partial class BattleCrazyDave : Node2D
 	/// </summary>
 	public void start(GodotArray lines)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/battle_crazy_dave.gd:136");
+		if (_started)
+		{
+			return;
+		}
+		_started = true;
+		_lines = lines;
+		// 延后一帧再开演：调用方紧接着 `await finished`，同步 emit 会漏掉这次 await
+		CallDeferred("_begin");
 	}
 
 	public void _begin()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/battle_crazy_dave.gd:145");
+		if (_animator == null)
+		{
+			Log.Error("BattleCrazyDave：角色场景没建起来，跳过对话");
+			EmitSignal(SignalName.finished);
+			return;
+		}
+		// 出场动画（原版 `PlayReanim("anim_enter", PLAY_ONCE_AND_HOLD, 0, 24.0)`）
+		_animator.sleeping = true;
+		if (!_animator.play(ANIM_ENTER, false, RATE_ENTER / REANIM_FPS))
+		{
+			// 没有出场动画时直接站到 idle，别让整段对话卡住
+			_animator.sleeping = false;
+			_play_idle();
+			_show_line(0);
+		}
 	}
 
 	public void _build_press_panel()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/battle_crazy_dave.gd:159");
+		_press_panel = new Control { Name = "PressPanel" };
+		// 本节点挂在棋盘原点，点击板反向挪回去，再补上让出去的那截（宽屏时左右各 |origin|），
+		// 保证左右黑边（1066 视口时每边 133）和超宽屏都能点
+		var view = GetViewportRect().Size;
+		_press_panel.Position = -Position - new Vector2(4.0f, 4.0f);
+		_press_panel.Size = view + new Vector2(8.0f, 8.0f) + Position.Abs();
+		_press_panel.MouseFilter = Control.MouseFilterEnum.Stop;
+		_press_panel.GuiInput += _on_press_gui_input;
+		_press_panel.Hide();
+		AddChild(_press_panel);
 	}
 
 	public void _build_animator()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/battle_crazy_dave.gd:173");
+		// 手动推进：戴夫的眨眼 / 表情覆盖要压在动画每帧写的 `visible` / `texture` 之后
+		_animator = new DaveAnimator { Name = "Body" };
+		AddChild(_animator);
+		if (!_animator.setup_scene(REANIM_SCENE, "CrazyDave", true))
+		{
+			_animator.QueueFree();
+			_animator = null;
+			return;
+		}
+		_animator.animation_finished += _on_anim_finished;
+		_animator.setup_blink(RATE_BLINK / REANIM_FPS,
+			(float)GD.RandRange(BLINK_MIN_SECONDS, BLINK_MAX_SECONDS));
 	}
 
 	public void _build_bubble()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/battle_crazy_dave.gd:187");
+		var texture = AssetRegistry.get_texture(BUBBLE_TEXTURE);
+		if (texture == null)
+		{
+			Log.Error($"BattleCrazyDave：气泡贴图缺失（{BUBBLE_TEXTURE}）");
+			return;
+		}
+		var style = new StyleBoxTexture { Texture = texture };
+
+		_bubble = new Panel
+		{
+			Name = "SpeechBubble",
+			Position = BUBBLE_POSITION,
+			// 原版按贴图原尺寸画（280x183），不做 291x201 拉伸
+			Size = texture.GetSize(),
+			MouseFilter = Control.MouseFilterEnum.Ignore,
+		};
+		_bubble.AddThemeStyleboxOverride("panel", style);
+		_bubble.Hide();
+		AddChild(_bubble);
+
+		// 中文字体：项目唯一中文 TTF（原版这一档 `FONT_BRIANNETOD16`，字号 16）
+		var font = AssetRegistry.get_font(FONT_PATH);
+		if (font == null)
+		{
+			Log.Warn($"BattleCrazyDave：中文字体缺失（{FONT_PATH}），气泡用默认字体");
+		}
+
+		// 文字框照原版 233x144，框内水平 + 垂直居中、自动换行；
+		// 不铺满整张气泡 —— 底下要留出「点击继续」那一行，文字整体偏上
+		_label = new Label
+		{
+			Name = "Text",
+			Position = TEXT_RECT.Position,
+			Size = TEXT_RECT.Size,
+			HorizontalAlignment = HorizontalAlignment.Center,
+			VerticalAlignment = VerticalAlignment.Center,
+			AutowrapMode = TextServer.AutowrapMode.WordSmart,
+			MouseFilter = Control.MouseFilterEnum.Ignore,
+		};
+		_label.AddThemeFontSizeOverride("font_size", LABEL_FONT_SIZE);
+		_label.AddThemeColorOverride("font_color", Colors.Black);
+		if (font != null)
+		{
+			_label.AddThemeFontOverride("font", font);
+		}
+		_bubble.AddChild(_label);
+
+		// 底部「点击继续」（原版 `FONT_PICO129` 那一行，中心对齐到气泡左 + 139）
+		_click_label = new Label
+		{
+			Name = "ClickHint",
+			Position = new Vector2(0.0f, CLICK_TOP),
+			Size = new Vector2(CLICK_CENTER_X * 2.0f, CLICK_FONT_SIZE + 6.0f),
+			Text = CLICK_TEXT,
+			HorizontalAlignment = HorizontalAlignment.Center,
+			VerticalAlignment = VerticalAlignment.Top,
+			MouseFilter = Control.MouseFilterEnum.Ignore,
+		};
+		_click_label.AddThemeFontSizeOverride("font_size", CLICK_FONT_SIZE);
+		_click_label.AddThemeColorOverride("font_color", Colors.Black);
+		if (font != null)
+		{
+			_click_label.AddThemeFontOverride("font", font);
+		}
+		_bubble.AddChild(_click_label);
 	}
 
 	public void _on_anim_finished(StringName anim_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/battle_crazy_dave.gd:242");
+		if (anim_name == ANIM_ENTER)
+		{
+			// 出场结束：原版进 `anim_idle` 循环（12 fps），这时才开始眨眼
+			_animator.sleeping = false;
+			_play_idle();
+			_show_line(0);
+		}
+		else if (anim_name == ANIM_LEAVE)
+		{
+			EmitSignal(SignalName.finished);
+			QueueFree();
+		}
+		else if (TALK_ANIMS.Contains(anim_name))
+		{
+			// 说话播一次停在末帧，这时才贴表情（原版 idle 分支里的 `Dave_mouths` 覆盖）
+			_apply_mouth_override();
+		}
 	}
 
 	/// <summary>
@@ -275,12 +399,67 @@ public partial class BattleCrazyDave : Node2D
 	/// </summary>
 	public void _play_idle()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/battle_crazy_dave.gd:257");
+		_animator.play(ANIM_IDLE, true, RATE_IDLE / REANIM_FPS);
 	}
 
 	public void _show_line(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/battle_crazy_dave.gd:261");
+		if (index < 0 || index >= _lines.Count)
+		{
+			_finish_dialog();
+			return;
+		}
+		_index = index;
+		var raw = _lines[index].AsGodotDictionary();
+		var hold = raw.ContainsKey("hold") && (bool)raw["hold"];
+		_line = _parse_line(raw.ContainsKey("text") ? raw["text"].AsString() : "");
+		_mouth_texture = null;
+		var mouth_tag = _line.ContainsKey("mouth") ? _line["mouth"].AsString() : "";
+		if (MOUTH_TEXTURES.ContainsKey(mouth_tag))
+		{
+			_mouth_texture = AssetRegistry.get_texture(MOUTH_TEXTURES[mouth_tag].AsString());
+		}
+		if (_label != null)
+		{
+			_label.Text = _line["text"].AsString();
+		}
+		// `{NO_CLICK}`：原版不画「点击继续」（1-5 用不到，留给后面的关卡）；
+		// `hold` 那几句由宿主接管（报价框），同样不画
+		if (_click_label != null)
+		{
+			_click_label.Visible = !(_line.ContainsKey("no_click") && (bool)_line["no_click"]) && !hold;
+		}
+		if (_bubble != null)
+		{
+			_bubble.Show();
+		}
+		if (_press_panel != null)
+		{
+			_press_panel.Show();
+		}
+		// `hold` 不加 `_waiting_press`：点击 / 空格都推不动，等宿主调 `resume_after_hold()`
+		_waiting_press = !hold;
+		_hold_index = hold ? index : -1;
+		// `{SHOW_WALLNUT}`：这一句才把坚果举到手里，下一句收掉（原版 `CrazyDaveDoneHanding()`）
+		if (_line.ContainsKey("wallnut") && (bool)_line["wallnut"])
+		{
+			_show_wallnut();
+		}
+		else
+		{
+			_hide_wallnut();
+		}
+		_play_talk();
+		_play_voice();
+		var event_name = raw.ContainsKey("event") ? new StringName(raw["event"].AsString()) : new StringName("");
+		if (!string.IsNullOrEmpty(event_name.ToString()))
+		{
+			EmitSignal(SignalName.talk_event, event_name);
+		}
+		if (hold)
+		{
+			EmitSignal(SignalName.hold_reached, index);
+		}
 	}
 
 	/// <summary>
@@ -289,7 +468,19 @@ public partial class BattleCrazyDave : Node2D
 	/// </summary>
 	public void resume_after_hold(GodotArray extra_lines = null)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/battle_crazy_dave.gd:302");
+		if (_hold_index < 0 || _hold_index != _index)
+		{
+			return;
+		}
+		_hold_index = -1;
+		if (extra_lines != null && extra_lines.Count > 0)
+		{
+			var merged = _lines.Slice(0, _index + 1);
+			merged.AddRange(extra_lines);
+			merged.AddRange(_lines.Slice(_index + 1));
+			_lines = merged;
+		}
+		_show_line(_index + 1);
 	}
 
 	/// <summary>
@@ -301,7 +492,86 @@ public partial class BattleCrazyDave : Node2D
 	/// </summary>
 	public GodotDictionary _parse_line(string raw)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/battle_crazy_dave.gd:319");
+		var tags = new Godot.Collections.Array<string>();
+		var shown = "";
+		var count = 0;
+		var i = 0;
+		var length = raw.Length;
+		while (i < length)
+		{
+			var ch = raw[i];
+			if (ch == '{')
+			{
+				var close = raw.Find("}", i + 1);
+				if (close < 0)
+				{
+					shown += ch;
+					count += 1;
+					i += 1;
+					continue;
+				}
+				var tag = raw.Substr(i + 1, close - i - 1);
+				if (tag == "PLAYER_NAME")
+				{
+					// 原版 `TodReplaceString` 的替换项：直接写进正文，字数也跟着算
+					var user_name = _player_name();
+					shown += user_name;
+					count += user_name.Length;
+				}
+				else
+				{
+					tags.Add(tag);
+				}
+				i = close + 1;
+				continue;
+			}
+			shown += ch;
+			count += 1;
+			i += 1;
+		}
+		var parsed = new GodotDictionary
+		{
+			{ "text", shown },
+			{ "count", count },
+		};
+		foreach (var tag in tags)
+		{
+			switch (tag)
+			{
+				case "SCREAM":
+					parsed["scream"] = true;
+					break;
+				case "SCREAM2":
+					parsed["scream2"] = true;
+					break;
+				case "SHAKE":
+					parsed["shake"] = true;
+					break;
+				case "HANDING":
+					parsed["handing"] = true;
+					break;
+				case "SHOW_WALLNUT":
+					parsed["wallnut"] = true;
+					parsed["handing"] = true;
+					break;
+				case "NO_SOUND":
+					parsed["no_sound"] = true;
+					break;
+				case "NO_CLICK":
+					parsed["no_click"] = true;
+					break;
+				case "SHORT_SOUND":
+					parsed["short_sound"] = true;
+					break;
+				default:
+					if (MOUTH_TEXTURES.ContainsKey(tag))
+					{
+						parsed["mouth"] = tag;
+					}
+					break;
+			}
+		}
+		return parsed;
 	}
 
 	/// <summary>
@@ -309,7 +579,8 @@ public partial class BattleCrazyDave : Node2D
 	/// </summary>
 	public string _player_name()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/battle_crazy_dave.gd:374");
+		var profile = UserManager.Instance.get_current_profile();
+		return profile != null ? profile.name : PLACEHOLDER_PLAYER_NAME;
 	}
 
 	/// <summary>
@@ -318,7 +589,44 @@ public partial class BattleCrazyDave : Node2D
 	/// </summary>
 	public void _play_talk()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/battle_crazy_dave.gd:381");
+		if (_animator == null)
+		{
+			return;
+		}
+		var speed = RATE_TALK / REANIM_FPS;
+		if (_line.ContainsKey("handing") && (bool)_line["handing"])
+		{
+			_animator.play(ANIM_TALK_HANDING, true, speed);
+			return;
+		}
+		if (_line.ContainsKey("shake") && (bool)_line["shake"])
+		{
+			_animator.play(ANIM_CRAZY, false, speed, 0.0f, TALK_BLEND_SECONDS);
+			return;
+		}
+		if (_line.ContainsKey("scream") && (bool)_line["scream"])
+		{
+			_animator.play(ANIM_SMALLTALK, false, speed, 0.0f, TALK_BLEND_SECONDS);
+			return;
+		}
+		if (_line.ContainsKey("scream2") && (bool)_line["scream2"])
+		{
+			_animator.play(ANIM_MEDIUMTALK, false, speed, 0.0f, TALK_BLEND_SECONDS);
+			return;
+		}
+		var count = _line.ContainsKey("count") ? _line["count"].AsInt32() : 0;
+		if (count < TALK_MEDIUM_CHARS)
+		{
+			_animator.play(ANIM_SMALLTALK, false, speed, 0.0f, TALK_BLEND_SECONDS);
+		}
+		else if (count < TALK_LONG_CHARS)
+		{
+			_animator.play(ANIM_MEDIUMTALK, false, speed, 0.0f, TALK_BLEND_SECONDS);
+		}
+		else
+		{
+			_animator.play(ANIM_BLAHBLAH, false, speed, 0.0f, TALK_BLEND_SECONDS);
+		}
 	}
 
 	/// <summary>
@@ -328,7 +636,54 @@ public partial class BattleCrazyDave : Node2D
 	/// </summary>
 	public void _play_voice()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/battle_crazy_dave.gd:409");
+		if (_line.ContainsKey("no_sound") && (bool)_line["no_sound"])
+		{
+			return;
+		}
+		AudioStream stream = null;
+		if (_line.ContainsKey("wallnut") && (bool)_line["wallnut"])
+		{
+			stream = AssetRegistry.get_audio("res://pak/sounds/crazydavescream2.ogg");
+		}
+		else if (_line.ContainsKey("handing") && (bool)_line["handing"])
+		{
+			if (_line.ContainsKey("short_sound") && (bool)_line["short_sound"])
+			{
+				stream = AssetRegistry.get_audio($"res://pak/sounds/crazydaveshort{GD.RandRange(1, 3)}.ogg");
+			}
+			else if (_line.ContainsKey("scream") && (bool)_line["scream"])
+			{
+				stream = AssetRegistry.get_audio("res://pak/sounds/crazydavescream.ogg");
+			}
+			else
+			{
+				stream = AssetRegistry.get_audio($"res://pak/sounds/crazydavelong{GD.RandRange(1, 3)}.ogg");
+			}
+		}
+		else if (_line.ContainsKey("shake") && (bool)_line["shake"])
+		{
+			stream = AssetRegistry.get_audio("res://pak/sounds/crazydavecrazy.ogg");
+		}
+		else if (_line.ContainsKey("scream") && (bool)_line["scream"])
+		{
+			stream = AssetRegistry.get_audio("res://pak/sounds/crazydavescream.ogg");
+		}
+		else if (_line.ContainsKey("scream2") && (bool)_line["scream2"])
+		{
+			stream = AssetRegistry.get_audio("res://pak/sounds/crazydavescream2.ogg");
+		}
+		else
+		{
+			var count = _line.ContainsKey("count") ? _line["count"].AsInt32() : 0;
+			var folder = count < TALK_MEDIUM_CHARS
+				? "short"
+				: (count < TALK_LONG_CHARS ? "long" : "extralong");
+			stream = AssetRegistry.get_audio($"res://pak/sounds/crazydave{folder}{GD.RandRange(1, 3)}.ogg");
+		}
+		if (stream != null)
+		{
+			SoundManager.Instance.play_sfx_with_pool(stream);
+		}
 	}
 
 	/// <summary>
@@ -336,7 +691,15 @@ public partial class BattleCrazyDave : Node2D
 	/// </summary>
 	public void _apply_mouth_override()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/battle_crazy_dave.gd:438");
+		if (_mouth_texture == null || _animator == null)
+		{
+			return;
+		}
+		var mouths = _animator.get_sprite("Dave_mouths");
+		if (mouths != null)
+		{
+			mouths.Texture = _mouth_texture;
+		}
 	}
 
 	/// <summary>
@@ -344,31 +707,301 @@ public partial class BattleCrazyDave : Node2D
 	/// </summary>
 	public void _show_wallnut()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/battle_crazy_dave.gd:447");
+		if (_wallnut != null)
+		{
+			return;
+		}
+		_wallnut = new ReanimAnimator { Name = "HeldWallnut" };
+		AddChild(_wallnut);
+		if (!_wallnut.setup_scene(WALLNUT_SCENE, "Wallnut"))
+		{
+			_wallnut.QueueFree();
+			_wallnut = null;
+			return;
+		}
+		_wallnut.Position = WALLNUT_POSITION;
+		_wallnut.Scale = Vector2.One * WALLNUT_SCALE;
+		// 原版举着坚果时坚果 `anim_idle` 走 12 fps
+		if (!_wallnut.play(WALLNUT_ANIM, true, RATE_TALK / REANIM_FPS))
+		{
+			_wallnut.QueueFree();
+			_wallnut = null;
+		}
 	}
 
 	public void _hide_wallnut()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/battle_crazy_dave.gd:465");
+		if (_wallnut == null)
+		{
+			return;
+		}
+		_wallnut.QueueFree();
+		_wallnut = null;
 	}
 
 	public void _on_press_gui_input(InputEvent @event)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/battle_crazy_dave.gd:472");
+		var mouse = @event as InputEventMouseButton;
+		if (mouse == null || !mouse.Pressed || mouse.ButtonIndex != MouseButton.Left)
+		{
+			return;
+		}
+		_advance();
+		_press_panel.AcceptEvent();
 	}
 
 	public override void _Input(InputEvent @event)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/battle_crazy_dave.gd:480");
+		if (!_started)
+		{
+			return;
+		}
+		var key = @event as InputEventKey;
+		if (key == null || !key.Pressed || key.Echo)
+		{
+			return;
+		}
+		if (key.Keycode == Key.Space || key.Keycode == Key.Enter || key.Keycode == Key.KpEnter)
+		{
+			// 停在 `hold` 那句（宿主弹框）时不要把回车 / 空格吃掉，否则框上的
+			// 「回车 = 是」收不到按键
+			if (!_waiting_press)
+			{
+				return;
+			}
+			_advance();
+			GetViewport().SetInputAsHandled();
+		}
 	}
 
 	public void _advance()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/battle_crazy_dave.gd:495");
+		if (!_waiting_press)
+		{
+			return;
+		}
+		_waiting_press = false;
+		_show_line(_index + 1);
 	}
 
 	public void _finish_dialog()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/dave/battle_crazy_dave.gd:502");
+		if (_leaving)
+		{
+			return;
+		}
+		_leaving = true;
+		_waiting_press = false;
+		_hold_index = -1;
+		_hide_wallnut();
+		if (_bubble != null)
+		{
+			_bubble.Hide();
+		}
+		if (_press_panel != null)
+		{
+			_press_panel.Hide();
+		}
+		// 离场：原版 `PlayReanim("anim_leave", PLAY_ONCE_AND_HOLD, 20, 24.0)`
+		if (_animator == null || !_animator.play(ANIM_LEAVE, false, RATE_LEAVE / REANIM_FPS))
+		{
+			EmitSignal(SignalName.finished);
+			QueueFree();
+		}
+	}
+
+	/// <summary>
+	/// 戴夫的角色播放器：手动推进 + 每帧游标之后的眨眼 / 眼睑覆盖
+	///
+	/// 为什么手动推进：待机 / 说话动画每帧都会写 `Dave_eye.visible` / `Dave_blink.visible`，
+	/// 眨眼要在这些写入之后覆盖，否则会闪一帧。
+	/// </summary>
+	public partial class DaveAnimator : ReanimAnimator
+	{
+		/// <summary>
+		/// 原版 `anim_blink` 的贴图帧（时间已按 24 fps 烘进 `.tres`）
+		/// </summary>
+		public GodotArray blink_textures = new GodotArray {  };
+
+		/// <summary>
+		/// `Dave_blink:visible` 的关键帧
+		/// </summary>
+		public GodotArray blink_visible = new GodotArray {  };
+
+		/// <summary>
+		/// `Dave_blink` 这段动画的时长（烘进 `.tres` 的秒数）与播放倍速
+		/// </summary>
+		public float blink_length = 0.0f;
+
+		public float blink_speed = 1.0f;
+
+		/// <summary>
+		/// 距离下一次眨眼还剩几秒；`blink_time &lt; 0` 表示没在眨
+		/// </summary>
+		public float blink_wait = 0.0f;
+
+		public float blink_time = -1.0f;
+
+		/// <summary>
+		/// 出场 / 离场期间不眨眼（原版只在 IDLING / TALKING 状态数眨眼计时）
+		/// </summary>
+		public bool sleeping = true;
+
+		/// <summary>
+		/// 眼睑相对 `Dave_head` 的固定偏移（原版眨眼 reanim 是挂在 `Dave_head` 上的）
+		/// </summary>
+		public Vector2 blink_offset = Vector2.Zero;
+
+		private Sprite2D _head = null;
+
+		private Sprite2D _blink = null;
+
+		/// <summary>
+		/// 取出眨眼动画的贴图 / 可见性 / 眼睑坐标关键帧，并让眼睑节点压到 `Dave_head` 之上
+		///
+		/// 原版 `anim_blink` 只动 `dave_blink` 一条轨道（盖住头贴图里那只眼），挂在 `Dave_head`
+		/// 上跟着头动；R2GA 把坐标烘成绝对值，这里减去同一姿势的 `Dave_head` 位置，还原成偏移。
+		/// </summary>
+		public void setup_blink(float speed, float first_wait)
+		{
+			blink_speed = speed;
+			blink_wait = first_wait;
+			_head = get_sprite("Dave_head");
+			_blink = get_sprite("Dave_blink");
+			if (_head == null || _blink == null)
+			{
+				Log.Warn("BattleCrazyDave：角色里没有头 / 眼睑节点，跳过眨眼");
+				return;
+			}
+			// 场景是扁平结构（Sprite2D 都挂在根下），眼睑要排在头之后才画得上去
+			var body = _blink.GetParent();
+			if (body != null)
+			{
+				body.MoveChild(_blink, _head.GetIndex() + 1);
+			}
+			_blink.Visible = false;
+
+			var anim = get_animation("CrazyDave_blink");
+			if (anim == null)
+			{
+				Log.Warn("BattleCrazyDave：角色里没有 CrazyDave_blink 动作，跳过眨眼");
+				return;
+			}
+			blink_length = (float)anim.Length;
+			var blink_pos = Vector2.Zero;
+			var head_pos = Vector2.Zero;
+			for (var i = 0; i < anim.GetTrackCount(); i++)
+			{
+				var path = anim.TrackGetPath(i).ToString();
+				if (path == "Dave_blink:texture")
+				{
+					for (var k = 0; k < anim.TrackGetKeyCount(i); k++)
+					{
+						blink_textures.Add(new GodotDictionary
+						{
+							{ "time", anim.TrackGetKeyTime(i, k) },
+							{ "texture", anim.TrackGetKeyValue(i, k) },
+						});
+					}
+				}
+				else if (path == "Dave_blink:visible")
+				{
+					for (var k = 0; k < anim.TrackGetKeyCount(i); k++)
+					{
+						blink_visible.Add(new GodotDictionary
+						{
+							{ "time", anim.TrackGetKeyTime(i, k) },
+							{ "visible", anim.TrackGetKeyValue(i, k).AsBool() },
+						});
+					}
+				}
+				else if (path == "Dave_blink:position")
+				{
+					blink_pos = anim.TrackGetKeyValue(i, anim.TrackGetKeyCount(i) - 1).AsVector2();
+				}
+				else if (path == "Dave_head:position")
+				{
+					head_pos = anim.TrackGetKeyValue(i, anim.TrackGetKeyCount(i) - 1).AsVector2();
+				}
+			}
+			blink_offset = blink_pos - head_pos;
+		}
+
+		public override void _Process(double delta)
+		{
+			base._Process(delta);
+			_tick_blink((float)delta);
+		}
+
+		public void _tick_blink(float delta)
+		{
+			if (_blink == null || _head == null || blink_length <= 0.0f)
+			{
+				return;
+			}
+			if (sleeping)
+			{
+				if (_blink.Visible)
+				{
+					_blink.Visible = false;
+				}
+				return;
+			}
+			if (blink_time >= 0.0f)
+			{
+				blink_time += delta * blink_speed;
+				if (blink_time >= blink_length)
+				{
+					blink_time = -1.0f;
+					blink_wait = (float)GD.RandRange(BLINK_MIN_SECONDS, BLINK_MAX_SECONDS);
+					_blink.Visible = false;
+					return;
+				}
+				_apply_blink_frame(blink_time);
+				return;
+			}
+			blink_wait -= delta;
+			if (blink_wait <= 0.0f)
+			{
+				blink_time = 0.0f;
+				_apply_blink_frame(0.0f);
+			}
+		}
+
+		/// <summary>
+		/// 眼睑跟着头走：位置 = 头当前位置 + 原版偏移，缩放 / 旋转也跟头
+		/// </summary>
+		public void _apply_blink_frame(float time)
+		{
+			Texture2D texture = null;
+			foreach (var entry in blink_textures)
+			{
+				var dict = entry.AsGodotDictionary();
+				if (dict["time"].AsSingle() <= time)
+				{
+					texture = dict["texture"].As<Texture2D>();
+				}
+			}
+			var shown = false;
+			foreach (var entry in blink_visible)
+			{
+				var dict = entry.AsGodotDictionary();
+				if (dict["time"].AsSingle() <= time)
+				{
+					shown = dict["visible"].AsBool();
+				}
+			}
+			if (texture == null)
+			{
+				shown = false;
+			}
+			_blink.Texture = texture;
+			_blink.Position = _head.Position + blink_offset;
+			_blink.Rotation = _head.Rotation;
+			_blink.Scale = _head.Scale;
+			_blink.Skew = _head.Skew;
+			_blink.SelfModulate = _head.SelfModulate;
+			_blink.Visible = shown;
+		}
 	}
 }

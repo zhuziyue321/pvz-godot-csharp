@@ -71,7 +71,17 @@ public partial class PlantPlacementPreview : Node2D
 	/// </summary>
 	public bool setup(BattleManager manager, Callable reason_provider = default)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/plant/plant_placement_preview.gd:41");
+		if (manager == null || manager.get_map() == null)
+		{
+			Log.Error("植物落点预览：管理器或地图为空，预览不可用");
+			return false;
+		}
+		_manager = manager;
+		_map = manager.get_map();
+		_reason_provider = reason_provider;
+		Visible = false;
+		SetProcess(false);
+		return true;
 	}
 
 	/// <summary>
@@ -79,7 +89,48 @@ public partial class PlantPlacementPreview : Node2D
 	/// </summary>
 	public void show_card(int index, CardDef card)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/plant/plant_placement_preview.gd:54");
+		clear();
+		if (card == null)
+		{
+			return;
+		}
+		// 我是僵尸：卡槽里是僵尸卡，幽灵画整只僵尸
+		if (card.is_zombie())
+		{
+			ZombieAnimator zombie_ghost = ZombieRegistry.create_animator(
+				ModLoader.Instance.registries, card.zombie_id);
+			if (zombie_ghost == null)
+			{
+				return;
+			}
+			zombie_ghost.Name = "ZombieGhost";
+			zombie_ghost.Modulate = GHOST_TINT;
+			AddChild(zombie_ghost);
+			_zombie_animator = zombie_ghost;
+			_is_zombie = true;
+			_card_index = index;
+			zombie_ghost.play_static(card.thumbnail_animation);
+			SetProcess(true);
+			_sync_target();
+			return;
+		}
+		if (card.plant_id == "")
+		{
+			return;
+		}
+		PlantAnimator animator = PlantRegistry.create_animator(ModLoader.Instance.registries, card.plant_id);
+		if (animator == null)
+		{
+			return;
+		}
+		animator.Name = "Ghost";
+		animator.Modulate = _ghost_tint(card);
+		AddChild(animator);
+		_animator = animator;
+		_card_index = index;
+		animator.play_static(card.thumbnail_animation);
+		SetProcess(true);
+		_sync_target();
 	}
 
 	/// <summary>
@@ -89,7 +140,16 @@ public partial class PlantPlacementPreview : Node2D
 	/// </summary>
 	public Color _ghost_tint(CardDef card)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/plant/plant_placement_preview.gd:92");
+		if (card == null || !card.is_imitater_copy)
+		{
+			return GHOST_TINT;
+		}
+		Color wash = Plant.IMITATER_WASHED_TINT;
+		if (Plant.IMITATER_LESS_WASHED_IDS.Contains(card.plant_id))
+		{
+			wash = Plant.IMITATER_LESS_WASHED_TINT;
+		}
+		return new Color(wash.R, wash.G, wash.B, GHOST_TINT.A);
 	}
 
 	/// <summary>
@@ -97,7 +157,20 @@ public partial class PlantPlacementPreview : Node2D
 	/// </summary>
 	public void clear()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/plant/plant_placement_preview.gd:102");
+		SetProcess(false);
+		Visible = false;
+		_card_index = -1;
+		_is_zombie = false;
+		if (_animator != null && GodotObject.IsInstanceValid(_animator))
+		{
+			_animator.QueueFree();
+		}
+		_animator = null;
+		if (_zombie_animator != null && GodotObject.IsInstanceValid(_zombie_animator))
+		{
+			_zombie_animator.QueueFree();
+		}
+		_zombie_animator = null;
 	}
 
 	/// <summary>
@@ -105,12 +178,12 @@ public partial class PlantPlacementPreview : Node2D
 	/// </summary>
 	public bool is_showing()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/plant/plant_placement_preview.gd:116");
+		return Visible && (_animator != null || _zombie_animator != null);
 	}
 
 	public override void _Process(double _delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/plant/plant_placement_preview.gd:120");
+		_sync_target();
 	}
 
 	/// <summary>
@@ -118,6 +191,52 @@ public partial class PlantPlacementPreview : Node2D
 	/// </summary>
 	public void _sync_target()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/plant/plant_placement_preview.gd:125");
+		if (_manager == null || _map == null)
+		{
+			Visible = false;
+			return;
+		}
+		Vector2I cell = _map.get_cell_at(GetGlobalMousePosition());
+		if (cell.X < 0 || cell.Y < 0)
+		{
+			Visible = false;
+			return;
+		}
+		string reason = "";
+		if (!_callable_valid(_reason_provider))
+		{
+			reason = _reason_provider.Call(_card_index, cell.Y, cell.X).AsString();
+		}
+		else
+		{
+			reason = _manager.get_place_reject_reason(_card_index, cell.Y, cell.X);
+		}
+		if (!string.IsNullOrEmpty(reason))
+		{
+			Visible = false;
+			return;
+		}
+		Vector2 anchor = _map.get_plant_anchor(cell.X, cell.Y);
+		if (_is_zombie)
+		{
+			// 原版 `mPosX = GridToPixelX(col) - 30`；蹦极落在格中心（`IzombieDirector.place_card()`
+			// 里同一口径），这里用 -30 的近似已经够看
+			Position = new Vector2(anchor.X - 30.0f, _map.get_zombie_y(anchor.X - 30.0f, cell.Y));
+		}
+		else
+		{
+			Position = anchor;
+		}
+		Visible = true;
+	}
+
+	/// <summary>
+	/// 对应 GDScript 的 `callable.is_valid()`：4.7 的 C# `Callable` 没有 `IsValid()`，
+	/// 只有 `Target` / `Method` / `Delegate`，绑对象方法的有 `Target`、`Callable.From(...)` 的有 `Delegate`
+	/// （与 `Bullet` / `SeedBank` / `Zombie` / `TodParticle` 里同名私有方法同一写法）
+	/// </summary>
+	private static bool _callable_valid(Callable callable)
+	{
+		return callable.Delegate != null || callable.Target != null;
 	}
 }

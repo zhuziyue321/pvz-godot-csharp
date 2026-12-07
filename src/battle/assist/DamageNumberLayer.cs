@@ -43,12 +43,19 @@ public partial class DamageNumberLayer : Node
 	/// </summary>
 	public bool setup(Node lawn)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/assist/damage_number_layer.gd:26");
+		if (lawn == null)
+		{
+			Log.Error("伤害数字：草坪层为空，显示不可用");
+			return false;
+		}
+		_lawn = lawn;
+		ModLoader.Instance.events.subscribe(CoreEvents.ENTITY_DAMAGED, _on_entity_damaged, 0, this);
+		return true;
 	}
 
 	public override void _ExitTree()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/assist/damage_number_layer.gd:35");
+		ModLoader.Instance.events.unsubscribe_owner(this);
 	}
 
 	/// <summary>
@@ -56,6 +63,29 @@ public partial class DamageNumberLayer : Node
 	/// </summary>
 	public void _on_entity_damaged(GodotDictionary damage)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/assist/damage_number_layer.gd:40");
+		if (_lawn == null || !GameplaySettings.Instance.is_show_damage())
+		{
+			return;
+		}
+		var zombie = damage[DamageKeys.ENTITY].As<Zombie>();
+		if (zombie == null || !GodotObject.IsInstanceValid(zombie) || zombie.GetParent() != _lawn)
+		{
+			return;
+		}
+		// 缺 type 时按普通伤害算（与 DamageKeys.create 的缺省一致）
+		StringName damage_type = damage.ContainsKey(DamageKeys.TYPE)
+			? (StringName)damage[DamageKeys.TYPE].AsStringName()
+			: DamageKeys.TYPE_NORMAL;
+		if (damage_type == DamageKeys.TYPE_LOSS)
+		{
+			return;
+		}
+		int amount = DamageKeys.amount(damage);
+		if (amount <= 0)
+		{
+			return;
+		}
+		DamageNumber.spawn(_lawn, zombie.get_zombie_rect().GetCenter(),
+				Math.Min(zombie.ZIndex + Z_OFFSET, Z_MAX), amount);
 	}
 }

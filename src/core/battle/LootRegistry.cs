@@ -156,7 +156,28 @@ public partial class LootRegistry : RefCounted
 	/// </summary>
 	public static int register_into(ModRegistries registries)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/loot_registry.gd:81");
+		if (registries == null)
+		{
+			Log.Error("LootRegistry：注册表集合不可用，战利品登记被跳过");
+			return 0;
+		}
+		var registered = 0;
+		foreach (var loot in build_items())
+		{
+			if (!loot.is_valid())
+			{
+				Log.Error(string.Format("LootRegistry：战利品数据不完整，登记被跳过（{0}）", loot.id.ToString()));
+				continue;
+			}
+			if (registries.register(TABLE, loot.id, loot))
+				registered += 1;
+		}
+		foreach (var loot in build_seed_packets(registries))
+		{
+			if (registries.register(TABLE, loot.id, loot))
+				registered += 1;
+		}
+		return registered;
 	}
 
 	/// <summary>
@@ -164,7 +185,32 @@ public partial class LootRegistry : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<LootDef> build_items()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/loot_registry.gd:99");
+		return new Godot.Collections.Array<LootDef>
+		{
+			_item(TROPHY, "奖杯", TROPHY_TEXTURE, TROPHY_SCALE, SFX_COIN,
+				LootDef.Award.TROPHY, 100),
+			_item(MONEY_BAG, "钱袋", MONEY_BAG_TEXTURE, MONEY_BAG_SCALE, SFX_COIN,
+				LootDef.Award.MONEY_BAG, 25),
+			_item(SHOVEL, "铁铲", SHOVEL_TEXTURE, SHOVEL_SCALE, SFX_SHOVEL,
+				LootDef.Award.SHOVEL, 0),
+			_item(ALMANAC, "郊区年鉴", ALMANAC_TEXTURE, 1.0f, SFX_TAP,
+				LootDef.Award.ALMANAC, 0),
+			_item(CAR_KEYS, "戴夫的车钥匙", CAR_KEYS_TEXTURE, 1.0f, SFX_TAP,
+				LootDef.Award.CAR_KEYS, 0),
+			_item(TACO, "戴夫的玉米卷", TACO_TEXTURE, 1.0f, SFX_TAP,
+				LootDef.Award.TACO, 0),
+			_item(WATERING_CAN, "洒水壶", WATERING_CAN_TEXTURE, 1.0f, SFX_TAP,
+				LootDef.Award.WATERING_CAN, 0),
+			_note(1, "僵尸纸条 1", SFX_TAP),
+			_note(2, "僵尸纸条 2", SFX_TAP),
+			_note(3, "僵尸纸条 3", SFX_TAP),
+			_note(4, "僵尸纸条 4", SFX_TAP),
+			_note(5, "僵尸的最终纸条", SFX_TAP),
+			_sunflower(SILVER_SUNFLOWER, "银向日葵奖杯", 0, SFX_COIN,
+				LootDef.Award.SILVER_SUNFLOWER, 300),
+			_sunflower(GOLD_SUNFLOWER, "金向日葵奖杯", 1, SFX_COIN,
+				LootDef.Award.GOLD_SUNFLOWER, 500),
+		};
 	}
 
 	/// <summary>
@@ -172,7 +218,7 @@ public partial class LootRegistry : RefCounted
 	/// </summary>
 	public static StringName seed_packet_id(StringName plant_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/loot_registry.gd:128");
+		return new StringName(string.Format("{0}:{1}{2}", ModId.CORE_NAMESPACE, _plant_path(plant_id), SEED_PACKET_SUFFIX));
 	}
 
 	/// <summary>
@@ -180,7 +226,7 @@ public partial class LootRegistry : RefCounted
 	/// </summary>
 	public static StringName note_id(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/loot_registry.gd:133");
+		return new StringName(string.Format("{0}:note_{1}", ModId.CORE_NAMESPACE, index));
 	}
 
 	/// <summary>
@@ -190,7 +236,23 @@ public partial class LootRegistry : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<LootDef> build_seed_packets(ModRegistries registries)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/loot_registry.gd:140");
+		var out_list = new Godot.Collections.Array<LootDef>();
+		foreach (var plant_id in PlantRegistry.get_registered_ids(registries))
+		{
+			var plant = PlantRegistry.find(registries, plant_id);
+			if (plant == null)
+				continue;
+			var loot = new LootDef();
+			loot.kind = LootDef.Kind.SEED_PACKET;
+			loot.award = LootDef.Award.SEED_PACKET;
+			loot.id = seed_packet_id(plant_id);
+			loot.display_name = plant.display_name;
+			loot.plant_id = plant_id;
+			loot.sound_path = SFX_SEEDLIFT;
+			loot.glow = true;
+			out_list.Add(loot);
+		}
+		return out_list;
 	}
 
 	/// <summary>
@@ -198,7 +260,17 @@ public partial class LootRegistry : RefCounted
 	/// </summary>
 	public static LootDef _item(StringName loot_id, string loot_name, string texture, float scale_value, string sound, LootDef.Award award, int coins)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/loot_registry.gd:159");
+		var loot = new LootDef();
+		loot.kind = LootDef.Kind.ITEM;
+		loot.award = award;
+		loot.id = loot_id;
+		loot.display_name = loot_name;
+		loot.texture_path = texture;
+		loot.texture_scale = scale_value;
+		loot.sound_path = sound;
+		loot.coins = coins;
+		loot.glow = true;
+		return loot;
 	}
 
 	/// <summary>
@@ -206,7 +278,10 @@ public partial class LootRegistry : RefCounted
 	/// </summary>
 	public static LootDef _note(int index, string loot_name, string sound)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/loot_registry.gd:175");
+		var loot = _item(note_id(index), loot_name, NOTE_TEXTURE, 1.0f, sound,
+			LootDef.Award.NOTE, 0);
+		loot.note_index = index;
+		return loot;
 	}
 
 	/// <summary>
@@ -214,7 +289,12 @@ public partial class LootRegistry : RefCounted
 	/// </summary>
 	public static LootDef _sunflower(StringName loot_id, string loot_name, int cel, string sound, LootDef.Award award, int coins)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/loot_registry.gd:183");
+		var loot = _item(loot_id, loot_name, SUNFLOWER_TROPHY_TEXTURE,
+			SUNFLOWER_TROPHY_SCALE, sound, award, coins);
+		loot.texture_region = new Rect2(
+			SUNFLOWER_TROPHY_CEL.Position.X + SUNFLOWER_TROPHY_CEL.Size.X * (float)cel, 0.0f,
+			SUNFLOWER_TROPHY_CEL.Size.X, SUNFLOWER_TROPHY_CEL.Size.Y);
+		return loot;
 	}
 
 	/// <summary>
@@ -222,7 +302,9 @@ public partial class LootRegistry : RefCounted
 	/// </summary>
 	public static string _plant_path(StringName plant_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/loot_registry.gd:194");
+		var text = plant_id.ToString();
+		var index = text.Find(":");
+		return index >= 0 ? text.Substring(index + 1) : text;
 	}
 
 	#endregion
@@ -234,7 +316,16 @@ public partial class LootRegistry : RefCounted
 	/// </summary>
 	public static LootDef find(ModRegistries registries, Variant loot_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/loot_registry.gd:203");
+		if (registries == null)
+			return null;
+		var table = registries.get_registry(TABLE);
+		if (table == null)
+		{
+			Log.Warn(string.Format("LootRegistry：`{0}` 表还不存在（核心内容没登记？）", TABLE.ToString()));
+			return null;
+		}
+		var entry = table.get_entry(loot_id);
+		return entry.VariantType == Variant.Type.Nil ? null : entry.AsGodotObject() as LootDef;
 	}
 
 	/// <summary>
@@ -242,7 +333,18 @@ public partial class LootRegistry : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<StringName> get_ids(ModRegistries registries)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/loot_registry.gd:214");
+		var ids = new Godot.Collections.Array<StringName>();
+		if (registries == null)
+			return ids;
+		var table = registries.get_registry(TABLE);
+		if (table == null)
+		{
+			Log.Warn(string.Format("LootRegistry：`{0}` 表还不存在，战利品列表为空", TABLE.ToString()));
+			return ids;
+		}
+		foreach (var id in table.get_ids())
+			ids.Add(id);
+		return ids;
 	}
 
 	#endregion

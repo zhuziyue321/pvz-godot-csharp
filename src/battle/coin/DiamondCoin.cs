@@ -35,26 +35,26 @@ public partial class DiamondCoin : CoinBase
 
 	public override int coin_value()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/diamond_coin.gd:19");
+		return VALUE;
 	}
 
 	public override StringName coin_kind()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/diamond_coin.gd:23");
+		return "diamond";
 	}
 
 	public override string coin_label()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/diamond_coin.gd:27");
+		return "钻石";
 	}
 
 	public override float disappear_seconds()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/diamond_coin.gd:31");
+		return DISAPPEAR_DIAMOND_SECONDS;
 	}
 
 	public override void build_face()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/coin/diamond_coin.gd:35");
+		make_face_anim(DIAMOND_SCENE, DIAMOND_SIZE, DIAMOND_RATE_MIN, DIAMOND_RATE_MAX);
 	}
 }

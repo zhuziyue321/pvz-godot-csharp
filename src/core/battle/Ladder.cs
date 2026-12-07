@@ -44,6 +44,16 @@ public partial class Ladder : Node2D
 	/// </summary>
 	public void setup(int grid_lane, int grid_col, Vector2 at)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/ladder.gd:26");
+		lane = grid_lane;
+		col = grid_col;
+		Position = at;
+		ZIndex = lane * Entity.Z_INDEX_STEP + Z_OFFSET;
+		_sprite = new Sprite2D();
+		_sprite.Name = "Sprite";
+		_sprite.Centered = false;
+		_sprite.Texture = AssetRegistry.get_texture(TEXTURE_PATH);
+		_sprite.Position = DRAW_OFFSET;
+		_sprite.Scale = new Vector2(DRAW_SCALE, DRAW_SCALE);
+		AddChild(_sprite);
 	}
 }

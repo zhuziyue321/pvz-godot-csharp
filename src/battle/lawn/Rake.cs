@@ -125,12 +125,30 @@ public partial class Rake : Node2D
 	/// </summary>
 	public void setup(BattleManager battle_manager, int row, int column = COL)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/rake.gd:61");
+		_manager = battle_manager;
+		lane = row;
+		col = column;
+		BattleMap map = _manager != null ? _manager.get_map() : null;
+		if (map != null)
+		{
+			Position = map.grid_to_pixel(col, lane) + DRAW_OFFSET;
+			_attack_rect = new Rect2(map.grid_to_pixel(col, lane), ATTACK_SIZE);
+		}
+		else
+		{
+			_attack_rect = new Rect2(Position - DRAW_OFFSET, ATTACK_SIZE);
+		}
+		ZIndex = lane * Entity.Z_INDEX_STEP + 5;
+		_build_animator();
+		SetProcess(true);
 	}
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/rake.gd:76");
+		if (_animator == null)
+		{
+			_build_animator();
+		}
 	}
 
 	/// <summary>
@@ -138,7 +156,22 @@ public partial class Rake : Node2D
 	/// </summary>
 	public void _build_animator()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/rake.gd:82");
+		if (_animator != null)
+		{
+			return;
+		}
+		_animator = new ReanimAnimator();
+		_animator.Name = "Animator";
+		if (!_animator.setup_scene(ANIM_SCENE, "Rake"))
+		{
+			_animator.Free();
+			_animator = null;
+			return;
+		}
+		AddChild(_animator);
+		// 原版 `mAnimRate = 0`：先摆出首帧再定格，触发时只把倍率放开、不重新起播
+		_animator.play(ANIM, false, ANIM_SPEED);
+		_animator.set_frozen(true);
 	}
 
 	/// <summary>
@@ -147,12 +180,39 @@ public partial class Rake : Node2D
 	/// </summary>
 	public bool attract()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/rake.gd:99");
+		if (state != State.ATTRACTING)
+		{
+			return false;
+		}
+		state = State.WAITING;
+		return true;
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/rake.gd:106");
+		float dt = (float)delta;
+		if (state == State.DONE)
+		{
+			return;
+		}
+		if (state == State.ATTRACTING || state == State.WAITING)
+		{
+			if (_find_zombie() != null)
+			{
+				_begin_swing();
+			}
+			return;
+		}
+		_elapsed += dt;
+		_life_left = Mathf.Max(_life_left - dt, 0.0f);
+		if (!_damaged && _reached_damage_frame())
+		{
+			_hit();
+		}
+		if (_life_left <= 0.0f)
+		{
+			_finish();
+		}
 	}
 
 	/// <summary>
@@ -160,7 +220,15 @@ public partial class Rake : Node2D
 	/// </summary>
 	public void _begin_swing()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/rake.gd:122");
+		state = State.TRIGGERED;
+		_life_left = LIFE_SECONDS;
+		_elapsed = 0.0f;
+		_damaged = false;
+		if (_animator != null)
+		{
+			_animator.set_frozen(false);
+		}
+		_play_sfx(SFX_SWING);
 	}
 
 	/// <summary>
@@ -168,7 +236,12 @@ public partial class Rake : Node2D
 	/// </summary>
 	public bool _reached_damage_frame()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/rake.gd:133");
+		if (_animator == null)
+		{
+			return true;
+		}
+		float length = _animator.get_animation_length(ANIM);
+		return length <= 0.0f || _elapsed >= length * DAMAGE_FRACTION;
 	}
 
 	/// <summary>
@@ -176,7 +249,14 @@ public partial class Rake : Node2D
 	/// </summary>
 	public void _hit()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/rake.gd:141");
+		_damaged = true;
+		Zombie zombie = _find_zombie();
+		if (zombie == null)
+		{
+			return;
+		}
+		zombie.take_damage(DamageKeys.create(DAMAGE, null, 0, DamageKeys.TYPE_NORMAL));
+		_play_sfx(SFX_BONK);
 	}
 
 	/// <summary>
@@ -184,7 +264,30 @@ public partial class Rake : Node2D
 	/// </summary>
 	public Zombie _find_zombie()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/rake.gd:151");
+		if (_manager == null)
+		{
+			return null;
+		}
+		foreach (Zombie zombie in _manager.get_zombies())
+		{
+			if (!GodotObject.IsInstanceValid(zombie) || !zombie.is_alive())
+			{
+				continue;
+			}
+			if (zombie.lane != lane || zombie.is_mowed())
+			{
+				continue;
+			}
+			if (zombie.definition != null && zombie.definition.is_bobsled())
+			{
+				continue;
+			}
+			if (_overlaps(zombie.get_zombie_rect()))
+			{
+				return zombie;
+			}
+		}
+		return null;
 	}
 
 	/// <summary>
@@ -192,16 +295,29 @@ public partial class Rake : Node2D
 	/// </summary>
 	public bool _overlaps(Rect2 rect)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/rake.gd:167");
+		float overlap_x = Mathf.Min(_attack_rect.End.X, rect.End.X) - Mathf.Max(_attack_rect.Position.X, rect.Position.X);
+		float overlap_y = Mathf.Min(_attack_rect.End.Y, rect.End.Y) - Mathf.Max(_attack_rect.Position.Y, rect.Position.Y);
+		return overlap_x >= 0.0f && overlap_y >= 0.0f;
 	}
 
 	public void _finish()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/rake.gd:173");
+		if (state == State.DONE)
+		{
+			return;
+		}
+		state = State.DONE;
+		Visible = false;
+		EmitSignal(SignalName.removed);
+		QueueFree();
 	}
 
 	public void _play_sfx(string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/rake.gd:182");
+		AudioStream stream = AssetRegistry.get_audio(path);
+		if (stream != null)
+		{
+			SoundManager.Instance.play_sfx_with_pool(stream);
+		}
 	}
 }

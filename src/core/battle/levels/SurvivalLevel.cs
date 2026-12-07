@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -37,7 +38,25 @@ public partial class SurvivalLevel : BattleLevel
 	/// </summary>
 	public void setup_survival(int area, int difficulty)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/survival_level.gd:25");
+				is_survival = true;
+		survival_area = area;
+		survival_difficulty = difficulty;
+		adventure_level = 0;
+		flow_id = BattleFlows.SURVIVAL;
+		scene_id = SurvivalProgress.scene_of(area);
+		survival_waves_per_stage = SurvivalProgress.waves_per_stage_of(difficulty);
+		survival_flags = SurvivalProgress.flags_required_of(difficulty);
+		wave_count = survival_waves_per_stage;
+		display_name = SurvivalProgress.display_name(area, difficulty);
+		starting_sun = 50;
+		can_choose_cards = true;
+		// 黑夜生存没有天降阳光（与冒险夜晚一致）；其余场地照常掉
+		drop_sky_sun = area != (int)SurvivalProgress.Area.NIGHT;
+		// 每阶的允许表由 `SurvivalWaves` 按场地 / 难度裁，不再按 `first_wave` 过滤
+		respect_zombie_first_wave = false;
+		if (_stage_rng == null)
+			_stage_rng = new RandomNumberGenerator();
+		_stage_rng.Randomize();
 	}
 
 	/// <summary>
@@ -45,7 +64,9 @@ public partial class SurvivalLevel : BattleLevel
 	/// </summary>
 	public override Godot.Collections.Array<StringName> get_allowed_zombies(ModRegistries registries)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/survival_level.gd:46");
+				if (allowed_zombies != null && allowed_zombies.Count > 0)
+			return base.get_allowed_zombies(registries);
+		return get_survival_allowed_zombies(registries, 0);
 	}
 
 	/// <summary>
@@ -53,14 +74,22 @@ public partial class SurvivalLevel : BattleLevel
 	/// </summary>
 	public override Godot.Collections.Array<StringName> get_survival_allowed_zombies(ModRegistries registries, int stage)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/survival_level.gd:53");
+				return SurvivalWaves.allowed_for_stage(registries, stage, survival_area,
+			survival_difficulty, survival_waves_per_stage, _stage_rng);
 	}
 
 	/// <summary>
 	/// 7 步流程（与冒险关同一套；生存的「多阶段」在开战事件里）
 	/// </summary>
-	public override void run_flow(Node host)
+	public override async Task run_flow(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/survival_level.gd:59");
+				bind_host(host);
+		await preview_zombie();
+		await choose_card();
+		await init_lawn_mover();
+		if (can_play_ready_set_plant())
+			await ready_set_plant();
+		await start_battle();
+		await gain();
 	}
 }

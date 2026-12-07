@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -20,8 +21,10 @@ public partial class BattleEventSetBackground : BattleTimelineEvent
 	/// </summary>
 	public string path = "";
 
-	public override void run(Node host)
+	public override async Task run(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/timeline/events/battle_event_set_background.gd:12");
+		if (host is BattleScreen screen)
+			screen.set_unsodded_background(path);
+		await wait_seconds(host, 0.0f);
 	}
 }

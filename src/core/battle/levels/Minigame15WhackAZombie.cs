@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -25,20 +26,60 @@ public partial class Minigame15WhackAZombie : BattleLevel
 {
 	public Minigame15WhackAZombie()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_15_whack_a_zombie.gd:16");
+				adventure_level = 0;
+		display_name = "打僵尸";
+		scene_id = BattleScenes.FRONT_NIGHT;
+		wave_count = 12;
+		first_wave_delay = 2.0f;
+		is_whack_a_zombie = true;
+		rise_zombies_from_graves = false;
+		can_choose_cards = false;
+		card_slot_count = 3;
+		starting_cards = new Godot.Collections.Array<StringName>
+		{
+			"pvz:potato_mine", "pvz:grave_buster", "pvz:ice_shroom",
+		};
+		starting_sun = 50;
+		drop_sky_sun = false;
+		show_shovel = false;
+		allowed_zombies = new Godot.Collections.Array<StringName> { "pvz:normal", "pvz:cone", "pvz:bucket" };
+		respect_zombie_first_wave = false;
+		camera_init_x = BattleCamera.CAM_POS_ORI;
+		grave_stones = new Godot.Collections.Array<GodotDictionary>
+		{
+			new GodotDictionary { { "col", 3 }, { "count", 2 } },
+			new GodotDictionary { { "col", 4 }, { "count", 2 } },
+			new GodotDictionary { { "col", 5 }, { "count", 1 } },
+			new GodotDictionary { { "col", 6 }, { "count", 1 } },
+			new GodotDictionary { { "col", 7 }, { "count", 1 } },
+			new GodotDictionary { { "col", 8 }, { "count", 2 } },
+		};
 	}
 
 	/// <summary>
 	/// 入场：非滚动过场。墓碑先升起来 → 卡槽落下 → 小推车 → 开打 → 奖杯。
 	/// 原版这一关不播「准备…安放…植物」（`CutScene` 没有这一段），也不选卡。
 	/// </summary>
-	public override void run_flow(Node host)
+	public override async Task run_flow(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_15_whack_a_zombie.gd:57");
+				bind_host(host);
+		await spawn_graves();
+		if (_is_flow_cancelled())
+			return;
+		await show_seed_bank();
+		if (_is_flow_cancelled())
+			return;
+		await init_lawn_mover();
+		if (_is_flow_cancelled())
+			return;
+		await start_battle();
+		if (_is_flow_cancelled())
+			return;
+		await gain(complete_loot);
 	}
 
 	public bool _is_flow_cancelled()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_15_whack_a_zombie.gd:74");
+				return _is_cancelled();
 	}
 }

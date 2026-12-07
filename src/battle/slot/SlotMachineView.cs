@@ -192,7 +192,44 @@ public partial class SlotMachineView : Control
 	/// </summary>
 	public bool setup()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_view.gd:105");
+		Name = "SlotMachineView";
+		MouseFilter = MouseFilterEnum.Ignore;
+		Position = Vector2.Zero;
+		Size = Vector2.Zero;
+
+		var reel_layer = new Control();
+		reel_layer.Name = "Reels";
+		reel_layer.MouseFilter = MouseFilterEnum.Ignore;
+		reel_layer.Size = Vector2.Zero;
+		AddChild(reel_layer);
+		for (var i = 0; i < REEL_COUNT; i++)
+		{
+			var reel = new SlotReel();
+			reel_layer.AddChild(reel);
+			if (!reel.setup())
+			{
+				return false;
+			}
+			reel.Position = REEL_ORIGIN + new Vector2(REEL_GAP * i, 0.0f);
+			_reels.Add(reel);
+		}
+
+		_overlay = new TextureRect();
+		_overlay.Name = "Overlay";
+		_overlay.Texture = AssetRegistry.get_texture(OVERLAY_TEXTURE);
+		_overlay.Position = OVERLAY_POS;
+		_overlay.MouseFilter = MouseFilterEnum.Ignore;
+		if (_overlay.Texture != null)
+		{
+			_overlay.Size = _overlay.Texture.GetSize();
+		}
+		AddChild(_overlay);
+
+		_build_lever();
+		_build_message();
+		_apply_lever_pose(0.0f);
+		SetProcess(true);
+		return true;
 	}
 
 	/// <summary>
@@ -200,7 +237,7 @@ public partial class SlotMachineView : Control
 	/// </summary>
 	public SlotReel get_reel(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_view.gd:141");
+		return index >= 0 && index < _reels.Count ? _reels[index] : null;
 	}
 
 	/// <summary>
@@ -208,7 +245,12 @@ public partial class SlotMachineView : Control
 	/// </summary>
 	public void set_message(string text)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_view.gd:146");
+		if (_message == null)
+		{
+			return;
+		}
+		_message.Text = text;
+		_message_clock = 0.0f;
 	}
 
 	/// <summary>
@@ -216,7 +258,7 @@ public partial class SlotMachineView : Control
 	/// </summary>
 	public string get_message()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_view.gd:154");
+		return _message != null ? _message.Text : "";
 	}
 
 	/// <summary>
@@ -224,7 +266,11 @@ public partial class SlotMachineView : Control
 	/// </summary>
 	public void set_lever_flash(bool enabled)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_view.gd:159");
+		_lever_flash = enabled;
+		if (!enabled)
+		{
+			_set_lever_modulate(Colors.White);
+		}
 	}
 
 	/// <summary>
@@ -232,7 +278,8 @@ public partial class SlotMachineView : Control
 	/// </summary>
 	public void play_pull()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_view.gd:166");
+		_lever_state = LeverState.PULL;
+		_lever_time = 0.0f;
 	}
 
 	/// <summary>
@@ -240,7 +287,8 @@ public partial class SlotMachineView : Control
 	/// </summary>
 	public void play_return()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_view.gd:172");
+		_lever_state = LeverState.RETURN;
+		_lever_time = 0.0f;
 	}
 
 	/// <summary>
@@ -248,12 +296,41 @@ public partial class SlotMachineView : Control
 	/// </summary>
 	public bool is_lever_ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_view.gd:178");
+		return _lever_state == LeverState.IDLE;
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_view.gd:182");
+		var step = (float)delta;
+		_message_clock += step;
+		if (_message != null)
+		{
+			var bounce = 1.0f - Mathf.Abs(Mathf.PosMod(_message_clock, MESSAGE_PULSE_SECONDS)
+				/ MESSAGE_PULSE_SECONDS * 2.0f - 1.0f);
+			var warped = 2.0f * bounce - bounce * bounce;
+			_message.Modulate = new Color(1.0f, 1.0f, 1.0f, Mathf.Lerp(MESSAGE_ALPHA_MIN, 1.0f, warped));
+		}
+		if (_lever_state == LeverState.PULL)
+		{
+			_lever_time += step;
+			if (_lever_time >= PULL_FRAMES / PULL_FPS)
+			{
+				_lever_time = PULL_FRAMES / PULL_FPS;
+				_lever_state = LeverState.HOLD;
+			}
+			_apply_lever_pose(Mathf.Min(_lever_time * PULL_FPS, PULL_FRAMES));
+		}
+		else if (_lever_state == LeverState.RETURN)
+		{
+			_lever_time += step;
+			var frame = Mathf.Min(_lever_time * RETURN_FPS, RETURN_FRAMES);
+			if (frame >= RETURN_FRAMES)
+			{
+				_lever_state = LeverState.IDLE;
+			}
+			_apply_lever_pose(4.0f + frame);
+		}
+		_update_lever_flash(step);
 	}
 
 	#region 内部：拉杆 / 字幕
@@ -263,12 +340,32 @@ public partial class SlotMachineView : Control
 	/// </summary>
 	public void _update_lever_flash(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_view.gd:207");
+		if (!_lever_flash || _lever_state != LeverState.IDLE)
+		{
+			_set_lever_modulate(Colors.White);
+			return;
+		}
+		_flash_clock += delta;
+		var phase = Mathf.PosMod(_flash_clock / 0.75f, 1.0f);
+		var gray = Mathf.Lerp(LEVER_FLASH_GRAY_MIN, LEVER_FLASH_GRAY_MAX,
+			1.0f - Mathf.Abs(phase * 2.0f - 1.0f));
+		_set_lever_modulate(new Color(gray, gray, gray));
 	}
 
 	public void _set_lever_modulate(Color color)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_view.gd:218");
+		if (_base != null)
+		{
+			_base.Modulate = color;
+		}
+		if (_shaft != null)
+		{
+			_shaft.Modulate = color;
+		}
+		if (_ball != null)
+		{
+			_ball.Modulate = color;
+		}
 	}
 
 	/// <summary>
@@ -276,22 +373,80 @@ public partial class SlotMachineView : Control
 	/// </summary>
 	public void _apply_lever_pose(float frame_pos)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_view.gd:228");
+		_lever_frame = frame_pos;
+		if (_shaft == null || _ball == null)
+		{
+			return;
+		}
+		var f0 = Mathf.Clamp((int)Mathf.Floor(frame_pos), 0, LEVER_FRAME_COUNT - 1);
+		var f1 = (f0 + 1) % LEVER_FRAME_COUNT;
+		var frac = Mathf.Clamp(frame_pos - f0, 0.0f, 1.0f);
+		var shaft_a = SHAFT_FRAMES[f0].AsGodotArray();
+		var shaft_b = SHAFT_FRAMES[f1].AsGodotArray();
+		_shaft.Position = shaft_a[0].AsVector2().Lerp(shaft_b[0].AsVector2(), frac) - SHAFT_SIZE * 0.5f;
+		_shaft.RotationDegrees = Mathf.Lerp(shaft_a[1].AsSingle(), shaft_b[1].AsSingle(), frac);
+		_shaft.Scale = shaft_a[2].AsVector2().Lerp(shaft_b[2].AsVector2(), frac);
+		var ball_a = BALL_FRAMES[f0].AsGodotArray();
+		var ball_b = BALL_FRAMES[f1].AsGodotArray();
+		_ball.Position = ball_a[0].AsVector2().Lerp(ball_b[0].AsVector2(), frac) - BALL_SIZE * 0.5f;
+		_ball.Scale = Vector2.One * Mathf.Lerp(ball_a[1].AsSingle(), ball_b[1].AsSingle(), frac);
 	}
 
 	public void _build_lever()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_view.gd:246");
+		_lever_root = new Node2D();
+		_lever_root.Name = "Lever";
+		_lever_root.Position = LEVER_ROOT;
+		AddChild(_lever_root);
+
+		// 原版 track 顺序：shaft 在 base 下面（底座压住杆根），ball 最上
+		_base = _make_part(BASE_TEXTURE, "Base", BASE_SIZE, 1);
+		_shaft = _make_part(SHAFT_TEXTURE, "Shaft", SHAFT_SIZE, 0);
+		_ball = _make_part(BALL_TEXTURE, "Ball", BALL_SIZE, 2);
+		var base_scale = BASE_FRAME.Z;
+		_base.Position = new Vector2(BASE_FRAME.X, BASE_FRAME.Y) - BASE_SIZE * 0.5f;
+		_base.Scale = new Vector2(base_scale, base_scale);
+
+		_lever_button = new Button();
+		_lever_button.Name = "LeverButton";
+		_lever_button.Position = LEVER_RECT.Position;
+		_lever_button.Size = LEVER_RECT.Size;
+		_lever_button.Flat = true;
+		_lever_button.FocusMode = FocusModeEnum.None;
+		_lever_button.MouseDefaultCursorShape = CursorShape.PointingHand;
+		_lever_button.Pressed += () => EmitSignal(SignalName.lever_pressed);
+		AddChild(_lever_button);
 	}
 
 	public TextureRect _make_part(string texture_path, string node_name, Vector2 part_size, int z)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_view.gd:271");
+		var part = new TextureRect();
+		part.Name = node_name;
+		part.Texture = AssetRegistry.get_texture(texture_path);
+		part.Size = part_size;
+		part.PivotOffset = part_size * 0.5f;
+		part.ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize;
+		part.StretchMode = TextureRect.StretchModeEnum.Scale;
+		part.ZIndex = z;
+		part.MouseFilter = MouseFilterEnum.Ignore;
+		_lever_root.AddChild(part);
+		return part;
 	}
 
 	public void _build_message()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_machine_view.gd:286");
+		_message = new Label();
+		_message.Name = "Marquee";
+		_message.Position = new Vector2(MESSAGE_CENTER_X - MESSAGE_WIDTH * 0.5f,
+			MESSAGE_BASELINE_Y - 15.0f);
+		_message.Size = new Vector2(MESSAGE_WIDTH, 24.0f);
+		_message.HorizontalAlignment = HorizontalAlignment.Center;
+		_message.VerticalAlignment = VerticalAlignment.Center;
+		_message.MouseFilter = MouseFilterEnum.Ignore;
+		_message.AddThemeFontOverride("font", AssetRegistry.get_font("res://assets/fonts/方正少儿_GBK.ttf"));
+		_message.AddThemeFontSizeOverride("font_size", 16);
+		_message.AddThemeColorOverride("font_color", new Color(250.0f / 255.0f, 250.0f / 255.0f, 0.0f));
+		AddChild(_message);
 	}
 
 	#endregion

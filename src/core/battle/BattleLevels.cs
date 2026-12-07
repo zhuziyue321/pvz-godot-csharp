@@ -105,7 +105,7 @@ public partial class BattleLevels : RefCounted
 	/// </summary>
 	public static StringName make_id(int adventure_level)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_levels.gd:196");
+		return new StringName(string.Format("{0}:{1}", ID_NAMESPACE, base_name(adventure_level)));
 	}
 
 	/// <summary>
@@ -113,15 +113,24 @@ public partial class BattleLevels : RefCounted
 	/// </summary>
 	public static string base_name(int adventure_level)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_levels.gd:201");
+		if (adventure_level < 1)
+			return "";
+		var area = Mathf.FloorToInt((float)(adventure_level - 1) / (float)LEVELS_PER_AREA) + 1;
+		var sub = (adventure_level - 1) % LEVELS_PER_AREA + 1;
+		return string.Format("adventure_{0:D2}_{1:D2}", area, sub);
 	}
 
 	/// <summary>
 	/// 冒险序号 → 脚本路径（`res://src/core/battle/levels/adventure_01_01.gd`）
+	///
+	/// C# 版口径：文件名 = 类名（`Adventure0101.cs`），所以把 snake 名转成 Pascal 再拼 `.cs`。
 	/// </summary>
 	public static string script_path(int adventure_level)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_levels.gd:210");
+		var base_name_value = base_name(adventure_level);
+		if (string.IsNullOrEmpty(base_name_value))
+			return "";
+		return string.Format("{0}/{1}.cs", SCRIPT_DIR, _pascal(base_name_value));
 	}
 
 	/// <summary>
@@ -129,7 +138,10 @@ public partial class BattleLevels : RefCounted
 	/// </summary>
 	public static string round_variant_base_name(int adventure_level)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_levels.gd:218");
+		var base_name_value = base_name(adventure_level);
+		if (string.IsNullOrEmpty(base_name_value) || adventure_level > ROUND_VARIANT_LAST_LEVEL)
+			return "";
+		return base_name_value + ROUND_VARIANT_SUFFIX;
 	}
 
 	/// <summary>
@@ -137,7 +149,10 @@ public partial class BattleLevels : RefCounted
 	/// </summary>
 	public static StringName make_round_variant_id(int adventure_level)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_levels.gd:226");
+		var base_name_value = round_variant_base_name(adventure_level);
+		if (string.IsNullOrEmpty(base_name_value))
+			return "";
+		return new StringName(string.Format("{0}:{1}", ID_NAMESPACE, base_name_value));
 	}
 
 	/// <summary>
@@ -145,7 +160,10 @@ public partial class BattleLevels : RefCounted
 	/// </summary>
 	public static string round_variant_script_path(int adventure_level)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_levels.gd:234");
+		var base_name_value = round_variant_base_name(adventure_level);
+		if (string.IsNullOrEmpty(base_name_value))
+			return "";
+		return string.Format("{0}/{1}.cs", SCRIPT_DIR, _pascal(base_name_value));
 	}
 
 	/// <summary>
@@ -153,7 +171,10 @@ public partial class BattleLevels : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<StringName> get_all_ids()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_levels.gd:242");
+		var ids = new Godot.Collections.Array<StringName>();
+		for (int adventure_level = 1; adventure_level <= AREA_COUNT * LEVELS_PER_AREA; adventure_level++)
+			ids.Add(make_id(adventure_level));
+		return ids;
 	}
 
 	#endregion
@@ -165,7 +186,71 @@ public partial class BattleLevels : RefCounted
 	/// </summary>
 	public static int register_into(ModRegistries registries)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_levels.gd:252");
+		if (registries == null)
+		{
+			Log.Error("BattleLevels：注册表集合不可用，关卡登记被跳过");
+			return 0;
+		}
+		var registered = 0;
+		for (int adventure_level = 1; adventure_level <= AREA_COUNT * LEVELS_PER_AREA; adventure_level++)
+		{
+			var path = script_path(adventure_level);
+			if (string.IsNullOrEmpty(path) || !ResourceLoader.Exists(path))
+			{
+				Log.Error(string.Format("BattleLevels：第 {0} 关的脚本缺失（{1}），本关不会出现在注册表里",
+					adventure_level, path));
+				continue;
+			}
+			var level_id = make_id(adventure_level);
+			if (registries.register(TABLE, level_id, new GodotDictionary
+			{
+				{ "script", path },
+				{ "adventure_level", adventure_level },
+				{ "display_name", display_name_of(adventure_level) },
+			}))
+				registered += 1;
+			// 二周目变体（可选）：只登记 1-1~1-7 里真的存在的那几份；
+			// 不进 `get_all_ids()` / 选关页，「50 关」的口径不被它撑大（同 Dream 的 `_round_variant_path_by_id`）。
+			var variant_path = round_variant_script_path(adventure_level);
+			if (!string.IsNullOrEmpty(variant_path) && ResourceLoader.Exists(variant_path))
+			{
+				var variant_id = make_round_variant_id(adventure_level);
+				if (registries.register(TABLE, variant_id, new GodotDictionary
+				{
+					{ "script", variant_path },
+					{ "adventure_level", adventure_level },
+					{ "display_name", display_name_of(adventure_level) },
+				}))
+					registered += 1;
+			}
+		}
+		foreach (var key in MINIGAME_LEVELS.Keys)
+		{
+			var level_id = new StringName(key.AsString());
+			var data = MINIGAME_LEVELS[key].AsGodotDictionary();
+			if (registries.register(TABLE, level_id, data.Duplicate()))
+				registered += 1;
+		}
+		// 生存 15 关：id / 名字只由 `SurvivalProgress` 一处给，脚本名从 id 推
+		var survival_ids = SurvivalProgress.get_all_level_ids();
+		for (int survival_index = 0; survival_index < survival_ids.Count; survival_index++)
+		{
+			var level_id = survival_ids[survival_index];
+			var path = survival_script_path(level_id);
+			if (string.IsNullOrEmpty(path) || !ResourceLoader.Exists(path))
+			{
+				Log.Error(string.Format("BattleLevels：生存关卡 {0} 的脚本缺失（{1}）", level_id.ToString(), path));
+				continue;
+			}
+			if (registries.register(TABLE, level_id, new GodotDictionary
+			{
+				{ "script", path },
+				{ "adventure_level", 0 },
+				{ "display_name", SurvivalProgress.display_name_of(SurvivalProgress.entry_index_of(level_id)) },
+			}))
+				registered += 1;
+		}
+		return registered;
 	}
 
 	/// <summary>
@@ -173,7 +258,11 @@ public partial class BattleLevels : RefCounted
 	/// </summary>
 	public static string survival_script_path(StringName level_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_levels.gd:305");
+		var text = level_id.ToString();
+		var prefix = ID_NAMESPACE + ":";
+		if (!text.StartsWith(prefix, StringComparison.Ordinal))
+			return "";
+		return string.Format("{0}/{1}.cs", SCRIPT_DIR, _pascal(text.Substring(prefix.Length)));
 	}
 
 	/// <summary>
@@ -181,7 +270,11 @@ public partial class BattleLevels : RefCounted
 	/// </summary>
 	public static string display_name_of(int adventure_level)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_levels.gd:314");
+		if (adventure_level < 1)
+			return "";
+		var area = Mathf.FloorToInt((float)(adventure_level - 1) / (float)LEVELS_PER_AREA) + 1;
+		var sub = (adventure_level - 1) % LEVELS_PER_AREA + 1;
+		return string.Format("{0}-{1}", area, sub);
 	}
 
 	#endregion
@@ -193,7 +286,18 @@ public partial class BattleLevels : RefCounted
 	/// </summary>
 	public static GodotDictionary find_definition(ModRegistries registries, Variant level_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_levels.gd:325");
+		if (registries == null)
+			return new GodotDictionary();
+		var table = registries.get_registry(TABLE);
+		if (table == null)
+		{
+			Log.Warn(string.Format("BattleLevels：`{0}` 表还不存在（核心内容没登记？）", TABLE.ToString()));
+			return new GodotDictionary();
+		}
+		var entry = table.get_entry(level_id);
+		if (entry.VariantType == Variant.Type.Dictionary)
+			return entry.AsGodotDictionary().Duplicate();
+		return new GodotDictionary();
 	}
 
 	/// <summary>
@@ -202,7 +306,53 @@ public partial class BattleLevels : RefCounted
 	/// </summary>
 	public static BattleLevel create(ModRegistries registries, Variant level_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_levels.gd:340");
+		var key = _normalize_id(level_id);
+		if (string.IsNullOrEmpty(key))
+		{
+			Log.Error(string.Format("BattleLevels：非法的关卡 id（{0}）", level_id.ToString()));
+			return null;
+		}
+		var definition = find_definition(registries, key);
+		if (definition.Count == 0)
+		{
+			Log.Error(string.Format("BattleLevels：没有登记关卡 {0}", key));
+			return null;
+		}
+		var script_path_value = definition.TryGetValue("script", out var script_value) ? script_value.AsString() : "";
+		if (string.IsNullOrEmpty(script_path_value))
+		{
+			Log.Error(string.Format("BattleLevels：关卡 {0} 没写 script 路径", key));
+			return null;
+		}
+		var script = AssetRegistry.get_resource(script_path_value) as Script;
+		if (script == null)
+		{
+			Log.Error(string.Format("BattleLevels：关卡脚本取不到（{0} → {1}）", key, script_path_value));
+			return null;
+		}
+		// 待核对：`Script` 的 C# 绑定没有 `New()`，走 `call("new")`（与源版 `script.new()` 同义）
+		var instance = script.Call("new");
+		var level = instance.VariantType == Variant.Type.Nil ? null : instance.AsGodotObject() as BattleLevel;
+		if (level == null)
+		{
+			Log.Error(string.Format("BattleLevels：关卡脚本不是 BattleLevel 子类（{0}）", script_path_value));
+			return null;
+		}
+		level.level_id = new StringName(key);
+		if (!level.is_valid())
+		{
+			Log.Error(string.Format("BattleLevels：关卡 {0} 的数据不完整（display_name={1} scene_id={2} wave={3}）",
+				key, level.display_name, level.scene_id.ToString(), level.wave_count));
+			return null;
+		}
+		var expected = definition.TryGetValue("adventure_level", out var expected_value) ? expected_value.AsInt32() : 0;
+		if (expected > 0 && level.adventure_level != expected)
+		{
+			Log.Error(string.Format("BattleLevels：关卡 {0} 的 adventure_level 登记为 {1}、脚本里是 {2}，修正后再用",
+				key, expected, level.adventure_level));
+			return null;
+		}
+		return level;
 	}
 
 	/// <summary>
@@ -213,7 +363,18 @@ public partial class BattleLevels : RefCounted
 	/// </summary>
 	public static BattleLevel create_adventure(ModRegistries registries, int adventure_level, int round_index = 1)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_levels.gd:378");
+		if (adventure_level < 1 || adventure_level > AREA_COUNT * LEVELS_PER_AREA)
+		{
+			Log.Error(string.Format("BattleLevels：冒险序号越界（{0}）", adventure_level));
+			return null;
+		}
+		if (round_index > 1)
+		{
+			var variant_id = make_round_variant_id(adventure_level);
+			if (variant_id != "" && find_definition(registries, variant_id).Count > 0)
+				return create(registries, variant_id);
+		}
+		return create(registries, make_id(adventure_level));
 	}
 
 	/// <summary>
@@ -221,7 +382,8 @@ public partial class BattleLevels : RefCounted
 	/// </summary>
 	public static bool has_round_variant(ModRegistries registries, int adventure_level)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_levels.gd:391");
+		var variant_id = make_round_variant_id(adventure_level);
+		return variant_id != "" && find_definition(registries, variant_id).Count > 0;
 	}
 
 	/// <summary>
@@ -229,7 +391,15 @@ public partial class BattleLevels : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<StringName> get_registered_ids(ModRegistries registries)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_levels.gd:397");
+		var ids = new Godot.Collections.Array<StringName>();
+		if (registries == null)
+			return ids;
+		var table = registries.get_registry(TABLE);
+		if (table == null)
+			return ids;
+		foreach (var id in table.get_ids())
+			ids.Add(id);
+		return ids;
 	}
 
 	#endregion
@@ -241,7 +411,35 @@ public partial class BattleLevels : RefCounted
 	/// </summary>
 	public static string _normalize_id(Variant level_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_levels.gd:411");
+		if (level_id.VariantType == Variant.Type.Int || level_id.VariantType == Variant.Type.Float)
+			return make_id(level_id.AsInt32()).ToString();
+		var text = level_id.AsString();
+		if (string.IsNullOrEmpty(text))
+			return "";
+		if (text.Contains(":"))
+			return text;
+		if (text.Length > 0 && int.TryParse(text, out var parsed))
+			return make_id(parsed).ToString();
+		return "";
+	}
+
+	/// <summary>
+	/// snake 文件名 → 类名（`adventure_01_01[_round2]` → `Adventure0101[Round2]`）
+	///
+	/// C# 版新增：源版脚本文件名就是 snake，C# 的类名 / 文件名是 Pascal，serpent 转换只用于拼脚本路径。
+	/// </summary>
+	public static string _pascal(string snake)
+	{
+		var builder = new System.Text.StringBuilder();
+		foreach (var part in snake.Split('_'))
+		{
+			if (part.Length == 0)
+				continue;
+			builder.Append(char.ToUpperInvariant(part[0]));
+			if (part.Length > 1)
+				builder.Append(part.Substring(1));
+		}
+		return builder.ToString();
 	}
 
 	#endregion

@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -17,8 +18,12 @@ public partial class BattleEventStartConveyor : BattleTimelineEvent
 {
 	public static readonly StringName HOST_METHOD = "start_conveyor";
 
-	public override void run(Node host)
+	public override async Task run(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/timeline/events/battle_event_start_conveyor.gd:10");
+		if (host is BattleScreen screen)
+			screen.start_conveyor();
+		else
+			Log.Warn("传送带开始滚动：宿主没有 start_conveyor()，皮带不会动");
+		await wait_seconds(host, 0.0f);
 	}
 }

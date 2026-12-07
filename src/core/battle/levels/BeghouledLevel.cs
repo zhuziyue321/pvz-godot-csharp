@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -28,9 +29,28 @@ public partial class BeghouledLevel : BattleLevel
 	/// </summary>
 	public static readonly Godot.Collections.Array<StringName> ZOMBIES = new Godot.Collections.Array<StringName> { "pvz:normal", "pvz:cone", "pvz:bucket", "pvz:flag" };
 
+	/// <summary>
+	/// 本局盘面模式（un_flow 从宿主取到后留一份：基类的 _host 是私有的，判定胜负要自己拿）
+	/// </summary>
+	private BeghouledMode _beghouled_mode = null;
+
 	public void _configure_beghouled(bool twist_mode)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/beghouled_level.gd:23");
+				scene_id = BattleScenes.FRONT_NIGHT;
+		display_name = twist_mode ? "僵尸迷阵 旋风" : "僵尸迷阵";
+		is_beghouled = !twist_mode;
+		is_beghouled_twist = twist_mode;
+		wave_count = 40;
+		first_wave_delay = 2.0f;
+		can_choose_cards = false;
+		show_shovel = false;
+		drop_sky_sun = false;
+		starting_sun = 0;
+		has_lawn_mowers = false;
+		allow_rake = false;
+		card_slot_count = 5;
+		flag_wave_gap = false;
+		respect_zombie_first_wave = false;
 	}
 
 	/// <summary>
@@ -38,17 +58,64 @@ public partial class BeghouledLevel : BattleLevel
 	/// </summary>
 	public override Godot.Collections.Array<CardDef> get_starting_cards(ModRegistries registries)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/beghouled_level.gd:42");
+				var cards = new Godot.Collections.Array<CardDef>();
+		var upgrades = new GodotArray
+		{
+			new GodotDictionary { { "from", "pvz:peashooter" }, { "to", "pvz:repeater" }, { "sun", 1000 } },
+			new GodotDictionary { { "from", "pvz:puff_shroom" }, { "to", "pvz:fume_shroom" }, { "sun", 500 } },
+			new GodotDictionary { { "from", "pvz:wall_nut" }, { "to", "pvz:tall_nut" }, { "sun", 250 } },
+		};
+		foreach (Variant raw in upgrades)
+		{
+			var info = (GodotDictionary)raw;
+			var to_id = info["to"].AsStringName();
+			var def = PlantRegistry.find(registries, to_id);
+			if (def == null)
+			{
+				Log.Error($"僵尸迷阵：升级卡面的植物 {to_id} 没登记");
+				continue;
+			}
+			var card = CardDef.from_plant_def(def);
+			card.id = $"beghouled:upgrade_{to_id}";
+			card.sun_cost = info["sun"].AsInt32();
+			card.refresh_seconds = 0.0f;
+			card.display_name = def.display_name;
+			cards.Add(card);
+		}
+		cards.Add(_make_special_card("beghouled:shuffle", "刷新盘面", 100));
+		cards.Add(_make_special_card("beghouled:crater", "填补弹坑", 200));
+		return cards;
 	}
 
 	public CardDef _make_special_card(StringName card_id, string card_name, int sun)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/beghouled_level.gd:64");
+				var card = new CardDef();
+		card.id = card_id;
+		card.display_name = card_name;
+		card.sun_cost = sun;
+		card.refresh_seconds = 0.0f;
+		return card;
 	}
 
-	public override void run_flow(Node host)
+	public override async Task run_flow(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/beghouled_level.gd:73");
+				bind_host(host);
+		await preview_zombie(ZOMBIES);
+		await camera_back();
+		var screen = host as BattleScreen;
+		var mode = screen != null ? screen.get_beghouled() : null;
+		if (mode == null)
+		{
+			Log.Error("僵尸迷阵：盘面模式没建起来，本关无法开局");
+			return;
+		}
+		// 记下来给 `is_custom_victory_met()` 用：宿主句柄在基类里是私有的，本关只能自己留一份
+		_beghouled_mode = mode;
+		mode.setup_board();
+		await allow_operation(false);
+		mode.show_intro_hint();
+		await start_battle(wave_count, ZOMBIES);
+		await gain();
 	}
 
 	/// <summary>
@@ -56,12 +123,14 @@ public partial class BeghouledLevel : BattleLevel
 	/// </summary>
 	public override bool has_custom_victory()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/beghouled_level.gd:91");
+				return true;
 	}
 
 	public override bool is_custom_victory_met()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/beghouled_level.gd:95");
+				if (_beghouled_mode == null || !GodotObject.IsInstanceValid(_beghouled_mode))
+			return false;
+		return _beghouled_mode.get_score() >= BeghouledMode.WIN_SCORE;
 	}
 
 	/// <summary>
@@ -69,6 +138,6 @@ public partial class BeghouledLevel : BattleLevel
 	/// </summary>
 	public override bool loses_when_waves_cleared()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/beghouled_level.gd:103");
+				return false;
 	}
 }

@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -21,11 +22,62 @@ public partial class Adventure0104 : BattleLevel
 {
 	public Adventure0104()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_01_04.gd:12");
+				adventure_level = 4;
+		display_name = "1-4";
+		scene_id = BattleScenes.FRONT_DAY;
+		wave_count = 10;
+		// 本关允许出怪（原版 `gZombieAllowedLevels` 第 4 关一行；权重 0 的只由固定规则放）
+		allowed_zombies = new Godot.Collections.Array<StringName> { "pvz:normal", "pvz:flag", "pvz:cone" };
+		// 原版本关通关奖励是铲子（解锁判定在 `PlayerProfile.is_shovel_unlocked()`）
+		complete_loot = "shovel";
 	}
 
-	public override void run_flow(Node host)
+	public override async Task run_flow(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_01_04.gd:23");
+				bind_host(host);
+		var zombie_list = new Godot.Collections.Array<StringName> { "pvz:normal", "pvz:cone" };
+
+		// 首周目地图：上三行沿用已铺好的草皮（固定层），最后两行用正常底图揭开
+		// （`src_x` = 底图草坪左沿 232，落点 (12,0)，铺满 773 宽）
+		await set_background(UNSODDED_BACKGROUND);
+		await set_sod_layers(new Godot.Collections.Array<GodotDictionary>
+		{
+			new GodotDictionary
+			{
+				{ "texture", "res://assets/image/background/sod3row.png" },
+				{ "position", new Vector2(15.0f, 149.0f) },
+			},
+			new GodotDictionary
+			{
+				{ "texture", "res://pak/images/background1.jpg" },
+				{ "position", new Vector2(12.0f, 0.0f) },
+				{ "reveal", true },
+				{ "width", 773.0f },
+				{ "src_x", 232.0f },
+			},
+		}, new Godot.Collections.Array<GodotDictionary>
+		{
+			new GodotDictionary
+			{
+				{ "offset", new Vector2(-3.0f, -198.0f) },
+				{ "particle", new Vector2(32.0f, 150.0f) },
+			},
+			new GodotDictionary
+			{
+				{ "offset", new Vector2(-3.0f, 203.0f) },
+				{ "particle", new Vector2(32.0f, 511.0f) },
+			},
+		});
+
+		await preview_zombie(zombie_list);
+		// 首周目 1-1~1-7 没有选卡：卡槽由关卡直接设定
+		await camera_back();
+		// 镜头归位之后铺满最后两行（原版 `TimePanLeftEnd == TimeRollSodStart`）
+		await roll_sod();
+		await set_seed_bank();
+		await init_lawn_mover();
+		await ready_set_plant();
+		await start_battle();
+		await gain(complete_loot);
 	}
 }

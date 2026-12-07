@@ -100,7 +100,25 @@ public partial class OperationHintOverlay : Node2D
 	/// </summary>
 	public bool setup(BattleManager manager, HandSystem hand)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hand/operation_hint_overlay.gd:52");
+		if (manager == null || manager.get_map() == null)
+		{
+			Log.Error("操作提示：管理器或地图为空，提示不可用");
+			return false;
+		}
+		if (hand == null)
+		{
+			Log.Error("操作提示：手持物系统为空，提示不可用");
+			return false;
+		}
+		_manager = manager;
+		_hand = hand;
+		_map = manager.get_map();
+		// 订阅拿 / 放：宿主（含模组）建的任何 `HeldItem` 都自动纳入，不用每个入口再喊一遍
+		_hand.item_taken += _on_item_taken;
+		_hand.item_cleared += _on_item_cleared;
+		Visible = false;
+		SetProcess(false);
+		return true;
 	}
 
 	/// <summary>
@@ -108,7 +126,12 @@ public partial class OperationHintOverlay : Node2D
 	/// </summary>
 	public void show_for(HeldItem item)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hand/operation_hint_overlay.gd:71");
+		_item = item;
+		_phase = 0.0f;
+		_refresh_accum = 0.0f;
+		_refresh_cells();
+		SetProcess(item != null);
+		_apply_visibility();
 	}
 
 	/// <summary>
@@ -116,7 +139,10 @@ public partial class OperationHintOverlay : Node2D
 	/// </summary>
 	public void clear()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hand/operation_hint_overlay.gd:81");
+		_item = null;
+		_cells.Clear();
+		Visible = false;
+		SetProcess(false);
 	}
 
 	/// <summary>
@@ -124,22 +150,44 @@ public partial class OperationHintOverlay : Node2D
 	/// </summary>
 	public bool is_showing()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hand/operation_hint_overlay.gd:89");
+		return Visible && _cells.Count != 0;
 	}
 
 	public void _on_item_taken(HeldItem item)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hand/operation_hint_overlay.gd:93");
+		show_for(item);
 	}
 
 	public void _on_item_cleared(HeldItem _previous)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hand/operation_hint_overlay.gd:97");
+		clear();
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hand/operation_hint_overlay.gd:101");
+		float dt = (float)delta;
+		if (_item == null)
+		{
+			return;
+		}
+		// 设置关掉时立刻收框；再打开会从当前手持物继续画（不必重新拿起）
+		if (!GameplaySettings.Instance.is_operation_hint())
+		{
+			Visible = false;
+			return;
+		}
+		_phase += dt;
+		_refresh_accum += dt;
+		if (_refresh_accum >= REFRESH_INTERVAL)
+		{
+			_refresh_accum = 0.0f;
+			_refresh_cells();
+		}
+		_apply_visibility();
+		if (Visible)
+		{
+			QueueRedraw();
+		}
 	}
 
 	/// <summary>
@@ -147,7 +195,15 @@ public partial class OperationHintOverlay : Node2D
 	/// </summary>
 	public override void _Draw()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hand/operation_hint_overlay.gd:119");
+		if (_map == null)
+		{
+			return;
+		}
+		float pulse = 1.0f + PULSE_SCALE * Mathf.Sin(_phase * Mathf.Tau / PULSE_PERIOD);
+		foreach (Vector2I cell in _cells)
+		{
+			_draw_cell_frame(_map.get_cell_rect(cell.X, cell.Y), pulse);
+		}
 	}
 
 	/// <summary>
@@ -155,12 +211,24 @@ public partial class OperationHintOverlay : Node2D
 	/// </summary>
 	public void _draw_cell_frame(Rect2 cell_rect, float pulse)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hand/operation_hint_overlay.gd:128");
+		Rect2 inner = cell_rect.Grow(-INSET);
+		Vector2 center = inner.GetCenter();
+		Vector2 half = inner.Size * 0.5f * pulse;
+		float x0 = center.X - half.X;
+		float x1 = center.X + half.X;
+		float y0 = center.Y - half.Y;
+		float y1 = center.Y + half.Y;
+		// 角不能长过半格，屋顶 / 窄格上也不会连成一整条边
+		float arm = Mathf.Min(CORNER_LENGTH, Mathf.Min(half.X, half.Y) * 0.9f);
+		_draw_corner(new Vector2(x0, y0 + arm), new Vector2(x0, y0), new Vector2(x0 + arm, y0));
+		_draw_corner(new Vector2(x1 - arm, y0), new Vector2(x1, y0), new Vector2(x1, y0 + arm));
+		_draw_corner(new Vector2(x1, y1 - arm), new Vector2(x1, y1), new Vector2(x1 - arm, y1));
+		_draw_corner(new Vector2(x0 + arm, y1), new Vector2(x0, y1), new Vector2(x0, y1 - arm));
 	}
 
 	public void _draw_corner(Vector2 a, Vector2 corner, Vector2 b)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hand/operation_hint_overlay.gd:144");
+		DrawPolyline(new Vector2[] { a, corner, b }, HINT_COLOR, LINE_WIDTH, true);
 	}
 
 	/// <summary>
@@ -168,7 +236,7 @@ public partial class OperationHintOverlay : Node2D
 	/// </summary>
 	public void _apply_visibility()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hand/operation_hint_overlay.gd:149");
+		Visible = _cells.Count != 0 && GameplaySettings.Instance.is_operation_hint();
 	}
 
 	/// <summary>
@@ -176,6 +244,31 @@ public partial class OperationHintOverlay : Node2D
 	/// </summary>
 	public void _refresh_cells()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hand/operation_hint_overlay.gd:154");
+		_cells.Clear();
+		if (_item == null || _map == null || !_callable_valid(_item.hint_filter))
+		{
+			return;
+		}
+		for (int row = 0; row < _map.rows; row++)
+		{
+			for (int col = 0; col < BattleMap.COLUMNS; col++)
+			{
+				var cell = new Vector2I(col, row);
+				if (_item.hint_filter.Call(cell).AsBool())
+				{
+					_cells.Add(cell);
+				}
+			}
+		}
+	}
+
+	/// <summary>
+	/// 对应 GDScript 的 `callable.is_valid()`：4.7 的 C# `Callable` 没有 `IsValid()`，
+	/// 只有 `Target` / `Method` / `Delegate`，绑对象方法的有 `Target`、`Callable.From(...)` 的有 `Delegate`
+	/// （与 `Bullet` / `SeedBank` / `Zombie` / `TodParticle` 里同名私有方法同一写法）
+	/// </summary>
+	private static bool _callable_valid(Callable callable)
+	{
+		return callable.Delegate != null || callable.Target != null;
 	}
 }

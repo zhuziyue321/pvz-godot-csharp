@@ -43,7 +43,24 @@ public partial class AutoCollector : Node
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/assist/auto_collector.gd:27");
+		bool sun_on = GameplaySettings.Instance.is_auto_collect_sun();
+		bool coin_on = GameplaySettings.Instance.is_auto_collect_coin();
+		if (sun_on)
+		{
+			_step_suns((float)delta);
+		}
+		else if (_sun_left.Count != 0)
+		{
+			_sun_left.Clear();
+		}
+		if (coin_on)
+		{
+			_step_coins((float)delta);
+		}
+		else if (_coin_left.Count != 0)
+		{
+			_coin_left.Clear();
+		}
 	}
 
 	/// <summary>
@@ -51,7 +68,33 @@ public partial class AutoCollector : Node
 	/// </summary>
 	public void _step_suns(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/assist/auto_collector.gd:41");
+		foreach (Node node in GetTree().GetNodesInGroup(DropItem.GROUP))
+		{
+			var sun = node as Sun;
+			if (sun == null)
+			{
+				continue;
+			}
+			// 实例 id 当字典键：同一颗阳光跨帧记同一个倒计时
+			Variant key = sun.GetInstanceId();
+			if (sun.is_picked() || sun.get_state() != Sun.State.LANDED || !sun.will_fade())
+			{
+				_sun_left.Remove(key);
+				continue;
+			}
+			float left = _sun_left.ContainsKey(key) ? (float)_sun_left[key].AsDouble() : SUN_DELAY;
+			left -= delta;
+			if (left <= 0.0f)
+			{
+				_sun_left.Remove(key);
+				sun.request_collect();
+			}
+			else
+			{
+				_sun_left[key] = left;
+			}
+		}
+		_prune(_sun_left);
 	}
 
 	/// <summary>
@@ -59,7 +102,32 @@ public partial class AutoCollector : Node
 	/// </summary>
 	public void _step_coins(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/assist/auto_collector.gd:60");
+		foreach (Node node in GetTree().GetNodesInGroup(DropItem.GROUP))
+		{
+			var coin = node as CoinBase;
+			if (coin == null)
+			{
+				continue;
+			}
+			Variant key = coin.GetInstanceId();
+			if (coin.get_state() != CoinBase.State.IDLE)
+			{
+				_coin_left.Remove(key);
+				continue;
+			}
+			float left = _coin_left.ContainsKey(key) ? (float)_coin_left[key].AsDouble() : COIN_DELAY;
+			left -= delta;
+			if (left <= 0.0f)
+			{
+				_coin_left.Remove(key);
+				coin.request_collect();
+			}
+			else
+			{
+				_coin_left[key] = left;
+			}
+		}
+		_prune(_coin_left);
 	}
 
 	/// <summary>
@@ -67,6 +135,13 @@ public partial class AutoCollector : Node
 	/// </summary>
 	public void _prune(GodotDictionary timers)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/assist/auto_collector.gd:79");
+		// 先拷一份键：遍历中删除会让 Godot 字典报「容器被修改」
+		foreach (Variant id in timers.Keys)
+		{
+			if (!GodotObject.IsInstanceIdValid((ulong)id.AsInt64()))
+			{
+				timers.Remove(id);
+			}
+		}
 	}
 }

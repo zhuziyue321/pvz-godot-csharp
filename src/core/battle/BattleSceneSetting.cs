@@ -108,7 +108,9 @@ public partial class BattleSceneSetting : RefCounted
 	/// </summary>
 	public int get_rows()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_scene_setting.gd:48");
+		if (row_terrain.Count > 0)
+			return row_terrain.Count;
+		return stage == Stage.POOL ? 6 : 5;
 	}
 
 	/// <summary>
@@ -116,7 +118,7 @@ public partial class BattleSceneSetting : RefCounted
 	/// </summary>
 	public float get_cell_height()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_scene_setting.gd:55");
+		return stage == Stage.FRONT ? 100.0f : 85.0f;
 	}
 
 	/// <summary>
@@ -124,7 +126,13 @@ public partial class BattleSceneSetting : RefCounted
 	/// </summary>
 	public Godot.Collections.Array<int> get_pool_rows()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_scene_setting.gd:60");
+		var rows = new Godot.Collections.Array<int>();
+		for (int row = 0; row < get_rows(); row++)
+		{
+			if (get_terrain(row) == Terrain.POOL)
+				rows.Add(row);
+		}
+		return rows;
 	}
 
 	/// <summary>
@@ -132,7 +140,9 @@ public partial class BattleSceneSetting : RefCounted
 	/// </summary>
 	public Terrain get_terrain(int row)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_scene_setting.gd:69");
+		if (row < 0 || row >= row_terrain.Count)
+			return stage == Stage.POOL ? Terrain.POOL : Terrain.LAND;
+		return row_terrain[row];
 	}
 
 	/// <summary>
@@ -140,7 +150,7 @@ public partial class BattleSceneSetting : RefCounted
 	/// </summary>
 	public bool is_aquatic_row(int row)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_scene_setting.gd:76");
+		return get_terrain(row) == Terrain.POOL;
 	}
 
 	/// <summary>
@@ -148,7 +158,7 @@ public partial class BattleSceneSetting : RefCounted
 	/// </summary>
 	public bool is_pool_stage()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_scene_setting.gd:81");
+		return stage == Stage.POOL;
 	}
 
 	/// <summary>
@@ -156,7 +166,7 @@ public partial class BattleSceneSetting : RefCounted
 	/// </summary>
 	public bool is_roof_stage()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_scene_setting.gd:86");
+		return stage == Stage.ROOF;
 	}
 
 	/// <summary>
@@ -164,7 +174,7 @@ public partial class BattleSceneSetting : RefCounted
 	/// </summary>
 	public bool is_night()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_scene_setting.gd:91");
+		return !is_day;
 	}
 
 	/// <summary>
@@ -172,7 +182,7 @@ public partial class BattleSceneSetting : RefCounted
 	/// </summary>
 	public bool needs_flower_pot()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_scene_setting.gd:96");
+		return is_roof_stage();
 	}
 
 	/// <summary>
@@ -180,6 +190,9 @@ public partial class BattleSceneSetting : RefCounted
 	/// </summary>
 	public bool is_valid()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_scene_setting.gd:101");
+		return id != ""
+			&& !string.IsNullOrEmpty(display_name)
+			&& !string.IsNullOrEmpty(background_path)
+			&& !string.IsNullOrEmpty(map_scene);
 	}
 }

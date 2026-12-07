@@ -310,6 +310,15 @@ public partial class BattleMap : Control
 	/// </summary>
 	private GodotDictionary _cells = new GodotDictionary {  };
 
+	// .tscn 的四层容器（源版是 `@onready var`；D0 生成器把 `@onready` 行整段漏了，这里补回同名字段）
+	private TextureRect background = null;
+
+	private Control terrain = null;
+
+	private Control lawn = null;
+
+	private Control effects = null;
+
 	/// <summary>
 	/// 雾：逐格雾团（只有 `setting.is_fog` 时存在）
 	/// 裁剪容器：从棋盘上沿往下盖满视口（不遮卡槽栏）
@@ -424,7 +433,15 @@ public partial class BattleMap : Control
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:235");
+		background = GetNodeOrNull<TextureRect>("Background");
+		terrain = GetNodeOrNull<Control>("Terrain");
+		lawn = GetNodeOrNull<Control>("Lawn");
+		effects = GetNodeOrNull<Control>("Effects");
+		_isolate_background_layer();
+		relayout();
+		GetViewport().SizeChanged += relayout;
+		// 只有教程让草皮闪 / 有水面 / 有雾的那几段才需要每帧刷
+		SetProcess(false);
 	}
 
 	/// <summary>
@@ -436,7 +453,16 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void _isolate_background_layer()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:248");
+		if (background != null && !(background.GetParent() is CanvasLayer))
+		{
+			var layer = new CanvasLayer();
+			layer.Name = "BackgroundLayer";
+			layer.Layer = BACKGROUND_LAYER;
+			layer.FollowViewportEnabled = true;
+			AddChild(layer);
+			background.Reparent(layer);
+		}
+		_ensure_sod_root();
 	}
 
 	/// <summary>
@@ -446,7 +472,27 @@ public partial class BattleMap : Control
 	/// </summary>
 	public Control _ensure_sod_root()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:262");
+		if (_sod_root != null && GodotObject.IsInstanceValid(_sod_root))
+		{
+			return _sod_root;
+		}
+		if (background == null)
+		{
+			return null;
+		}
+		var layer = background.GetParent() as CanvasLayer;
+		if (layer == null)
+		{
+			return null;
+		}
+		_sod_root = new Control();
+		_sod_root.Name = "SodLayer";
+		_sod_root.MouseFilter = MouseFilterEnum.Ignore;
+		_sod_root.Size = BOARD_SIZE;
+		layer.AddChild(_sod_root);
+		// 紧跟在底图后面（同一 CanvasLayer 内按树序画）
+		layer.MoveChild(_sod_root, Math.Min(background.GetIndex() + 1, layer.GetChildCount() - 1));
+		return _sod_root;
 	}
 
 	#region 装配
@@ -459,7 +505,26 @@ public partial class BattleMap : Control
 	/// </summary>
 	public bool activate(BattleSceneSetting scene_setting)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:285");
+		if (scene_setting == null)
+		{
+			Log.Error("BattleMap：场景数据为空，地图没有装配");
+			return false;
+		}
+		setting = scene_setting;
+		rows = setting.get_rows();
+		cell_height = setting.get_cell_height();
+		roof_slope = setting.is_roof_stage();
+		pool_rows = setting.get_pool_rows();
+		_apply_background();
+		_build_cells();
+		_build_pool_water();
+		_build_fog();
+		_build_ice();
+		_teardown_storm();
+		relayout();
+		_play_intro();
+		EmitSignal(SignalName.activated, setting);
+		return true;
 	}
 
 	/// <summary>
@@ -469,7 +534,11 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void set_playable_rows(GodotArray rows)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:309");
+		playable_rows.Clear();
+		foreach (Variant row in rows)
+		{
+			playable_rows.Add(row.AsInt32());
+		}
 	}
 
 	/// <summary>
@@ -477,7 +546,7 @@ public partial class BattleMap : Control
 	/// </summary>
 	public Godot.Collections.Array<int> get_playable_rows()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:316");
+		return (Godot.Collections.Array<int>)playable_rows.Duplicate();
 	}
 
 	/// <summary>
@@ -485,7 +554,7 @@ public partial class BattleMap : Control
 	/// </summary>
 	public bool can_use_row(int row)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:321");
+		return playable_rows.Count == 0 || playable_rows.Contains(row);
 	}
 
 	/// <summary>
@@ -495,7 +564,19 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void set_unsodded_background(string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:328");
+		if (background == null || string.IsNullOrEmpty(path))
+		{
+			return;
+		}
+		Texture2D texture = AssetRegistry.get_texture(path);
+		if (texture == null)
+		{
+			Log.Warn($"BattleMap：未铺草皮底图取不到（{path}）");
+			return;
+		}
+		background.Texture = texture;
+		background.Size = texture.GetSize();
+		relayout();
 	}
 
 	/// <summary>
@@ -508,7 +589,57 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void set_sod_layers(GodotArray layers, GodotArray rolls = null)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:346");
+		_clear_sod_reveal();
+		Control parent = _ensure_sod_root();
+		if (parent == null)
+		{
+			// 没有独立背景层时退回地形层（生成 / 探针等异常路径，正常游戏不会走）
+			parent = terrain;
+			Log.Warn("BattleMap：草皮没有背景层可挂，退回 Terrain");
+		}
+		if (parent == null)
+		{
+			return;
+		}
+		_sod_roll_specs = _resolve_sod_rolls(rolls ?? new GodotArray());
+		foreach (Variant layer_value in layers)
+		{
+			var layer = (GodotDictionary)layer_value;
+			string path = layer.ContainsKey("texture") ? layer["texture"].AsString() : "";
+			Texture2D texture = AssetRegistry.get_texture(path);
+			if (texture == null)
+			{
+				Log.Warn($"BattleMap：草皮图取不到（{path}）");
+				continue;
+			}
+			bool reveal = layer.ContainsKey("reveal") && layer["reveal"].AsBool();
+			float full_width = layer.ContainsKey("width")
+				? layer["width"].AsSingle()
+				: (float)texture.GetWidth();
+			Texture2D source = _make_sod_source(texture, layer, full_width);
+			var clip = new Control();
+			clip.Name = $"SodLayer{_sod_layer_nodes.Count}";
+			clip.ClipContents = true;
+			clip.MouseFilter = MouseFilterEnum.Ignore;
+			clip.Position = layer.ContainsKey("position") ? layer["position"].AsVector2() : Vector2.Zero;
+			clip.Size = new Vector2(reveal ? 0.0f : full_width, (float)texture.GetHeight());
+			parent.AddChild(clip);
+			var rect = new TextureRect();
+			rect.Texture = source;
+			rect.StretchMode = TextureRect.StretchModeEnum.Keep;
+			rect.MouseFilter = MouseFilterEnum.Ignore;
+			clip.AddChild(rect);
+			_sod_layer_nodes.Add(clip);
+			if (reveal)
+			{
+				_sod_reveal_clips.Add(clip);
+				var widths = new float[_sod_reveal_widths.Length + 1];
+				Array.Copy(_sod_reveal_widths, widths, _sod_reveal_widths.Length);
+				widths[_sod_reveal_widths.Length] = full_width;
+				_sod_reveal_widths = widths;
+			}
+		}
+		_sod_played = false;
 	}
 
 	/// <summary>
@@ -516,7 +647,15 @@ public partial class BattleMap : Control
 	/// </summary>
 	public Texture2D _make_sod_source(Texture2D texture, GodotDictionary layer, float full_width)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:385");
+		float src_x = layer.ContainsKey("src_x") ? layer["src_x"].AsSingle() : 0.0f;
+		if (src_x <= 0.0f)
+		{
+			return texture;
+		}
+		var atlas = new AtlasTexture();
+		atlas.Atlas = texture;
+		atlas.Region = new Rect2(src_x, 0.0f, full_width, (float)texture.GetHeight());
+		return atlas;
 	}
 
 	/// <summary>
@@ -524,7 +663,19 @@ public partial class BattleMap : Control
 	/// </summary>
 	public Godot.Collections.Array<GodotDictionary> _resolve_sod_rolls(GodotArray specs)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:396");
+		var rolls = new Godot.Collections.Array<GodotDictionary> { };
+		foreach (Variant spec in specs)
+		{
+			rolls.Add((GodotDictionary)spec);
+		}
+		if (rolls.Count == 0)
+		{
+			foreach (GodotDictionary spec in DEFAULT_SOD_ROLLS)
+			{
+				rolls.Add(spec);
+			}
+		}
+		return rolls;
 	}
 
 	/// <summary>
@@ -535,10 +686,41 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void play_sod_reveal()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:410");
+		if (_sod_played || _sod_reveal_clips.Count == 0)
+		{
+			return;
+		}
+		_sod_played = true;
+		Tween tween = CreateTween();
+		tween.SetParallel(true);
+		for (int i = 0; i < _sod_reveal_clips.Count; i++)
+		{
+			tween.TweenProperty(_sod_reveal_clips[i], "size:x", _sod_reveal_widths[i],
+				DEFAULT_SOD_SECONDS);
+		}
+		// 原版同一时刻起卷 / 撒泥 / 响 digger（CutScene.cpp 的 TimeRollSodStart）：
+		// 1-1 单卷、1-2 / 1-4 各两卷，偏移与粒子落点由关卡参数给。
+		// 草皮卷也放背景层：1-4 顶上一卷正好从卡槽下沿滚过，挂在世界层会盖住卡片。
+		Node roll_parent = _sod_root != null && GodotObject.IsInstanceValid(_sod_root)
+			? _sod_root
+			: terrain;
+		foreach (GodotDictionary spec in _sod_roll_specs)
+		{
+			Vector2 offset = spec.ContainsKey("offset") ? spec["offset"].AsVector2() : Vector2.Zero;
+			Vector2 particle = spec.ContainsKey("particle") ? spec["particle"].AsVector2() : SodRollEffect.PARTICLE_ORIGIN;
+			_sod_roll_effects.Add(
+				SodRollEffect.spawn(roll_parent, DEFAULT_SOD_SECONDS, offset, particle));
+		}
+		// 源版是 `await _sod_tween.finished`，签名冻结成 void，这里用同一个回调收尾
+		_sod_tween = tween;
+		tween.Finished += () =>
+		{
+			if (_sod_tween == tween)
+			{
+				_sod_tween = null;
+			}
+		};
 	}
-
-	#region 教程：草皮闪烁（原版 `Board::DrawBackdrop()` 的 TUTORIAL_LEVEL_1_PLANT_PEASHOOTER 分支）
 
 	/// <summary>
 	/// 开 / 关草皮闪烁：打开后每帧把所有草皮层刷成 `GetFlashingColor(mMainCounter, 75)`
@@ -549,7 +731,14 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void set_sod_flash(bool active)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:439");
+		if (_sod_flash == active)
+		{
+			return;
+		}
+		_sod_flash = active;
+		_sod_flash_seconds = 0.0f;
+		SetProcess(active || _fog_field != null || _pool_material != null);
+		_apply_sod_flash(active);
 	}
 
 	/// <summary>
@@ -557,18 +746,30 @@ public partial class BattleMap : Control
 	/// </summary>
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:449");
+		float dt = (float)delta;
+		if (_sod_flash)
+		{
+			_sod_flash_seconds += dt;
+			_apply_sod_flash(true);
+		}
+		_advance_pool(dt);
+		_advance_fog(dt);
 	}
 
 	/// <summary>
 	/// 水面时间轴：照原版 `mPoolCounter` 按 100 tick/秒累加，再写进 shader。
 	///
-	/// 不用 shader 的 `TIME`：原版这个计数器是**逻辑帧**，暂停 / 判负过场（原版那几处条件）
-	/// 会停表；这里本节点一进 `get_tree().paused` 就不 `_process`，同样停下来。
+	/// 不用 shader 的 `TIME`：原版这个计数器是**逻辑帧**，暂停 / 判负过场会停表；
+	/// 这里本节点一进 `get_tree().paused` 就不 `_process`，同样停下来。
 	/// </summary>
 	public void _advance_pool(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:461");
+		if (_pool_material == null || delta <= 0.0f)
+		{
+			return;
+		}
+		_pool_ticks += delta * POOL_TICKS_PER_SECOND;
+		_pool_material.SetShaderParameter("pool_ticks", _pool_ticks);
 	}
 
 	/// <summary>
@@ -576,14 +777,46 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void _apply_sod_flash(bool active)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:469");
+		Color tint = active
+			? GlobalUtils.Instance.flashing_color_at(_sod_flash_seconds, SOD_FLASH_SECONDS)
+			: Colors.White;
+		foreach (Control node in _sod_layer_nodes)
+		{
+			if (GodotObject.IsInstanceValid(node))
+			{
+				node.Modulate = tint;
+			}
+		}
 	}
-
-	#endregion
 
 	public void _clear_sod_reveal()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:478");
+		if (_sod_tween != null && _sod_tween.IsValid())
+		{
+			_sod_tween.Kill();
+		}
+		_sod_tween = null;
+		set_sod_flash(false);
+		_sod_played = false;
+		_sod_reveal_clips.Clear();
+		_sod_reveal_widths = new float[] { };
+		_sod_roll_specs.Clear();
+		foreach (Control node in _sod_layer_nodes)
+		{
+			if (GodotObject.IsInstanceValid(node))
+			{
+				node.QueueFree();
+			}
+		}
+		_sod_layer_nodes.Clear();
+		foreach (SodRollEffect effect in _sod_roll_effects)
+		{
+			if (GodotObject.IsInstanceValid(effect))
+			{
+				effect.QueueFree();
+			}
+		}
+		_sod_roll_effects.Clear();
 	}
 
 	/// <summary>
@@ -591,7 +824,7 @@ public partial class BattleMap : Control
 	/// </summary>
 	public bool is_activated()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:498");
+		return setting != null;
 	}
 
 	/// <summary>
@@ -599,7 +832,7 @@ public partial class BattleMap : Control
 	/// </summary>
 	public BattleSceneSetting get_setting()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:503");
+		return setting;
 	}
 
 	/// <summary>
@@ -607,7 +840,16 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void _apply_background()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:508");
+		if (background == null)
+		{
+			return;
+		}
+		background.Modulate = Colors.White;
+		Texture2D texture = background.Texture;
+		if (texture != null)
+		{
+			background.Size = texture.GetSize();
+		}
 	}
 
 	/// <summary>
@@ -615,7 +857,12 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void _play_intro()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:518");
+		_fog_fade = 0.0f;
+		if (setting != null && setting.color_tint != Colors.White && background != null)
+		{
+			Tween tint_tween = CreateTween();
+			tint_tween.TweenProperty(background, "modulate", setting.color_tint, TINT_INTRO_TIME);
+		}
 	}
 
 	#endregion
@@ -627,7 +874,25 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void _build_cells()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:528");
+		_cells.Clear();
+		for (int row = 0; row < rows; row++)
+		{
+			for (int col = 0; col < COLUMNS; col++)
+			{
+				Rect2 rect = get_cell_rect(col, row);
+				BattleSceneSetting.Terrain cell_terrain = get_cell_terrain(col, row);
+				_cells[new Vector2I(col, row)] = new GodotDictionary
+				{
+					{ (Variant)"col", (Variant)col },
+					{ (Variant)"row", (Variant)row },
+					{ (Variant)"position", (Variant)rect.Position },
+					{ (Variant)"center", (Variant)(rect.Position + rect.Size * 0.5f) },
+					{ (Variant)"size", (Variant)rect.Size },
+					{ (Variant)"terrain", (Variant)(int)cell_terrain },
+					{ (Variant)"is_pool", (Variant)(cell_terrain == BattleSceneSetting.Terrain.POOL) },
+				};
+			}
+		}
 	}
 
 	/// <summary>
@@ -636,7 +901,8 @@ public partial class BattleMap : Control
 	/// </summary>
 	public GodotDictionary get_cell_info(int col, int row)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:547");
+		Variant key = new Vector2I(col, row);
+		return _cells.ContainsKey(key) ? (GodotDictionary)_cells[key] : new GodotDictionary { };
 	}
 
 	/// <summary>
@@ -644,7 +910,15 @@ public partial class BattleMap : Control
 	/// </summary>
 	public BattleSceneSetting.Terrain get_cell_terrain(int col, int row)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:552");
+		if (col < 0 || col >= COLUMNS || row < 0 || row >= rows)
+		{
+			return BattleSceneSetting.Terrain.LAND;
+		}
+		if (is_pool_row(row))
+		{
+			return BattleSceneSetting.Terrain.POOL;
+		}
+		return setting != null ? setting.get_terrain(row) : BattleSceneSetting.Terrain.LAND;
 	}
 
 	/// <summary>
@@ -652,7 +926,7 @@ public partial class BattleMap : Control
 	/// </summary>
 	public bool is_pool_cell(int col, int row)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:561");
+		return get_cell_terrain(col, row) == BattleSceneSetting.Terrain.POOL;
 	}
 
 	/// <summary>
@@ -660,7 +934,7 @@ public partial class BattleMap : Control
 	/// </summary>
 	public bool is_pool_row(int row)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:566");
+		return pool_rows.Contains(row);
 	}
 
 	/// <summary>
@@ -668,22 +942,22 @@ public partial class BattleMap : Control
 	/// </summary>
 	public bool is_night()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:571");
+		return setting != null && setting.is_night();
 	}
 
 	public bool is_fog()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:575");
+		return setting != null && setting.is_fog;
 	}
 
 	public bool is_pool_stage()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:579");
+		return setting != null && setting.is_pool_stage();
 	}
 
 	public bool is_roof_stage()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:583");
+		return setting != null && setting.is_roof_stage();
 	}
 
 	/// <summary>
@@ -691,7 +965,7 @@ public partial class BattleMap : Control
 	/// </summary>
 	public bool needs_flower_pot()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:588");
+		return setting != null && setting.needs_flower_pot();
 	}
 
 	#endregion
@@ -708,7 +982,39 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void _build_pool_water()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:600");
+		if (terrain == null)
+		{
+			return;
+		}
+		// 顺带摘掉旧版的两层节点：老存档 / 探针重建时不会留下半套水面
+		_remove_child_named(terrain, "PoolBase");
+		_remove_child_named(terrain, "PoolShading");
+		_remove_child_named(terrain, "PoolWater");
+		_remove_child_named(terrain, "PoolSparkly");
+		_pool_material = null;
+		_pool_ticks = 0.0f;
+		if (!is_pool_stage())
+		{
+			return;
+		}
+		TextureRect water = _add_terrain_texture("PoolWater",
+			is_night() ? POOL_BASE_NIGHT : POOL_BASE_DAY, POOL_ORIGIN, POOL_SIZE);
+		if (water == null)
+		{
+			return;
+		}
+		water.Material = _make_pool_material();
+		_pool_material = water.Material as ShaderMaterial;
+		if (_pool_material != null)
+		{
+			_pool_material.SetShaderParameter("pool_ticks", 0.0f);
+			SetProcess(true);
+		}
+		// 波光只有白天泳池有（原版 `mBackground == BACKGROUND_3_POOL` 才加）
+		if (!is_night())
+		{
+			_add_pool_sparkly();
+		}
 	}
 
 	/// <summary>
@@ -716,7 +1022,11 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void _add_pool_sparkly()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:627");
+		PoolSparkly sparkly = PoolSparkly.attach(terrain);
+		if (sparkly == null)
+		{
+			Log.Warn("BattleMap：泳池波光没建起来（缺贴图）");
+		}
 	}
 
 	/// <summary>
@@ -724,15 +1034,50 @@ public partial class BattleMap : Control
 	/// </summary>
 	public ShaderMaterial _make_pool_material()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:634");
+		var shader = AssetRegistry.get_resource(POOL_WATER_SHADER) as Shader;
+		if (shader == null)
+		{
+			Log.Error($"BattleMap：取不到水面 shader {POOL_WATER_SHADER}");
+			return null;
+		}
+		Texture2D shading = AssetRegistry.get_texture(
+			is_night() ? POOL_SHADING_NIGHT : POOL_SHADING_DAY);
+		Texture2D caustic = AssetRegistry.get_texture(POOL_CAUSTIC);
+		if (shading == null || caustic == null)
+		{
+			return null;
+		}
+		var material = new ShaderMaterial();
+		material.Shader = shader;
+		material.SetShaderParameter("shading_tex", shading);
+		material.SetShaderParameter("caustic_tex", caustic);
+		material.SetShaderParameter("is_night", is_night() ? 1.0f : 0.0f);
+		return material;
 	}
 
 	/// <summary>
 	/// 往地形层放一张按原版尺寸画的贴图（`res://` 路径走 `AssetRegistry`）；取不到贴图返回 null
 	/// </summary>
-	public TextureRect _add_terrain_texture(string node_name, string texture_path, Vector2 at, Vector2 texture_size)
+	public TextureRect _add_terrain_texture(string node_name, string texture_path,
+			Vector2 at, Vector2 texture_size)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:653");
+		Texture2D texture = AssetRegistry.get_texture(texture_path);
+		if (texture == null)
+		{
+			Log.Error($"BattleMap：取不到水面贴图 {texture_path}");
+			return null;
+		}
+		var rect = new TextureRect();
+		rect.Name = node_name;
+		rect.Texture = texture;
+		rect.MouseFilter = MouseFilterEnum.Ignore;
+		// 先放开最小尺寸限制再设 size，否则会被贴图原始尺寸（721x162）夹回
+		rect.ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize;
+		rect.StretchMode = TextureRect.StretchModeEnum.Scale;
+		rect.Position = at;
+		rect.Size = texture_size;
+		terrain.AddChild(rect);
+		return rect;
 	}
 
 	/// <summary>
@@ -740,7 +1085,13 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void _remove_child_named(Node parent, string child_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:673");
+		Node old = parent.GetNodeOrNull(new NodePath(child_name));
+		if (old == null)
+		{
+			return;
+		}
+		parent.RemoveChild(old);
+		old.QueueFree();
 	}
 
 	/// <summary>
@@ -752,7 +1103,63 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void _build_fog()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:686");
+		_teardown_fog();
+		if (effects == null || !is_fog())
+		{
+			return;
+		}
+		_remove_child_named(effects, "FogOverlay");
+		var field = new Control();
+		field.Name = "FogField";
+		field.MouseFilter = MouseFilterEnum.Ignore;
+		field.ClipContents = true;
+		effects.AddChild(field);
+		_fog_field = field;
+		Texture2D texture = AssetRegistry.get_texture(FOG_TEXTURE);
+		if (texture == null)
+		{
+			Log.Error($"BattleMap：取不到雾贴图 {FOG_TEXTURE}");
+			return;
+		}
+		var rng = new RandomNumberGenerator();
+		rng.Randomize();
+		_fog_alpha.Clear();
+		_fog_looks.Clear();
+		_fog_sprites.Clear();
+		for (int row = 0; row < FOG_ROWS; row++)
+		{
+			var alphas = new byte[FOG_COLUMNS];
+			Array.Fill(alphas, (byte)255);
+			_fog_alpha.Add(alphas);
+			var looks = new int[FOG_COLUMNS];
+			for (int col = 0; col < FOG_COLUMNS; col++)
+			{
+				looks[col] = rng.RandiRange(0, FOG_LOOK_COUNT - 1);
+			}
+			_fog_looks.Add(looks);
+		}
+		for (int row = 0; row < FOG_ROWS; row++)
+		{
+			for (int col = 0; col < FOG_COLUMNS; col++)
+			{
+				var sprite = new Sprite2D();
+				sprite.Name = $"Fog_{col}_{row}";
+				sprite.Texture = texture;
+				sprite.Centered = false;
+				sprite.RegionEnabled = true;
+				sprite.RegionRect = new Rect2(_fog_looks[row][col] * FOG_CEL_SIZE.X, 0.0f,
+					FOG_CEL_SIZE.X, FOG_CEL_SIZE.Y);
+				sprite.Visible = col >= _fog_left_column;
+				_fog_field.AddChild(sprite);
+				_fog_sprites.Add(sprite);
+			}
+		}
+		_fog_offset = 0.0f;
+		_fog_blow_left = 0.0f;
+		_fog_fade = 0.0f;
+		_place_fog_field();
+		_apply_fog();
+		SetProcess(true);
 	}
 
 	/// <summary>
@@ -760,7 +1167,19 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void _teardown_fog()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:737");
+		if (_fog_field != null && GodotObject.IsInstanceValid(_fog_field))
+		{
+			if (_fog_field.GetParent() != null)
+			{
+				_fog_field.GetParent().RemoveChild(_fog_field);
+			}
+			_fog_field.QueueFree();
+		}
+		_fog_field = null;
+		_fog_sprites.Clear();
+		_fog_alpha.Clear();
+		_fog_looks.Clear();
+		SetProcess(_sod_flash || _pool_material != null);
 	}
 
 	/// <summary>
@@ -768,7 +1187,11 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void set_fog_stage_level(int level, int left_column = 0)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:750");
+		_fog_stage_level = level;
+		if (left_column > 0)
+		{
+			_fog_left_column = left_column;
+		}
 	}
 
 	/// <summary>
@@ -776,7 +1199,7 @@ public partial class BattleMap : Control
 	/// </summary>
 	public float get_fog_alpha()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:757");
+		return _fog_field != null ? _fog_fade : 0.0f;
 	}
 
 	/// <summary>
@@ -784,7 +1207,10 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void set_fog_alpha(float alpha)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:762");
+		if (_fog_field != null)
+		{
+			_fog_fade = Mathf.Clamp(alpha, 0.0f, 1.0f);
+		}
 	}
 
 	/// <summary>
@@ -795,7 +1221,25 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void clear_fog_area(int col, int row, int cols, int rows)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:771");
+		if (_fog_field == null)
+		{
+			return;
+		}
+		int offset_x = (int)((_fog_offset + 50.0f) / 100.0f);
+		for (int r = Math.Max(row - rows, 0); r < Math.Min(row + rows + 1, FOG_ROWS); r++)
+		{
+			byte[] alphas = _fog_alpha[r];
+			for (int c = Math.Max(_fog_left_column, col - cols); c < Math.Min(col + cols + 1, FOG_COLUMNS); c++)
+			{
+				if (Math.Abs(c + offset_x - col) > cols)
+				{
+					continue;
+				}
+				alphas[c] = 0;
+			}
+			// `PackedByteArray` 是值类型：改完必须写回，否则动的是副本
+			_fog_alpha[r] = alphas;
+		}
 	}
 
 	/// <summary>
@@ -803,7 +1247,11 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void blow_fog(float seconds)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:786");
+		if (_fog_field == null)
+		{
+			return;
+		}
+		_fog_blow_left = Mathf.Max(seconds, 0.0f);
 	}
 
 	/// <summary>
@@ -811,7 +1259,50 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void _advance_fog(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:793");
+		if (_fog_field == null)
+		{
+			return;
+		}
+		if (_fog_fade < 1.0f)
+		{
+			_fog_fade = Mathf.Min(_fog_fade + delta / FOG_INTRO_TIME, 1.0f);
+		}
+		float target_offset = 0.0f;
+		if (_fog_blow_left > 0.0f)
+		{
+			_fog_blow_left = Mathf.Max(_fog_blow_left - delta, 0.0f);
+			if (_fog_blow_left > FOG_RETURN_SECONDS)
+			{
+				target_offset = _fog_max_offset();
+			}
+			else
+			{
+				target_offset = _fog_max_offset() * (_fog_blow_left / FOG_RETURN_SECONDS);
+			}
+		}
+		_fog_offset = Mathf.MoveToward(_fog_offset, target_offset, delta * 1800.0f);
+		int regrow = (int)(FOG_REGROW_RATE * delta);
+		if (regrow > 0)
+		{
+			for (int row = 0; row < FOG_ROWS; row++)
+			{
+				byte[] alphas = _fog_alpha[row];
+				bool changed = false;
+				for (int col = 0; col < FOG_COLUMNS; col++)
+				{
+					if (alphas[col] < 255)
+					{
+						alphas[col] = (byte)Math.Min(255, alphas[col] + regrow);
+						changed = true;
+					}
+				}
+				if (changed)
+				{
+					_fog_alpha[row] = alphas;
+				}
+			}
+		}
+		_apply_fog();
 	}
 
 	/// <summary>
@@ -819,7 +1310,7 @@ public partial class BattleMap : Control
 	/// </summary>
 	public float _fog_max_offset()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:821");
+		return 1065.0f - (float)_fog_left_column * FOG_CELL_SIZE.X;
 	}
 
 	/// <summary>
@@ -827,7 +1318,28 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void _apply_fog()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:826");
+		if (_fog_field == null || _fog_sprites.Count == 0)
+		{
+			return;
+		}
+		int index = 0;
+		for (int row = 0; row < FOG_ROWS; row++)
+		{
+			for (int col = 0; col < FOG_COLUMNS; col++)
+			{
+				Sprite2D sprite = _fog_sprites[index];
+				index += 1;
+				float alpha = (float)_fog_alpha[row][col] * _fog_fade / 255.0f;
+				bool visible = alpha > 0.004f && col >= _fog_left_column;
+				sprite.Visible = visible;
+				if (!visible)
+				{
+					continue;
+				}
+				sprite.Modulate = new Color(1.0f, 1.0f, 1.0f, alpha);
+				sprite.Position = _fog_sprite_position(col, row);
+			}
+		}
 	}
 
 	/// <summary>
@@ -835,7 +1347,9 @@ public partial class BattleMap : Control
 	/// </summary>
 	public Vector2 _fog_sprite_position(int col, int row)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:844");
+		return new Vector2(
+			_origin.X + col * FOG_CELL_SIZE.X + _fog_offset + FOG_DRAW_OFFSET.X,
+			row * FOG_CELL_SIZE.Y + FOG_DRAW_OFFSET.Y - FOG_TOP);
 	}
 
 	/// <summary>
@@ -843,7 +1357,17 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void _place_fog_field()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:851");
+		if (_fog_field == null)
+		{
+			return;
+		}
+		Vector2 view = Size;
+		if (view.X <= 0.0f || view.Y <= 0.0f)
+		{
+			view = GetViewportRect().Size;
+		}
+		_fog_field.Position = new Vector2(0.0f, _origin.Y + FOG_TOP);
+		_fog_field.Size = new Vector2(view.X, Mathf.Max(view.Y - _origin.Y - FOG_TOP, 0.0f));
 	}
 
 	#endregion
@@ -857,7 +1381,17 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void _build_ice()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:866");
+		if (terrain == null)
+		{
+			return;
+		}
+		_remove_child_named(terrain, "IceTrail");
+		_ice_trail = null;
+		var trail = new IceTrail();
+		trail.Name = "IceTrail";
+		terrain.AddChild(trail);
+		trail.setup(this);
+		_ice_trail = trail;
 	}
 
 	/// <summary>
@@ -865,7 +1399,10 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void lay_ice(int row, float min_x)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:879");
+		if (_ice_trail != null)
+		{
+			_ice_trail.lay(row, min_x);
+		}
 	}
 
 	/// <summary>
@@ -873,7 +1410,7 @@ public partial class BattleMap : Control
 	/// </summary>
 	public float get_ice_min_x(int row)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:885");
+		return _ice_trail != null ? _ice_trail.get_min_x(row) : IceTrail.NO_ICE_X;
 	}
 
 	/// <summary>
@@ -881,7 +1418,7 @@ public partial class BattleMap : Control
 	/// </summary>
 	public bool has_ice_at(int row, float x)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:890");
+		return _ice_trail != null && _ice_trail.has_ice(row, x);
 	}
 
 	/// <summary>
@@ -889,7 +1426,10 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void melt_ice_row(int row)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:895");
+		if (_ice_trail != null)
+		{
+			_ice_trail.melt(row);
+		}
 	}
 
 	#endregion
@@ -908,7 +1448,18 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void start_storm_weather(Variant holes_provider = default)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:910");
+		_teardown_storm();
+		if (effects == null)
+		{
+			Log.Warn("BattleMap：没有 Effects 层，暴雨夜起不来");
+			return;
+		}
+		var storm = new StormWeather();
+		storm.Name = "StormWeather";
+		effects.AddChild(storm);
+		_storm = storm;
+		storm.setup(this, holes_provider);
+		_place_storm();
 	}
 
 	/// <summary>
@@ -916,7 +1467,7 @@ public partial class BattleMap : Control
 	/// </summary>
 	public bool is_stormy()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:924");
+		return _storm != null;
 	}
 
 	/// <summary>
@@ -924,7 +1475,15 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void _teardown_storm()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:929");
+		if (_storm != null && GodotObject.IsInstanceValid(_storm))
+		{
+			if (_storm.GetParent() != null)
+			{
+				_storm.GetParent().RemoveChild(_storm);
+			}
+			_storm.QueueFree();
+		}
+		_storm = null;
 	}
 
 	/// <summary>
@@ -932,7 +1491,17 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void _place_storm()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:938");
+		if (_storm == null)
+		{
+			return;
+		}
+		Vector2 view = Size;
+		if (view.X <= 0.0f || view.Y <= 0.0f)
+		{
+			view = GetViewportRect().Size;
+		}
+		_storm.Position = Vector2.Zero;
+		_storm.Size = view;
 	}
 
 	#endregion
@@ -948,7 +1517,48 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void set_house_door_open(bool open)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:955");
+		if (!open)
+		{
+			foreach (Control layer in new Control[] { _door_bottom, _door_top })
+			{
+				if (layer != null && GodotObject.IsInstanceValid(layer))
+				{
+					layer.QueueFree();
+				}
+			}
+			_door_bottom = null;
+			_door_top = null;
+			return;
+		}
+		if (_door_bottom != null || _door_top != null)
+		{
+			return;
+		}
+		Variant art_key = setting != null ? (Variant)setting.id : (Variant)new StringName("");
+		GodotDictionary art = HOUSE_DOOR_ART.ContainsKey(art_key)
+			? (GodotDictionary)HOUSE_DOOR_ART[art_key]
+			: new GodotDictionary { };
+		if (art.Count == 0)
+		{
+			// 模组自建场景没有这套老美术：静默跳过，过场其余部分照走
+			Log.Info("BattleMap：该场景没有失败门内景，跳过");
+			return;
+		}
+		_door_bottom = _make_door_layer("HouseDoorBottom",
+			art.ContainsKey("bottom") ? (GodotDictionary)art["bottom"] : new GodotDictionary { });
+		if (_door_bottom != null)
+		{
+			AddChild(_door_bottom);
+			MoveChild(_door_bottom, lawn.GetIndex());
+		}
+		_door_top = _make_door_layer("HouseDoorTop",
+			art.ContainsKey("top") ? (GodotDictionary)art["top"] : new GodotDictionary { });
+		if (_door_top != null)
+		{
+			AddChild(_door_top);
+			MoveChild(_door_top, effects.GetIndex());
+		}
+		relayout();
 	}
 
 	/// <summary>
@@ -956,7 +1566,29 @@ public partial class BattleMap : Control
 	/// </summary>
 	public Control _make_door_layer(string node_name, GodotDictionary spec)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:982");
+		if (spec.Count == 0)
+		{
+			return null;
+		}
+		string path = spec.ContainsKey("path") ? spec["path"].AsString() : "";
+		Texture2D texture = AssetRegistry.get_texture(path);
+		if (texture == null)
+		{
+			Log.Warn($"BattleMap：失败门内景贴图取不到（{path}）");
+			return null;
+		}
+		var layer = new Control();
+		layer.Name = node_name;
+		layer.MouseFilter = MouseFilterEnum.Ignore;
+		var art = new TextureRect();
+		art.Name = "Art";
+		art.MouseFilter = MouseFilterEnum.Ignore;
+		art.Texture = texture;
+		art.Position = spec.ContainsKey("position") ? spec["position"].AsVector2() : Vector2.Zero;
+		art.Size = texture.GetSize();
+		layer.AddChild(art);
+		_place_layer(layer);
+		return layer;
 	}
 
 	/// <summary>
@@ -965,7 +1597,37 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void relayout()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:1006");
+		Vector2 view = Size;
+		if (view.X <= 0.0f || view.Y <= 0.0f)
+		{
+			view = GetViewportRect().Size;
+		}
+		_origin = new Vector2((view.X - BOARD_SIZE.X) * 0.5f, (view.Y - BOARD_SIZE.Y) * 0.5f);
+		if (background != null)
+		{
+			background.Position = _origin - new Vector2(BACKGROUND_OFFSET_X, 0.0f);
+			Texture2D texture = background.Texture;
+			if (texture != null)
+			{
+				background.Size = texture.GetSize();
+			}
+		}
+		_place_layer(terrain);
+		_place_layer(lawn);
+		// 门内景跟着棋盘走（下层在草坪下、上层在实体上）
+		_place_layer(_door_bottom);
+		_place_layer(_door_top);
+		// 草皮画布跟着棋盘走（它在 BackgroundLayer 里，坐标仍是原版 800x600）
+		_place_layer(_sod_root);
+		// 天气层盖满整个视口（浓雾要罩住两侧的场景，不只棋盘）
+		if (effects != null)
+		{
+			effects.Position = Vector2.Zero;
+			effects.Size = view;
+		}
+		_place_fog_field();
+		_apply_fog();
+		_place_storm();
 	}
 
 	/// <summary>
@@ -973,7 +1635,12 @@ public partial class BattleMap : Control
 	/// </summary>
 	public void _place_layer(Control layer)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:1033");
+		if (layer == null)
+		{
+			return;
+		}
+		layer.Position = _origin;
+		layer.Size = BOARD_SIZE;
 	}
 
 	/// <summary>
@@ -981,7 +1648,7 @@ public partial class BattleMap : Control
 	/// </summary>
 	public Vector2 get_battle_origin()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:1041");
+		return _origin;
 	}
 
 	/// <summary>
@@ -989,7 +1656,7 @@ public partial class BattleMap : Control
 	/// </summary>
 	public Rect2 get_board_rect()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:1046");
+		return new Rect2(_origin, BOARD_SIZE);
 	}
 
 	/// <summary>
@@ -997,7 +1664,7 @@ public partial class BattleMap : Control
 	/// </summary>
 	public Control get_lawn()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:1051");
+		return lawn;
 	}
 
 	/// <summary>
@@ -1005,7 +1672,7 @@ public partial class BattleMap : Control
 	/// </summary>
 	public Control get_terrain()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:1056");
+		return terrain;
 	}
 
 	/// <summary>
@@ -1013,7 +1680,7 @@ public partial class BattleMap : Control
 	/// </summary>
 	public Control get_effects()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:1061");
+		return effects;
 	}
 
 	#endregion
@@ -1025,7 +1692,17 @@ public partial class BattleMap : Control
 	/// </summary>
 	public Vector2 grid_to_pixel(int grid_col, int grid_row)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:1068");
+		float x = (float)grid_col * cell_width + LAWN_XMIN;
+		float y = (float)grid_row * cell_height + LAWN_YMIN;
+		if (roof_slope)
+		{
+			y += ROOF_Y_OFFSET;
+			if (grid_col < 5)
+			{
+				y += (float)(5 - grid_col) * ROOF_SLOPE_STEP;
+			}
+		}
+		return new Vector2(x, y);
 	}
 
 	/// <summary>
@@ -1036,7 +1713,16 @@ public partial class BattleMap : Control
 	/// </summary>
 	public float get_zombie_y(float pos_x, int row)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:1082");
+		float y = grid_to_pixel(COLUMNS - 1, row).Y - ZOMBIE_Y_OFFSET;
+		if (roof_slope)
+		{
+			float sample_x = pos_x + ZOMBIE_SAMPLE_OFFSET_X;
+			if (sample_x < ZOMBIE_SLOPE_X)
+			{
+				y += (ZOMBIE_SLOPE_X - sample_x) * ZOMBIE_SLOPE_FACTOR;
+			}
+		}
+		return y;
 	}
 
 	/// <summary>
@@ -1044,7 +1730,7 @@ public partial class BattleMap : Control
 	/// </summary>
 	public Rect2 get_cell_rect(int grid_col, int grid_row)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:1092");
+		return new Rect2(grid_to_pixel(grid_col, grid_row), new Vector2(cell_width, cell_height));
 	}
 
 	/// <summary>
@@ -1052,7 +1738,8 @@ public partial class BattleMap : Control
 	/// </summary>
 	public Vector2 get_cell_center(int grid_col, int grid_row)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:1097");
+		Rect2 cell = get_cell_rect(grid_col, grid_row);
+		return cell.Position + cell.Size * 0.5f;
 	}
 
 	/// <summary>
@@ -1065,7 +1752,7 @@ public partial class BattleMap : Control
 	/// </summary>
 	public Vector2 get_plant_anchor(int grid_col, int grid_row)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:1108");
+		return grid_to_pixel(grid_col, grid_row);
 	}
 
 	/// <summary>
@@ -1076,7 +1763,18 @@ public partial class BattleMap : Control
 	/// </summary>
 	public Vector2I get_cell_at(Vector2 point)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/maps/battle_map.gd:1116");
+		Vector2 local = point - get_battle_origin();
+		for (int row = 0; row < rows; row++)
+		{
+			for (int col = 0; col < COLUMNS; col++)
+			{
+				if (get_cell_rect(col, row).HasPoint(local))
+				{
+					return new Vector2I(col, row);
+				}
+			}
+		}
+		return new Vector2I(-1, -1);
 	}
 
 	#endregion

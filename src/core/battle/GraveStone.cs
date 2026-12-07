@@ -155,24 +155,53 @@ public partial class GraveStone : Node2D
 	/// </summary>
 	public void setup(int lane_, int col_, int look_, float delay = -1.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/grave_stone.gd:95");
+		lane = lane_;
+		col = col_;
+		look = Mathf.Max(look_, 0);
+		_delay_left = delay < 0.0f ? (float)GD.RandRange(0.0, RISE_DELAY_MAX) : Mathf.Max(delay, 0.0f);
+		AddToGroup(GRAVESTONE_GROUP);
+		_build_sprites();
+		_apply_visible_height(0.0f);
+		SetProcess(true);
 	}
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/grave_stone.gd:106");
+		if (_tombstone == null)
+		{
+			_build_sprites();
+			_apply_visible_height(_rise * CEL_SIZE.Y);
+		}
 	}
 
 	#region 施工
 
 	public void _build_sprites()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/grave_stone.gd:113");
+		if (_tombstone != null)
+			return;
+		var tombstone_texture = AssetRegistry.get_texture(TOMBSTONE_TEXTURE);
+		var mound_texture = AssetRegistry.get_texture(MOUND_TEXTURE);
+		if (tombstone_texture == null || mound_texture == null)
+		{
+			Log.Error(string.Format("墓碑：取不到贴图（{0} / {1}）", TOMBSTONE_TEXTURE, MOUND_TEXTURE));
+			return;
+		}
+		_tombstone = _make_layer(tombstone_texture, "Tombstone");
+		_mound = _make_layer(mound_texture, "Mound");
+		// 土包压在墓碑下面（原版先画 mound 再画 tombstone）
+		MoveChild(_mound, 0);
 	}
 
 	public Sprite2D _make_layer(Texture2D texture, string node_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/grave_stone.gd:127");
+		var sprite = new Sprite2D();
+		sprite.Name = node_name;
+		sprite.Texture = texture;
+		sprite.Centered = false;
+		sprite.RegionEnabled = true;
+		AddChild(sprite);
+		return sprite;
 	}
 
 	#endregion
@@ -181,7 +210,35 @@ public partial class GraveStone : Node2D
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/grave_stone.gd:139");
+		var step = (float)delta;
+		if (_dying)
+		{
+			_fade_left -= step;
+			var tint = Modulate;
+			tint.A = Mathf.Clamp(_fade_left / FADE_SECONDS, 0.0f, 1.0f);
+			Modulate = tint;
+			if (_fade_left <= 0.0f)
+				_finish_remove();
+			return;
+		}
+		if (_risen || step <= 0.0f)
+			return;
+		if (_delay_left > 0.0f)
+		{
+			_delay_left -= step;
+			return;
+		}
+		var previous = _rise;
+		_rise = Mathf.Min(_rise + step / RISE_SECONDS, 1.0f);
+		// 原版缓入缓出：两头慢、中间快（`TodCurves::CURVE_EASE_IN_OUT`）
+		_apply_visible_height(_ease_in_out(_rise) * CEL_SIZE.Y);
+		if (previous <= 0.0f && _rise > 0.0f)
+			_play_rise_particle();
+		if (_rise >= 1.0f && !_risen)
+		{
+			_risen = true;
+			EmitSignal(SignalName.risen);
+		}
 	}
 
 	/// <summary>
@@ -189,7 +246,10 @@ public partial class GraveStone : Node2D
 	/// </summary>
 	public static float _ease_in_out(float t)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/grave_stone.gd:163");
+		var clamped = Mathf.Clamp(t, 0.0f, 1.0f);
+		if (clamped < 0.5f)
+			return 2.0f * clamped * clamped;
+		return 1.0f - 2.0f * (1.0f - clamped) * (1.0f - clamped);
 	}
 
 	/// <summary>
@@ -197,12 +257,28 @@ public partial class GraveStone : Node2D
 	/// </summary>
 	public void _apply_visible_height(float height)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/grave_stone.gd:171");
+		var visible = Mathf.Clamp(height, 0.0f, CEL_SIZE.Y);
+		var cel = new Vector2((float)(look % LOOK_COLUMNS) * CEL_SIZE.X,
+			(float)((look / LOOK_COLUMNS) % 4) * CEL_SIZE.Y);
+		foreach (var sprite in new[] { _mound, _tombstone })
+		{
+			if (sprite == null)
+				continue;
+			sprite.Visible = visible > 0.5f;
+			sprite.RegionRect = new Rect2(cel, new Vector2(CEL_SIZE.X, visible));
+			sprite.Position = new Vector2(0.0f, CEL_SIZE.Y - visible);
+		}
 	}
 
 	public void _play_rise_particle()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/grave_stone.gd:183");
+		var parent = GetParent();
+		if (parent == null)
+			return;
+		// 落点 = 格子中心贴近地面（节点原点在格子左上 + DRAW_OFFSET，换回格子坐标）
+		TodParticle.spawn(parent,
+			Position + new Vector2(CEL_SIZE.X * 0.5f - DRAW_OFFSET.X, CEL_SIZE.Y - DRAW_OFFSET.Y),
+			RISE_PARTICLE);
 	}
 
 	#endregion
@@ -214,7 +290,7 @@ public partial class GraveStone : Node2D
 	/// </summary>
 	public bool is_risen()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/grave_stone.gd:196");
+		return _risen;
 	}
 
 	/// <summary>
@@ -222,7 +298,7 @@ public partial class GraveStone : Node2D
 	/// </summary>
 	public bool is_dying()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/grave_stone.gd:201");
+		return _dying;
 	}
 
 	/// <summary>
@@ -231,7 +307,11 @@ public partial class GraveStone : Node2D
 	/// </summary>
 	public void make_special()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/grave_stone.gd:207");
+		if (lane == 0)
+			return;
+		look = look % LOOK_COLUMNS;
+		if (_tombstone != null)
+			_apply_visible_height(_ease_in_out(_rise) * CEL_SIZE.Y);
 	}
 
 	/// <summary>
@@ -239,7 +319,10 @@ public partial class GraveStone : Node2D
 	/// </summary>
 	public void die()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/grave_stone.gd:216");
+		if (_dying)
+			return;
+		_dying = true;
+		_fade_left = FADE_SECONDS;
 	}
 
 	/// <summary>
@@ -247,7 +330,7 @@ public partial class GraveStone : Node2D
 	/// </summary>
 	public void remove_grave()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/grave_stone.gd:224");
+		die();
 	}
 
 	/// <summary>
@@ -255,12 +338,17 @@ public partial class GraveStone : Node2D
 	/// </summary>
 	public void remove_now()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/grave_stone.gd:229");
+		if (_dying)
+			return;
+		_finish_remove();
 	}
 
 	public void _finish_remove()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/grave_stone.gd:235");
+		_dying = true;
+		SetProcess(false);
+		EmitSignal(SignalName.removed);
+		QueueFree();
 	}
 
 	#endregion

@@ -69,12 +69,21 @@ public partial class HandSystem : Control
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hand/hand_system.gd:42");
+		// 跟前预览压住卡槽栏（`HudLayer` 是 CanvasLayer -1，本节点在 `UILayer` 10，层号已经赢了），
+		// 同层里仍让给全屏面板（`Overlay` 4096）
+		// （原版 `Board::Draw()`：`mCursorObject->Draw()` 排在 `mSeedBank->Draw()` 之后）
+		ZIndex = 4092;
+		SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+		MouseFilter = MouseFilterEnum.Ignore;
+		SetProcess(true);
 	}
 
 	public override void _Process(double _delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hand/hand_system.gd:52");
+		if (_item != null)
+		{
+			_update_preview();
+		}
 	}
 
 	#region 取用
@@ -84,7 +93,22 @@ public partial class HandSystem : Control
 	/// </summary>
 	public bool take(HeldItem item)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hand/hand_system.gd:59");
+		if (item == null)
+		{
+			Log.Warn("手持物：要拿的东西为空");
+			return false;
+		}
+		if (!_callable_valid(item.callback))
+		{
+			Log.Error($"手持物：{item.id} 没有有效回调，不能拿在手上");
+			return false;
+		}
+		_release_preview();
+		_item = item;
+		_build_preview(item);
+		_update_preview();
+		EmitSignal(SignalName.item_taken, item);
+		return true;
 	}
 
 	/// <summary>
@@ -92,7 +116,14 @@ public partial class HandSystem : Control
 	/// </summary>
 	public void clear()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hand/hand_system.gd:75");
+		if (_item == null)
+		{
+			return;
+		}
+		HeldItem previous = _item;
+		_item = null;
+		_release_preview();
+		EmitSignal(SignalName.item_cleared, previous);
 	}
 
 	/// <summary>
@@ -100,7 +131,7 @@ public partial class HandSystem : Control
 	/// </summary>
 	public bool has_item()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hand/hand_system.gd:85");
+		return _item != null;
 	}
 
 	/// <summary>
@@ -108,7 +139,7 @@ public partial class HandSystem : Control
 	/// </summary>
 	public HeldItem get_item()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hand/hand_system.gd:90");
+		return _item;
 	}
 
 	/// <summary>
@@ -116,7 +147,7 @@ public partial class HandSystem : Control
 	/// </summary>
 	public void set_click_enabled(bool value)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hand/hand_system.gd:95");
+		_click_enabled = value;
 	}
 
 	#endregion
@@ -125,7 +156,30 @@ public partial class HandSystem : Control
 
 	public override void _UnhandledInput(InputEvent @event)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hand/hand_system.gd:101");
+		if (_item == null || !_click_enabled)
+		{
+			return;
+		}
+		// ESC：先放下手持物，再轮到宿主弹暂停（本节点比战斗场景先收到）
+		if (@event.IsActionPressed("ui_cancel"))
+		{
+			clear();
+			AcceptEvent();
+			return;
+		}
+		var button = @event as InputEventMouseButton;
+		if (button == null || !button.Pressed)
+		{
+			return;
+		}
+		// 只有左键算「用一次」；右键在原版里对草坪没有任何效果，这里也不接
+		if (button.ButtonIndex != MouseButton.Left)
+		{
+			return;
+		}
+		AcceptEvent();
+		// 用事件坐标而不是实时鼠标位置：点到哪儿就是哪儿（触屏 / 测试也一致）
+		_trigger(button.Position);
 	}
 
 	#endregion
@@ -137,7 +191,18 @@ public partial class HandSystem : Control
 	/// </summary>
 	public void _trigger(Vector2 at)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hand/hand_system.gd:123");
+		HeldItem item = _item;
+		if (item == null)
+		{
+			return;
+		}
+		Variant consumed = item.callback.Call(item, at);
+		EmitSignal(SignalName.item_triggered, item, at);
+		// 只有明确回 bool 的才算「用掉了」；别的返回类型一律继续拿着
+		if (consumed.VariantType == Variant.Type.Bool && consumed.AsBool())
+		{
+			clear();
+		}
 	}
 
 	/// <summary>
@@ -145,7 +210,36 @@ public partial class HandSystem : Control
 	/// </summary>
 	public void _build_preview(HeldItem item)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hand/hand_system.gd:134");
+		if (item.preview_node != null && !GodotObject.IsInstanceValid(item.preview_node))
+		{
+			item.preview_node = null;
+		}
+		if (item.preview_node == null && string.IsNullOrEmpty(item.preview_texture_path))
+		{
+			return;
+		}
+		_preview = new Node2D();
+		_preview.Name = "Preview";
+		_preview.Scale = Vector2.One * Mathf.Max(item.preview_scale, 0.01f);
+		_preview.Modulate = item.preview_tint;
+		AddChild(_preview);
+		if (item.preview_node != null)
+		{
+			_preview.AddChild(item.preview_node);
+			_place_visual(item.preview_node, item.cursor_offset);
+			return;
+		}
+		Texture2D texture = AssetRegistry.get_texture(item.preview_texture_path);
+		if (texture == null)
+		{
+			_release_preview();
+			return;
+		}
+		var sprite = new Sprite2D();
+		sprite.Texture = texture;
+		sprite.Centered = true;
+		_preview.AddChild(sprite);
+		_place_visual(sprite, item.cursor_offset);
 	}
 
 	/// <summary>
@@ -153,7 +247,14 @@ public partial class HandSystem : Control
 	/// </summary>
 	public void _place_visual(CanvasItem node, Vector2 offset)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hand/hand_system.gd:160");
+		if (node is Node2D node2d)
+		{
+			node2d.Position = offset;
+		}
+		else if (node is Control control)
+		{
+			control.Position = offset;
+		}
 	}
 
 	/// <summary>
@@ -161,7 +262,11 @@ public partial class HandSystem : Control
 	/// </summary>
 	public void _update_preview()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hand/hand_system.gd:168");
+		if (_preview == null || !GodotObject.IsInstanceValid(_preview))
+		{
+			return;
+		}
+		_preview.Position = GetLocalMousePosition();
 	}
 
 	/// <summary>
@@ -169,8 +274,22 @@ public partial class HandSystem : Control
 	/// </summary>
 	public void _release_preview()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hand/hand_system.gd:175");
+		if (_preview != null && GodotObject.IsInstanceValid(_preview))
+		{
+			_preview.QueueFree();
+		}
+		_preview = null;
 	}
 
 	#endregion
+
+	/// <summary>
+	/// 对应 GDScript 的 `callable.is_valid()`：4.7 的 C# `Callable` 没有 `IsValid()`，
+	/// 只有 `Target` / `Method` / `Delegate`，绑对象方法的有 `Target`、`Callable.From(...)` 的有 `Delegate`
+	/// （与 `Bullet` / `SeedBank` / `Zombie` / `TodParticle` 里同名私有方法同一写法）
+	/// </summary>
+	private static bool _callable_valid(Callable callable)
+	{
+		return callable.Delegate != null || callable.Target != null;
+	}
 }

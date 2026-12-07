@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -38,8 +39,11 @@ public partial class BattleEventSetupConveyor : BattleTimelineEvent
 	/// </summary>
 	public float initial_delay = -1.0f;
 
-	public override void run(Node host)
+	public override async Task run(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/timeline/events/battle_event_setup_conveyor.gd:21");
-	}
+		if (host is BattleScreen screen)
+			screen.setup_conveyor(cards, weights, initial_cards, initial_delay);
+		else
+			Log.Warn("装配传送带：宿主没有 setup_conveyor()，这一步被跳过");
+		await wait_seconds(host, 0.0f);	}
 }

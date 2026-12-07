@@ -41,7 +41,8 @@ public partial class AdventureProgress : RefCounted
 	/// </summary>
 	public static int get_round()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/adventure_progress.gd:27");
+		var profile = UserManager.Instance.get_current_profile();
+		return profile != null ? profile.finished_adventure + 1 : 1;
 	}
 
 	/// <summary>
@@ -50,7 +51,38 @@ public partial class AdventureProgress : RefCounted
 	/// </summary>
 	public static GodotDictionary build_entry(int level = 0)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/adventure_progress.gd:34");
+		var profile = UserManager.Instance.get_current_profile();
+		if (profile == null)
+		{
+			Log.Warn("冒险进度：没有当前用户，无法生成进关参数");
+			return new GodotDictionary();
+		}
+		var target = level > 0 ? level : profile.level;
+		if (target < 1 || target > PlayerProfile.MAX_LEVEL)
+		{
+			Log.Error(string.Format("冒险进度：关卡序号非法（{0}）", target));
+			return new GodotDictionary();
+		}
+		// 周目先算：二周目 1-1~1-7 取 `_round2` 变体脚本（见 `BattleLevels.create_adventure()`）
+		var current_round = profile.finished_adventure + 1;
+		var level_def = BattleLevels.create_adventure(ModLoader.Instance.registries, target, current_round);
+		if (level_def == null)
+		{
+			Log.Error(string.Format("冒险进度：第 {0} 关的定义取不到，进关被拒绝", target));
+			return new GodotDictionary();
+		}
+		return new GodotDictionary
+		{
+			{ "level", target },
+			{ "level_id", level_def.level_id },
+			{ "display_name", level_def.display_name },
+			{ "round", current_round },
+			{ "scene_id", level_def.scene_id },
+			{ "flow_id", level_def.flow_id },
+			{ "wave_count", level_def.get_wave_count(current_round) },
+			{ "first_wave_delay", level_def.get_first_wave_delay(current_round) },
+			{ "is_replay", target < profile.level },
+		};
 	}
 
 	/// <summary>
@@ -58,7 +90,7 @@ public partial class AdventureProgress : RefCounted
 	/// </summary>
 	public static BattleLevel create_level(int level, int round_index = 1)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/adventure_progress.gd:63");
+		return BattleLevels.create_adventure(ModLoader.Instance.registries, level, round_index);
 	}
 
 	/// <summary>
@@ -66,7 +98,8 @@ public partial class AdventureProgress : RefCounted
 	/// </summary>
 	public static bool is_replay(int level)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/adventure_progress.gd:68");
+		var profile = UserManager.Instance.get_current_profile();
+		return profile != null && level < profile.level;
 	}
 
 	/// <summary>
@@ -74,7 +107,8 @@ public partial class AdventureProgress : RefCounted
 	/// </summary>
 	public static bool is_shovel_unlocked()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/adventure_progress.gd:74");
+		var profile = UserManager.Instance.get_current_profile();
+		return profile != null && profile.is_shovel_unlocked();
 	}
 
 	#endregion
@@ -90,7 +124,86 @@ public partial class AdventureProgress : RefCounted
 	/// </summary>
 	public static GodotDictionary complete_level(int level, int coins, bool is_replay_override = false)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/adventure_progress.gd:86");
+		var profile = UserManager.Instance.get_current_profile();
+		if (profile == null)
+		{
+			Log.Error("冒险进度：没有当前用户，通关结算被忽略");
+			return new GodotDictionary { { "ok", false } };
+		}
+		if (level < 1 || level > PlayerProfile.MAX_LEVEL)
+		{
+			Log.Error(string.Format("冒险进度：关卡序号非法（{0}），通关结算被忽略", level));
+			return new GodotDictionary { { "ok", false } };
+		}
+
+		var current_round = profile.finished_adventure + 1;
+		var replay = is_replay_override || level < profile.level;
+
+		// 明细先落：记录
+		var save = AdventureSave.load_from_dir(UserManager.Instance.get_current_user_dir());
+		save.mark_cleared(level, current_round, coins);
+		save.save();
+
+		profile.add_coins(coins);
+		var unlocked = new Godot.Collections.Array<string>();
+		var started_next_round = false;
+		var next_level = profile.level;
+
+		if (!replay)
+		{
+			if (level >= PlayerProfile.MAX_LEVEL)
+			{
+				// 通关 5-10：回到 1-1、周目 +1、解锁生存模式（原版 SetLevel(51) / SetLevel(1) 的分支）
+				profile.level = 1;
+				profile.finished_adventure += 1;
+				started_next_round = true;
+				if (!profile.has_unlocked_survival_mode)
+				{
+					profile.has_unlocked_survival_mode = true;
+					unlocked.Add("survival_mode");
+				}
+			}
+			else
+			{
+				profile.level = level + 1;
+			}
+			next_level = profile.level;
+			if (level == MINIGAMES_UNLOCK_LEVEL && !profile.has_unlocked_minigames)
+			{
+				profile.has_unlocked_minigames = true;
+				unlocked.Add("minigames");
+			}
+			if (level == PUZZLE_UNLOCK_LEVEL && !profile.has_unlocked_puzzle_mode)
+			{
+				profile.has_unlocked_puzzle_mode = true;
+				unlocked.Add("puzzle");
+			}
+		}
+
+		UserManager.Instance.save_users();
+		Log.Info(string.Format("冒险进度：通关第 {0} 关（周目 {1}{2}，金币 {3}，下一关 {4}）",
+			level, current_round, replay ? "，重玩" : "", coins, next_level));
+		var result = new GodotDictionary
+		{
+			{ "ok", true },
+			{ "level", level },
+			{ "round", current_round },
+			{ "next_level", next_level },
+			{ "finished_round", started_next_round },
+			{ "unlocked", unlocked },
+			{ "coins", coins },
+		};
+		CoreEvents.emit(CoreEvents.ADVENTURE_LEVEL_COMPLETED, result.Duplicate());
+		CoreEvents.emit(CoreEvents.ADVENTURE_PROGRESS_CHANGED, new GodotDictionary
+		{
+			{ "level", level },
+			{ "next_level", next_level },
+			{ "round", current_round },
+			{ "unlocked", unlocked },
+			{ "coins", coins },
+			{ "is_replay", replay },
+		});
+		return result;
 	}
 
 	#endregion

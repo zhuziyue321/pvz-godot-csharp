@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -20,8 +21,10 @@ public partial class BattleEventDaveDialog : BattleTimelineEvent
 	/// </summary>
 	public GodotArray lines = new GodotArray {  };
 
-	public override void run(Node host)
+	public override async Task run(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/timeline/events/battle_event_dave_dialog.gd:12");
+		if (host is BattleScreen screen)
+			screen.play_dave_dialog(lines);
+		await wait_seconds(host, 0.0f);
 	}
 }

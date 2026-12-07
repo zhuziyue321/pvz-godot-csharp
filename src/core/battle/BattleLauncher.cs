@@ -52,7 +52,55 @@ public partial class BattleLauncher : RefCounted
 	/// </summary>
 	public static bool prepare(GodotDictionary entry)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_launcher.gd:31");
+		if (entry == null || entry.Count == 0)
+		{
+			Log.Error("BattleLauncher：进关参数为空，无法进入关卡");
+			return false;
+		}
+		var level = entry.TryGetValue("level", out var level_value) ? level_value.AsInt32() : 0;
+		var is_challenge = entry.ContainsKey("challenge_index");
+		// 模组自制关卡（如 `mods/custom_level`）：不占冒险序号，`level` 恒为 0，
+		// 靠 `level_id`（`命名空间:关卡`）+ `custom_level` 标记进关
+		var is_custom = entry.TryGetValue("custom_level", out var custom_value) && custom_value.AsBool();
+		if (level <= 0 && !is_challenge && !is_custom)
+		{
+			Log.Error(string.Format("BattleLauncher：进关参数缺少有效 level（{0}）",
+				entry.TryGetValue("level", out var raw_level) ? raw_level.ToString() : "null"));
+			return false;
+		}
+		var label = string.Format("第 {0} 关", level);
+		if (is_challenge)
+		{
+			label = entry.TryGetValue("challenge_name", out var name_value) ? name_value.AsString() : "";
+		}
+		else if (is_custom)
+		{
+			var display = entry.TryGetValue("display_name", out var display_value)
+				? display_value.AsString()
+				: (entry.TryGetValue("level_id", out var level_id_value) ? level_id_value.AsString() : "");
+			label = string.Format("自制关卡「{0}」", display);
+		}
+		var scene_id = entry.TryGetValue("scene_id", out var scene_value) ? new StringName(scene_value.AsString()) : new StringName("");
+		if (scene_id == "")
+		{
+			Log.Error(string.Format("BattleLauncher：{0} 缺少 scene_id", label));
+			return false;
+		}
+		var flow_id = entry.TryGetValue("flow_id", out var flow_value) ? new StringName(flow_value.AsString()) : new StringName("");
+		if (flow_id == "")
+		{
+			Log.Error(string.Format("BattleLauncher：{0} 缺少 flow_id", label));
+			return false;
+		}
+		var wave_count = entry.TryGetValue("wave_count", out var wave_value) ? wave_value.AsInt32() : 0;
+		if (wave_count <= 0)
+		{
+			Log.Error(string.Format("BattleLauncher：{0} 的 wave_count 非法（{1}）", label,
+				entry.TryGetValue("wave_count", out var raw_wave) ? raw_wave.ToString() : "null"));
+			return false;
+		}
+		_pending_entry = entry.Duplicate(true);
+		return true;
 	}
 
 	/// <summary>
@@ -60,7 +108,9 @@ public partial class BattleLauncher : RefCounted
 	/// </summary>
 	public static GodotDictionary take()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_launcher.gd:63");
+		var entry = _pending_entry;
+		_pending_entry = new GodotDictionary();
+		return entry;
 	}
 
 	/// <summary>
@@ -68,7 +118,7 @@ public partial class BattleLauncher : RefCounted
 	/// </summary>
 	public static bool has_pending()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_launcher.gd:70");
+		return _pending_entry.Count > 0;
 	}
 
 	/// <summary>
@@ -76,7 +126,7 @@ public partial class BattleLauncher : RefCounted
 	/// </summary>
 	public static void clear()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_launcher.gd:75");
+		_pending_entry = new GodotDictionary();
 	}
 
 	#endregion
@@ -88,7 +138,20 @@ public partial class BattleLauncher : RefCounted
 	/// </summary>
 	public static bool enter(GodotDictionary entry)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_launcher.gd:82");
+		if (!prepare(entry))
+			return false;
+		var display = entry.TryGetValue("challenge_name", out var name_value) ? name_value.AsString() : null;
+		if (display == null)
+		{
+			display = entry.TryGetValue("display_name", out var display_value)
+				? display_value.AsString()
+				: string.Format("第 {0} 关", entry.TryGetValue("level", out var level_value) ? level_value.AsInt32() : 0);
+		}
+		var level_id = entry.TryGetValue("level_id", out var level_id_value) ? level_id_value.AsString() : "";
+		var scene_id = entry.TryGetValue("scene_id", out var scene_value) ? scene_value.AsString() : "";
+		Log.Info(string.Format("BattleLauncher：进入 {0}（{1} / {2}）→ {3}", display, level_id, scene_id, BATTLE_SCENE_PATH));
+		GlobalUtils.Instance.change_scene(BATTLE_SCENE_PATH);
+		return true;
 	}
 
 	/// <summary>
@@ -96,7 +159,7 @@ public partial class BattleLauncher : RefCounted
 	/// </summary>
 	public static void leave_to_start_menu()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_launcher.gd:94");
+		GlobalUtils.Instance.change_scene(START_MENU_PATH);
 	}
 
 	#endregion

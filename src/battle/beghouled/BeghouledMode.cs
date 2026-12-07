@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -211,12 +212,54 @@ public partial class BeghouledMode : BattleMode
 
 	public override bool setup_mode(BattleManager battle_manager, BattleLevel level_def, Node host_node = null)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:104");
+		if (!base.setup_mode(battle_manager, level_def, host_node))
+		{
+			return false;
+		}
+		_rng = new RandomNumberGenerator();
+		_rng.Randomize();
+		_build_overlays();
+		// 植物被吃掉 / 被铲走 → 这一格留永久弹坑（原版 `BeghouledEated()` 由 `Board` 的移除回调触发）
+		manager.plant_removed -= _on_plant_removed;
+		manager.plant_removed += _on_plant_removed;
+		SetProcess(true);
+		return true;
 	}
 
 	public void _build_overlays()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:116");
+		var map = manager.get_map();
+		if (map == null)
+		{
+			return;
+		}
+		var lawn = map.get_lawn();
+		_highlight = new ColorRect();
+		_highlight.Name = "BeghouledHighlight";
+		_highlight.Size = new Vector2(80.0f, 100.0f);
+		_highlight.Color = new Color(1.0f, 1.0f, 0.55f, 0.28f);
+		_highlight.MouseFilter = Control.MouseFilterEnum.Ignore;
+		_highlight.ZIndex = 9;
+		_highlight.Visible = false;
+		lawn.AddChild(_highlight);
+		if (twist)
+		{
+			var texture = AssetRegistry.get_texture(TWIST_OVERLAY_TEXTURE);
+			if (texture != null)
+			{
+				_twist_hover = new TextureRect();
+				_twist_hover.Name = "BeghouledTwistOverlay";
+				_twist_hover.Texture = texture;
+				_twist_hover.Size = new Vector2(160.0f, 160.0f);
+				_twist_hover.ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize;
+				_twist_hover.StretchMode = TextureRect.StretchModeEnum.Scale;
+				_twist_hover.MouseFilter = Control.MouseFilterEnum.Ignore;
+				_twist_hover.Modulate = new Color(1.0f, 1.0f, 1.0f, 0.85f);
+				_twist_hover.ZIndex = 1000;
+				_twist_hover.Visible = false;
+				lawn.AddChild(_twist_hover);
+			}
+		}
 	}
 
 	#region 摆场
@@ -226,7 +269,48 @@ public partial class BeghouledMode : BattleMode
 	/// </summary>
 	public bool setup_board()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:147");
+		if (manager == null)
+		{
+			return false;
+		}
+		var map = manager.get_map();
+		if (map == null)
+		{
+			return false;
+		}
+		var grid = new GodotDictionary();
+		for (var lane = 0; lane < BOARD_ROWS; lane++)
+		{
+			for (var col = 0; col < BOARD_COLS; col++)
+			{
+				var plant_id = _pick_initial_type(grid, col, lane);
+				grid[new Vector2I(col, lane)] = plant_id;
+				var plant = manager.spawn_plant_at(plant_id, lane, col);
+				if (plant == null)
+				{
+					Log.Error($"僵尸迷阵：({lane}, {col}) 的 {plant_id.ToString()} 摆不下来");
+					continue;
+				}
+				var target = plant.Position;
+				plant.Position = target + new Vector2(0.0f, -100.0f * (lane + 1));
+				var tween = CreateTween();
+				tween.TweenProperty(plant, "position", target, 0.35 + 0.05 * (BOARD_ROWS - lane));
+			}
+		}
+		// 卡槽：底板与阳光数开局就在，五张卡先全藏（原版 `mNumPackets = 0`）
+		var hud = _hud();
+		if (hud != null)
+		{
+			hud.introduce_seed_bank();
+			for (var i = 0; i < 5; i++)
+			{
+				hud.set_packet_visible(i, false);
+			}
+			hud.set_packet_face(PACKET_SHUFFLE, "res://assets/images/ui/ui_card/SeedPacket_Beghouled_Refresh.png");
+			hud.set_packet_face(PACKET_CRATER, "res://assets/images/ui/ui_card/SeedPacket_Beghouled_Fill.png");
+		}
+		_running = true;
+		return true;
 	}
 
 	/// <summary>
@@ -234,12 +318,24 @@ public partial class BeghouledMode : BattleMode
 	/// </summary>
 	public StringName _pick_initial_type(GodotDictionary grid, int col, int lane)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:179");
+		for (var attempt = 0; attempt < 20; attempt++)
+		{
+			var candidate = _random_type();
+			grid[new Vector2I(col, lane)] = candidate;
+			if (_match_groups(grid).Count == 0)
+			{
+				grid.Remove(new Vector2I(col, lane));
+				return candidate;
+			}
+		}
+		grid.Remove(new Vector2I(col, lane));
+		return _random_type();
 	}
 
 	public StringName _random_type()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:190");
+		var pool = START_PLANTS;
+		return pool[_rng.RandiRange(0, pool.Count - 1)];
 	}
 
 	/// <summary>
@@ -247,7 +343,15 @@ public partial class BeghouledMode : BattleMode
 	/// </summary>
 	public StringName _pick_type()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:196");
+		var plant_id = _random_type();
+		for (var i = 0; i < UPGRADE_LIST.Count; i++)
+		{
+			if (_upgrades[i] && plant_id == new StringName(UPGRADE_LIST[i]["from"].AsString()))
+			{
+				return new StringName(UPGRADE_LIST[i]["to"].AsString());
+			}
+		}
+		return plant_id;
 	}
 
 	#endregion
@@ -256,7 +360,7 @@ public partial class BeghouledMode : BattleMode
 
 	public void show_intro_hint()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:206");
+		hint(twist ? ADVICE_TWIST : ADVICE_DRAG);
 	}
 
 	/// <summary>
@@ -264,7 +368,28 @@ public partial class BeghouledMode : BattleMode
 	/// </summary>
 	public void _reveal_packets()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:211");
+		if (_packets_revealed)
+		{
+			return;
+		}
+		_packets_revealed = true;
+		var hud = _hud();
+		if (hud == null)
+		{
+			return;
+		}
+		for (var i = 0; i < 4; i++)
+		{
+			hud.set_packet_visible(i, true);
+		}
+		if (_craters.Count > 0)
+		{
+			_crater_packet_added = true;
+			hud.set_packet_visible(PACKET_CRATER, true);
+			_crater_use_delay = 3.0f;
+		}
+		_sync_crater_packet();
+		hint(ADVICE_SAVE_SUN);
 	}
 
 	/// <summary>
@@ -273,7 +398,35 @@ public partial class BeghouledMode : BattleMode
 	/// </summary>
 	public void _sync_crater_packet()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:230");
+		var hud = _hud();
+		if (hud == null || !_packets_revealed)
+		{
+			return;
+		}
+		var has_crater = _craters.Count > 0;
+		if (!_crater_packet_added)
+		{
+			if (!has_crater)
+			{
+				return;
+			}
+			_crater_packet_added = true;
+			hud.set_packet_visible(PACKET_CRATER, true);
+		}
+		else if (has_crater == _crater_packet_ready)
+		{
+			return;
+		}
+		_crater_packet_ready = has_crater;
+		var bank = manager != null ? manager.get_seed_bank() : null;
+		if (bank != null)
+		{
+			var packet = bank.get_packet(PACKET_CRATER);
+			if (packet != null)
+			{
+				packet.set_cooldown_left(has_crater ? 0.0f : 99999.0f);
+			}
+		}
 	}
 
 	#endregion
@@ -285,7 +438,38 @@ public partial class BeghouledMode : BattleMode
 	/// </summary>
 	public bool handle_pointer_down(Vector2 board_point)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:253");
+		if (!_can_interact())
+		{
+			return false;
+		}
+		var map = manager.get_map();
+		if (map == null)
+		{
+			return false;
+		}
+		var cell = map.get_cell_at(board_point);
+		if (cell.X < 0 || cell.X >= BOARD_COLS || cell.Y < 0 || cell.Y >= BOARD_ROWS)
+		{
+			return false;
+		}
+		if (twist)
+		{
+			var twist_cell = _twist_anchor_at(board_point);
+			if (twist_cell.X < 0)
+			{
+				return false;
+			}
+			_try_twist(twist_cell);
+			return true;
+		}
+		if (manager.get_plant_at(cell.Y, cell.X) == null)
+		{
+			return false;
+		}
+		_drag_active = true;
+		_drag_cell = cell;
+		_drag_start = GetViewport().GetMousePosition();
+		return true;
 	}
 
 	/// <summary>
@@ -293,22 +477,164 @@ public partial class BeghouledMode : BattleMode
 	/// </summary>
 	public override void _Input(InputEvent @event)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:277");
+		if (!_drag_active)
+		{
+			return;
+		}
+		if (@event is InputEventMouseMotion motion)
+		{
+			if (!Input.IsMouseButtonPressed(MouseButton.Left))
+			{
+				_drag_active = false;
+				return;
+			}
+			var delta = motion.Position - _drag_start;
+			if (Mathf.Abs(delta.X) < SWAP_THRESHOLD && Mathf.Abs(delta.Y) < SWAP_THRESHOLD)
+			{
+				return;
+			}
+			_drag_active = false;
+			_try_drag(_drag_cell, delta);
+		}
+		else if (@event is InputEventMouseButton button)
+		{
+			if (button.ButtonIndex == MouseButton.Left && !button.Pressed)
+			{
+				_drag_active = false;
+			}
+		}
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:296");
+		if (!_running || manager == null)
+		{
+			return;
+		}
+		var step = (float)delta;
+		if (_highlight != null)
+		{
+			_highlight.Visible = false;
+		}
+		if (twist)
+		{
+			_update_twist_hover();
+		}
+		if (!_can_interact())
+		{
+			return;
+		}
+		if (_crater_use_delay > 0.0f)
+		{
+			_crater_use_delay -= step;
+		}
+		if (!_crater_use_hinted && _crater_packet_added && _crater_use_delay <= 0.0f
+			&& _craters.Count > 0)
+		{
+			var bank = manager.get_seed_bank();
+			// 原版 `ADVICE_BEGHOULED_USE_CRATER_2`：有坑、包里第 5 格在、且已经攒够 200
+			if (bank != null && bank.sun >= CRATER_SUN)
+			{
+				_crater_use_hinted = true;
+				hint(ADVICE_CRATER_2);
+			}
+		}
+		if (_stuck_left > 0.0f && !_resolving)
+		{
+			_stuck_left -= step;
+			if (_stuck_left <= 0.0f)
+			{
+				_stuck_left = -1.0f;
+				_free_shuffle();
+			}
+		}
+		_flash_left -= step;
+		if (_flash_left <= 0.0f)
+		{
+			_flash_left = 15.0f;
+			_flash_a_match();
+		}
 	}
 
 	public bool _can_interact()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:325");
+		if (!_running || _resolving)
+		{
+			return false;
+		}
+		if (host == null || !IsInstanceValid(host))
+		{
+			return false;
+		}
+		if (host.HasMethod("is_operation_allowed") && !(bool)host.Call("is_operation_allowed"))
+		{
+			return false;
+		}
+		if (GetTree().Paused)
+		{
+			return false;
+		}
+		if (GlobalUtils.Instance.is_modal_overlay_open())
+		{
+			return false;
+		}
+		return !is_battle_over();
 	}
 
-	public void _try_drag(Vector2I from_cell, Vector2 delta)
+	public async void _try_drag(Vector2I from_cell, Vector2 delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:339");
+		var direction = Mathf.Abs(delta.X) > Mathf.Abs(delta.Y)
+			? new Vector2I(delta.X >= 0.0f ? 1 : -1, 0)
+			: new Vector2I(0, delta.Y >= 0.0f ? 1 : -1);
+		var to_cell = from_cell + direction;
+		var plant_from = manager.get_plant_at(from_cell.Y, from_cell.X);
+		if (plant_from == null || !_in_board(to_cell) || _craters.ContainsKey(to_cell))
+		{
+			if (plant_from != null)
+			{
+				_nudge(plant_from, new Vector2(direction.X, direction.Y) * 30.0f);
+			}
+			_play(FLOOP_SOUND);
+			return;
+		}
+		var plant_to = manager.get_plant_at(to_cell.Y, to_cell.X);
+		var grid = _grid();
+		var type_from = grid.ContainsKey(from_cell) ? grid[from_cell].AsStringName() : new StringName("");
+		var type_to = grid.ContainsKey(to_cell) ? grid[to_cell].AsStringName() : new StringName("");
+		if (type_to != "")
+		{
+			grid[from_cell] = type_to;
+			grid[to_cell] = type_from;
+		}
+		else
+		{
+			grid.Remove(from_cell);
+			grid[to_cell] = type_from;
+		}
+		if (_match_groups(grid).Count == 0)
+		{
+			_nudge(plant_from, new Vector2(direction.X, direction.Y) * 30.0f);
+			_play(FLOOP_SOUND);
+			return;
+		}
+		// 交换成立：两株（或一株 + 空格）一起挪，落地后再结算（原版 `mChallengeState = MOVING`）
+		_resolving = true;
+		var from_pos = plant_from.Position;
+		manager.relocate_plant(plant_from, to_cell.Y, to_cell.X);
+		plant_from.Position = from_pos;
+		var tween = CreateTween();
+		tween.TweenProperty(plant_from, "position", manager.get_map().get_plant_anchor(to_cell.X, to_cell.Y), 0.18);
+		if (plant_to != null)
+		{
+			var to_pos = plant_to.Position;
+			manager.relocate_plant(plant_to, from_cell.Y, from_cell.X);
+			plant_to.Position = to_pos;
+			tween.Parallel().TweenProperty(plant_to, "position",
+				manager.get_map().get_plant_anchor(from_cell.X, from_cell.Y), 0.18);
+		}
+		await ToSignal(tween, Tween.SignalName.Finished);
+		_resolving = false;
+		await _resolve_board();
 	}
 
 	/// <summary>
@@ -317,25 +643,106 @@ public partial class BeghouledMode : BattleMode
 	/// </summary>
 	public Vector2I _twist_anchor_at(Vector2 board_point)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:383");
+		var map = manager.get_map();
+		if (map == null)
+		{
+			return new Vector2I(-1, -1);
+		}
+		var cell = map.get_cell_at(board_point - new Vector2(40.0f, 40.0f));
+		if (cell.X < 0 || cell.X > BOARD_COLS - 2 || cell.Y < 0 || cell.Y > BOARD_ROWS - 2)
+		{
+			return new Vector2I(-1, -1);
+		}
+		return cell;
 	}
 
 	/// <summary>
 	/// 旋风：顺时针转一格（原版 `BeghouledTwistMouseDown()`）
 	/// </summary>
-	public void _try_twist(Vector2I top_left)
+	public async void _try_twist(Vector2I top_left)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:394");
+		var cells = new Godot.Collections.Array<Vector2I>
+		{
+			top_left,
+			top_left + new Vector2I(1, 0),
+			top_left + new Vector2I(0, 1),
+			top_left + new Vector2I(1, 1),
+		};
+		var plants = new Godot.Collections.Array<Plant>();
+		foreach (var c in cells)
+		{
+			var plant = manager.get_plant_at(c.Y, c.X);
+			if (plant == null || _craters.ContainsKey(c))
+			{
+				return;
+			}
+			plants.Add(plant);
+		}
+		var grid = _grid();
+		var types = new Godot.Collections.Array<StringName>();
+		foreach (var c in cells)
+		{
+			types.Add(grid.ContainsKey(c) ? grid[c].AsStringName() : new StringName(""));
+		}
+		// 顺时针：左上→右上→右下→左下→左上
+		grid[cells[0]] = types[2];
+		grid[cells[1]] = types[0];
+		grid[cells[3]] = types[1];
+		grid[cells[2]] = types[3];
+		if (_match_groups(grid).Count == 0)
+		{
+			var nudges = new Godot.Collections.Array<Vector2>
+			{
+				new Vector2(20.0f, 0.0f), new Vector2(0.0f, 20.0f),
+				new Vector2(0.0f, -20.0f), new Vector2(-20.0f, 0.0f),
+			};
+			for (var i = 0; i < plants.Count; i++)
+			{
+				_nudge(plants[i], nudges[i]);
+			}
+			_play(FLOOP_SOUND);
+			return;
+		}
+		_resolving = true;
+		var starts = new Godot.Collections.Array<Vector2>();
+		foreach (var plant in plants)
+		{
+			starts.Add(plant.Position);
+		}
+		var targets = new Godot.Collections.Array<int> { 1, 3, 0, 2 };
+		for (var i = 0; i < plants.Count; i++)
+		{
+			var target = cells[targets[i]];
+			manager.relocate_plant(plants[i], target.Y, target.X);
+			plants[i].Position = starts[i];
+		}
+		var tween = CreateTween();
+		for (var i = 0; i < plants.Count; i++)
+		{
+			var target_cell = cells[targets[i]];
+			tween.Parallel().TweenProperty(plants[i], "position",
+				manager.get_map().get_plant_anchor(target_cell.X, target_cell.Y), 0.20);
+		}
+		await ToSignal(tween, Tween.SignalName.Finished);
+		_resolving = false;
+		await _resolve_board();
 	}
 
 	public bool _in_board(Vector2I cell)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:441");
+		return cell.X >= 0 && cell.X < BOARD_COLS && cell.Y >= 0 && cell.Y < BOARD_ROWS;
 	}
 
 	public void _nudge(Plant plant, Vector2 offset)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:445");
+		if (plant == null || !IsInstanceValid(plant))
+		{
+			return;
+		}
+		var target = manager.get_map().get_plant_anchor(plant.col, plant.lane);
+		var tween = CreateTween();
+		tween.TweenProperty(plant, "position", target + offset, 0.06);
+		tween.TweenProperty(plant, "position", target, 0.12);
 	}
 
 	/// <summary>
@@ -343,7 +750,47 @@ public partial class BeghouledMode : BattleMode
 	/// </summary>
 	public void _update_twist_hover()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:455");
+		if (_twist_hover == null)
+		{
+			return;
+		}
+		if (!_can_interact())
+		{
+			_twist_hover.Visible = false;
+			return;
+		}
+		var map = manager.get_map();
+		if (map == null)
+		{
+			_twist_hover.Visible = false;
+			return;
+		}
+		var cell = _twist_anchor_at(GetViewport().GetMousePosition() - map.get_battle_origin());
+		if (cell.X < 0)
+		{
+			_twist_hover.Visible = false;
+			_twist_cell = new Vector2I(-1, -1);
+			return;
+		}
+		var top_left = cell;
+		foreach (var c in new Godot.Collections.Array<Vector2I>
+		{
+			top_left,
+			top_left + new Vector2I(1, 0),
+			top_left + new Vector2I(0, 1),
+			top_left + new Vector2I(1, 1),
+		})
+		{
+			if (manager.get_plant_at(c.Y, c.X) == null || _craters.ContainsKey(c))
+			{
+				_twist_hover.Visible = false;
+				return;
+			}
+		}
+		_twist_cell = top_left;
+		var anchor = map.get_plant_anchor(top_left.X, top_left.Y);
+		_twist_hover.Position = anchor + new Vector2(0.0f, 20.0f);
+		_twist_hover.Visible = true;
 	}
 
 	#endregion
@@ -352,7 +799,28 @@ public partial class BeghouledMode : BattleMode
 
 	public GodotDictionary _grid()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:484");
+		var grid = new GodotDictionary();
+		if (manager == null)
+		{
+			return grid;
+		}
+		foreach (var plant in manager.get_plants())
+		{
+			if (plant == null || !IsInstanceValid(plant) || !plant.is_alive())
+			{
+				continue;
+			}
+			if (plant.lane < 0 || plant.lane >= BOARD_ROWS)
+			{
+				continue;
+			}
+			if (plant.col < 0 || plant.col >= BOARD_COLS)
+			{
+				continue;
+			}
+			grid[new Vector2I(plant.col, plant.lane)] = plant.id;
+		}
+		return grid;
 	}
 
 	/// <summary>
@@ -360,20 +828,123 @@ public partial class BeghouledMode : BattleMode
 	/// </summary>
 	public GodotArray _match_groups(GodotDictionary grid)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:500");
+		var groups = new GodotArray();
+		for (var row = 0; row < BOARD_ROWS; row++)
+		{
+			for (var col = 0; col < BOARD_COLS; col++)
+			{
+				var key = new Vector2I(col, row);
+				var type = grid.ContainsKey(key) ? grid[key].AsStringName() : new StringName("");
+				if (type == "")
+				{
+					continue;
+				}
+				// 横
+				var left_key = new Vector2I(col - 1, row);
+				var left_type = grid.ContainsKey(left_key) ? grid[left_key].AsStringName() : new StringName("");
+				if (col == 0 || left_type != type)
+				{
+					var hcells = new GodotArray();
+					var c = col;
+					while (c < BOARD_COLS)
+					{
+						var probe_key = new Vector2I(c, row);
+						var probe_type = grid.ContainsKey(probe_key)
+							? grid[probe_key].AsStringName()
+							: new StringName("");
+						if (probe_type != type)
+						{
+							break;
+						}
+						hcells.Add(new Vector2I(c, row));
+						c += 1;
+					}
+					if (hcells.Count >= 3)
+					{
+						groups.Add(hcells);
+					}
+				}
+				// 竖
+				var up_key = new Vector2I(col, row - 1);
+				var up_type = grid.ContainsKey(up_key) ? grid[up_key].AsStringName() : new StringName("");
+				if (row == 0 || up_type != type)
+				{
+					var vcells = new GodotArray();
+					var r = row;
+					while (r < BOARD_ROWS)
+					{
+						var probe_key = new Vector2I(col, r);
+						var probe_type = grid.ContainsKey(probe_key)
+							? grid[probe_key].AsStringName()
+							: new StringName("");
+						if (probe_type != type)
+						{
+							break;
+						}
+						vcells.Add(new Vector2I(col, r));
+						r += 1;
+					}
+					if (vcells.Count >= 3)
+					{
+						groups.Add(vcells);
+					}
+				}
+			}
+		}
+		return groups;
 	}
 
 	public bool _has_match(GodotDictionary grid)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:529");
+		return _match_groups(grid).Count > 0;
 	}
 
 	/// <summary>
 	/// 结算循环：消 → 落 → 补 → 再看（级联），直到盘面没有三连
 	/// </summary>
-	public void _resolve_board()
+	public async Task _resolve_board()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:534");
+		if (!_running)
+		{
+			return;
+		}
+		_resolving = true;
+		var guard = 0;
+		// 原版 `mBeghouledMatchesThisMove` 只在「整步落完、不再级联」后清零；
+		// 级联里的第 2、3 段连线继续往后数，阳光才越掉越多
+		var matches_this_move = 0;
+		while (guard < 50)
+		{
+			guard += 1;
+			var groups = _match_groups(_grid());
+			if (groups.Count == 0)
+			{
+				break;
+			}
+			foreach (var group_value in groups)
+			{
+				var group = group_value.AsGodotArray();
+				var won = _score_group(group, matches_this_move);
+				matches_this_move += 1;
+				_remove_group(group);
+				if (won)
+				{
+					_resolving = false;
+					_on_won();
+					return;
+				}
+			}
+			await _apply_gravity_and_refill();
+		}
+		_resolving = false;
+		if (!_has_possible_move())
+		{
+			_begin_stuck();
+		}
+		else
+		{
+			_stuck_left = -1.0f;
+		}
 	}
 
 	/// <summary>
@@ -381,25 +952,179 @@ public partial class BeghouledMode : BattleMode
 	/// </summary>
 	public bool _score_group(GodotArray group, int matches_this_move)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:564");
+		if (score >= WIN_SCORE)
+		{
+			return true;
+		}
+		var length = group.Count;
+		score = Mathf.Min(score + 1, WIN_SCORE);
+		_play(MATCH_SOUND);
+		// 原版 `BeghouledScore()`：第一次得分才把 4 张包放进卡槽
+		if (!_packets_revealed)
+		{
+			_reveal_packets();
+		}
+		if (score >= 70 && !_almost_hinted)
+		{
+			_almost_hinted = true;
+			hint(ADVICE_ALMOST);
+		}
+		if (score >= WIN_SCORE)
+		{
+			return true;
+		}
+		var count = length - 2 + matches_this_move;
+		if (length >= 5)
+		{
+			count += 2;
+		}
+		count = Mathf.Clamp(count, 1, 5);
+		var first = group[0].AsVector2I();
+		var map = manager.get_map();
+		if (map == null)
+		{
+			return false;
+		}
+		// 原版 `BeghouledScore()`：阳光堆在连线的中段（3 连 +80 / 4 连 +120 / 5 连 +160），
+		// 横线加在 x、竖线加在 y
+		var along = length == 3 ? 80.0f : (length == 4 ? 120.0f : 160.0f);
+		var center = map.get_plant_anchor(first.X, first.Y);
+		var second = group[1].AsVector2I();
+		if (second.Y == first.Y)
+		{
+			center.X += along;
+		}
+		else
+		{
+			center.Y += along;
+		}
+		var spawner = _sun_spawner();
+		if (spawner == null)
+		{
+			return false;
+		}
+		for (var i = 0; i < count; i++)
+		{
+			var offset = new Vector2(20.0f * i - 10.0f * (count - 1), 0.0f);
+			spawner.spawn_from_plant(center + offset, SUN_VALUE);
+		}
+		return false;
 	}
 
 	public void _remove_group(GodotArray group)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:604");
+		foreach (var cell_value in group)
+		{
+			var c = cell_value.AsVector2I();
+			var plant = manager.get_plant_at(c.Y, c.X);
+			if (plant == null)
+			{
+				continue;
+			}
+			plant.set_death_cause(new StringName("beghouled_match"));
+			plant.die();
+		}
 	}
 
 	/// <summary>
 	/// 下落 + 补充：先让上面的落进空位（弹坑挡住），再从顶上掉新株
 	/// </summary>
-	public void _apply_gravity_and_refill()
+	public async Task _apply_gravity_and_refill()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:614");
+		var map = manager.get_map();
+		if (map == null)
+		{
+			return;
+		}
+		Tween tween = null;
+		for (var col = 0; col < BOARD_COLS; col++)
+		{
+			var write_row = BOARD_ROWS - 1;
+			for (var row = BOARD_ROWS - 1; row >= 0; row--)
+			{
+				if (_craters.ContainsKey(new Vector2I(col, row)))
+				{
+					write_row = row - 1;
+					continue;
+				}
+				var plant = manager.get_plant_at(row, col);
+				if (plant == null)
+				{
+					continue;
+				}
+				if (write_row != row)
+				{
+					var start = plant.Position;
+					manager.relocate_plant(plant, write_row, col);
+					plant.Position = start;
+					var distance = Mathf.Abs(write_row - row);
+					if (tween == null)
+					{
+						tween = CreateTween();
+					}
+					tween.Parallel().TweenProperty(plant, "position",
+						map.get_plant_anchor(col, write_row), 0.12 * distance);
+				}
+				write_row -= 1;
+			}
+		}
+		if (tween != null)
+		{
+			await ToSignal(tween, Tween.SignalName.Finished);
+		}
+		// 补新株：盘面已经有三连时允许继续级联（原版 `BeghouledPopulateBoard(aAllowMatches)`）
+		var allow_matches = _has_match(_grid());
+		var grid = _grid();
+		Tween fall_tween = null;
+		for (var col = 0; col < BOARD_COLS; col++)
+		{
+			for (var row = 0; row < BOARD_ROWS; row++)
+			{
+				var key = new Vector2I(col, row);
+				if (_craters.ContainsKey(key) || manager.get_plant_at(row, col) != null)
+				{
+					continue;
+				}
+				var plant_id = _pick_fill_type(grid, col, row, allow_matches);
+				grid[key] = plant_id;
+				var plant = manager.spawn_plant_at(plant_id, row, col);
+				if (plant == null)
+				{
+					continue;
+				}
+				var target = plant.Position;
+				plant.Position = target + new Vector2(0.0f, -100.0f * (row + 1));
+				if (fall_tween == null)
+				{
+					fall_tween = CreateTween();
+				}
+				fall_tween.Parallel().TweenProperty(plant, "position", target, 0.25 + 0.03 * row);
+			}
+		}
+		if (fall_tween != null)
+		{
+			await ToSignal(fall_tween, Tween.SignalName.Finished);
+		}
 	}
 
 	public StringName _pick_fill_type(GodotDictionary grid, int col, int row, bool allow_matches)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:665");
+		if (allow_matches)
+		{
+			return _pick_type();
+		}
+		for (var attempt = 0; attempt < 10; attempt++)
+		{
+			var candidate = _pick_type();
+			grid[new Vector2I(col, row)] = candidate;
+			if (!_has_match(grid))
+			{
+				grid.Remove(new Vector2I(col, row));
+				return candidate;
+			}
+		}
+		grid.Remove(new Vector2I(col, row));
+		return _pick_type();
 	}
 
 	#endregion
@@ -408,30 +1133,112 @@ public partial class BeghouledMode : BattleMode
 
 	public void _on_plant_removed(Plant plant)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:680");
+		if (plant == null || !IsInstanceValid(plant))
+		{
+			return;
+		}
+		var cause = plant.death_cause;
+		if (cause == "beghouled_match" || cause == "beghouled_upgrade"
+			|| cause == "beghouled_shuffle" || cause == "beghouled_replace")
+		{
+			return;
+		}
+		if (plant.lane < 0 || plant.lane >= BOARD_ROWS || plant.col < 0 || plant.col >= BOARD_COLS)
+		{
+			return;
+		}
+		var first_crater = _craters.Count == 0;
+		var adds_packet = _packets_revealed && !_crater_packet_added;
+		_add_crater(new Vector2I(plant.col, plant.lane));
+		// 原版 `BeghouledEated()`：只有「已经露出 4 张包、这是第 1 个坑」才弹
+		// 「僵尸们吃掉了你的一株植物！」；坑在第一次配对前就有的话，等配对时静默加第 5 张
+		if (_running && adds_packet && first_crater)
+		{
+			_crater_use_delay = 3.0f;
+			hint(ADVICE_CRATER_1);
+		}
 	}
 
 	public void _add_crater(Vector2I cell)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:698");
+		if (_craters.ContainsKey(cell))
+		{
+			return;
+		}
+		var map = manager.get_map();
+		if (map == null)
+		{
+			return;
+		}
+		var texture = AssetRegistry.get_texture(CRATER_TEXTURE);
+		var sprite = new Sprite2D();
+		sprite.Name = "BeghouledCrater";
+		if (texture != null)
+		{
+			// crater.png 是 3 帧横排（每帧 60x61），裁第一帧
+			var atlas = new AtlasTexture();
+			atlas.Atlas = texture;
+			atlas.Region = new Rect2(0.0f, 0.0f, 60.0f, 61.0f);
+			sprite.Texture = atlas;
+		}
+		sprite.Position = map.get_plant_anchor(cell.X, cell.Y);
+		sprite.ZIndex = cell.Y * 50 + 5;
+		manager.get_battlefield().AddChild(sprite);
+		_craters[cell] = sprite;
+		_sync_crater_packet();
 	}
 
 	public void _remove_crater(Vector2I cell)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:720");
+		var sprite = _craters.ContainsKey(cell) ? _craters[cell].As<Sprite2D>() : null;
+		if (sprite != null && IsInstanceValid(sprite))
+		{
+			sprite.QueueFree();
+		}
+		_craters.Remove(cell);
+		_sync_crater_packet();
 	}
 
 	public void _begin_stuck()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:728");
+		if (_stuck_left > 0.0f)
+		{
+			return;
+		}
+		hint(ADVICE_NO_MOVES);
+		_stuck_left = 5.0f;
 	}
 
 	/// <summary>
 	/// 免费重排（原版死局 / 刷新包共用：所有植物 Die，弹坑保留，然后落 + 补）
 	/// </summary>
-	public void _free_shuffle()
+	public async void _free_shuffle()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:736");
+		if (_resolving)
+		{
+			return;
+		}
+		_resolving = true;
+		_stuck_left = -1.0f;
+		foreach (var plant in manager.get_plants())
+		{
+			if (plant == null || !IsInstanceValid(plant) || !plant.is_alive())
+			{
+				continue;
+			}
+			if (plant.lane < 0 || plant.lane >= BOARD_ROWS || plant.col < 0 || plant.col >= BOARD_COLS)
+			{
+				continue;
+			}
+			plant.set_death_cause(new StringName("beghouled_shuffle"));
+			plant.die();
+		}
+		await _apply_gravity_and_refill();
+		_resolving = false;
+		if (!_has_possible_move())
+		{
+			_begin_stuck();
+		}
 	}
 
 	#endregion
@@ -440,7 +1247,88 @@ public partial class BeghouledMode : BattleMode
 
 	public bool _has_possible_move()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:756");
+		var grid = _grid();
+		if (twist)
+		{
+			for (var row = 0; row < BOARD_ROWS - 1; row++)
+			{
+				for (var col = 0; col < BOARD_COLS - 1; col++)
+				{
+					var cells = new Godot.Collections.Array<Vector2I>
+					{
+						new Vector2I(col, row), new Vector2I(col + 1, row),
+						new Vector2I(col, row + 1), new Vector2I(col + 1, row + 1),
+					};
+					var ok = true;
+					foreach (var c in cells)
+					{
+						if (!grid.ContainsKey(c) || _craters.ContainsKey(c))
+						{
+							ok = false;
+							break;
+						}
+					}
+					if (!ok)
+					{
+						continue;
+					}
+					var probe = (GodotDictionary)grid.Duplicate();
+					var types = new GodotArray
+					{
+						probe[cells[0]], probe[cells[1]], probe[cells[2]], probe[cells[3]],
+					};
+					probe[cells[0]] = types[2];
+					probe[cells[1]] = types[0];
+					probe[cells[3]] = types[1];
+					probe[cells[2]] = types[3];
+					if (_has_match(probe))
+					{
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+		for (var row = 0; row < BOARD_ROWS; row++)
+		{
+			for (var col = 0; col < BOARD_COLS; col++)
+			{
+				foreach (var dir in new Godot.Collections.Array<Vector2I>
+				{
+					new Vector2I(1, 0), new Vector2I(0, 1),
+				})
+				{
+					var to = new Vector2I(col, row) + dir;
+					if (!_in_board(to) || _craters.ContainsKey(to))
+					{
+						continue;
+					}
+					var from_key = new Vector2I(col, row);
+					if (!grid.ContainsKey(from_key))
+					{
+						continue;
+					}
+					var probe = (GodotDictionary)grid.Duplicate();
+					var a = probe[from_key];
+					var b = probe.ContainsKey(to) ? probe[to] : default;
+					if (b.VariantType == Variant.Type.Nil)
+					{
+						probe.Remove(from_key);
+						probe[to] = a;
+					}
+					else
+					{
+						probe[from_key] = b;
+						probe[to] = a;
+					}
+					if (_has_match(probe))
+					{
+						return true;
+					}
+				}
+			}
+		}
+		return false;
 	}
 
 	/// <summary>
@@ -448,12 +1336,126 @@ public partial class BeghouledMode : BattleMode
 	/// </summary>
 	public void _flash_a_match()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:804");
+		if (_resolving || !_running)
+		{
+			return;
+		}
+		var grid = _grid();
+		if (twist)
+		{
+			for (var row = 0; row < BOARD_ROWS - 1; row++)
+			{
+				for (var col = 0; col < BOARD_COLS - 1; col++)
+				{
+					var top_left = new Vector2I(col, row);
+					var cells = new Godot.Collections.Array<Vector2I>
+					{
+						top_left,
+						top_left + new Vector2I(1, 0),
+						top_left + new Vector2I(0, 1),
+						top_left + new Vector2I(1, 1),
+					};
+					var missing = false;
+					foreach (var c in cells)
+					{
+						if (!grid.ContainsKey(c) || _craters.ContainsKey(c))
+						{
+							missing = true;
+							break;
+						}
+					}
+					if (missing)
+					{
+						continue;
+					}
+					var probe = (GodotDictionary)grid.Duplicate();
+					var types = new GodotArray
+					{
+						probe[cells[0]], probe[cells[1]], probe[cells[2]], probe[cells[3]],
+					};
+					probe[cells[0]] = types[2];
+					probe[cells[1]] = types[0];
+					probe[cells[3]] = types[1];
+					probe[cells[2]] = types[3];
+					if (_has_match(probe))
+					{
+						var cell_array = new GodotArray();
+						foreach (var c in cells)
+						{
+							cell_array.Add(c);
+						}
+						_flash_cells(cell_array);
+						return;
+					}
+				}
+			}
+			return;
+		}
+		for (var row = 0; row < BOARD_ROWS; row++)
+		{
+			for (var col = 0; col < BOARD_COLS; col++)
+			{
+				foreach (var dir in new Godot.Collections.Array<Vector2I>
+				{
+					new Vector2I(1, 0), new Vector2I(0, 1),
+				})
+				{
+					var to = new Vector2I(col, row) + dir;
+					if (!_in_board(to) || _craters.ContainsKey(to))
+					{
+						continue;
+					}
+					var from_key = new Vector2I(col, row);
+					if (!grid.ContainsKey(from_key))
+					{
+						continue;
+					}
+					var probe = (GodotDictionary)grid.Duplicate();
+					var a = probe[from_key];
+					var b = probe.ContainsKey(to) ? probe[to] : default;
+					if (b.VariantType == Variant.Type.Nil)
+					{
+						probe.Remove(from_key);
+						probe[to] = a;
+					}
+					else
+					{
+						probe[from_key] = b;
+						probe[to] = a;
+					}
+					if (_has_match(probe))
+					{
+						_flash_cells(new GodotArray { from_key, to });
+						return;
+					}
+				}
+			}
+		}
 	}
 
 	public void _flash_cells(GodotArray cells)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:855");
+		foreach (var cell_value in cells)
+		{
+			var c = cell_value.AsVector2I();
+			var plant = manager.get_plant_at(c.Y, c.X);
+			if (plant != null)
+			{
+				plant.set_flash(1.0f);
+			}
+		}
+		GetTree().CreateTimer(0.5, false).Timeout += () =>
+		{
+			foreach (var cell_value in cells)
+			{
+				var c = cell_value.AsVector2I();
+				var plant = manager.get_plant_at(c.Y, c.X);
+				if (plant != null)
+				{
+					plant.set_flash(0.0f);
+				}
+			}
+		};
 	}
 
 	#endregion
@@ -465,30 +1467,127 @@ public partial class BeghouledMode : BattleMode
 	/// </summary>
 	public bool try_buy_packet(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:871");
+		if (index < 0 || index > PACKET_CRATER)
+		{
+			return false;
+		}
+		if (!_running)
+		{
+			return false;
+		}
+		if (_resolving)
+		{
+			_play(BUZZER_SOUND);
+			return true;
+		}
+		if (index < UPGRADE_LIST.Count)
+		{
+			_buy_upgrade(index);
+		}
+		else if (index == PACKET_SHUFFLE)
+		{
+			_buy_shuffle();
+		}
+		else
+		{
+			_buy_crater();
+		}
+		return true;
 	}
 
 	public void _buy_upgrade(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:888");
+		if (_upgrades[index])
+		{
+			_play(BUZZER_SOUND);
+			return;
+		}
+		var bank = manager.get_seed_bank();
+		if (bank == null || !bank.try_use(index))
+		{
+			_play(BUZZER_SOUND);
+			return;
+		}
+		_upgrades[index] = true;
+		var from_id = new StringName(UPGRADE_LIST[index]["from"].AsString());
+		var to_id = new StringName(UPGRADE_LIST[index]["to"].AsString());
+		var targets = new Godot.Collections.Array<Plant>();
+		foreach (var plant in manager.get_plants())
+		{
+			if (plant != null && IsInstanceValid(plant) && plant.is_alive() && plant.id == from_id)
+			{
+				if (plant.lane >= 0 && plant.lane < BOARD_ROWS && plant.col >= 0 && plant.col < BOARD_COLS)
+				{
+					targets.Add(plant);
+				}
+			}
+		}
+		foreach (var plant in targets)
+		{
+			var lane = plant.lane;
+			var col = plant.col;
+			plant.set_death_cause(new StringName("beghouled_upgrade"));
+			plant.die();
+			manager.spawn_plant_at(to_id, lane, col);
+		}
+		// 买过一次永久置灰（原版 `SeedPacket::Deactivate()`）
+		var packet = bank.get_packet(index);
+		if (packet != null)
+		{
+			packet.set_cooldown_left(99999.0f);
+		}
 	}
 
 	public void _buy_shuffle()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:916");
+		var bank = manager.get_seed_bank();
+		if (bank == null || !bank.try_use(PACKET_SHUFFLE))
+		{
+			_play(BUZZER_SOUND);
+			return;
+		}
+		_free_shuffle();
 	}
 
 	public void _buy_crater()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:924");
+		if (_craters.Count == 0)
+		{
+			_play(BUZZER_SOUND);
+			return;
+		}
+		var bank = manager.get_seed_bank();
+		if (bank == null || !bank.try_use(PACKET_CRATER))
+		{
+			_play(BUZZER_SOUND);
+			return;
+		}
+		// 原版 `BeghouledUpdateCraters()` 填的是「最靠左上」那个坑
+		var cell = new Vector2I(int.MaxValue, int.MaxValue);
+		foreach (var key in _craters.Keys)
+		{
+			var point = key.AsVector2I();
+			if (point.X < cell.X || (point.X == cell.X && point.Y < cell.Y))
+			{
+				cell = point;
+			}
+		}
+		_remove_crater(cell);
+		_free_after_crater();
 	}
 
 	/// <summary>
 	/// 填坑后要落 + 补（原版只把 `mBeghouledEated` 清掉，下一拍 UpdateBeghouled 走 falling）
 	/// </summary>
-	public void _free_after_crater()
+	public async void _free_after_crater()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:941");
+		_resolving = true;
+		await _apply_gravity_and_refill();
+		_resolving = false;
+		if (!_has_possible_move())
+		{
+			_begin_stuck();
+		}
 	}
 
 	#endregion
@@ -497,22 +1596,43 @@ public partial class BeghouledMode : BattleMode
 
 	public void _on_won()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:951");
+		_running = false;
+		_resolving = true;
+		_stuck_left = -1.0f;
+		if (_highlight != null)
+		{
+			_highlight.Visible = false;
+		}
+		if (_twist_hover != null)
+		{
+			_twist_hover.Visible = false;
+		}
 	}
 
 	public float get_progress()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:961");
+		return Mathf.Clamp((float)score / WIN_SCORE, 0.0f, 1.0f);
 	}
 
 	public int get_score()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:965");
+		return score;
 	}
 
 	public void stop()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:969");
+		_running = false;
+		_resolving = false;
+		_drag_active = false;
+		_stuck_left = -1.0f;
+		if (_highlight != null && IsInstanceValid(_highlight))
+		{
+			_highlight.Visible = false;
+		}
+		if (_twist_hover != null && IsInstanceValid(_twist_hover))
+		{
+			_twist_hover.Visible = false;
+		}
 	}
 
 	#endregion
@@ -521,17 +1641,29 @@ public partial class BeghouledMode : BattleMode
 
 	public BattleHud _hud()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:982");
+		if (host != null && IsInstanceValid(host) && host.HasMethod("get_battle_hud"))
+		{
+			return host.Call("get_battle_hud").As<BattleHud>();
+		}
+		return null;
 	}
 
 	public SkySunSpawner _sun_spawner()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:988");
+		if (host != null && IsInstanceValid(host) && host.HasMethod("get_sun_spawner"))
+		{
+			return host.Call("get_sun_spawner").As<SkySunSpawner>();
+		}
+		return null;
 	}
 
 	public void _play(string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/beghouled/beghouled_mode.gd:994");
+		var stream = AssetRegistry.get_audio(path);
+		if (stream != null)
+		{
+			SoundManager.Instance.play_sfx_with_pool(stream);
+		}
 	}
 
 	#endregion

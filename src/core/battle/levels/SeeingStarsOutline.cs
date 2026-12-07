@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -75,17 +76,25 @@ public partial class SeeingStarsOutline : Node2D
 	/// </summary>
 	public void setup(BattleManager manager, Godot.Collections.Array<Vector2I> cells, StringName plant_id, Callable is_filled)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/seeing_stars_outline.gd:42");
+				_manager = manager;
+		_cells = cells.Duplicate();
+		_plant_id = plant_id;
+		_is_filled = is_filled;
+		_build_ghosts();
 	}
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/seeing_stars_outline.gd:51");
+				_refresh();
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/seeing_stars_outline.gd:55");
+				_refresh_left -= (float)delta;
+		if (_refresh_left > 0.0f)
+			return;
+		_refresh_left = REFRESH_STEP;
+		_refresh();
 	}
 
 	/// <summary>
@@ -93,7 +102,30 @@ public partial class SeeingStarsOutline : Node2D
 	/// </summary>
 	public void _build_ghosts()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/seeing_stars_outline.gd:64");
+				_ghosts.Clear();
+		if (_manager == null || _manager.get_map() == null)
+			return;
+		var map = _manager.get_map();
+		int rows = _manager.get_row_count();
+		foreach (Vector2I cell in _cells)
+		{
+			if (cell.X < 0 || cell.X >= BattleManager.PLANT_COLUMNS || cell.Y < 0 || cell.Y >= rows)
+			{
+				Log.Warn($"观星：轮廓点越界，已跳过 {cell}");
+				continue;
+			}
+			var ghost = PlantRegistry.create_animator(ModLoader.Instance.registries, _plant_id);
+			if (ghost == null)
+				continue;
+			ghost.Name = $"StarGhost_{cell.Y}_{cell.X}";
+			ghost.Position = map.get_plant_anchor(cell.X, cell.Y);
+			ghost.ZIndex = cell.Y * Entity.Z_INDEX_STEP + GHOST_Z_OFFSET;
+			var tint = ghost.Modulate;
+			tint.A = GHOST_ALPHA;
+			ghost.Modulate = tint;
+			AddChild(ghost);
+			_ghosts.Add(ghost);
+		}
 	}
 
 	/// <summary>
@@ -101,7 +133,16 @@ public partial class SeeingStarsOutline : Node2D
 	/// </summary>
 	public void _refresh()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/seeing_stars_outline.gd:86");
+				if (_manager == null)
+			return;
+		int count = Mathf.Min(_ghosts.Count, _cells.Count);
+		for (int index = 0; index < count; index++)
+		{
+			var ghost = _ghosts[index];
+			if (ghost == null || !GodotObject.IsInstanceValid(ghost))
+				continue;
+			ghost.Visible = !_is_cell_occupied(_cells[index]);
+		}
 	}
 
 	/// <summary>
@@ -109,6 +150,14 @@ public partial class SeeingStarsOutline : Node2D
 	/// </summary>
 	public bool _is_cell_occupied(Vector2I cell)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/seeing_stars_outline.gd:97");
+				if (_manager == null)
+			return false;
+		// 关卡传进来的判定优先（贴纸 / 特殊格子由关卡自己认），再看这一格有没有植物站着
+		if (_is_filled.Method != "" || _is_filled.Delegate != null)
+		{
+			if (_is_filled.Call(cell).AsBool())
+				return true;
+		}
+		return _manager.get_plants_at(cell.Y, cell.X).Count > 0;
 	}
 }

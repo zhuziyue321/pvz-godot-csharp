@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -21,7 +22,37 @@ public partial class Adventure0110 : BattleLevel
 {
 	public Adventure0110()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_01_10.gd:11");
+				adventure_level = 10;
+		display_name = "1-10";
+		scene_id = BattleScenes.FRONT_DAY;
+		wave_count = 20;
+		// 原版迷你 boss `mZombieCountDown = 100` tick：开战 1 秒就发第一波
+		first_wave_delay = 1.0f;
+		// 本关允许出怪（原版 `gZombieAllowedLevels` 第 10 关一行；旗帜只由旗帜波固定放）
+		allowed_zombies = new Godot.Collections.Array<StringName> { "pvz:normal", "pvz:flag", "pvz:cone", "pvz:bucket", "pvz:pole_vaulter" };
+		// 迷你 boss：二周目波数停在 20（原版 `PickZombieWaves()` 的 `!IsMiniBossLevel()` 分支）
+		is_mini_boss = true;
+		// 传送带关：不选卡、没有阳光账户、不掉天降阳光（原版传送带卡不花阳光）
+		can_choose_cards = false;
+		starting_sun = 0;
+		drop_sky_sun = false;
+		conveyor_mode = true;
+		// 卡池与权重照原版 `Challenge.cpp` 的 `mLevel == 10` 分支
+		conveyor_cards = new Godot.Collections.Array<StringName>
+		{
+			"pvz:peashooter", "pvz:cherry_bomb", "pvz:wall_nut", "pvz:repeater",
+			"pvz:snow_pea", "pvz:chomper", "pvz:potato_mine",
+		};
+		conveyor_weights = new Godot.Collections.Array<GodotDictionary>
+		{
+			new GodotDictionary { { "card", "pvz:peashooter" }, { "weight", 20 } },
+			new GodotDictionary { { "card", "pvz:cherry_bomb" }, { "weight", 20 } },
+			new GodotDictionary { { "card", "pvz:wall_nut" }, { "weight", 15 } },
+			new GodotDictionary { { "card", "pvz:repeater" }, { "weight", 20 } },
+			new GodotDictionary { { "card", "pvz:snow_pea" }, { "weight", 10 } },
+			new GodotDictionary { { "card", "pvz:chomper" }, { "weight", 5 } },
+			new GodotDictionary { { "card", "pvz:potato_mine" }, { "weight", 10 } },
+		};
 	}
 
 	/// <summary>
@@ -32,8 +63,17 @@ public partial class Adventure0110 : BattleLevel
 	/// 归位走 `camera_back()`，落下走 `show_seed_bank()`（传送带不能用 `set_seed_bank()`）。
 	/// 皮带与第一波同一拍启动（与 1-5 同口径）。
 	/// </summary>
-	public override void run_flow(Node host)
+	public override async Task run_flow(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_01_10.gd:57");
+				bind_host(host);
+		await preview_zombie();
+		// 不选卡：卡槽整段后移到镜头归位之后（原版落到 6000 tick），落下走 `show_seed_bank()`
+		await camera_back();
+		await show_seed_bank();
+		await init_lawn_mover();
+		await ready_set_plant();
+		await start_conveyor();
+		await start_battle();
+		await gain();
 	}
 }

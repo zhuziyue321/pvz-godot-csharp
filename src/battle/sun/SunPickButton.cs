@@ -25,13 +25,29 @@ public partial class SunPickButton : Button
 {
 	private Sun _sun = null;
 
-	public void _Ready()
+	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sun_pick_button.gd:19");
+		_sun = GetParent() as Sun;
+		if (_sun == null)
+		{
+			Log.Warn("阳光点击框：父节点不是 Sun，这颗阳光将无法拾取");
+		}
+	}
+
+	/// <summary>
+	/// 引擎回调名必须是 `_HasPoint`（C# 侧 PascalCase）；保留冻结的 `_has_point` 作为实现体。
+	/// </summary>
+	public override bool _HasPoint(Vector2 point)
+	{
+		return _has_point(point);
 	}
 
 	public bool _has_point(Vector2 point)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/sun/sun_pick_button.gd:25");
+		if (_sun == null || !IsInstanceValid(_sun))
+		{
+			return false;
+		}
+		return _sun.accepts_click(GetGlobalTransform() * point);
 	}
 }

@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -25,8 +26,10 @@ public partial class BattleEventSpawnSun : BattleTimelineEvent
 	/// </summary>
 	public int value = 25;
 
-	public override void run(Node host)
+	public override async Task run(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/timeline/events/battle_event_spawn_sun.gd:14");
+		if (host is BattleScreen screen)
+			screen.spawn_tutorial_sun(position, value);
+		await wait_seconds(host, 0.0f);
 	}
 }

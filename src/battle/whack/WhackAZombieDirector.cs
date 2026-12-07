@@ -156,14 +156,31 @@ public partial class WhackAZombieDirector : Node
 	/// </summary>
 	private float _group_left = 0.0f;
 
-	private RandomNumberGenerator _rng;
+	private RandomNumberGenerator _rng = new RandomNumberGenerator();
 
 	/// <summary>
 	/// 接管一场打僵尸：订阅波次，清掉上一场的状态
 	/// </summary>
 	public bool setup(BattleManager battle_manager, Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/whack/whack_a_zombie_director.gd:87");
+		if (battle_manager == null || battle_manager.level == null)
+		{
+			Log.Error("打僵尸：战斗管理器或关卡定义为空");
+			return false;
+		}
+		manager = battle_manager;
+		_host = host;
+		_rng.Randomize();
+		_wave = 0;
+		_spawning = false;
+		_group_left = 0.0f;
+		var handler = Callable.From<int, int, bool>(_on_wave_started);
+		if (!manager.IsConnected(BattleManager.SignalName.wave_started, handler))
+		{
+			manager.Connect(BattleManager.SignalName.wave_started, handler);
+		}
+		Log.Info($"打僵尸：机关就绪（墓碑 {manager.get_graves().Count} 座）");
+		return true;
 	}
 
 	/// <summary>
@@ -171,19 +188,58 @@ public partial class WhackAZombieDirector : Node
 	/// </summary>
 	public void stop()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/whack/whack_a_zombie_director.gd:104");
+		_spawning = false;
+		SetProcess(false);
 	}
 
 	#region 波次 / 放怪
 
 	public void _on_wave_started(int wave, int total, bool _is_flag)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/whack/whack_a_zombie_director.gd:110");
+		if (manager == null)
+		{
+			return;
+		}
+		_wave = wave;
+		_grow_graves();
+		if (wave >= total)
+		{
+			_spawning = false;
+			_spawn_final_wave();
+			return;
+		}
+		_spawning = true;
+		// 原版 `mChallengeStateCounter = 1`：开波下一拍就冒第一组
+		_group_left = 0.02f;
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/whack/whack_a_zombie_director.gd:124");
+		if (!_spawning || manager == null || manager.flow == null)
+		{
+			return;
+		}
+		if (!manager.flow.is_running())
+		{
+			return;
+		}
+		// 最后一波已经发完 / 进入最后一波的收尾窗口：不再冒新怪
+		if (manager.flow.all_waves_are_spawned)
+		{
+			_spawning = false;
+			return;
+		}
+		if (manager.flow.get_countdown() < WAVE_TAIL_SECONDS)
+		{
+			return;
+		}
+		_group_left -= (float)delta;
+		if (_group_left > 0.0f)
+		{
+			return;
+		}
+		_spawn_group();
+		_group_left = _next_group_delay();
 	}
 
 	/// <summary>
@@ -191,7 +247,24 @@ public partial class WhackAZombieDirector : Node
 	/// </summary>
 	public void _grow_graves()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/whack/whack_a_zombie_director.gd:143");
+		if (manager == null)
+		{
+			return;
+		}
+		var missing = Mathf.Max(1, GRAVE_KEEP - manager.get_graves().Count);
+		var columns = new Godot.Collections.Array<GodotDictionary>();
+		var remaining = missing;
+		while (remaining > 0)
+		{
+			var col = _rng.RandiRange(GRAVE_COL_MIN, GRAVE_COL_MAX);
+			columns.Add(new GodotDictionary
+			{
+				{ "col", col },
+				{ "count", 1 },
+			});
+			remaining -= 1;
+		}
+		manager.spawn_graves(columns);
 	}
 
 	/// <summary>
@@ -199,7 +272,38 @@ public partial class WhackAZombieDirector : Node
 	/// </summary>
 	public void _spawn_group()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/whack/whack_a_zombie_director.gd:157");
+		var graves = _usable_graves();
+		if (graves.Count == 0)
+		{
+			return;
+		}
+		var phase = Mathf.Clamp((_wave - 1) * 6 / 12, 0, 5);
+		var count = 1;
+		// 原版两次独立掷：先判 3 只，没中再判 2 只
+		if (_rng.RandiRange(0, 99) < TRIPLE_CHANCE[phase])
+		{
+			count = 3;
+		}
+		else if (_rng.RandiRange(0, 99) < DOUBLE_CHANCE[phase])
+		{
+			count = 2;
+		}
+		count = Mathf.Min(count, graves.Count);
+		var zombie_id = _pick_type(phase, count);
+		for (var i = 0; i < count; i++)
+		{
+			var index = _rng.RandiRange(0, graves.Count - 1);
+			var grave = graves[index];
+			graves.RemoveAt(index);
+			var zombie = manager.spawn_zombie_from_grave(zombie_id, grave.lane, grave.col, _wave,
+				RISE_SECONDS);
+			if (zombie == null)
+			{
+				continue;
+			}
+			zombie.set_walk_speed(_roll_speed(_wave));
+		}
+		Log.Info($"打僵尸：第 {_wave} 波从墓碑冒 {count} 只（阶段 {phase} / 类型 {zombie_id.ToString()}）");
 	}
 
 	/// <summary>
@@ -207,7 +311,27 @@ public partial class WhackAZombieDirector : Node
 	/// </summary>
 	public void _spawn_final_wave()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/whack/whack_a_zombie_director.gd:184");
+		var graves = _usable_graves();
+		if (graves.Count == 0)
+		{
+			return;
+		}
+		var count = Mathf.Min(graves.Count, FINAL_WAVE_COUNT);
+		for (var i = 0; i < count; i++)
+		{
+			var index = _rng.RandiRange(0, graves.Count - 1);
+			var grave = graves[index];
+			graves.RemoveAt(index);
+			var zombie_id = _rng.RandiRange(0, 1) == 0 ? "pvz:cone" : "pvz:bucket";
+			var zombie = manager.spawn_zombie_from_grave(zombie_id, grave.lane, grave.col, _wave,
+				RISE_SECONDS);
+			if (zombie == null)
+			{
+				continue;
+			}
+			zombie.set_walk_speed(_rng.RandfRange(0.5f, FINAL_WAVE_SPEED_CAP));
+		}
+		Log.Info($"打僵尸：最后一波从墓碑齐出 {count} 只");
 	}
 
 	/// <summary>
@@ -215,7 +339,29 @@ public partial class WhackAZombieDirector : Node
 	/// </summary>
 	public Godot.Collections.Array<GraveStone> _usable_graves()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/whack/whack_a_zombie_director.gd:203");
+		var result = new Godot.Collections.Array<GraveStone>();
+		if (manager == null)
+		{
+			return result;
+		}
+		foreach (var grave in manager.get_graves())
+		{
+			if (grave == null || !IsInstanceValid(grave))
+			{
+				continue;
+			}
+			if (grave.is_dying() || !grave.is_risen())
+			{
+				continue;
+			}
+			var plant = manager.get_plant_at(grave.lane, grave.col);
+			if (plant != null && plant.is_alive() && plant.id == "pvz:grave_buster")
+			{
+				continue;
+			}
+			result.Add(grave);
+		}
+		return result;
 	}
 
 	/// <summary>
@@ -224,7 +370,15 @@ public partial class WhackAZombieDirector : Node
 	/// </summary>
 	public StringName _pick_type(int phase, int count)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/whack/whack_a_zombie_director.gd:221");
+		if (count < 3 && _rng.RandiRange(0, 99) < PAIL_CHANCE[phase])
+		{
+			return "pvz:bucket";
+		}
+		if (_rng.RandiRange(0, 99) < CONE_CHANCE[phase])
+		{
+			return "pvz:cone";
+		}
+		return "pvz:normal";
 	}
 
 	/// <summary>
@@ -232,7 +386,10 @@ public partial class WhackAZombieDirector : Node
 	/// </summary>
 	public float _next_group_delay()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/whack/whack_a_zombie_director.gd:230");
+		var t = Mathf.Clamp((float)(_wave - 1) / 11.0f, 0.0f, 1.0f);
+		var min_seconds = Mathf.Lerp(GROUP_MIN_START, GROUP_MIN_END, t);
+		var max_seconds = Mathf.Lerp(GROUP_MAX_START, GROUP_MAX_END, t);
+		return _rng.RandfRange(min_seconds, max_seconds);
 	}
 
 	/// <summary>
@@ -241,7 +398,9 @@ public partial class WhackAZombieDirector : Node
 	/// </summary>
 	public float _roll_speed(int wave)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/whack/whack_a_zombie_director.gd:239");
+		var t = Mathf.Clamp((float)(wave - 1) / 11.0f, 0.0f, 1.0f);
+		var max_speed = 1.0f + 2.0f * t * t;
+		return _rng.RandfRange(0.5f, max_speed);
 	}
 
 	#endregion
@@ -255,7 +414,30 @@ public partial class WhackAZombieDirector : Node
 	/// </summary>
 	public void whack_at(Vector2 point)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/whack/whack_a_zombie_director.gd:250");
+		if (manager == null)
+		{
+			return;
+		}
+		_play_sfx(SFX_SWING);
+		var zombie = manager.whack_zombie_at(point, HAMMER_RADIUS);
+		if (zombie == null)
+		{
+			return;
+		}
+		if (zombie.is_alive())
+		{
+			// 头盔吃掉了这一下：铁桶金属声 / 路障塑料声
+			var helmet = zombie.definition != null ? zombie.definition.helmet_kind : new StringName("");
+			_play_sfx(helmet == "bucket" ? SFX_SHIELD : SFX_PLASTIC);
+			return;
+		}
+		_play_sfx(SFX_BONK);
+		if (manager.get_map() != null)
+		{
+			TodParticle.spawn(manager.get_map().get_lawn(),
+				point + new Vector2(-3.0f, 9.0f), POW_PARTICLE);
+		}
+		_drop_sun(zombie);
 	}
 
 	/// <summary>
@@ -263,13 +445,35 @@ public partial class WhackAZombieDirector : Node
 	/// </summary>
 	public void _drop_sun(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/whack/whack_a_zombie_director.gd:270");
+		if (zombie == null || !IsInstanceValid(zombie))
+		{
+			return;
+		}
+		if (_rng.RandiRange(0, SUN_DROP_WINDOW - 1) >= _rng.RandiRange(SUN_DROP_MIN, SUN_DROP_MAX))
+		{
+			return;
+		}
+		for (var i = 0; i < SUN_DROP_COUNT; i++)
+		{
+			CoreEvents.emit(CoreEvents.BATTLE_SUN_SPAWN_REQUESTED, new GodotDictionary
+			{
+				{
+					"position", zombie.Position + new Vector2(_rng.RandfRange(-24.0f, 24.0f),
+						-_rng.RandfRange(30.0f, 60.0f) - (float)i * 6.0f)
+				},
+				{ "value", SUN_DROP_VALUE },
+			});
+		}
 	}
 
 	#endregion
 
 	public void _play_sfx(string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/whack/whack_a_zombie_director.gd:284");
+		var stream = AssetRegistry.get_audio(path);
+		if (stream != null)
+		{
+			SoundManager.Instance.play_foley(stream);
+		}
 	}
 }

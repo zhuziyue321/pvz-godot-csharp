@@ -88,7 +88,31 @@ public partial class ZombieSpawner : Node
 	/// </summary>
 	public bool setup(BattleManager battle_manager, ModRegistries registries)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/zombie_spawner.gd:53");
+		if (battle_manager == null || battle_manager.level == null)
+		{
+			Log.Error("出怪系统：战斗管理器或关卡定义为空，无法建立");
+			return false;
+		}
+		manager = battle_manager;
+		_registries = registries;
+		_rng ??= new RandomNumberGenerator();
+		_rng.Randomize();
+		_allowed = manager.level.get_allowed_zombies(registries);
+		// 打僵尸没有常规出怪表：僵尸由关卡脚本从墓碑里一只只放（见 `WhackAZombieDirector`）
+		if (manager.is_whack_level())
+		{
+			_wave_plan.Clear();
+			Log.Info("出怪系统：打僵尸关跳过常规出怪表（墓碑放怪由关卡接管）");
+			return true;
+		}
+		_build_wave_plan();
+		var callback = Callable.From<int, int, bool>(_on_wave_started);
+		if (!manager.IsConnected(BattleManager.SignalName.wave_started, callback))
+			manager.Connect(BattleManager.SignalName.wave_started, callback);
+		Log.Info(string.Format("出怪系统：就绪（{0} / 允许 {1} 种僵尸 / 共 {2} 波）",
+			manager.level.level_id.ToString(), _allowed.Count,
+			manager.level.get_wave_count(manager.round_index)));
+		return true;
 	}
 
 	/// <summary>
@@ -96,7 +120,7 @@ public partial class ZombieSpawner : Node
 	/// </summary>
 	public Godot.Collections.Array<GodotArray> get_wave_plan()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/zombie_spawner.gd:76");
+		return _wave_plan;
 	}
 
 	/// <summary>
@@ -104,7 +128,13 @@ public partial class ZombieSpawner : Node
 	/// </summary>
 	public Godot.Collections.Array<StringName> get_preview_zombie_ids()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/zombie_spawner.gd:81");
+		var ids = new Godot.Collections.Array<StringName>();
+		foreach (var wave in _wave_plan)
+		{
+			foreach (var id in wave)
+				ids.Add(new StringName(id.AsString()));
+		}
+		return ids;
 	}
 
 	/// <summary>
@@ -112,7 +142,13 @@ public partial class ZombieSpawner : Node
 	/// </summary>
 	public Godot.Collections.Array<Zombie> get_wave_zombies()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/zombie_spawner.gd:91");
+		var out_list = new Godot.Collections.Array<Zombie>();
+		foreach (var zombie in _wave_zombies)
+		{
+			if (GodotObject.IsInstanceValid(zombie))
+				out_list.Add(zombie);
+		}
+		return out_list;
 	}
 
 	/// <summary>
@@ -123,7 +159,20 @@ public partial class ZombieSpawner : Node
 	/// </summary>
 	public Godot.Collections.Array<Zombie> spawn_wave(Godot.Collections.Array<StringName> zombie_ids, int wave_number, bool is_flag = false)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/zombie_spawner.gd:103");
+		_wave_zombies.Clear();
+		if (manager == null || !GodotObject.IsInstanceValid(manager))
+			return _wave_zombies;
+		var extra = is_flag ? FLAG_WAVE_EXTRA_OFFSET : 0.0f;
+		foreach (var zombie_id in zombie_ids)
+		{
+			var lane = _pick_lane(zombie_id, wave_number);
+			var zombie = manager.spawn_zombie(zombie_id, lane, extra, wave_number);
+			if (zombie != null)
+				_wave_zombies.Add(zombie);
+		}
+		Log.Info(string.Format("出怪系统：第 {0} 波放出 {1}/{2} 只（{3}）",
+			wave_number, _wave_zombies.Count, zombie_ids.Count, is_flag ? "旗帜波" : "普通波"));
+		return _wave_zombies;
 	}
 
 	/// <summary>
@@ -135,7 +184,10 @@ public partial class ZombieSpawner : Node
 	/// </summary>
 	public void set_battle_overrides(int wave_count, Godot.Collections.Array<StringName> allowed)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/zombie_spawner.gd:125");
+		_wave_count_override = wave_count;
+		if (allowed != null && allowed.Count > 0)
+			_allowed = allowed;
+		_build_wave_plan();
 	}
 
 	/// <summary>
@@ -143,7 +195,11 @@ public partial class ZombieSpawner : Node
 	/// </summary>
 	public int _resolve_wave_count()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/zombie_spawner.gd:133");
+		if (manager == null || manager.level == null)
+			return 0;
+		if (_wave_count_override > 0)
+			return manager.level.convert_wave_count(_wave_count_override, manager.round_index);
+		return manager.level.get_wave_count(manager.round_index);
 	}
 
 	#region 内部：订流程
@@ -156,7 +212,42 @@ public partial class ZombieSpawner : Node
 	/// </summary>
 	public void _build_wave_plan()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/zombie_spawner.gd:146");
+		_wave_plan.Clear();
+		if (manager == null || manager.level == null)
+			return;
+		// 生存：整关计划按「一阶一份」算，第 1 阶由这里建，后面每阶由 `rebuild_survival_stage()`
+		if (manager.level.is_survival)
+		{
+			_build_survival_plan(0);
+			return;
+		}
+		var total = _resolve_wave_count();
+		if (total <= 0)
+			return;
+		var flow = manager.get_flow();
+		for (int wave = 1; wave <= total; wave++)
+		{
+			// `BattleFlow.is_flag_wave()` 是 1 起口径（`_spawn_next_wave()` 直接传 wave）
+			var is_flag = flow != null && flow.is_flag_wave(wave);
+			// 关卡脚本的「固定客串」钩子（4-10 中段的雪人）：生成规则仍在 `ZombieWaves`，
+			// 这里只让关卡在成表之后加 / 减一只，别把点数重算一遍
+			var ids = ZombieWaves.build_wave(_registries, _allowed,
+				manager.level.adventure_level, manager.round_index,
+				wave, is_flag, total, _rng,
+				manager.level.zombie_points_multiplier,
+				manager.level.respect_zombie_first_wave,
+				new GodotDictionary
+				{
+					{ "mini_boss", manager.level.is_mini_boss },
+					{ "final_boss", manager.level.is_final_boss },
+					{ "flag_wave_plain", manager.level.flag_wave_spawns_plain_zombies },
+				});
+			var decorated = manager.level.decorate_wave(ids, wave, total, manager.round_index);
+			var wave_array = new GodotArray();
+			foreach (var id in decorated)
+				wave_array.Add(id);
+			_wave_plan.Add(wave_array);
+		}
 	}
 
 	/// <summary>
@@ -167,7 +258,11 @@ public partial class ZombieSpawner : Node
 	/// </summary>
 	public void rebuild_survival_stage(int stage)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/zombie_spawner.gd:178");
+		if (manager == null || manager.level == null || !manager.level.is_survival)
+			return;
+		_build_survival_plan(stage);
+		Log.Info(string.Format("出怪系统：生存第 {0} 阶计划就绪（允许 {1} 种 / {2} 波）",
+			stage + 1, _allowed.Count, _wave_plan.Count));
 	}
 
 	/// <summary>
@@ -175,12 +270,66 @@ public partial class ZombieSpawner : Node
 	/// </summary>
 	public void _build_survival_plan(int stage)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/zombie_spawner.gd:187");
+		_wave_plan.Clear();
+		_wave_zombies.Clear();
+		var total = _resolve_wave_count();
+		if (total <= 0)
+			return;
+		_allowed = manager.level.get_survival_allowed_zombies(_registries, stage);
+		var flow = manager.get_flow();
+		var endless = flow is BattleFlowSurvival survival_flow && survival_flow.endless;
+		for (int wave = 1; wave <= total; wave++)
+		{
+			var is_flag = flow != null && flow.is_flag_wave(wave);
+			var ids = ZombieWaves.build_wave(_registries, _allowed,
+				manager.level.adventure_level, manager.round_index,
+				wave, is_flag, total, _rng,
+				manager.level.zombie_points_multiplier,
+				manager.level.respect_zombie_first_wave,
+				new GodotDictionary
+				{
+					{ "absolute_wave_index", stage * total + wave },
+					{ "survival_points", true },
+					{ "allow_missing_fill", !endless },
+					{ "mini_boss", manager.level.is_mini_boss },
+					{ "final_boss", manager.level.is_final_boss },
+					{ "flag_wave_plain", manager.level.flag_wave_spawns_plain_zombies },
+				});
+			var decorated = manager.level.decorate_wave(ids, wave, total, manager.round_index);
+			var wave_array = new GodotArray();
+			foreach (var id in decorated)
+				wave_array.Add(id);
+			_wave_plan.Add(wave_array);
+		}
 	}
 
 	public void _on_wave_started(int wave, int total, bool is_flag)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/zombie_spawner.gd:215");
+		if (manager == null || !GodotObject.IsInstanceValid(manager))
+			return;
+		var ids = new Godot.Collections.Array<StringName>();
+		if (wave >= 1 && wave <= _wave_plan.Count)
+		{
+			foreach (var id in _wave_plan[wave - 1])
+				ids.Add(new StringName(id.AsString()));
+		}
+		else
+		{
+			// 预生成失败 / 外部手工加波时退回现算，宁可出怪也不要静默少一波
+			ids = ZombieWaves.build_wave(_registries, _allowed,
+				manager.level.adventure_level, manager.round_index,
+				wave, is_flag, total, _rng,
+				manager.level.zombie_points_multiplier,
+				manager.level.respect_zombie_first_wave,
+				new GodotDictionary
+				{
+					{ "mini_boss", manager.level.is_mini_boss },
+					{ "final_boss", manager.level.is_final_boss },
+					{ "flag_wave_plain", manager.level.flag_wave_spawns_plain_zombies },
+				});
+			ids = manager.level.decorate_wave(ids, wave, total, manager.round_index);
+		}
+		manager.level.spawn_wave_zombies(this, ids, wave, is_flag);
 	}
 
 	#endregion
@@ -197,7 +346,37 @@ public partial class ZombieSpawner : Node
 	/// </summary>
 	public int _pick_lane(StringName zombie_id, int wave_number)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/zombie_spawner.gd:242");
+		var rows = manager.get_row_count();
+		if (rows <= 0)
+			return 0;
+		var map = manager.get_map();
+		var wave_index = Mathf.Max(wave_number - 1, 0);
+		// 钉耙拉客：还空着的耙子优先拉一只「这一行放得下」的僵尸过去
+		// （原版 `PickRowForNewZombie()` 先判 `GRIDITEM_STATE_RAKE_ATTRACTING`）
+		var rake = manager.get_rake();
+		if (rake != null && rake.state == Rake.State.ATTRACTING
+			&& _row_allows(zombie_id, rake.lane, wave_index, map, rows) && rake.attract())
+			return rake.lane;
+		var candidates = new Godot.Collections.Array<int>();
+		for (int row = 0; row < rows; row++)
+		{
+			// 1-1 首周目只有中间一行铺了草皮，僵尸也只能从这一行来
+			if (map != null && !map.can_use_row(row))
+				continue;
+			if (_row_allows(zombie_id, row, wave_index, map, rows))
+				candidates.Add(row);
+		}
+		if (candidates.Count == 0)
+		{
+			for (int row = 0; row < rows; row++)
+			{
+				if (map == null || map.can_use_row(row))
+					candidates.Add(row);
+			}
+		}
+		if (candidates.Count == 0)
+			candidates.Add(0);
+		return _weighted_pick(candidates, wave_number);
 	}
 
 	/// <summary>
@@ -206,12 +385,38 @@ public partial class ZombieSpawner : Node
 	/// </summary>
 	public float _mower_row_weight(int row, int wave_number)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/zombie_spawner.gd:272");
+		var triggered_wave = manager.get_mower_triggered_wave(row);
+		if (triggered_wave < 0)
+			return 1.0f;
+		var waves_since = wave_number - triggered_wave;
+		if (waves_since <= 1)
+			return 0.01f;
+		if (waves_since == 2)
+			return 0.5f;
+		return 1.0f;
 	}
 
 	public int _weighted_pick(Godot.Collections.Array<int> candidates, int wave_number)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/zombie_spawner.gd:284");
+		var weights = new System.Collections.Generic.List<float>();
+		var total = 0.0f;
+		foreach (var row in candidates)
+		{
+			var weight = _mower_row_weight(row, wave_number);
+			weights.Add(weight);
+			total += weight;
+		}
+		if (total <= 0.0f)
+			return candidates[_rng.RandiRange(0, candidates.Count - 1)];
+		var pick = _rng.RandfRange(0.0f, total);
+		var accumulated = 0.0f;
+		for (int i = 0; i < candidates.Count; i++)
+		{
+			accumulated += weights[i];
+			if (pick <= accumulated)
+				return candidates[i];
+		}
+		return candidates[candidates.Count - 1];
 	}
 
 	/// <summary>
@@ -219,7 +424,29 @@ public partial class ZombieSpawner : Node
 	/// </summary>
 	public bool _row_allows(StringName zombie_id, int row, int wave_index, BattleMap map, int rows)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/zombie_spawner.gd:303");
+		var in_pool = map != null && map.is_pool_row(row);
+		if (in_pool)
+		{
+			// 泳池行只收能进水的；前 5 波只收潜水 / 海豚这类纯水生
+			if (!ZombieWaves.can_enter_pool(zombie_id))
+				return false;
+			if (wave_index < FIRST_POOL_SAFE_WAVES && !ZombieWaves.is_pool_only(zombie_id))
+				return false;
+		}
+		else if (ZombieWaves.is_pool_only(zombie_id))
+		{
+			return false;
+		}
+		// 原版 `Board::RowCanHaveZombieType()`：雪橇车只出在已经有冰道的行
+		if (zombie_id == "pvz:bobsled"
+			&& (map == null || map.get_ice_min_x(row) >= IceTrail.NO_ICE_X))
+			return false;
+		if (map != null && map.is_roof_stage() && !ZombieWaves.can_walk_roof(zombie_id))
+			return false;
+		// 非泳池关的舞王要保证上下两行能站伴舞，只落中间行
+		if (zombie_id == "pvz:dancer" && (map == null || !map.is_pool_stage()))
+			return row > 0 && row < rows - 1;
+		return true;
 	}
 
 	#endregion

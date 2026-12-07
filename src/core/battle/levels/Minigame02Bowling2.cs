@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -24,19 +25,67 @@ public partial class Minigame02Bowling2 : BattleLevel
 {
 	public Minigame02Bowling2()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_02_bowling2.gd:15");
+				adventure_level = 0;
+		display_name = "坚果保龄球2";
+		scene_id = BattleScenes.FRONT_DAY;
+		wave_count = 30;
+		first_wave_delay = 2.0f;
+		can_choose_cards = false;
+		starting_sun = 0;
+		is_bowling = true;
+		// 本关允许出怪（原版 `gZombieAllowedLevels` 的坚果保龄球 2 一行）
+		allowed_zombies = new Godot.Collections.Array<StringName>
+		{
+			"pvz:normal", "pvz:flag", "pvz:cone", "pvz:bucket", "pvz:pole_vaulter",
+			"pvz:newspaper", "pvz:screen_door", "pvz:dancer",
+		};
+		zombie_points_multiplier = 4.0f;
+		respect_zombie_first_wave = false;
+		flag_wave_gap = true;
+		conveyor_mode = true;
+		conveyor_cards = new Godot.Collections.Array<StringName>
+		{
+			"pvz:wall_nut_bowling", "pvz:explode_o_nut", "pvz:giant_wall_nut",
+		};
+		conveyor_weights = new Godot.Collections.Array<GodotDictionary>
+		{
+			new GodotDictionary { { "card", "pvz:wall_nut_bowling" }, { "weight", 85 } },
+			new GodotDictionary { { "card", "pvz:explode_o_nut" }, { "weight", 15 } },
+			new GodotDictionary { { "card", "pvz:giant_wall_nut" }, { "weight", 15 } },
+		};
+		conveyor_initial_cards = new Godot.Collections.Array<StringName> { "pvz:wall_nut_bowling" };
+		starting_cards = new Godot.Collections.Array<StringName> { "pvz:wall_nut_bowling" };
+		drop_sky_sun = false;
+		show_shovel = false;
+		camera_init_x = BattleCamera.CAM_POS_ORI;
 	}
 
 	/// <summary>
 	/// 入场：与迷你游戏 01 同一条非滚动过场，只是出怪与卡池不同。
 	/// </summary>
-	public override void run_flow(Node host)
+	public override async Task run_flow(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_02_bowling2.gd:56");
+				bind_host(host);
+		await setup_conveyor();
+		if (_is_flow_cancelled())
+			return;
+		await show_seed_bank();
+		if (_is_flow_cancelled())
+			return;
+		await init_lawn_mover();
+		if (_is_flow_cancelled())
+			return;
+		await start_conveyor();
+		if (_is_flow_cancelled())
+			return;
+		await start_battle();
+		if (_is_flow_cancelled())
+			return;
+		await gain(complete_loot);
 	}
 
 	public bool _is_flow_cancelled()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_02_bowling2.gd:76");
+				return _is_cancelled();
 	}
 }

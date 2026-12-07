@@ -63,7 +63,19 @@ public partial class SlotReel : Control
 	/// </summary>
 	public bool setup()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_reel.gd:32");
+		Name = "SlotReel";
+		ClipContents = true;
+		Size = CARD_SIZE;
+		CustomMinimumSize = CARD_SIZE;
+		MouseFilter = MouseFilterEnum.Ignore;
+		_face_a = _make_face("FaceA");
+		_face_b = _make_face("FaceB");
+		if (_face_a == null || _face_b == null)
+		{
+			Log.Error($"拉霸卷轴：卡面控件实例化失败（{PACKET_SCENE}）");
+			return false;
+		}
+		return true;
 	}
 
 	/// <summary>
@@ -71,7 +83,8 @@ public partial class SlotReel : Control
 	/// </summary>
 	public void set_faces(GodotDictionary current, GodotDictionary next)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_reel.gd:47");
+		_apply_face(_face_a, current, true);
+		_apply_face(_face_b, next, false);
 	}
 
 	/// <summary>
@@ -79,12 +92,14 @@ public partial class SlotReel : Control
 	/// </summary>
 	public void set_scroll(float value)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_reel.gd:53");
+		_position = value;
+		_face_a.Position = new Vector2(0.0f, -CARD_SIZE.Y * _position);
+		_face_b.Position = new Vector2(0.0f, CARD_SIZE.Y - CARD_SIZE.Y * _position);
 	}
 
 	public float get_scroll()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_reel.gd:59");
+		return _position;
 	}
 
 	/// <summary>
@@ -92,7 +107,14 @@ public partial class SlotReel : Control
 	/// </summary>
 	public void set_spinning(bool spinning)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_reel.gd:64");
+		if (_spinning == spinning)
+		{
+			return;
+		}
+		_spinning = spinning;
+		var tint = spinning ? SPIN_TINT : Colors.White;
+		_face_a.Modulate = tint;
+		_face_b.Modulate = tint;
 	}
 
 	/// <summary>
@@ -100,19 +122,68 @@ public partial class SlotReel : Control
 	/// </summary>
 	public GodotDictionary get_face_spec()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_reel.gd:74");
+		if (_face_a.card != null)
+		{
+			return new GodotDictionary { { "card", _face_a.card } };
+		}
+		return new GodotDictionary { { "prize", _face_a.get_slot_prize_style() } };
 	}
 
 	#region 内部
 
 	public SeedPacketWidget _make_face(string node_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_reel.gd:81");
+		var instance = AssetRegistry.instantiate(PACKET_SCENE);
+		var face = instance as SeedPacketWidget;
+		if (face == null)
+		{
+			if (instance != null)
+			{
+				instance.QueueFree();
+			}
+			return null;
+		}
+		face.Name = node_name;
+		face.MouseFilter = MouseFilterEnum.Ignore;
+		AddChild(face);
+		face.Position = Vector2.Zero;
+		return face;
 	}
 
 	public void _apply_face(SeedPacketWidget face, GodotDictionary spec, bool is_current)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_reel.gd:95");
+		if (face == null)
+		{
+			return;
+		}
+		var key = _spec_key(spec);
+		var old_key = is_current ? _key_a : _key_b;
+		if (key == old_key)
+		{
+			return;
+		}
+		if (is_current)
+		{
+			_key_a = key;
+		}
+		else
+		{
+			_key_b = key;
+		}
+		var card = _resolve_card(spec);
+		if (card != null)
+		{
+			face.apply_card(card);
+			face.set_slot_face_mode();
+		}
+		else
+		{
+			face.setup_slot_prize(spec.ContainsKey("prize") ? spec["prize"].AsInt32() : 5);
+		}
+		face.Modulate = _spinning ? SPIN_TINT : Colors.White;
+		face.Position = is_current
+			? new Vector2(0.0f, -CARD_SIZE.Y * _position)
+			: new Vector2(0.0f, CARD_SIZE.Y - CARD_SIZE.Y * _position);
 	}
 
 	/// <summary>
@@ -120,12 +191,32 @@ public partial class SlotReel : Control
 	/// </summary>
 	public static CardDef _resolve_card(GodotDictionary spec)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_reel.gd:118");
+		var card = spec.ContainsKey("card") ? spec["card"].As<CardDef>() : null;
+		if (card != null)
+		{
+			return card;
+		}
+		var plant_id = spec.ContainsKey("plant_id") ? new StringName(spec["plant_id"].AsString()) : new StringName("");
+		if (plant_id == "")
+		{
+			return null;
+		}
+		return CardRegistry.find(ModLoader.Instance.registries, plant_id);
 	}
 
 	public static string _spec_key(GodotDictionary spec)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/slot/slot_reel.gd:128");
+		var card = spec.ContainsKey("card") ? spec["card"].As<CardDef>() : null;
+		if (card != null)
+		{
+			return $"card:{card.id.ToString()}";
+		}
+		var plant_id = spec.ContainsKey("plant_id") ? new StringName(spec["plant_id"].AsString()) : new StringName("");
+		if (plant_id != "")
+		{
+			return $"card:{plant_id.ToString()}";
+		}
+		return $"prize:{(spec.ContainsKey("prize") ? spec["prize"].AsInt32() : 5)}";
 	}
 
 	#endregion

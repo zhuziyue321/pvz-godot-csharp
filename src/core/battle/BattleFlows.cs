@@ -57,7 +57,25 @@ public partial class BattleFlows : RefCounted
 	/// </summary>
 	public static int register_into(ModRegistries registries)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flows.gd:32");
+		if (registries == null)
+		{
+			Log.Error("BattleFlows：注册表集合不可用，流程登记被跳过");
+			return 0;
+		}
+		var registered = 0;
+		if (registries.register(TABLE, ADVENTURE, new GodotDictionary
+		{
+			{ "script", ADVENTURE_SCRIPT },
+			{ "display_name", ADVENTURE_DISPLAY_NAME },
+		}))
+			registered += 1;
+		if (registries.register(TABLE, SURVIVAL, new GodotDictionary
+		{
+			{ "script", SURVIVAL_SCRIPT },
+			{ "display_name", SURVIVAL_DISPLAY_NAME },
+		}))
+			registered += 1;
+		return registered;
 	}
 
 	#endregion
@@ -69,7 +87,21 @@ public partial class BattleFlows : RefCounted
 	/// </summary>
 	public static GodotDictionary find_definition(ModRegistries registries, Variant flow_id = default)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flows.gd:53");
+		// 待核对：契约冻结把默认值从 `ADVENTURE` 变成了 `default`（nil），这里补回源版默认
+		if (flow_id.VariantType == Variant.Type.Nil)
+			flow_id = ADVENTURE;
+		if (registries == null)
+			return new GodotDictionary();
+		var table = registries.get_registry(TABLE);
+		if (table == null)
+		{
+			Log.Warn(string.Format("BattleFlows：`{0}` 表还不存在（核心内容没登记？）", TABLE.ToString()));
+			return new GodotDictionary();
+		}
+		var entry = table.get_entry(flow_id);
+		if (entry.VariantType == Variant.Type.Dictionary)
+			return (entry.AsGodotDictionary()).Duplicate();
+		return new GodotDictionary();
 	}
 
 	/// <summary>
@@ -77,7 +109,36 @@ public partial class BattleFlows : RefCounted
 	/// </summary>
 	public static BattleFlow create(ModRegistries registries, Variant flow_id = default)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_flows.gd:67");
+		// 待核对：契约冻结把默认值从 `ADVENTURE` 变成了 `default`（nil），这里补回源版默认
+		if (flow_id.VariantType == Variant.Type.Nil)
+			flow_id = ADVENTURE;
+		var definition = find_definition(registries, flow_id);
+		if (definition.Count == 0)
+		{
+			Log.Error(string.Format("BattleFlows：没有登记流程 {0}", flow_id.ToString()));
+			return null;
+		}
+		var script_path = definition.TryGetValue("script", out var script_value) ? script_value.AsString() : "";
+		if (string.IsNullOrEmpty(script_path))
+		{
+			Log.Error(string.Format("BattleFlows：流程 {0} 没写 script 路径", flow_id.ToString()));
+			return null;
+		}
+		var script = AssetRegistry.get_resource(script_path) as Script;
+		if (script == null)
+		{
+			Log.Error(string.Format("BattleFlows：流程脚本取不到（{0} → {1}）", flow_id.ToString(), script_path));
+			return null;
+		}
+		// 待核对：`Script` 的 C# 绑定没有 `New()`，走 `call("new")`（与源版 `script.new()` 同义）
+		var instance = script.Call("new");
+		var flow = instance.VariantType == Variant.Type.Nil ? null : instance.AsGodotObject() as BattleFlow;
+		if (flow == null)
+		{
+			Log.Error(string.Format("BattleFlows：流程脚本不是 BattleFlow 子类（{0}）", script_path));
+			return null;
+		}
+		return flow;
 	}
 
 	#endregion

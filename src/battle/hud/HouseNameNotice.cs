@@ -76,7 +76,13 @@ public partial class HouseNameNotice : Control
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/house_name_notice.gd:49");
+		MouseFilter = MouseFilterEnum.Ignore;
+		// 横向铺满视口（.tscn 里 anchor_left/right = 0/1）+ 居中对齐 = 原版以屏幕中线为轴
+		ZIndex = Z_INDEX;
+		// 初始隐藏写在 `.tscn` 里，这里不要再 `hide()`：宿主可能在本节点 `_ready` 之前就调了
+		// `show_house_name()`（`add_child()` 之后立刻调），那一下会被 `_ready` 里的 hide 抹掉
+		_ensure_labels();
+		_layout();
 	}
 
 	/// <summary>
@@ -84,7 +90,18 @@ public partial class HouseNameNotice : Control
 	/// </summary>
 	public void _ensure_labels()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/house_name_notice.gd:60");
+		if (_text_label == null)
+		{
+			_text_label = GetNodeOrNull<Label>("Text");
+		}
+		if (_shadow_label == null)
+		{
+			_shadow_label = GetNodeOrNull<Label>("Shadow");
+		}
+		if (_sub_label == null)
+		{
+			_sub_label = GetNodeOrNull<Label>("Sub");
+		}
 	}
 
 	/// <summary>
@@ -92,7 +109,45 @@ public partial class HouseNameNotice : Control
 	/// </summary>
 	public void _layout()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/house_name_notice.gd:70");
+		_ensure_labels();
+		if (_text_label == null || _shadow_label == null)
+		{
+			return;
+		}
+		Font font = _text_label.GetThemeFont("font");
+		if (font == null)
+		{
+			return;
+		}
+		int font_size = _text_label.GetThemeFontSize("font_size");
+		float ascent = font.GetAscent(font_size);
+		float line_height = ascent + font.GetDescent(font_size);
+		OffsetTop = BASELINE_Y - ascent;
+		OffsetBottom = OffsetTop + line_height;
+		_text_label.OffsetLeft = 0.0f;
+		_text_label.OffsetRight = 0.0f;
+		_text_label.OffsetTop = 0.0f;
+		_text_label.OffsetBottom = line_height;
+		_shadow_label.OffsetLeft = SHADOW_OFFSET.X;
+		_shadow_label.OffsetRight = SHADOW_OFFSET.X;
+		_shadow_label.OffsetTop = SHADOW_OFFSET.Y;
+		_shadow_label.OffsetBottom = SHADOW_OFFSET.Y + line_height;
+		// 第二行（生存模式）：原版 `TodDrawString(aPosY + 26, FONT_HOUSEOFTERROR16)`，
+		// 屏幕居中、色 `(224, 187, 62)`，跟着主行的 alpha 一起淡出
+		if (_sub_label != null)
+		{
+			Font sub_font = _sub_label.GetThemeFont("font");
+			if (sub_font != null)
+			{
+				int sub_size = _sub_label.GetThemeFontSize("font_size");
+				float sub_ascent = sub_font.GetAscent(sub_size);
+				float sub_top = SUB_BASELINE_Y - sub_ascent - OffsetTop;
+				_sub_label.OffsetLeft = 0.0f;
+				_sub_label.OffsetRight = 0.0f;
+				_sub_label.OffsetTop = sub_top;
+				_sub_label.OffsetBottom = sub_top + sub_ascent + sub_font.GetDescent(sub_size);
+			}
+		}
 	}
 
 	/// <summary>
@@ -100,11 +155,44 @@ public partial class HouseNameNotice : Control
 	/// </summary>
 	public void show_house_name(string text, string sub_text = "")
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/house_name_notice.gd:105");
+		if (string.IsNullOrEmpty(text))
+		{
+			Hide();
+			return;
+		}
+		_ensure_labels();
+		if (_text_label == null || _shadow_label == null)
+		{
+			return;
+		}
+		_layout();
+		_text_label.Text = text;
+		_shadow_label.Text = text;
+		if (_sub_label != null)
+		{
+			_sub_label.Text = sub_text;
+			_sub_label.Visible = !string.IsNullOrEmpty(sub_text);
+		}
+		Color modulate = Modulate;
+		modulate.A = 1.0f;
+		Modulate = modulate;
+		Show();
+		if (_tween != null && _tween.IsValid())
+		{
+			_tween.Kill();
+		}
+		_tween = CreateTween();
+		_tween.TweenInterval(SHOW_SECONDS - FADE_SECONDS);
+		_tween.TweenProperty(this, "modulate:a", 0.0f, FADE_SECONDS);
+		_tween.TweenCallback(Callable.From(Hide));
 	}
 
 	public override void _ExitTree()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/house_name_notice.gd:128");
+		if (_tween != null && _tween.IsValid())
+		{
+			_tween.Kill();
+		}
+		_tween = null;
 	}
 }

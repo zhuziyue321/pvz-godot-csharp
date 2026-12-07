@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -17,8 +18,12 @@ public partial class BattleEventStartStorm : BattleTimelineEvent
 {
 	public static readonly StringName HOST_METHOD = "start_storm_weather";
 
-	public override void run(Node host)
+	public override async Task run(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/timeline/events/battle_event_start_storm.gd:11");
+		if (host is BattleScreen screen)
+			screen.start_storm_weather();
+		else
+			Log.Warn("暴雨夜：宿主没有 start_storm_weather()，本关不会黑场");
+		await wait_seconds(host, 0.0f);
 	}
 }

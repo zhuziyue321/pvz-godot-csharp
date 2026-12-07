@@ -73,7 +73,12 @@ public partial class ChallengeProgress : RefCounted
 	/// </summary>
 	public static bool is_cleared(int challenge_index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/challenge_progress.gd:65");
+		if (SurvivalProgress.is_survival_index(challenge_index))
+			return SurvivalProgress.is_beaten(challenge_index);
+		var profile = UserManager.Instance.get_current_profile();
+		if (profile == null || challenge_index < 0 || challenge_index >= CHALLENGE_COUNT)
+			return false;
+		return profile.get_challenge_record(challenge_index) > 0;
 	}
 
 	/// <summary>
@@ -84,7 +89,24 @@ public partial class ChallengeProgress : RefCounted
 	/// </summary>
 	public static int trophies_needed()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/challenge_progress.gd:78");
+		var profile = UserManager.Instance.get_current_profile();
+		if (profile == null)
+			return GOLD_SUNFLOWER_TROPHIES;
+		var got = 0;
+		for (int index = 0; index < CHALLENGE_COUNT; index++)
+		{
+			if (SurvivalProgress.is_survival_slot(index))
+			{
+				// 生存页四个空位没有关，不计奖杯
+				if (SurvivalProgress.is_survival_index(index) && SurvivalProgress.is_beaten(index))
+					got += 1;
+			}
+			else if (profile.get_challenge_record(index) > 0)
+			{
+				got += 1;
+			}
+		}
+		return Mathf.Max(GOLD_SUNFLOWER_TROPHIES - got, 0);
 	}
 
 	/// <summary>
@@ -92,7 +114,9 @@ public partial class ChallengeProgress : RefCounted
 	/// </summary>
 	public static StringName get_level_id(int challenge_index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/challenge_progress.gd:94");
+		if (SurvivalProgress.is_survival_index(challenge_index))
+			return SurvivalProgress.level_id(challenge_index);
+		return IMPLEMENTED_LEVELS.TryGetValue(challenge_index, out var value) ? new StringName(value.AsString()) : "";
 	}
 
 	/// <summary>
@@ -102,7 +126,32 @@ public partial class ChallengeProgress : RefCounted
 	/// </summary>
 	public static GodotDictionary build_entry(int challenge_index, StringName level_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/challenge_progress.gd:103");
+		var profile = UserManager.Instance.get_current_profile();
+		if (profile == null)
+		{
+			Log.Warn("挑战进度：没有当前用户，无法生成进关参数");
+			return new GodotDictionary();
+		}
+		var level_def = BattleLevels.create(ModLoader.Instance.registries, level_id);
+		if (level_def == null)
+		{
+			Log.Error(string.Format("挑战进度：关卡 {0} 的定义取不到，进关被拒绝", level_id.ToString()));
+			return new GodotDictionary();
+		}
+		return new GodotDictionary
+		{
+			{ "level", 0 },
+			{ "level_id", level_def.level_id },
+			{ "display_name", level_def.display_name },
+			{ "challenge_index", challenge_index },
+			{ "challenge_name", level_def.display_name },
+			{ "round", 1 },
+			{ "scene_id", level_def.scene_id },
+			{ "flow_id", level_def.flow_id },
+			{ "wave_count", level_def.get_wave_count(1) },
+			{ "first_wave_delay", level_def.get_first_wave_delay(1) },
+			{ "is_replay", profile.get_challenge_record(challenge_index) > 0 },
+		};
 	}
 
 	/// <summary>
@@ -114,7 +163,45 @@ public partial class ChallengeProgress : RefCounted
 	/// </summary>
 	public static GodotDictionary complete(int challenge_index, int coins, string challenge_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/challenge_progress.gd:132");
+		if (SurvivalProgress.is_survival_index(challenge_index))
+		{
+			Log.Error(string.Format("挑战进度：生存下标 {0} 要走 complete_survival()，已忽略", challenge_index));
+			return new GodotDictionary { { "ok", false } };
+		}
+		var profile = UserManager.Instance.get_current_profile();
+		if (profile == null)
+		{
+			Log.Error("挑战进度：没有当前用户，通关结算被忽略");
+			return new GodotDictionary { { "ok", false } };
+		}
+		if (challenge_index < 0 || challenge_index >= CHALLENGE_COUNT)
+		{
+			Log.Error(string.Format("挑战进度：挑战表下标越界（{0}），通关结算被忽略", challenge_index));
+			return new GodotDictionary { { "ok", false } };
+		}
+
+		var first_clear = profile.get_challenge_record(challenge_index) == 0;
+		profile.set_challenge_record(challenge_index, Mathf.Max(profile.get_challenge_record(challenge_index), 1));
+		profile.add_coins(coins);
+		var unlocked = new Godot.Collections.Array<string>();
+		if (first_clear)
+		{
+			// 原版通关一关后，选关界面把同一页的下一个可玩卡片标成「新」
+			unlocked.Add(_touch_new_flag(profile, challenge_index));
+		}
+		UserManager.Instance.save_users();
+		Log.Info(string.Format("挑战进度：「{0}」通关（下标 {1}{2}，金币 {3}）",
+			challenge_name, challenge_index, first_clear ? "，首次" : "，重玩", coins));
+		return new GodotDictionary
+		{
+			{ "ok", true },
+			{ "challenge_index", challenge_index },
+			{ "challenge_name", challenge_name },
+			{ "first_clear", first_clear },
+			{ "record", profile.get_challenge_record(challenge_index) },
+			{ "unlocked", unlocked },
+			{ "coins", coins },
+		};
 	}
 
 	/// <summary>
@@ -122,7 +209,21 @@ public partial class ChallengeProgress : RefCounted
 	/// </summary>
 	public static string _touch_new_flag(PlayerProfile profile, int challenge_index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/challenge_progress.gd:166");
+		// 待核对：`ChallengeDefs` 属波次 E1（`src/menus/challenge_screen/challenge_defs.gd`），尚未移植
+		var entry = ChallengeDefs.ENTRIES[challenge_index].AsGodotDictionary();
+		var page = entry.TryGetValue("page", out var page_value) ? page_value.AsInt32() : -1;
+		if (page != ChallengeDefs.PAGE_PUZZLE)
+		{
+			profile.has_new_minigame = true;
+			return "minigame";
+		}
+		if (ChallengeDefs.is_izombie_group(challenge_index))
+		{
+			profile.has_new_izombie = true;
+			return "izombie";
+		}
+		profile.has_new_scary_potter = true;
+		return "scary_potter";
 	}
 
 	/// <summary>
@@ -130,7 +231,12 @@ public partial class ChallengeProgress : RefCounted
 	/// </summary>
 	public static GodotDictionary complete_survival(int challenge_index, int flags, int coins, string challenge_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/challenge_progress.gd:179");
+		if (!SurvivalProgress.is_survival_index(challenge_index))
+		{
+			Log.Error(string.Format("挑战进度：下标 {0} 不是生存关，已忽略", challenge_index));
+			return new GodotDictionary { { "ok", false } };
+		}
+		return SurvivalProgress.complete(challenge_index, flags, coins, challenge_name);
 	}
 
 	/// <summary>
@@ -140,7 +246,20 @@ public partial class ChallengeProgress : RefCounted
 	/// </summary>
 	public static int save_pot_streak(int challenge_index, int rounds)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/challenge_progress.gd:190");
+		var profile = UserManager.Instance.get_current_profile();
+		if (profile == null)
+		{
+			Log.Warn("挑战进度：没有当前用户，砸罐子轮数没落盘");
+			return 0;
+		}
+		if (challenge_index < 0 || challenge_index >= CHALLENGE_COUNT)
+		{
+			Log.Error(string.Format("挑战进度：砸罐子轮数下标越界（{0}）", challenge_index));
+			return 0;
+		}
+		profile.set_challenge_record(challenge_index, Mathf.Max(rounds, 0));
+		UserManager.Instance.save_users();
+		return profile.get_challenge_record(challenge_index);
 	}
 
 	/// <summary>
@@ -150,6 +269,19 @@ public partial class ChallengeProgress : RefCounted
 	/// </summary>
 	public static int save_izombie_streak(int challenge_index, int rounds)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/challenge_progress.gd:206");
+		var profile = UserManager.Instance.get_current_profile();
+		if (profile == null)
+		{
+			Log.Warn("挑战进度：没有当前用户，我是僵尸轮数没落盘");
+			return 0;
+		}
+		if (challenge_index < 0 || challenge_index >= CHALLENGE_COUNT)
+		{
+			Log.Error(string.Format("挑战进度：我是僵尸轮数下标越界（{0}）", challenge_index));
+			return 0;
+		}
+		profile.set_challenge_record(challenge_index, Mathf.Max(rounds, 0));
+		UserManager.Instance.save_users();
+		return profile.get_challenge_record(challenge_index);
 	}
 }

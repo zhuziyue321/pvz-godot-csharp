@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -47,9 +48,36 @@ public partial class Minigame03SlotMachine : BattleLevel
 	/// </summary>
 	public const int WAVES_PER_FLAG = 10;
 
+	/// <summary>
+	/// 本局宿主（un_flow 拿到后留一份：机身装配与计分条都要用）
+	/// </summary>
+	private BattleScreen _screen = null;
+
+	/// <summary>
+	/// 本局阳光账本（计分条按「已攒阳光 / 过关阳光」画）
+	/// </summary>
+	private SeedBank _seed_bank = null;
+
 	public Minigame03SlotMachine()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_03_slot_machine.gd:32");
+				adventure_level = 0;
+		display_name = "拉霸";
+		scene_id = BattleScenes.FRONT_DAY;
+		wave_count = FLAG_COUNT * WAVES_PER_FLAG;
+		zombie_points_multiplier = 1.0f;
+		can_choose_cards = false;
+		starting_cards = new Godot.Collections.Array<StringName>(SLOT_CARDS);
+		card_slot_count = SLOT_CARDS.Count;
+		starting_sun = 50;
+		drop_sky_sun = true;
+		show_shovel = false;
+		respect_zombie_first_wave = false;
+		// 本关允许出怪（原版 `gZombieAllowedLevels` 的拉霸一行）
+		allowed_zombies = new Godot.Collections.Array<StringName>
+		{
+			"pvz:normal", "pvz:flag", "pvz:cone", "pvz:bucket",
+		};
+		is_slot_machine = true;
 	}
 
 	/// <summary>
@@ -57,9 +85,22 @@ public partial class Minigame03SlotMachine : BattleLevel
 	///
 	/// 拉霸不需要选卡（`can_choose_cards = false`，`choose_card()` 会原样跳过）。
 	/// </summary>
-	public override void run_flow(Node host)
+	public override async Task run_flow(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_03_slot_machine.gd:64");
+				bind_host(host);
+		// 宿主与阳光账本各留一份：拉霸的机身 / 计分条要靠它们（基类句柄是私有的）
+		_screen = host as BattleScreen;
+		await preview_zombie();
+		await choose_card();
+		await show_seed_bank();
+		if (_screen != null)
+			_seed_bank = _screen.get_seed_bank();
+		await init_lawn_mover();
+		await ready_set_plant();
+		fast_hint("拉下拉杆，试试手气！");
+		begin_slot_machine();
+		await start_battle();
+		await gain();
 	}
 
 	/// <summary>
@@ -67,7 +108,10 @@ public partial class Minigame03SlotMachine : BattleLevel
 	/// </summary>
 	public void begin_slot_machine()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_03_slot_machine.gd:79");
+				if (_screen != null && GodotObject.IsInstanceValid(_screen))
+			_screen.setup_slot_machine();
+		else
+			Log.Error("拉霸：宿主没有 setup_slot_machine()，机身不会出现");
 	}
 
 	/// <summary>
@@ -75,7 +119,7 @@ public partial class Minigame03SlotMachine : BattleLevel
 	/// </summary>
 	public override bool has_custom_victory()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_03_slot_machine.gd:87");
+				return true;
 	}
 
 	/// <summary>
@@ -83,7 +127,7 @@ public partial class Minigame03SlotMachine : BattleLevel
 	/// </summary>
 	public override bool is_custom_victory_met()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_03_slot_machine.gd:92");
+				return slot_award_ready;
 	}
 
 	/// <summary>
@@ -91,7 +135,9 @@ public partial class Minigame03SlotMachine : BattleLevel
 	/// </summary>
 	public override float get_progress_ratio_override()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_03_slot_machine.gd:97");
+				if (_seed_bank == null || !GodotObject.IsInstanceValid(_seed_bank))
+			return 0.0f;
+		return Mathf.Clamp((float)_seed_bank.get_available_sun() / (float)Mathf.Max(slot_win_sun, 1), 0.0f, 1.0f);
 	}
 
 	/// <summary>
@@ -99,6 +145,6 @@ public partial class Minigame03SlotMachine : BattleLevel
 	/// </summary>
 	public override bool progress_meter_shows_flags()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_03_slot_machine.gd:107");
+				return false;
 	}
 }

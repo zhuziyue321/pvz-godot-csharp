@@ -198,14 +198,44 @@ public partial class PlantingEffect : Node2D
 	/// </summary>
 	public static PlantingEffect spawn(Node parent, Vector2 plant_anchor, StringName plant_id, bool in_pool, bool on_roof)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/plant/planting_effect.gd:154");
+		if (parent == null)
+		{
+			return null;
+		}
+		string foley = PLANT_FOLEY;
+		GodotDictionary definition = DIRT;
+		if (in_pool)
+		{
+			foley = PLANT_WATER_FOLEY;
+			definition = WATER;
+		}
+		else if (plant_id == FLOWER_POT_ID && on_roof)
+		{
+			// 原版：`BACKGROUND_5_ROOF` / `BACKGROUND_6_BOSS` 上种花盆走陶瓷音效这一支
+			_play_foley(CERAMIC_FOLEY);
+			return null;
+		}
+		var effect = new PlantingEffect();
+		effect.Name = "PlantingEffect";
+		effect._definition = definition;
+		effect._foley = foley;
+		effect.Position = plant_anchor + _offset_for(plant_id);
+		parent.AddChild(effect);
+		return effect;
 	}
 
 	#endregion
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/plant/planting_effect.gd:177");
+		ZIndex = Z_INDEX;
+		_play_foley(_foley);
+		if (!_setup_particles())
+		{
+			QueueFree();
+			return;
+		}
+		SetProcess(true);
 	}
 
 	#region 装配
@@ -215,7 +245,38 @@ public partial class PlantingEffect : Node2D
 	/// </summary>
 	public bool _setup_particles()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/plant/planting_effect.gd:188");
+		string path = _definition.ContainsKey("texture") ? _definition["texture"].AsString() : "";
+		_texture = AssetRegistry.get_texture(path);
+		if (_texture == null)
+		{
+			Log.Error($"种植特效：取不到粒子贴图 {path}");
+			return false;
+		}
+		int cols = Math.Max(_definition.ContainsKey("cols") ? _definition["cols"].AsInt32() : 1, 1);
+		int rows = Math.Max(_definition.ContainsKey("rows") ? _definition["rows"].AsInt32() : 1, 1);
+		Vector2 texture_size = _texture.GetSize();
+		_cel_size = new Vector2(texture_size.X / (float)cols, texture_size.Y / (float)rows);
+		int frames = Math.Min(_definition.ContainsKey("frames") ? _definition["frames"].AsInt32() : cols, cols);
+		int row = Math.Clamp(_definition.ContainsKey("row") ? _definition["row"].AsInt32() : 0, 0, rows - 1);
+		_regions.Clear();
+		for (int frame = 0; frame < frames; frame++)
+		{
+			_regions.Add(new Rect2(new Vector2((float)frame * _cel_size.X, (float)row * _cel_size.Y),
+				_cel_size));
+		}
+		if (_regions.Count == 0)
+		{
+			Log.Error($"种植特效：帧表为空（{path}）");
+			return false;
+		}
+		// 原版一次「补足到 SpawnMinActive 个」，这批粒子同时出生、各自的随机量互不相同
+		int count = _definition.ContainsKey("count") ? _definition["count"].AsInt32() : 1;
+		for (int i = 0; i < count; i++)
+		{
+			_particles.Add(_make_particle());
+		}
+		QueueRedraw();
+		return true;
 	}
 
 	/// <summary>
@@ -224,7 +285,25 @@ public partial class PlantingEffect : Node2D
 	/// </summary>
 	public Particle _make_particle()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/plant/planting_effect.gd:216");
+		var particle = new Particle();
+		float angle = Mathf.DegToRad(_randf_range(
+			_def_float("angle_min", 0.0f), _def_float("angle_max", 0.0f)));
+		Vector2 direction = new Vector2(Mathf.Sin(angle), Mathf.Cos(angle));
+		float radius = _randf_range(_def_float("radius_min", 0.0f), _def_float("radius_max", 0.0f));
+		float speed = _randf_range(_def_float("speed_min", 0.0f), _def_float("speed_max", 0.0f));
+		particle.region = _regions[(int)(GD.Randi() % (uint)_regions.Count)];
+		particle.offset = direction * radius;
+		particle.velocity = direction * speed;
+		particle.scale = _randf_range(_def_float("scale_min", 1.0f), _def_float("scale_max", 1.0f));
+		if (_definition.ContainsKey("random_launch_spin") && _definition["random_launch_spin"].AsBool())
+		{
+			particle.spin = GD.Randf() * Mathf.Tau;
+		}
+		particle.spin_speed = Mathf.DegToRad(_randf_range(
+			_def_float("spin_min", 0.0f), _def_float("spin_max", 0.0f)));
+		particle.duration = Mathf.Max(_def_float("duration", 1.0f), 1.0f) / TICKS_PER_SECOND;
+		_advance(particle, 1.0f / TICKS_PER_SECOND);
+		return particle;
 	}
 
 	/// <summary>
@@ -232,7 +311,16 @@ public partial class PlantingEffect : Node2D
 	/// </summary>
 	public static Vector2 _offset_for(StringName plant_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/plant/planting_effect.gd:240");
+		Vector2 offset = EFFECT_OFFSET;
+		if (plant_id == LILY_PAD_ID)
+		{
+			offset.Y += LILYPAD_EXTRA_Y;
+		}
+		else if (plant_id == FLOWER_POT_ID)
+		{
+			offset.Y += FLOWERPOT_EXTRA_Y;
+		}
+		return offset;
 	}
 
 	/// <summary>
@@ -240,7 +328,27 @@ public partial class PlantingEffect : Node2D
 	/// </summary>
 	public static void _play_foley(string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/plant/planting_effect.gd:250");
+		if (string.IsNullOrEmpty(path))
+		{
+			return;
+		}
+		SoundManager.Instance.play_sfx_with_pool(AssetRegistry.get_audio(path));
+	}
+
+	/// <summary>
+	/// 参数表取 float（缺字段时给默认值；`DIRT` / `WATER` 是常量表，正常不会缺）
+	/// </summary>
+	private float _def_float(string key, float fallback)
+	{
+		return _definition.ContainsKey(key) ? _definition[key].AsSingle() : fallback;
+	}
+
+	/// <summary>
+	/// 区间随机 float（`GD.RandRange` 返回 double，这里统一折成 float）
+	/// </summary>
+	private static float _randf_range(float from, float to)
+	{
+		return (float)GD.RandRange((double)from, (double)to);
 	}
 
 	#endregion
@@ -249,7 +357,28 @@ public partial class PlantingEffect : Node2D
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/plant/planting_effect.gd:258");
+		float dt = (float)delta;
+		if (dt <= 0.0f)
+		{
+			return;
+		}
+		_system_age += dt;
+		_alpha = _evaluate_alpha();
+		var alive = new System.Collections.Generic.List<Particle>();
+		foreach (Particle particle in _particles)
+		{
+			if (_advance(particle, dt))
+			{
+				alive.Add(particle);
+			}
+		}
+		_particles = alive;
+		if (_particles.Count == 0)
+		{
+			QueueFree();
+			return;
+		}
+		QueueRedraw();
 	}
 
 	/// <summary>
@@ -258,7 +387,22 @@ public partial class PlantingEffect : Node2D
 	/// </summary>
 	public bool _advance(Particle particle, float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/plant/planting_effect.gd:276");
+		if (particle.age >= particle.duration)
+		{
+			return false;
+		}
+		// 粒子场：先摩擦（速度 ×(1-f)，折成秒就是 `(1-f)^(delta*100)`），后加速度
+		// （原版每 tick `mVelocity += 0.01a`，折成 px/秒² 要 ×100，见文件头）
+		float tick_step = delta * TICKS_PER_SECOND;
+		particle.velocity = new Vector2(
+			particle.velocity.X * Mathf.Pow(1.0f - _def_float("friction_x", 0.0f), tick_step),
+			particle.velocity.Y * Mathf.Pow(1.0f - _def_float("friction_y", 0.0f), tick_step));
+		particle.velocity += new Vector2(_def_float("accel_x", 0.0f), _def_float("accel_y", 0.0f))
+			* TICKS_PER_SECOND * delta;
+		particle.offset += particle.velocity * delta;
+		particle.spin += particle.spin_speed * delta;
+		particle.age += delta;
+		return true;
 	}
 
 	/// <summary>
@@ -266,7 +410,20 @@ public partial class PlantingEffect : Node2D
 	/// </summary>
 	public float _evaluate_alpha()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/plant/planting_effect.gd:295");
+		float fade_from = Mathf.Clamp(_def_float("alpha_fade_from", 1.0f), 0.0f, 1.0f);
+		float system_duration = Mathf.Max(_def_float("system_duration", 1.0f), 2.0f)
+			/ TICKS_PER_SECOND;
+		float value = Mathf.Clamp(_system_age / Mathf.Max(system_duration - 1.0f / TICKS_PER_SECOND,
+			1.0f / TICKS_PER_SECOND), 0.0f, 1.0f);
+		if (value <= fade_from)
+		{
+			return 1.0f;
+		}
+		if (fade_from >= 1.0f)
+		{
+			return 1.0f;
+		}
+		return 1.0f - (value - fade_from) / (1.0f - fade_from);
 	}
 
 	#endregion
@@ -278,7 +435,18 @@ public partial class PlantingEffect : Node2D
 	/// </summary>
 	public override void _Draw()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/plant/planting_effect.gd:311");
+		if (_texture == null)
+		{
+			return;
+		}
+		Color color = new Color(1.0f, 1.0f, 1.0f, _alpha);
+		foreach (Particle particle in _particles)
+		{
+			DrawSetTransform(particle.offset, particle.spin,
+				new Vector2(particle.scale, particle.scale));
+			DrawTextureRectRegion(_texture,
+				new Rect2(-_cel_size * 0.5f, _cel_size), particle.region, color);
+		}
 	}
 
 	#endregion

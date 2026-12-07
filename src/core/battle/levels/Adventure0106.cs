@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -19,7 +20,14 @@ public partial class Adventure0106 : BattleLevel
 {
 	public Adventure0106()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_01_06.gd:9");
+				adventure_level = 6;
+		display_name = "1-6";
+		scene_id = BattleScenes.FRONT_DAY;
+		wave_count = 10;
+		// 本关允许出怪（原版 `gZombieAllowedLevels` 第 6 关一行；权重 0 的只由固定规则放）
+		allowed_zombies = new Godot.Collections.Array<StringName> { "pvz:normal", "pvz:flag", "pvz:cone", "pvz:pole_vaulter" };
+		// 原版本关通关奖励是寒冰射手种子包（= `LootAwards.award_plant_id(6)`）
+		complete_loot = "snow_pea_seed_packet";
 	}
 
 	/// <summary>
@@ -27,8 +35,16 @@ public partial class Adventure0106 : BattleLevel
 	/// （本关没有专属演出；要加教程 / 演出 / 改节奏，就在这几步中间插）
 	/// 这份脚本就是首周目那套 —— 一周目 / 二周目不共用关卡脚本，二周目另有一份。
 	/// </summary>
-	public override void run_flow(Node host)
+	public override async Task run_flow(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_01_06.gd:24");
+				bind_host(host);
+		await preview_zombie();
+		// 首周目 1-1~1-7 没有选卡：卡槽由关卡直接设定，镜头归位后紧接卡槽落下
+		await camera_back();
+		await set_seed_bank();
+		await init_lawn_mover();
+		await ready_set_plant();
+		await start_battle();
+		await gain();
 	}
 }

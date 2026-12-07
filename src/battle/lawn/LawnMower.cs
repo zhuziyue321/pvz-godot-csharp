@@ -367,7 +367,26 @@ public partial class LawnMower : Node2D
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:176");
+		// 压在同一行的僵尸(30)之上、子弹(45)之下（Dream：`lane * 50 + 40`）
+		ZIndex = lane * Entity.Z_INDEX_STEP + 40;
+		Position = new Vector2(get_offscreen_x(), Position.Y);
+		// `pool_cleaner` / `roof_cleaner` 在源版是按 `kind` 现算的属性，D0 收成了 Variant 字段，
+		// 这里在装配时写一次，后面统一用 `.AsBool()` 读
+		pool_cleaner = kind == Kind.POOL;
+		roof_cleaner = kind == Kind.ROOF;
+		if (pool_cleaner.AsBool())
+		{
+			_setup_pool_animator();
+		}
+		else if (roof_cleaner.AsBool())
+		{
+			_setup_roof_animator();
+		}
+		else
+		{
+			_setup_animator();
+		}
+		_setup_shadow();
 	}
 
 	/// <summary>
@@ -377,7 +396,12 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public float get_offscreen_x()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:192");
+		float view_left = OFFSCREEN_X;
+		if (manager != null && manager.get_map() != null)
+		{
+			view_left = -manager.get_map().get_battle_origin().X;
+		}
+		return Mathf.Min(OFFSCREEN_X, view_left - OFFSCREEN_MARGIN);
 	}
 
 	/// <summary>
@@ -385,7 +409,18 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public void _setup_animator()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:200");
+		_animator = new ReanimAnimator();
+		_animator.Name = "Animator";
+		_animator.Position = ANIM_OFFSET;
+		_animator.Scale = new Vector2(ANIM_SCALE, ANIM_SCALE);
+		if (!_animator.setup_scene(ANIM_SCENE, "LawnMower"))
+		{
+			_animator.Free();
+			_animator = null;
+			return;
+		}
+		AddChild(_animator);
+		_animator.play_static(ANIM_NORMAL);
 	}
 
 	/// <summary>
@@ -394,7 +429,18 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public void _setup_pool_animator()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:215");
+		_animator = new ReanimAnimator();
+		_animator.Name = "Animator";
+		_animator.Position = POOL_READY_OFFSET;
+		_animator.Scale = new Vector2(POOL_ANIM_SCALE, POOL_ANIM_SCALE);
+		if (!_animator.setup_scene(POOL_ANIM_SCENE, "PoolCleaner"))
+		{
+			_animator.Free();
+			_animator = null;
+			return;
+		}
+		AddChild(_animator);
+		_animator.play_static(POOL_ANIM_LAND);
 	}
 
 	/// <summary>
@@ -403,7 +449,18 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public void _setup_roof_animator()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:230");
+		_animator = new ReanimAnimator();
+		_animator.Name = "Animator";
+		_animator.Position = ROOF_READY_OFFSET;
+		_animator.Scale = new Vector2(ANIM_SCALE, ANIM_SCALE);
+		if (!_animator.setup_scene(ROOF_ANIM_SCENE, "RoofCleaner"))
+		{
+			_animator.Free();
+			_animator = null;
+			return;
+		}
+		AddChild(_animator);
+		_animator.play_static(ROOF_ANIM_ALL);
 	}
 
 	/// <summary>
@@ -412,12 +469,99 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public void _setup_shadow()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:245");
+		var profile = new ShadowProfile();
+		if (pool_cleaner.AsBool())
+		{
+			profile.offset = POOL_SHADOW_OFFSET;
+		}
+		else if (roof_cleaner.AsBool())
+		{
+			profile.offset = ROOF_SHADOW_OFFSET;
+			profile.scale_y_factor = ROOF_SHADOW_SCALE_Y;
+		}
+		else
+		{
+			profile.offset = SHADOW_OFFSET;
+		}
+		var shadow = new ShadowSprite();
+		shadow.Name = "Shadow";
+		AddChild(shadow);
+		// 影子排在 Body 之前（同层兄弟按子节点顺序绘制，先加的是下面那层）
+		MoveChild(shadow, 0);
+		shadow.apply(profile);
+		_shadow = shadow;
+		// 原版 `StageIsNight()` 选 `IMAGE_PLANTSHADOW2`；地图在推车之前装配好，这里直接问它
+		if (manager != null)
+		{
+			var map = manager.get_map();
+			if (map != null)
+			{
+				shadow.set_night(map.is_night());
+			}
+		}
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:268");
+		if (manager == null)
+		{
+			return;
+		}
+		float dt = (float)delta;
+		switch (state)
+		{
+			case State.ROLLING_IN:
+				_advance_intro(dt);
+				break;
+			case State.READY:
+				// 原版 READY 时也扫攻击框；埋在房子边上的僵尸还没走到 BOARD_EDGE 就会被碾
+				_mow_in_lane();
+				break;
+			case State.TRIGGERED:
+				float speed = _chomp_speed();
+				if (_chomp_left > 0.0f)
+				{
+					_chomp_left = Mathf.Max(_chomp_left - dt, 0.0f);
+				}
+				Position = new Vector2(Position.X + speed * dt, Position.Y);
+				_align_to_row();
+				if (pool_cleaner.AsBool())
+				{
+					_update_pool_height(dt);
+				}
+				_mow_in_lane();
+				if (pool_cleaner.AsBool())
+				{
+					// 清洁车不溺水，从池子另一头上岸后一直冲到棋盘右沿
+					if (Position.X >= EXIT_X)
+					{
+						_finish(false);
+					}
+				}
+				else
+				{
+					var map = manager.get_map();
+					bool in_pool = map != null && map.is_pool_row(lane);
+					// 原版 LAWNMOWER_LAWN 冲上水道会在 x>50 时溅水自毁（没买泳池清洁车）
+					if (in_pool && Position.X > 50.0f)
+					{
+						_finish(true);
+					}
+					else if (Position.X >= EXIT_X)
+					{
+						_finish(false);
+					}
+				}
+				break;
+			case State.SQUISHED:
+				// 原版 `Update()` 的 `MOWER_SQUISHED` 分支：压扁后数 500 tick 才彻底消失
+				_squish_left -= dt;
+				if (_squish_left <= 0.0f)
+				{
+					_finish(false);
+				}
+				break;
+		}
 	}
 
 	/// <summary>
@@ -428,7 +572,24 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public void _finish(bool drowned = false)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:309");
+		state = State.DONE;
+		Visible = false;
+		if (drowned)
+		{
+			Node parent = GetParent();
+			if (parent != null)
+			{
+				ZombiePoolSplash.spawn_at(parent, Position + POOL_SPLASH_OFFSET, ZIndex + 1,
+					POOL_SPLASH_SCALE);
+			}
+			AudioStream splash = AssetRegistry.get_audio(POOL_SPLASH_SOUND);
+			if (splash != null)
+			{
+				SoundManager.Instance.play_sfx_with_pool(splash);
+			}
+		}
+		EmitSignal(SignalName.finished, lane);
+		SetProcess(false);
 	}
 
 	#region 装配 / 入场
@@ -441,7 +602,14 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public void setup(BattleManager battle_manager, int row, float y, Kind as_kind = Kind.LAWN)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:329");
+		manager = battle_manager;
+		lane = row;
+		kind = as_kind;
+		pool_cleaner = kind == Kind.POOL;
+		roof_cleaner = kind == Kind.ROOF;
+		Position = new Vector2(get_offscreen_x(), y);
+		state = State.ROLLING_IN;
+		SetProcess(true);
 	}
 
 	/// <summary>
@@ -452,7 +620,16 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public void play_intro(float delay = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:343");
+		if (state != State.ROLLING_IN)
+		{
+			return;
+		}
+		_intro_running = true;
+		_intro_delay = Mathf.Max(delay, 0.0f);
+		_intro_elapsed = 0.0f;
+		_intro_start_x = Position.X;
+		_intro_seconds = Mathf.Max((STAND_X - _intro_start_x) / ROLL_IN_SPEED, 0.05f);
+		SetProcess(true);
 	}
 
 	/// <summary>
@@ -460,7 +637,22 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public void _advance_intro(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:355");
+		if (!_intro_running)
+		{
+			return;
+		}
+		if (_intro_delay > 0.0f)
+		{
+			_intro_delay = Mathf.Max(_intro_delay - delta, 0.0f);
+			return;
+		}
+		_intro_elapsed += delta;
+		float t = Mathf.Clamp(_intro_elapsed / _intro_seconds, 0.0f, 1.0f);
+		Position = new Vector2(Mathf.Lerp(_intro_start_x, STAND_X, _tod_ease_in_out(t)), Position.Y);
+		if (t >= 1.0f)
+		{
+			_on_rolled_in();
+		}
 	}
 
 	/// <summary>
@@ -468,7 +660,7 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public static float _tod_curve_s(float t)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:369");
+		return t * t * (3.0f - 2.0f * t);
 	}
 
 	/// <summary>
@@ -476,7 +668,7 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public static float _tod_ease_in_out(float t)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:374");
+		return _tod_curve_s(_tod_curve_s(t));
 	}
 
 	/// <summary>
@@ -484,7 +676,7 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public static float _tod_curve_bounce(float t)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:379");
+		return 1.0f - Mathf.Abs(2.0f * t - 1.0f);
 	}
 
 	/// <summary>
@@ -492,7 +684,7 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public static float _tod_curve_inv_quad(float t)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:384");
+		return 2.0f * t - t * t;
 	}
 
 	/// <summary>
@@ -500,12 +692,16 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public static float _tod_bounce_slow_middle(float t)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:389");
+		return _tod_curve_inv_quad(_tod_curve_bounce(t));
 	}
 
 	public void _on_rolled_in()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:393");
+		_intro_running = false;
+		if (state == State.ROLLING_IN)
+		{
+			state = State.READY;
+		}
 	}
 
 	#endregion
@@ -520,7 +716,13 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public float _chomp_speed()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:405");
+		float base_speed = pool_cleaner.AsBool() ? POOL_SPEED : MOW_SPEED;
+		if (_chomp_left <= 0.0f)
+		{
+			return base_speed;
+		}
+		float t = 1.0f - Mathf.Clamp(_chomp_left / CHOMP_ON_TRIGGERED_SECONDS, 0.0f, 1.0f);
+		return Mathf.Lerp(base_speed, CHOPPED_SPEED, _tod_bounce_slow_middle(t));
 	}
 
 	/// <summary>
@@ -529,7 +731,50 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public void _update_pool_height(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:415");
+		bool in_range = Position.X > POOL_RANGE_MIN && Position.X < POOL_RANGE_MAX;
+		switch (_pool_height)
+		{
+			case PoolHeight.LAND:
+				if (in_range)
+				{
+					_play_pool_splash("res://pak/sounds/zombiesplash.ogg");
+					_pool_height = PoolHeight.DOWN;
+				}
+				break;
+			case PoolHeight.DOWN:
+				_altitude = Mathf.Max(_altitude - POOL_SINK_SPEED * delta, -POOL_SINK_DEPTH);
+				if (_altitude <= -POOL_SINK_DEPTH)
+				{
+					_altitude = -POOL_SINK_DEPTH;
+					_pool_height = PoolHeight.IN_POOL;
+					if (_animator != null)
+					{
+						_animator.play(POOL_ANIM_WATER, true, POOL_ANIM_SPEED);
+					}
+				}
+				break;
+			case PoolHeight.IN_POOL:
+				if (!in_range)
+				{
+					_altitude = -POOL_SINK_DEPTH;
+					_pool_height = PoolHeight.UP;
+					_play_pool_splash("res://pak/sounds/plant_water.ogg");
+					if (_animator != null)
+					{
+						_animator.play(POOL_ANIM_LAND, true, POOL_ANIM_SPEED);
+					}
+				}
+				break;
+			case PoolHeight.UP:
+				_altitude = Mathf.Min(_altitude + POOL_SINK_SPEED * delta, 0.0f);
+				if (_altitude >= 0.0f)
+				{
+					_altitude = 0.0f;
+					_pool_height = PoolHeight.LAND;
+				}
+				break;
+		}
+		_apply_pool_draw();
 	}
 
 	/// <summary>
@@ -537,12 +782,25 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public void _apply_pool_draw()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:445");
+		if (_animator == null)
+		{
+			return;
+		}
+		Vector2 base_pos = state == State.TRIGGERED ? POOL_TRIGGERED_OFFSET : POOL_READY_OFFSET;
+		_animator.Position = base_pos + new Vector2(0.0f, -_altitude);
+		if (_shadow != null)
+		{
+			_shadow.Visible = _pool_height == PoolHeight.LAND;
+		}
 	}
 
 	public void _play_pool_splash(string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:454");
+		AudioStream stream = AssetRegistry.get_audio(path);
+		if (stream != null)
+		{
+			SoundManager.Instance.play_sfx_with_pool(stream);
+		}
 	}
 
 	/// <summary>
@@ -551,7 +809,16 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public void _align_to_row()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:462");
+		if (manager == null)
+		{
+			return;
+		}
+		var map = manager.get_map();
+		if (map == null)
+		{
+			return;
+		}
+		Position = new Vector2(Position.X, map.get_zombie_y(Position.X + 40.0f, lane) + 23.0f);
 	}
 
 	/// <summary>
@@ -559,7 +826,7 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public bool can_save()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:472");
+		return state == State.READY || state == State.ROLLING_IN;
 	}
 
 	/// <summary>
@@ -569,7 +836,29 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public void squish_by_ball()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:479");
+		if (state == State.DONE || state == State.SQUISHED)
+		{
+			return;
+		}
+		_intro_running = false;
+		state = State.SQUISHED;
+		_squish_left = SQUISH_SECONDS;
+		_chomp_left = 0.0f;
+		if (_animator != null)
+		{
+			_animator.Scale = SQUISH_SCALE;
+			_animator.Position = SQUISH_OFFSET;
+		}
+		if (_shadow != null)
+		{
+			_shadow.Visible = false;
+		}
+		AudioStream stream = AssetRegistry.get_audio(SQUISH_SOUND);
+		if (stream != null)
+		{
+			SoundManager.Instance.play_sfx_with_pool(stream);
+		}
+		SetProcess(true);
 	}
 
 	/// <summary>
@@ -577,7 +866,13 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public bool trigger()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:498");
+		if (!can_save())
+		{
+			return false;
+		}
+		_begin_trigger();
+		_mow_in_lane();
+		return true;
 	}
 
 	/// <summary>
@@ -585,12 +880,66 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public void die()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:507");
+		if (state == State.DONE)
+		{
+			return;
+		}
+		_finish(false);
 	}
 
 	public void _begin_trigger()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:513");
+		state = State.TRIGGERED;
+		_intro_running = false;
+		EmitSignal(SignalName.triggered, lane);
+		if (pool_cleaner.AsBool())
+		{
+			// 原版 `StartMower()`：清洁车 `mAnimRate = 35` + `FOLEY_POOL_CLEANER`；
+			// Draw 里冲刺帧再往左下挪 `(-10,-7)`
+			if (_animator != null)
+			{
+				_animator.Position = POOL_TRIGGERED_OFFSET;
+				_animator.play(POOL_ANIM_LAND, true, POOL_ANIM_SPEED);
+			}
+			AudioStream cleaner_stream = AssetRegistry.get_audio("res://pak/sounds/pool_cleaner.ogg");
+			if (cleaner_stream != null)
+			{
+				SoundManager.Instance.play_sfx_with_pool(cleaner_stream);
+			}
+		}
+		else if (roof_cleaner.AsBool())
+		{
+			// 原版 `StartMower()` 对非泳池车都走这一支：`mAnimRate = 70` + FOLEY_LAWNMOWER。
+			// 屋顶车的轮子 / 刷子从这一拍开始转；影子同时落回地面那一档（`aShadowY += 36`）
+			if (_animator != null)
+			{
+				_animator.Position = ROOF_TRIGGERED_OFFSET;
+				_animator.play(ROOF_ANIM_ALL, true, ROOF_ANIM_SPEED);
+			}
+			if (_shadow != null)
+			{
+				_shadow.set_shadow_offset(ROOF_SHADOW_TRIGGERED_OFFSET);
+			}
+			AudioStream roof_stream = AssetRegistry.get_audio("res://pak/sounds/lawnmower.ogg");
+			if (roof_stream != null)
+			{
+				SoundManager.Instance.play_sfx_with_pool(roof_stream);
+			}
+		}
+		else
+		{
+			// 原版 `StartMower()`：`mAnimRate = 70`（轮子飞转）+ FOLEY_LAWNMOWER
+			if (_animator != null)
+			{
+				_animator.play(ANIM_NORMAL, true, ANIM_SPEED);
+			}
+			AudioStream stream = AssetRegistry.get_audio("res://pak/sounds/lawnmower.ogg");
+			if (stream != null)
+			{
+				SoundManager.Instance.play_sfx_with_pool(stream);
+			}
+		}
+		SetProcess(true);
 	}
 
 	/// <summary>
@@ -598,7 +947,33 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public void _mow_in_lane()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:548");
+		if (manager == null)
+		{
+			return;
+		}
+		var attack = new Rect2(Position.X, Position.Y, ATTACK_SIZE.X, ATTACK_SIZE.Y);
+		foreach (Zombie zombie in manager.get_zombies())
+		{
+			if (!GodotObject.IsInstanceValid(zombie) || !zombie.is_alive() || zombie.is_boss())
+			{
+				continue;
+			}
+			if (zombie.lane != lane || zombie.is_mowed())
+			{
+				continue;
+			}
+			// 原版 `LawnMower::Update()`：待命中的车只被「有头」僵尸主动触发；
+			// 掉头（临界以下）的僵尸走到车头也不发车。已经冲起来的车照碾。
+			if (state == State.READY && !zombie.has_head())
+			{
+				continue;
+			}
+			if (!_hits(zombie, attack))
+			{
+				continue;
+			}
+			mow_zombie(zombie);
+		}
 	}
 
 	/// <summary>
@@ -606,7 +981,12 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public bool _hits(Zombie zombie, Rect2 attack)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:567");
+		Rect2 rect = zombie.get_zombie_rect();
+		float overlap_x = Mathf.Min(attack.Position.X + attack.Size.X, rect.Position.X + rect.Size.X)
+			- Mathf.Max(attack.Position.X, rect.Position.X);
+		float overlap_y = Mathf.Min(attack.Position.Y + attack.Size.Y, rect.Position.Y + rect.Size.Y)
+			- Mathf.Max(attack.Position.Y, rect.Position.Y);
+		return overlap_x > 0.0f && overlap_y > 0.0f;
 	}
 
 	/// <summary>
@@ -620,7 +1000,36 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public void mow_zombie(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:583");
+		if (zombie == null || !GodotObject.IsInstanceValid(zombie) || !zombie.is_alive())
+		{
+			return;
+		}
+		if (zombie.is_boss() || zombie.is_mowed())
+		{
+			return;
+		}
+		// 原版 `MowZombie()`：待命中碾到第一只先 `StartMower()`，减速只给 25；
+		// 冲刺中再碾到的才按 50 算
+		bool was_ready = can_save();
+		if (was_ready)
+		{
+			_begin_trigger();
+		}
+		if (pool_cleaner.AsBool())
+		{
+			_play_pool_suck();
+			zombie.set_death_cause("pool_cleaner");
+			// 原版 `DieWithLoot()`：整只被吸进去、立刻不见，但照常掉钱
+			zombie.die(DeathMethods.DEVOUR);
+			_chomp_left = was_ready ? CHOMP_ON_START_SECONDS : CHOMP_ON_TRIGGERED_SECONDS;
+			return;
+		}
+		if (!zombie.mow_down())
+		{
+			return;
+		}
+		_play_splat();
+		_chomp_left = was_ready ? CHOMP_ON_START_SECONDS : CHOMP_ON_TRIGGERED_SECONDS;
 	}
 
 	/// <summary>
@@ -628,7 +1037,17 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public void _play_pool_suck()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:607");
+		AudioStream suck_stream = AssetRegistry.get_audio("res://pak/sounds/shoop.ogg");
+		if (suck_stream != null)
+		{
+			SoundManager.Instance.play_sfx_with_pool(suck_stream);
+		}
+		if (_animator == null)
+		{
+			return;
+		}
+		StringName anim = _pool_height == PoolHeight.IN_POOL ? POOL_ANIM_SUCK : POOL_ANIM_LANDSUCK;
+		_animator.play(anim, false, POOL_ANIM_SPEED);
 	}
 
 	/// <summary>
@@ -636,7 +1055,11 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public void _play_splat()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/lawn/lawn_mower.gd:618");
+		AudioStream stream = AssetRegistry.get_audio(SPLAT_SOUNDS[(int)(GD.Randi() % (uint)SPLAT_SOUNDS.Count)].AsString());
+		if (stream != null)
+		{
+			SoundManager.Instance.play_sfx_with_pool(stream);
+		}
 	}
 
 	#endregion

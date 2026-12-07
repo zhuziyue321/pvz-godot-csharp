@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -26,7 +27,35 @@ public partial class Minigame10LittleTrouble : BattleLevel
 {
 	public Minigame10LittleTrouble()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_10_little_trouble.gd:16");
+				adventure_level = 0;
+		display_name = "小小大僵尸";
+		scene_id = BattleScenes.BACKYARD;
+		wave_count = 30;
+		first_wave_delay = 2.0f;
+		can_choose_cards = false;
+		starting_sun = 0;
+		drop_sky_sun = false;
+		conveyor_mode = true;
+		zombie_points_multiplier = 4.0f;
+		zombie_scale = 0.5f;
+		is_little_trouble = true;
+		// 本关允许出怪（原版 `gZombieAllowedLevels` 的小小大僵尸一行）
+		allowed_zombies = new Godot.Collections.Array<StringName>
+		{
+			"pvz:normal", "pvz:flag", "pvz:cone", "pvz:football", "pvz:snorkel",
+		};
+		conveyor_cards = new Godot.Collections.Array<StringName>
+		{
+			"pvz:lily_pad", "pvz:wall_nut", "pvz:peashooter", "pvz:cherry_bomb",
+		};
+		conveyor_weights = new Godot.Collections.Array<GodotDictionary>
+		{
+			new GodotDictionary { { "card", "pvz:lily_pad" }, { "weight", 25 } },
+			new GodotDictionary { { "card", "pvz:wall_nut" }, { "weight", 15 } },
+			new GodotDictionary { { "card", "pvz:peashooter" }, { "weight", 25 } },
+			new GodotDictionary { { "card", "pvz:cherry_bomb" }, { "weight", 35 } },
+		};
+		conveyor_initial_delay = 2.0f;
 	}
 
 	/// <summary>
@@ -36,8 +65,17 @@ public partial class Minigame10LittleTrouble : BattleLevel
 	/// 所以预览与镜头归位照常走；传送带没有选卡，卡槽按 `!ChooseSeedsOnCurrentLevel()` 落在归位之后。
 	/// 皮带与第一波同一拍启动（与 1-10 同口径）。
 	/// </summary>
-	public override void run_flow(Node host)
+	public override async Task run_flow(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_10_little_trouble.gd:66");
+				bind_host(host);
+		await preview_zombie();
+		await camera_back();
+		await setup_conveyor();
+		await show_seed_bank();
+		await init_lawn_mover();
+		await ready_set_plant();
+		await start_conveyor();
+		await start_battle();
+		await gain();
 	}
 }

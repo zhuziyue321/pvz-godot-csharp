@@ -33,6 +33,35 @@ public partial class CoreBattleContent : RefCounted
 	/// </summary>
 	public static GodotDictionary register_all(ModRegistries registries)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/core_battle_content.gd:21");
+		if (registries == null)
+		{
+			Log.Error("CoreBattleContent：注册表集合不可用，核心战斗内容没有登记");
+			return new GodotDictionary
+			{
+				{ "death_method", 0 }, { "battle_scene", 0 }, { "battle_flow", 0 }, { "level", 0 },
+				{ "plant", 0 }, { "zombie", 0 }, { "bullet", 0 }, { "card", 0 }, { "loot", 0 },
+			};
+		}
+		// 死亡方法最先登记：实体 `die()` 的派发不依赖别的表
+		var deaths = DeathMethods.register_into(registries);
+		var scenes = BattleScenes.register_into(registries);
+		var flows = BattleFlows.register_into(registries);
+		var levels = BattleLevels.register_into(registries);
+		var plants = PlantRegistry.register_into(registries);
+		var zombies = ZombieRegistry.register_into(registries);
+		var bullets = BulletRegistry.register_into(registries);
+		var cards = CardRegistry.register_into(registries);
+		// 我是僵尸的僵尸卡：排在植物卡之后（与僵尸表同源，id 不冲突）
+		cards += ZombieCardData.register_into(registries);
+		// 战利品要排在植物之后：种子包类是一株植物派生一条（见 `LootRegistry`）
+		var loots = LootRegistry.register_into(registries);
+		Log.Info(string.Format("CoreBattleContent：核心战斗内容已登记（死亡方法 {0} 条 / 场景 {1} 条 / 流程 {2} 条 / 关卡 {3} 条 / 植物 {4} 条 / 僵尸 {5} 条 / 子弹 {6} 条 / 卡片 {7} 条 / 战利品 {8} 条）",
+			deaths, scenes, flows, levels, plants, zombies, bullets, cards, loots));
+		return new GodotDictionary
+		{
+			{ "death_method", deaths }, { "battle_scene", scenes }, { "battle_flow", flows },
+			{ "level", levels }, { "plant", plants }, { "zombie", zombies }, { "bullet", bullets },
+			{ "card", cards }, { "loot", loots },
+		};
 	}
 }

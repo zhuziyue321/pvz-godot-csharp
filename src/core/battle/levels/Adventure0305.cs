@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -47,7 +48,41 @@ public partial class Adventure0305 : BattleLevel
 
 	public Adventure0305()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_03_05.gd:35");
+		
+		adventure_level = 25;
+		display_name = "3-5";
+		scene_id = BattleScenes.BACKYARD;
+		wave_count = 20;
+		// 原版小僵尸关 `mZombieCountDown = 200` tick
+		first_wave_delay = 2.0f;
+		// 本关允许出怪（原版 `gZombieAllowedLevels` 第 25 关一行；旗帜只由旗帜波固定放）
+		allowed_zombies = new Godot.Collections.Array<StringName>
+		{
+			"pvz:normal", "pvz:flag", "pvz:cone", "pvz:football", "pvz:snorkel",
+		};
+		// 小小大僵尸：点数是 4 倍、僵尸整体缩到 0.5 倍（原版 `aZombiePoints *= 4` + `mScaleZombie`）
+		zombie_points_multiplier = 4.0f;
+		zombie_scale = 0.5f;
+		is_little_trouble = true;
+		// 传送带关：不选卡、没有阳光账户、不掉天降阳光
+		can_choose_cards = false;
+		starting_sun = 0;
+		drop_sky_sun = false;
+		conveyor_mode = true;
+		// 卡池与权重照原版 `Challenge.cpp` 的 `mLevel == 25` 分支
+		conveyor_cards = new Godot.Collections.Array<StringName>
+		{
+			"pvz:lily_pad", "pvz:wall_nut", "pvz:peashooter", "pvz:cherry_bomb",
+		};
+		conveyor_weights = new Godot.Collections.Array<GodotDictionary>
+		{
+			new GodotDictionary { { "card", "pvz:lily_pad" }, { "weight", 25 } },
+			new GodotDictionary { { "card", "pvz:wall_nut" }, { "weight", 15 } },
+			new GodotDictionary { { "card", "pvz:peashooter" }, { "weight", 25 } },
+			new GodotDictionary { { "card", "pvz:cherry_bomb" }, { "weight", 35 } },
+		};
+		// 原版传送带首卡等 2 秒才吐（`mConveyorBeltCounter` 初值）
+		conveyor_initial_delay = 2.0f;
 	}
 
 	/// <summary>
@@ -55,7 +90,10 @@ public partial class Adventure0305 : BattleLevel
 	/// </summary>
 	public override void configure_flow(BattleFlow flow, BattleSceneSetting scene, int round_index = 1, int base_wave_override = -1)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_03_05.gd:82");
+				base.configure_flow(flow, scene, round_index, base_wave_override);
+		// 原版 `mZombieCountDown = 750`：非旗帜波固定 7.5 秒，没有随机浮动
+		flow.wave_interval_seconds = 7.5f;
+		flow.wave_interval_range_seconds = 0.0f;
 	}
 
 	/// <summary>
@@ -65,8 +103,19 @@ public partial class Adventure0305 : BattleLevel
 	/// 不选卡，所以没有 `choose_card()`：卡槽按 `!ChooseSeedsOnCurrentLevel()` 落在镜头归位之后
 	/// （与 1-10 / 迷你游戏「小小大僵尸」同口径）。皮带与第一波同一拍启动。
 	/// </summary>
-	public override void run_flow(Node host)
+	public override async Task run_flow(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/adventure_03_05.gd:96");
+				bind_host(host);
+		if (!is_cleared())
+			await dave_dialog(DAVE_OPENING);
+		await preview_zombie();
+		// 不选卡：卡槽整段后移到镜头归位之后（原版落到 6000 tick），落下走 `show_seed_bank()`
+		await camera_back();
+		await show_seed_bank();
+		await init_lawn_mover();
+		await ready_set_plant();
+		await start_conveyor();
+		await start_battle();
+		await gain();
 	}
 }

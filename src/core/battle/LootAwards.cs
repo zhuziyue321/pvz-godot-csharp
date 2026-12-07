@@ -50,7 +50,18 @@ public partial class LootAwards : RefCounted
 	/// </summary>
 	public static StringName adventure_reward(int level, bool is_replay, bool finished_adventure)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/loot_awards.gd:34");
+		if (level > 50)
+			return LootRegistry.MONEY_BAG;
+		if (is_replay)
+			return LootRegistry.MONEY_BAG;
+		var note = note_index(level);
+		if (note > 0)
+			return LootRegistry.note_id(note);
+		if (level == 50)
+			return finished_adventure ? LootRegistry.MONEY_BAG : LootRegistry.SILVER_SUNFLOWER;
+		if (finished_adventure)
+			return LootRegistry.MONEY_BAG;
+		return adventure_loot(level);
 	}
 
 	/// <summary>
@@ -62,7 +73,31 @@ public partial class LootAwards : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<GodotDictionary> fan_out(LootDef.Award award)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/loot_awards.gd:54");
+		switch (award)
+		{
+			case LootDef.Award.MONEY_BAG:
+				return new Godot.Collections.Array<GodotDictionary>
+				{
+					new GodotDictionary { { "kind", "gold" }, { "count", 5 } },
+				};
+			case LootDef.Award.TROPHY:
+				return new Godot.Collections.Array<GodotDictionary>
+				{
+					new GodotDictionary { { "kind", "diamond" }, { "count", 1 } },
+				};
+			case LootDef.Award.SILVER_SUNFLOWER:
+				return new Godot.Collections.Array<GodotDictionary>
+				{
+					new GodotDictionary { { "kind", "diamond" }, { "count", 3 } },
+				};
+			case LootDef.Award.GOLD_SUNFLOWER:
+				return new Godot.Collections.Array<GodotDictionary>
+				{
+					new GodotDictionary { { "kind", "diamond" }, { "count", 5 } },
+				};
+			default:
+				return new Godot.Collections.Array<GodotDictionary>();
+		}
 	}
 
 	/// <summary>
@@ -72,7 +107,35 @@ public partial class LootAwards : RefCounted
 	/// </summary>
 	public static StringName adventure_loot(int level)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/loot_awards.gd:71");
+		switch (level)
+		{
+			case 4:
+				return LootRegistry.SHOVEL;
+			case 9:
+				return LootRegistry.note_id(1);
+			case 14:
+				return LootRegistry.ALMANAC;
+			case 19:
+				return LootRegistry.note_id(2);
+			case 24:
+				return LootRegistry.CAR_KEYS;
+			case 29:
+				return LootRegistry.note_id(3);
+			case 34:
+				return LootRegistry.TACO;
+			case 39:
+				return LootRegistry.note_id(4);
+			case 44:
+				return LootRegistry.WATERING_CAN;
+			case 49:
+				return LootRegistry.note_id(5);
+			case 50:
+				return LootRegistry.SILVER_SUNFLOWER;
+		}
+		var plant_id = award_plant_id(level);
+		if (plant_id == "")
+			return LootRegistry.DEFAULT_LOOT;
+		return LootRegistry.seed_packet_id(plant_id);
 	}
 
 	/// <summary>
@@ -83,7 +146,11 @@ public partial class LootAwards : RefCounted
 	/// </summary>
 	public static StringName award_plant_id(int level)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/loot_awards.gd:105");
+		var index = award_seed_index(level);
+		if (index < 0 || index >= PlantData.PLANTS.Count)
+			return "";
+		var entry = PlantData.PLANTS[index];
+		return entry.TryGetValue("id", out var id_value) ? new StringName(id_value.AsString()) : new StringName("");
 	}
 
 	/// <summary>
@@ -91,7 +158,16 @@ public partial class LootAwards : RefCounted
 	/// </summary>
 	public static int award_seed_index(int level)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/loot_awards.gd:113");
+		if (level <= 0)
+			return -1;
+		var area = (level - 1) / LEVELS_PER_AREA + 1;
+		var sub = (level - 1) % LEVELS_PER_AREA + 1;
+		var index = (area - 1) * 8 + sub;
+		if (sub >= 10)
+			index -= 2;
+		else if (sub >= 5)
+			index -= 1;
+		return Mathf.Min(index, SEED_CAP);
 	}
 
 	/// <summary>
@@ -99,7 +175,20 @@ public partial class LootAwards : RefCounted
 	/// </summary>
 	public static int note_index(int level)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/loot_awards.gd:127");
+		switch (level)
+		{
+			case 9:
+				return 1;
+			case 19:
+				return 2;
+			case 29:
+				return 3;
+			case 39:
+				return 4;
+			case 49:
+				return 5;
+		}
+		return 0;
 	}
 
 	#endregion

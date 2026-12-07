@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -32,14 +33,34 @@ public partial class MinigameZombotany : BattleLevel
 
 	public MinigameZombotany()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_zombotany.gd:21");
+				adventure_level = 0;
+		display_name = "植物僵尸";
+		scene_id = BattleScenes.FRONT_DAY;
+		wave_count = WAVE_COUNT;
+		zombie_points_multiplier = 1.0f;
+		allowed_zombies = new Godot.Collections.Array<StringName>
+		{
+			"pvz:pea_head", "pvz:wallnut_head",
+		};
+		respect_zombie_first_wave = false;
+		flag_wave_spawns_plain_zombies = false;
 	}
 
 	/// <summary>
 	/// 流程：预览僵尸 → 选卡 → 小推车 → 准备安放 → 开战 → 结算
 	/// </summary>
-	public override void run_flow(Node host)
+	public override async Task run_flow(Node host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/levels/minigame_zombotany.gd:42");
+				adventure_level = 0;
+		display_name = "植物僵尸";
+		scene_id = BattleScenes.FRONT_DAY;
+		wave_count = WAVE_COUNT;
+		zombie_points_multiplier = 1.0f;
+		allowed_zombies = new Godot.Collections.Array<StringName>
+		{
+			"pvz:pea_head", "pvz:wallnut_head",
+		};
+		respect_zombie_first_wave = false;
+		flag_wave_spawns_plain_zombies = false;
 	}
 }
