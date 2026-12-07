@@ -291,6 +291,27 @@ public partial class BattleManager : Node
 	/// </summary>
 	public BossServices boss = null;
 
+
+	/// <summary>
+	/// 配好一场战斗：接管流程 / 卡槽 / 地图；失败返回 false（已打日志）
+	///
+	/// 三个可选参数留给宿主注入已经装配好的那几件（宿主先建好再交接）；
+	/// 传 null 时本类自己造：流程按 `level.flow_id` 建、卡槽按关卡卡组建、
+	/// 地图按 `scene.map_scene` 实例化（一图一个场景）。
+	/// 无论哪种来源，**地图都经由 `BattleMap.activate()` 激活**：底图 / 几何 / 每格地形 /
+	/// 泳池 / 雾都在那一个脚本里，本类不重复算；装配后的引用都归这里，
+	/// 宿主与表现层只通过本类取用。
+	/// </summary>
+	private Godot.Collections.Array<LawnMower> _mowers = new();
+	private bool _mowers_built = false;
+	public bool pool_cleaner_owned = false;
+	public bool roof_cleaner_owned = false;
+	public bool wall_nut_first_aid_owned = false;
+	private GodotDictionary _mower_wave_by_lane = new GodotDictionary();
+	private Rake _rake = null;
+	private bool _rake_placed = false;
+	private bool _boss_mode_field_unused = false;
+
 	#region 装配 / 生命周期
 
 	/// <summary>
@@ -303,9 +324,82 @@ public partial class BattleManager : Node
 	/// 泳池 / 雾都在那一个脚本里，本类不重复算；装配后的引用都归这里，
 	/// 宿主与表现层只通过本类取用。
 	/// </summary>
-	public bool setup(BattleLevel level_def, BattleSceneSetting scene_setting, int round = 1, ModRegistries regs = null, BattleFlow flow_instance = null, SeedBank seed_bank_instance = null, BattleMap map_instance = null)
+	public bool setup(BattleLevel level_def, BattleSceneSetting scene_setting, int round = 1,
+		ModRegistries regs = null, BattleFlow flow_instance = null, SeedBank seed_bank_instance = null,
+		BattleMap map_instance = null)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:145");
+		if (level_def == null)
+		{
+			Log.Error("BattleManager：关卡定义为空，无法建立战斗");
+			return false;
+		}
+		level = level_def;
+		scene = scene_setting;
+		round_index = Mathf.Max(round, 1);
+		registries = regs;
+		_plants.Clear();
+		_zombies.Clear();
+		_plant_cells.Clear();
+		_graves.Clear();
+		_ladders.Clear();
+		_brains.Clear();
+		_brains_eaten = 0;
+		_grave_rise_left = -1.0f;
+		_grave_rise_wave = 0;
+		_craters.Clear();
+		_mowers.Clear();
+		_mowers_built = false;
+		_rake = null;
+		_rake_placed = false;
+		_mower_wave_by_lane.Clear();
+		_spawned_zombies = 0;
+		boss = null;
+		_started_emitted = false;
+		_finished_emitted = false;
+		_ended_emitted = false;
+		_closing = false;
+		_spawn_rng ??= new RandomNumberGenerator();
+		_spawn_rng.Randomize();
+		if (flow_instance != null)
+		{
+			flow = flow_instance;
+		}
+		else
+		{
+			flow = BattleFlows.create(registries, level.flow_id);
+			if (flow == null)
+			{
+				Log.Error($"BattleManager：战斗流程取不到（{level.flow_id}）");
+				return false;
+			}
+			level.configure_flow(flow, scene, round_index);
+		}
+		_connect_flow();
+		// 波长逻辑（提前发波）要问「本波还剩多少血」——原版 `Board::TotalZombiesHealthInWave()`
+		flow.set_wave_health_provider(Callable.From((int wave_number) => get_wave_health(wave_number)));
+		if (seed_bank_instance != null)
+		{
+			seed_bank = seed_bank_instance;
+			_connect_seed_bank();
+		}
+		else
+		{
+			_create_seed_bank();
+		}
+		if (map_instance != null)
+		{
+			_attach_map(map_instance);
+		}
+		else
+		{
+			_create_map();
+		}
+		// 小推车不在这里建：原版是「展示僵尸 → 选卡 → 铺草皮」演完之后才把车开进来，
+		// 建早了会在预览 / 选卡期间露在视野左边（见 `_ensure_mowers()`）
+		SetProcess(true);
+		Log.Info($"战斗管理器：就绪（{level.level_id} / 场景 {(scene != null ? scene.id.ToString() : "?")} / " +
+			$"地图 {get_row_count()} 行）");
+		return true;
 	}
 
 	/// <summary>
@@ -313,7 +407,8 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void shutdown()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:207");
+		SetProcess(false);
+		_closing = true;
 	}
 
 	/// <summary>
@@ -325,7 +420,14 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void end_battle(GodotDictionary result)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:217");
+		if (_ended_emitted)
+		{
+			return;
+		}
+		_ended_emitted = true;
+		Log.Info($"战斗管理器：战斗结束（胜 {result["won"].AsBool()} / 下一关 {result["next_level"].AsInt32()}）");
+		EmitSignal(SignalName.battle_ended, result);
+		CoreEvents.emit(CoreEvents.BATTLE_LEVEL_FINISHED, result);
 	}
 
 	/// <summary>
@@ -333,7 +435,25 @@ public partial class BattleManager : Node
 	/// </summary>
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:228");
+		var dt = (float)delta;
+		if (_closing || dt <= 0.0f)
+		{
+			return;
+		}
+		if (seed_bank != null)
+		{
+			seed_bank.advance(dt);
+		}
+		if (_grave_rise_left > 0.0f)
+		{
+			_grave_rise_left -= dt;
+			if (_grave_rise_left <= 0.0f)
+			{
+				_grave_rise_left = -1.0f;
+				_spawn_zombies_from_graves();
+			}
+		}
+		_advance_craters(dt);
 	}
 
 	#endregion
@@ -345,7 +465,7 @@ public partial class BattleManager : Node
 	/// </summary>
 	public BattleFlow get_flow()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:244");
+		return flow;
 	}
 
 	/// <summary>
@@ -353,7 +473,7 @@ public partial class BattleManager : Node
 	/// </summary>
 	public SeedBank get_seed_bank()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:249");
+		return seed_bank;
 	}
 
 	/// <summary>
@@ -361,7 +481,7 @@ public partial class BattleManager : Node
 	/// </summary>
 	public BattleMap get_map()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:254");
+		return map;
 	}
 
 	/// <summary>
@@ -369,7 +489,7 @@ public partial class BattleManager : Node
 	/// </summary>
 	public bool has_map()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:259");
+		return map != null;
 	}
 
 	/// <summary>
@@ -377,7 +497,7 @@ public partial class BattleManager : Node
 	/// </summary>
 	public Node get_battlefield()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:264");
+		return battlefield != null ? battlefield : this;
 	}
 
 	/// <summary>
@@ -385,7 +505,7 @@ public partial class BattleManager : Node
 	/// </summary>
 	public StringName get_level_key()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:269");
+		return level != null ? level.level_id : "";
 	}
 
 	/// <summary>
@@ -393,7 +513,11 @@ public partial class BattleManager : Node
 	/// </summary>
 	public bool is_night_stage()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:274");
+		if (map != null)
+		{
+			return map.is_night();
+		}
+		return scene != null && scene.is_night();
 	}
 
 	/// <summary>
@@ -401,7 +525,15 @@ public partial class BattleManager : Node
 	/// </summary>
 	public int get_row_count()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:281");
+		if (map != null)
+		{
+			return map.rows;
+		}
+		if (scene != null)
+		{
+			return scene.get_rows();
+		}
+		return 0;
 	}
 
 	/// <summary>
@@ -409,7 +541,15 @@ public partial class BattleManager : Node
 	/// </summary>
 	public Godot.Collections.Array<Plant> get_plants()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:290");
+		var output = new Godot.Collections.Array<Plant>();
+		foreach (var plant in _plants)
+		{
+			if (IsInstanceValid(plant))
+			{
+				output.Add(plant);
+			}
+		}
+		return output;
 	}
 
 	/// <summary>
@@ -417,55 +557,31 @@ public partial class BattleManager : Node
 	/// </summary>
 	public Godot.Collections.Array<Zombie> get_zombies()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:299");
+		var output = new Godot.Collections.Array<Zombie>();
+		foreach (var zombie in _zombies)
+		{
+			if (IsInstanceValid(zombie))
+			{
+				output.Add(zombie);
+			}
+		}
+		return output;
 	}
-
-	/// <summary>
-	/// 本场的小推车（按行索引，没配的行是 null）；首周目 1-1 只有中间一辆
-	/// </summary>
-	private Godot.Collections.Array<LawnMower> _mowers = new Godot.Collections.Array<LawnMower> {  };
-
-	/// <summary>
-	/// 车是否已经建过（惰性：关卡流程第一次调 `play_lawn_mower_intro()` 时才建）
-	/// </summary>
-	private bool _mowers_built = false;
-
-	/// <summary>
-	/// 是否买过泳池清洁车（`BattleScreen` 在建管理器时按当前用户档写入；
-	/// 泳池行的推车据此换成 `PoolCleaner`，原版 `LawnMowerInitialize()` 同口径）
-	/// </summary>
-	public bool pool_cleaner_owned = false;
-
-	/// <summary>
-	/// 是否买过屋顶清洁车（原版 `STORE_ITEM_ROOF_CLEANER`）：**没买过时屋顶关一辆车都不摆**
-	/// （原版 `Board::InitLawnMowers()` 对「屋顶 + 未购买」直接 return），买了才换成 `RoofCleaner`
-	/// </summary>
-	public bool roof_cleaner_owned = false;
-
-	/// <summary>
-	/// 是否买过坚果愈合术（`BattleScreen` 在建管理器时按当前用户档写入；原版同名的
-	/// `mPurchases[STORE_ITEM_FIRSTAID]`，决定「裂开的坚果 / 高坚果 / 南瓜头还能再种一次」）
-	/// </summary>
-	public bool wall_nut_first_aid_owned = false;
-
-	/// <summary>
-	/// 各行推车触发时所在的波（原版 `mWaveRowGotLawnMowered`，出怪选行读它做丢车保护）
-	/// </summary>
-	private GodotDictionary _mower_wave_by_lane = new GodotDictionary {  };
-
-	/// <summary>
-	/// 本场的钉耙（买过商店钉耙时每关摆一把；原版 `Board::PlaceRake()`）
-	/// </summary>
-	private Rake _rake = null;
-
-	private bool _rake_placed = false;
 
 	/// <summary>
 	/// 场上还活着的僵尸数
 	/// </summary>
 	public int get_living_zombie_count()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:327");
+		var count = 0;
+		foreach (var zombie in _zombies)
+		{
+			if (IsInstanceValid(zombie) && zombie.is_alive())
+			{
+				count += 1;
+			}
+		}
+		return count;
 	}
 
 	/// <summary>
@@ -478,7 +594,29 @@ public partial class BattleManager : Node
 	/// </summary>
 	public int get_wave_health(int wave_number)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:341");
+		if (wave_number <= 0)
+		{
+			return 0;
+		}
+		var total = 0;
+		foreach (var zombie in _zombies)
+		{
+			if (!IsInstanceValid(zombie))
+			{
+				continue;
+			}
+			if (zombie.from_wave != wave_number || !zombie.is_alive())
+			{
+				continue;
+			}
+			if (zombie.id == "pvz:bungee")
+			{
+				continue;
+			}
+			total += zombie.get_health() + zombie.get_helmet_health()
+				+ (int)(zombie.get_shield_health() * 0.2f);
+		}
+		return total;
 	}
 
 	/// <summary>
@@ -489,7 +627,19 @@ public partial class BattleManager : Node
 	/// </summary>
 	public Plant get_plant_at(int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:361");
+		var key = cell_key(lane, col);
+		if (_plant_cells.ContainsKey(key))
+		{
+			var stack = _plant_cells[key].AsGodotArray();
+			for (var index = stack.Count - 1; index >= 0; index--)
+			{
+				if (stack[index].As<Plant>() is Plant plant && IsInstanceValid(plant))
+				{
+					return plant;
+				}
+			}
+		}
+		return get_plant_spanning(lane, col);
 	}
 
 	/// <summary>
@@ -497,7 +647,23 @@ public partial class BattleManager : Node
 	/// </summary>
 	public Plant get_plant_spanning(int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:371");
+		foreach (var plant in _plants)
+		{
+			if (plant == null || !IsInstanceValid(plant) || plant.lane != lane)
+			{
+				continue;
+			}
+			if (plant.definition == null)
+			{
+				continue;
+			}
+			var span = plant.definition.get_column_span();
+			if (span > 1 && col >= plant.col && col < plant.col + span)
+			{
+				return plant;
+			}
+		}
+		return null;
 	}
 
 	/// <summary>
@@ -505,7 +671,20 @@ public partial class BattleManager : Node
 	/// </summary>
 	public Godot.Collections.Array<Plant> get_plants_at(int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:384");
+		var output = new Godot.Collections.Array<Plant>();
+		var key = cell_key(lane, col);
+		if (!_plant_cells.ContainsKey(key))
+		{
+			return output;
+		}
+		foreach (var item in _plant_cells[key].AsGodotArray())
+		{
+			if (item.As<Plant>() is Plant plant && IsInstanceValid(plant))
+			{
+				output.Add(plant);
+			}
+		}
+		return output;
 	}
 
 	#region 梯子
@@ -515,7 +694,9 @@ public partial class BattleManager : Node
 	/// </summary>
 	public bool has_ladder_at(int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:396");
+		var key = cell_key(lane, col);
+		var ladder = _ladders.ContainsKey(key) ? _ladders[key].As<Ladder>() : null;
+		return ladder != null && IsInstanceValid(ladder);
 	}
 
 	/// <summary>
@@ -525,7 +706,27 @@ public partial class BattleManager : Node
 	/// </summary>
 	public Ladder add_ladder(int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:404");
+		var key = cell_key(lane, col);
+		if (_ladders.ContainsKey(key))
+		{
+			if (_ladders[key].As<Ladder>() is Ladder existing && IsInstanceValid(existing))
+			{
+				return existing;
+			}
+		}
+		var at = new Vector2(col * 80.0f, lane * 100.0f + BattleMap.LAWN_YMIN);
+		if (map != null)
+		{
+			at = map.grid_to_pixel(col, lane);
+		}
+		var ladder = new Ladder
+		{
+			Name = $"Ladder_{lane}_{col}",
+		};
+		ladder.setup(lane, col, at);
+		get_battlefield().AddChild(ladder);
+		_ladders[key] = ladder;
+		return ladder;
 	}
 
 	#endregion
@@ -543,7 +744,73 @@ public partial class BattleManager : Node
 	/// </summary>
 	public Vector2I pick_bungee_target(GodotArray excluded = null, int column = -1)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:429");
+		var excluded_cells = excluded ?? new GodotArray();
+		var taken = new GodotDictionary();
+		foreach (var zombie in _zombies)
+		{
+			if (zombie == null || !IsInstanceValid(zombie) || !zombie.is_alive())
+			{
+				continue;
+			}
+			if (zombie.bungee != null && zombie.bungee.has_target())
+			{
+				taken[zombie.bungee.target_cell] = true;
+			}
+		}
+		var cells = new System.Collections.Generic.List<Vector2I>();
+		var weights = new System.Collections.Generic.List<int>();
+		var total = 0;
+		for (var lane = 0; lane < get_row_count(); lane++)
+		{
+			if (map != null && !map.can_use_row(lane))
+			{
+				continue;
+			}
+			for (var col = 0; col < PLANT_COLUMNS; col++)
+			{
+				if (column >= 0 && col != column)
+				{
+					continue;
+				}
+				var cell = new Vector2I(col, lane);
+				if (taken.ContainsKey(cell) || excluded_cells.Contains(cell))
+				{
+					continue;
+				}
+				if (get_grave_at(lane, col) != null)
+				{
+					continue;
+				}
+				var weight = 1;
+				var plant = get_plant_at(lane, col);
+				if (plant != null)
+				{
+					if (plant.definition != null && (plant.definition.id == GRAVE_BUSTER_ID
+						|| plant.definition.id == "pvz:cob_cannon"))
+					{
+						continue;
+					}
+					weight = 10000;
+				}
+				cells.Add(cell);
+				weights.Add(weight);
+				total += weight;
+			}
+		}
+		if (cells.Count == 0 || total <= 0)
+		{
+			return new Vector2I(-1, -1);
+		}
+		var roll = (int)(GD.Randi() % (uint)total);
+		for (var index = 0; index < cells.Count; index++)
+		{
+			roll -= weights[index];
+			if (roll < 0)
+			{
+				return cells[index];
+			}
+		}
+		return cells[cells.Count - 1];
 	}
 
 	/// <summary>
@@ -552,7 +819,15 @@ public partial class BattleManager : Node
 	/// </summary>
 	public Plant steal_plant_at(int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:472");
+		var plant = get_plant_at(lane, col);
+		if (plant == null)
+		{
+			return null;
+		}
+		plant.set_death_cause("bungee");
+		plant.die();
+		Log.Info($"战斗管理器：蹦极抓走 ({lane}, {col}) 的 {plant.id}");
+		return plant;
 	}
 
 	#endregion
@@ -566,7 +841,31 @@ public partial class BattleManager : Node
 	/// </summary>
 	public Plant find_catapult_target(int lane, float zombie_x)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:487");
+		Plant best = null;
+		foreach (var plant in get_plants())
+		{
+			if (plant == null || !plant.is_alive())
+			{
+				continue;
+			}
+			if (plant.lane != lane || !plant.can_be_eaten() || plant.is_carrier())
+			{
+				continue;
+			}
+			if (zombie_x < plant.Position.X + 100.0f)
+			{
+				continue;
+			}
+			if (best == null || plant.col < best.col)
+			{
+				best = plant;
+			}
+		}
+		if (best == null)
+		{
+			return null;
+		}
+		return get_plant_at(lane, best.col);
 	}
 
 	/// <summary>
@@ -576,7 +875,33 @@ public partial class BattleManager : Node
 	/// </summary>
 	public Bullet catapult_fire(Zombie zombie, Plant target)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:506");
+		if (zombie == null || target == null || !zombie.is_alive() || !target.is_alive())
+		{
+			return null;
+		}
+		var bullet = BulletRegistry.create(registries, "pvz:basketball", Entity.Faction.ZOMBIE, zombie);
+		if (bullet == null)
+		{
+			Log.Warn("投石车：篮球建不出来");
+			return null;
+		}
+		bullet.set_cell(zombie.lane);
+		get_battlefield().AddChild(bullet);
+		var muzzle = zombie.Position + new Vector2(113.0f, -44.0f);
+		var ground_delta = default(Callable);
+		if (map != null)
+		{
+			var lane = zombie.lane;
+			var origin_ground = map.get_zombie_y(muzzle.X, lane);
+			ground_delta = Callable.From((float x) => map.get_zombie_y(x, lane) - origin_ground);
+		}
+		var shadow = float.NaN;
+		if (map != null && zombie.lane >= 0)
+		{
+			shadow = map.grid_to_pixel(0, zombie.lane).Y + Bullet.SHADOW_GROUND_OFFSET;
+		}
+		bullet.launch_lobbed(muzzle, target.get_collision_rect(), ground_delta, shadow);
+		return bullet;
 	}
 
 	#endregion
@@ -586,7 +911,7 @@ public partial class BattleManager : Node
 	/// </summary>
 	public bool is_crater_at(int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:531");
+		return _craters.ContainsKey(cell_key(lane, col));
 	}
 
 	/// <summary>
@@ -597,7 +922,37 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void add_crater(int lane, int col, float seconds)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:539");
+		if (lane < 0 || col < 0)
+		{
+			return;
+		}
+		var key = cell_key(lane, col);
+		if (_craters.ContainsKey(key))
+		{
+			_craters[key].AsGodotDictionary()["left"] = seconds;
+			return;
+		}
+		var sprite = new Sprite2D
+		{
+			Name = "Crater",
+		};
+		var path = "res://pak/images/crater.png";
+		if (map != null && map.is_pool_row(lane))
+		{
+			path = "res://pak/images/crater_water_night.png";
+		}
+		var texture = AssetRegistry.get_texture(path);
+		if (texture != null)
+		{
+			sprite.Texture = texture;
+		}
+		if (map != null)
+		{
+			sprite.Position = map.get_plant_anchor(col, lane);
+		}
+		sprite.ZIndex = lane * 50 + 5;
+		get_battlefield().AddChild(sprite);
+		_craters[key] = new GodotDictionary { { "left", seconds }, { "node", sprite } };
 	}
 
 	/// <summary>
@@ -605,7 +960,37 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void _advance_craters(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:563");
+		if (_craters.Count == 0)
+		{
+			return;
+		}
+		var expired = new System.Collections.Generic.List<int>();
+		foreach (var raw_key in _craters.Keys)
+		{
+			var key = raw_key.AsInt32();
+			var entry = _craters[raw_key].AsGodotDictionary();
+			entry["left"] = entry["left"].AsSingle() - delta;
+			if (entry["node"].As<Sprite2D>() is Sprite2D sprite && IsInstanceValid(sprite))
+			{
+				var left = entry["left"].AsSingle();
+				var color = sprite.Modulate;
+				color.A = Mathf.Clamp(left / 5.0f, 0.0f, 1.0f);
+				sprite.Modulate = color;
+			}
+			if (entry["left"].AsSingle() <= 0.0f)
+			{
+				expired.Add(key);
+			}
+		}
+		foreach (var key in expired)
+		{
+			var entry = _craters[key].AsGodotDictionary();
+			if (entry["node"].As<Sprite2D>() is Sprite2D sprite && IsInstanceValid(sprite))
+			{
+				sprite.QueueFree();
+			}
+			_craters.Remove(key);
+		}
 	}
 
 	/// <summary>
@@ -613,7 +998,7 @@ public partial class BattleManager : Node
 	/// </summary>
 	public static int cell_key(int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:585");
+		return lane * PLANT_COLUMNS + col;
 	}
 
 	#endregion
@@ -625,7 +1010,7 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void add_sun(int amount)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:592");
+		seed_bank?.add_sun(amount);
 	}
 
 	/// <summary>
@@ -633,7 +1018,7 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void add_pending_sun(int amount)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:598");
+		seed_bank?.add_pending_sun(amount);
 	}
 
 	/// <summary>
@@ -641,7 +1026,7 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void collect_sun(int amount)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:604");
+		seed_bank?.collect_sun(amount);
 	}
 
 	#endregion
@@ -653,7 +1038,7 @@ public partial class BattleManager : Node
 	/// </summary>
 	public bool is_bowling_level()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:612");
+		return level != null && level.is_bowling;
 	}
 
 	/// <summary>
@@ -661,7 +1046,7 @@ public partial class BattleManager : Node
 	/// </summary>
 	public bool is_whack_level()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:617");
+		return level != null && level.is_whack_a_zombie;
 	}
 
 	/// <summary>
@@ -669,7 +1054,7 @@ public partial class BattleManager : Node
 	/// </summary>
 	public bool is_izombie_level()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:622");
+		return level != null && level.is_izombie;
 	}
 
 	/// <summary>
@@ -677,7 +1062,11 @@ public partial class BattleManager : Node
 	/// </summary>
 	public int get_izombie_plant_columns()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:627");
+		if (level == null)
+		{
+			return 0;
+		}
+		return Mathf.Clamp(level.izombie_plant_columns, 1, PLANT_COLUMNS - 1);
 	}
 
 	#region 我是僵尸
@@ -687,7 +1076,20 @@ public partial class BattleManager : Node
 	/// </summary>
 	public IzombieBrain spawn_brain(int lane)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:635");
+		if (map == null || lane < 0 || lane >= get_row_count())
+		{
+			return null;
+		}
+		var brain = new IzombieBrain
+		{
+			Name = $"IzombieBrain_{lane}",
+		};
+		var anchor = map.get_plant_anchor(0, lane);
+		brain.setup(lane, anchor + new Vector2(-40.0f, 40.0f));
+		brain.eaten += _on_brain_eaten;
+		get_battlefield().AddChild(brain);
+		_brains.Add(brain);
+		return brain;
 	}
 
 	/// <summary>
@@ -695,7 +1097,14 @@ public partial class BattleManager : Node
 	/// </summary>
 	public IzombieBrain get_brain_at(int lane)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:649");
+		foreach (var brain in _brains)
+		{
+			if (brain != null && IsInstanceValid(brain) && brain.is_alive() && brain.lane == lane)
+			{
+				return brain;
+			}
+		}
+		return null;
 	}
 
 	/// <summary>
@@ -703,17 +1112,27 @@ public partial class BattleManager : Node
 	/// </summary>
 	public int get_brain_count()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:657");
+		var count = 0;
+		foreach (var brain in _brains)
+		{
+			if (brain != null && IsInstanceValid(brain) && brain.is_alive())
+			{
+				count += 1;
+			}
+		}
+		return count;
 	}
 
 	public int get_brains_eaten()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:665");
+		return _brains_eaten;
 	}
 
 	public void _on_brain_eaten(int lane)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:669");
+		_brains_eaten += 1;
+		Log.Info($"我是僵尸：第 {lane} 行的脑子被吃掉（{_brains_eaten}/{get_row_count()}）");
+		EmitSignal(SignalName.brain_eaten, lane, _brains_eaten);
 	}
 
 	/// <summary>
@@ -721,7 +1140,14 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void clear_brains()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:677");
+		foreach (var brain in _brains)
+		{
+			if (brain != null && IsInstanceValid(brain))
+			{
+				brain.QueueFree();
+			}
+		}
+		_brains.Clear();
 	}
 
 	#endregion
@@ -730,12 +1156,29 @@ public partial class BattleManager : Node
 	/// 这一格是不是「坚果愈合术」的对象：买过 + 同种坚果（坚果 / 高坚果 / 南瓜头）+ 已裂到 2/3 以下
 	///
 	/// 原版 `Board::CanPlantAt()`：先看 `mPurchases[STORE_ITEM_FIRSTAID]`，再要求
-	/// `mPlantHealth &lt; mPlantMaxHealth * 2 / 3` 且同种（南瓜头另一条分支，口径相同）。
+	/// `mPlantHealth < mPlantMaxHealth * 2 / 3` 且同种（南瓜头另一条分支，口径相同）。
 	/// 整数除法与 `PlantNutComponent._crack_stage()` 一致（4000 血 → 2666 才够第一道裂纹）。
 	/// </summary>
 	public bool is_first_aid_target(Plant plant, StringName plant_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:692");
+		if (!wall_nut_first_aid_owned || plant == null || !IsInstanceValid(plant))
+		{
+			return false;
+		}
+		if (!plant.is_alive() || !FIRST_AID_PLANT_IDS.Contains(plant_id))
+		{
+			return false;
+		}
+		if (plant.id != plant_id)
+		{
+			return false;
+		}
+		if (plant.get_max_health() <= 0)
+		{
+			return false;
+		}
+		var threshold = plant.get_max_health() * 2 / 3;
+		return plant.get_health() < threshold;
 	}
 
 	/// <summary>
@@ -743,7 +1186,43 @@ public partial class BattleManager : Node
 	/// </summary>
 	public string get_place_reject_reason(int card_index, int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:707");
+		if (_closing)
+		{
+			return "战斗已经结束";
+		}
+		if (seed_bank == null)
+		{
+			return "卡槽不可用";
+		}
+		var reason = seed_bank.get_reject_reason(card_index);
+		if (!string.IsNullOrEmpty(reason))
+		{
+			return reason;
+		}
+		if (lane < 0 || lane >= get_row_count())
+		{
+			return "这里不能种（行号越界）";
+		}
+		// 本关没铺草皮的行不能种（原版 1-1 首周目只有中间一行，见 `BattleMap.set_playable_rows()`）
+		if (map != null && !map.can_use_row(lane))
+		{
+			return "这一行还没铺草皮";
+		}
+		if (col < 0 || col >= PLANT_COLUMNS)
+		{
+			return "这里不能种（列号越界）";
+		}
+		var card = seed_bank.get_card(card_index);
+		if (card == null)
+		{
+			return "卡片数据缺失";
+		}
+		var def = PlantRegistry.find(registries, card.plant_id);
+		if (def == null)
+		{
+			return "这张卡没有对应的植物";
+		}
+		return _get_def_place_reject_reason(def, lane, col);
 	}
 
 	/// <summary>
@@ -754,7 +1233,16 @@ public partial class BattleManager : Node
 	/// </summary>
 	public string get_plant_place_reject_reason(StringName plant_id, int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:735");
+		if (_closing)
+		{
+			return "战斗已经结束";
+		}
+		var def = PlantRegistry.find(registries, plant_id);
+		if (def == null)
+		{
+			return "这株植物没有登记";
+		}
+		return _get_def_place_reject_reason(def, lane, col);
 	}
 
 	/// <summary>
@@ -763,7 +1251,137 @@ public partial class BattleManager : Node
 	/// </summary>
 	public string _get_def_place_reject_reason(PlantDef def, int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:746");
+		if (lane < 0 || lane >= get_row_count())
+		{
+			return "这里不能种（行号越界）";
+		}
+		// 本关没铺草皮的行不能种（原版 1-1 首周目只有中间一行，见 `BattleMap.set_playable_rows()`）
+		if (map != null && !map.can_use_row(lane))
+		{
+			return "这一行还没铺草皮";
+		}
+		if (col < 0 || col >= PLANT_COLUMNS)
+		{
+			return "这里不能种（列号越界）";
+		}
+		if (is_crater_at(lane, col))
+		{
+			return "这里有一个弹坑";
+		}
+		// 关卡自己的格子限种（观星：星星轮廓点上只收星星果 / 南瓜头）：
+		// 系统规则（越界 / 弹坑 / 已占 / 墓碑…）照旧在下面判，关卡只加「这一关特有」的那几条
+		if (level != null)
+		{
+			var level_reason = level.get_cell_plant_reject_reason(def, lane, col);
+			if (!string.IsNullOrEmpty(level_reason))
+			{
+				return level_reason;
+			}
+		}
+		// 玉米加农炮占两格（原版 `mWidth = 140`）：右邻格也必须空着、不是弹坑 / 墓碑 / 已占
+		var span = def.get_column_span();
+		if (span > 1)
+		{
+			if (col + span > PLANT_COLUMNS)
+			{
+				return "玉米加农炮要占两格，右边没有地方了";
+			}
+			for (var offset = 1; offset < span; offset++)
+			{
+				var next_col = col + offset;
+				if (is_crater_at(lane, next_col))
+				{
+					return "玉米加农炮要占两格，右边有弹坑";
+				}
+				if (get_plant_at(lane, next_col) != null)
+				{
+					return "玉米加农炮要占两格，右边已经有植物";
+				}
+				if (get_grave_at(lane, next_col) != null)
+				{
+					return "玉米加农炮要占两格，右边有墓碑";
+				}
+			}
+		}
+		var top = get_plant_at(lane, col);
+		if (top != null)
+		{
+			// 占两格的植物（玉米加农炮）右半格：不能再来一株
+			if (top.definition != null && top.definition.get_column_span() > 1 && top.col != col)
+			{
+				return "玉米加农炮占着两格，这一格不能再种";
+			}
+		}
+		if (top != null)
+		{
+			// 咖啡豆可以放在任何植物头上（包括莲叶）；莲叶之上可以再放一株；
+			// 其余情况格子已经占了（莲叶本身不能再叠一株莲叶）。
+			if (def.behavior == PlantDef.BEHAVIOR_WAKE)
+			{
+				return "";
+			}
+			// 南瓜头罩在已有植物上（原版 `CanPlantAt(SEED_PUMPKINSHELL)`）：南瓜头不能再套南瓜头
+			if (def.behavior == PlantDef.BEHAVIOR_PUMPKIN && top.definition != null
+				&& top.definition.behavior != PlantDef.BEHAVIOR_PUMPKIN)
+			{
+				return "";
+			}
+			// 坚果愈合术：裂开的同种坚果 / 高坚果 / 南瓜头可以再种一次；旧株退场、新株满血顶上
+			if (is_first_aid_target(top, def.id))
+			{
+				return "";
+			}
+			// 花盆是载体，但一格只垫一个（原版 `CanPlantAt(SEED_FLOWERPOT)` 的
+			// `aNormalPlant || aUnderPlant || aPumpkinPlant` 一并拒绝）
+			if (def.id == Plant.FLOWER_POT_ID)
+			{
+				return "这一格已经有植物了";
+			}
+			// 水生植物不能种在花盆 / 莲叶这些载体上：花盆在陆地会把它托在干地上，
+			// 莲叶本来就占着水面（原版 `CanPlantAt()` 的 `IsAquaticPlant()` 检查在水池分支之前）
+			if (def.is_aquatic())
+			{
+				return "水生植物只能种在水里";
+			}
+			if (top.is_carrier() && def.behavior != PlantDef.BEHAVIOR_LILY_PAD)
+			{
+				return "";
+			}
+			return "这一格已经有植物了";
+		}
+		// 墓碑（原版 `Board::CanPlantAt()` 的 SEED_GRAVEBUSTER 分支）：咬咬碑只能种在墓碑上；
+		// 反过来，墓碑这一格也只有咬咬碑能种
+		var grave = get_grave_at(lane, col);
+		if (def.id == GRAVE_BUSTER_ID)
+		{
+			if (grave == null)
+			{
+				return "咬咬碑只能种在墓碑上";
+			}
+		}
+		else if (grave != null)
+		{
+			return "这一格有墓碑，只有咬咬碑能种";
+		}
+		if (map != null)
+		{
+			var in_pool = map.is_pool_row(lane);
+			if (in_pool && !def.is_aquatic())
+			{
+				return "水面只能种水生植物";
+			}
+			if (!in_pool && def.is_aquatic())
+			{
+				return "水生植物只能种在水里";
+			}
+			// 屋顶（原版 `Board::CanPlantAt()` 的 `StageHasRoof() && !aHasFlowerPot`）：
+			// 花盆自己可以种在裸屋顶上，其它植物必须先有花盆垫底。
+			if (map.needs_flower_pot() && def.id != Plant.FLOWER_POT_ID)
+			{
+				return "屋顶上要先放花盆";
+			}
+		}
+		return "";
 	}
 
 	/// <summary>
@@ -775,7 +1393,21 @@ public partial class BattleManager : Node
 	/// </summary>
 	public string get_place_advice(int card_index, int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:829");
+		if (level == null || seed_bank == null || lane < 0 || col < 0)
+		{
+			return "";
+		}
+		var card = seed_bank.get_card(card_index);
+		if (card == null)
+		{
+			return "";
+		}
+		var def = PlantRegistry.find(registries, card.plant_id);
+		if (def == null)
+		{
+			return "";
+		}
+		return level.get_cell_plant_reject_reason(def, lane, col);
 	}
 
 	/// <summary>
@@ -786,7 +1418,92 @@ public partial class BattleManager : Node
 	/// </summary>
 	public Plant place_plant(int card_index, int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:845");
+		var reason = get_place_reject_reason(card_index, lane, col);
+		if (!string.IsNullOrEmpty(reason))
+		{
+			Log.Warn($"战斗管理器：种植物被拒（{lane}, {col}）：{reason}");
+			return null;
+		}
+		var card = seed_bank.get_card(card_index);
+		if (card == null)
+		{
+			return null;
+		}
+		// 可取消 + 可改值：模组据此做「禁种区 / 额外费用 / 换成别的植物」
+		var placing = CoreEvents.emit(CoreEvents.BATTLE_PLANT_PLACING, new GodotDictionary
+		{
+			{ "card_index", card_index },
+			{ "lane", lane },
+			{ "col", col },
+			{ "plant_id", card.plant_id },
+			{ "sun_cost", card.sun_cost },
+			{ "cancelled", false },
+		});
+		if (CoreEvents.is_cancelled(placing))
+		{
+			Log.Info($"战斗管理器：种植物被模组取消（{lane}, {col} / {card.plant_id}）");
+			return null;
+		}
+		// 监听可以换植物 / 改费用：换出来的 id 必须先登记，改出来的费用按实际值扣
+		var target_plant_id = placing.ContainsKey("plant_id") ? placing["plant_id"].AsStringName() : card.plant_id;
+		var sun_cost = placing.ContainsKey("sun_cost") ? placing["sun_cost"].AsInt32() : card.sun_cost;
+		// 模仿者：卡面带的是被模仿的植物，**种下去的却是模仿者本体**（原版 `mSeedType =
+		// SEED_IMITATER` + `mImitaterType`）；约 3 秒后本体播 `explode` 才原地变身成目标
+		var body_id = card.is_imitater_copy ? new StringName("pvz:imitater") : target_plant_id;
+		var plant = PlantRegistry.create_plant(registries, body_id);
+		if (plant == null)
+		{
+			return null;
+		}
+		if (card.is_imitater_copy)
+		{
+			plant.set_imitater_target(card.imitater_target);
+		}
+		plant.set_shadow_night(is_night_stage());
+		plant.set_stage_night(is_night_stage());
+		if (!seed_bank.try_use(card_index, sun_cost))
+		{
+			plant.Free();
+			return null;
+		}
+		// 坚果愈合术：旧坚果先退场，新株占同一格（原版 `Board::AddPlant()` 先 `Die()` 旧的、
+		// 再 `AddPlant()` 建一株满血的；拆下来的旧株不掉战利品、不算「铲掉」）
+		var aid_target = get_plant_at(lane, col);
+		if (is_first_aid_target(aid_target, target_plant_id))
+		{
+			var repaired_health = aid_target.get_health();
+			aid_target.set_death_cause("first_aid");
+			aid_target.die();
+			Log.Info($"战斗管理器：坚果愈合术修复 ({lane}, {col}) 的 {target_plant_id}（旧株剩 {repaired_health} 血退场）");
+		}
+		plant.stack_level = get_plants_at(lane, col).Count;
+		plant.set_cell(lane, col);
+		if (map != null)
+		{
+			plant.Position = map.get_plant_anchor(col, lane);
+		}
+		get_battlefield().AddChild(plant);
+		_plants.Add(plant);
+		_register_plant(plant, lane, col);
+		plant.removed += () => _on_plant_removed(plant);
+		EmitSignal(SignalName.plant_placed, plant);
+		CoreEvents.emit(CoreEvents.BATTLE_PLANT_PLACED, new GodotDictionary
+		{
+			{ "plant", plant },
+			{ "card_index", card_index },
+			{ "lane", lane },
+			{ "col", col },
+			{ "plant_id", plant.id },
+			{ "imitater_target", plant.imitater_target },
+		});
+		CoreEvents.emit(CoreEvents.CARD_USED, new GodotDictionary
+		{
+			{ "index", card_index },
+			{ "card_id", card.id },
+			{ "sun_cost", sun_cost },
+		});
+		_play_planting_effect(plant, lane, col);
+		return plant;
 	}
 
 	/// <summary>
@@ -797,7 +1514,64 @@ public partial class BattleManager : Node
 	/// </summary>
 	public Plant place_free_plant(StringName plant_id, int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:921");
+		var reason = get_plant_place_reject_reason(plant_id, lane, col);
+		if (!string.IsNullOrEmpty(reason))
+		{
+			Log.Warn($"战斗管理器：免费种子种植被拒（{lane}, {col}）：{reason}");
+			return null;
+		}
+		var placing = CoreEvents.emit(CoreEvents.BATTLE_PLANT_PLACING, new GodotDictionary
+		{
+			{ "card_index", -1 },
+			{ "lane", lane },
+			{ "col", col },
+			{ "plant_id", plant_id },
+			{ "sun_cost", 0 },
+			{ "free_seed", true },
+			{ "cancelled", false },
+		});
+		if (CoreEvents.is_cancelled(placing))
+		{
+			Log.Info($"战斗管理器：免费种子种植被模组取消（{lane}, {col} / {plant_id}）");
+			return null;
+		}
+		var target_plant_id = placing.ContainsKey("plant_id") ? placing["plant_id"].AsStringName() : plant_id;
+		var plant = PlantRegistry.create_plant(registries, target_plant_id);
+		if (plant == null)
+		{
+			return null;
+		}
+		plant.set_shadow_night(is_night_stage());
+		plant.set_stage_night(is_night_stage());
+		// 坚果愈合术：和卡槽一样，旧株先退场，新株满血顶上
+		var aid_target = get_plant_at(lane, col);
+		if (is_first_aid_target(aid_target, target_plant_id))
+		{
+			aid_target.set_death_cause("first_aid");
+			aid_target.die();
+		}
+		plant.stack_level = get_plants_at(lane, col).Count;
+		plant.set_cell(lane, col);
+		if (map != null)
+		{
+			plant.Position = map.get_plant_anchor(col, lane);
+		}
+		get_battlefield().AddChild(plant);
+		_plants.Add(plant);
+		_register_plant(plant, lane, col);
+		plant.removed += () => _on_plant_removed(plant);
+		EmitSignal(SignalName.plant_placed, plant);
+		CoreEvents.emit(CoreEvents.BATTLE_PLANT_PLACED, new GodotDictionary
+		{
+			{ "plant", plant },
+			{ "card_index", -1 },
+			{ "lane", lane },
+			{ "col", col },
+			{ "plant_id", plant.id },
+			{ "free_seed", true },
+		});
+		_play_planting_effect(plant, lane, col);
+		return plant;
 	}
 
 	/// <summary>
@@ -814,7 +1588,52 @@ public partial class BattleManager : Node
 	/// </summary>
 	public Plant morph_plant(Plant plant, StringName target_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:981");
+		if (plant == null || !IsInstanceValid(plant) || !plant.is_alive())
+		{
+			return null;
+		}
+		if (PlantRegistry.find(registries, target_id) == null)
+		{
+			Log.Error($"战斗管理器：模仿者要变的 {target_id} 没登记，变身被跳过");
+			return null;
+		}
+		var lane = plant.lane;
+		var col = plant.col;
+		var stack = plant.stack_level;
+		var at = plant.Position;
+		// 原版 `ImitaterMorph()` 先 `Die()` 本体：同步腾空格子（`removed` → `_on_plant_removed`）
+		// 节点要到帧末才 `queue_free()`，先藏起来，免得和新株同帧叠着画出一只茄子
+		plant.Hide();
+		plant.set_death_cause("morph");
+		plant.die();
+		var spawned = PlantRegistry.create_plant(registries, target_id);
+		if (spawned == null)
+		{
+			return null;
+		}
+		spawned.set_imitater_copy(true, Plant.IMITATER_LESS_WASHED_IDS.Contains(target_id));
+		spawned.set_shadow_night(is_night_stage());
+		spawned.set_stage_night(is_night_stage());
+		spawned.stack_level = stack;
+		spawned.set_cell(lane, col);
+		spawned.Position = at;
+		get_battlefield().AddChild(spawned);
+		_plants.Add(spawned);
+		_register_plant(spawned, lane, col);
+		spawned.removed += () => _on_plant_removed(spawned);
+		EmitSignal(SignalName.plant_placed, spawned);
+		CoreEvents.emit(CoreEvents.BATTLE_PLANT_PLACED, new GodotDictionary
+		{
+			{ "plant", spawned },
+			{ "card_index", -1 },
+			{ "lane", lane },
+			{ "col", col },
+			{ "plant_id", target_id },
+			{ "imitater_target", target_id },
+			{ "morphed_from", new StringName("pvz:imitater") },
+		});
+		Log.Info($"战斗管理器：模仿者变身 ({lane}, {col}) → {target_id}");
+		return spawned;
 	}
 
 	/// <summary>
@@ -825,7 +1644,56 @@ public partial class BattleManager : Node
 	/// </summary>
 	public Plant spawn_plant_at(StringName plant_id, int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1027");
+		if (_closing)
+		{
+			return null;
+		}
+		if (lane < 0 || lane >= get_row_count())
+		{
+			Log.Warn($"战斗管理器：摆植物行号越界（{lane}）");
+			return null;
+		}
+		if (col < 0 || col >= PLANT_COLUMNS)
+		{
+			Log.Warn($"战斗管理器：摆植物列号越界（{col}）");
+			return null;
+		}
+		if (map != null && !map.can_use_row(lane))
+		{
+			Log.Warn($"战斗管理器：第 {lane} 行还没铺草皮，摆植物被跳过");
+			return null;
+		}
+		if (get_plant_at(lane, col) != null)
+		{
+			Log.Warn($"战斗管理器：({lane}, {col}) 已有植物，摆植物被跳过");
+			return null;
+		}
+		var plant = PlantRegistry.create_plant(registries, plant_id);
+		if (plant == null)
+		{
+			return null;
+		}
+		plant.set_shadow_night(is_night_stage());
+		plant.set_stage_night(is_night_stage());
+		plant.set_cell(lane, col);
+		if (map != null)
+		{
+			plant.Position = map.get_plant_anchor(col, lane);
+		}
+		get_battlefield().AddChild(plant);
+		_plants.Add(plant);
+		_register_plant(plant, lane, col);
+		plant.removed += () => _on_plant_removed(plant);
+		EmitSignal(SignalName.plant_placed, plant);
+		CoreEvents.emit(CoreEvents.BATTLE_PLANT_PLACED, new GodotDictionary
+		{
+			{ "plant", plant },
+			{ "card_index", -1 },
+			{ "lane", lane },
+			{ "col", col },
+			{ "plant_id", plant_id },
+		});
+		return plant;
 	}
 
 	/// <summary>
@@ -836,17 +1704,54 @@ public partial class BattleManager : Node
 	/// </summary>
 	public bool relocate_plant(Plant plant, int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1069");
+		if (plant == null || !IsInstanceValid(plant) || !plant.is_alive())
+		{
+			return false;
+		}
+		if (_closing)
+		{
+			return false;
+		}
+		if (lane < 0 || lane >= get_row_count() || col < 0 || col >= PLANT_COLUMNS)
+		{
+			return false;
+		}
+		var old_key = cell_key(plant.lane, plant.col);
+		if (_plant_cells.ContainsKey(old_key))
+		{
+			var stack = _plant_cells[old_key].AsGodotArray();
+			stack.Remove(plant);
+			if (stack.Count == 0)
+			{
+				_plant_cells.Remove(old_key);
+			}
+			else
+			{
+				_plant_cells[old_key] = stack;
+			}
+		}
+		plant.set_cell(lane, col);
+		if (map != null)
+		{
+			plant.Position = map.get_plant_anchor(col, lane);
+		}
+		_register_plant(plant, lane, col);
+		return true;
 	}
 
 	/// <summary>
-	///
 	/// 落点与「撒泥还是溅水」全归 `PlantingEffect`（原版口径：格子左上 + (41, 74)，睡莲 / 花盆再压低）；
 	/// 本类只给「种在哪一格」。没有地图时按陆地处理，位置仍用植物自己的锚点。
 	/// </summary>
 	public void _play_planting_effect(Plant plant, int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1091");
+		if (plant == null || !IsInstanceValid(plant))
+		{
+			return;
+		}
+		var in_pool = map != null && map.is_pool_cell(col, lane);
+		var on_roof = map != null && map.needs_flower_pot();
+		PlantingEffect.spawn(get_battlefield(), plant.Position, plant.id, in_pool, on_roof);
 	}
 
 	/// <summary>
@@ -856,7 +1761,12 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void remove_plant(Plant plant)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1102");
+		if (plant == null || !IsInstanceValid(plant))
+		{
+			return;
+		}
+		plant.set_death_cause("shovel");
+		plant.die();
 	}
 
 	/// <summary>
@@ -867,7 +1777,23 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void clear_pot_field()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1113");
+		var plants = get_plants();
+		var zombies = get_zombies();
+		foreach (var plant in plants)
+		{
+			plant.set_death_cause("shovel");
+			plant.die();
+		}
+		foreach (var zombie in zombies)
+		{
+			if (!IsInstanceValid(zombie) || !zombie.is_alive())
+			{
+				continue;
+			}
+			zombie.set_death_cause("shovel");
+			zombie.die();
+		}
+		Log.Info($"砸罐子：换批清场（植物 {plants.Count} 株 / 僵尸 {zombies.Count} 只）");
 	}
 
 	#endregion
@@ -884,7 +1810,40 @@ public partial class BattleManager : Node
 	/// </summary>
 	public int spawn_graves(Godot.Collections.Array<GodotDictionary> entries)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1135");
+		if (_closing || map == null)
+		{
+			return 0;
+		}
+		var created = 0;
+		foreach (var entry in entries)
+		{
+			var col = entry.ContainsKey("col") ? entry["col"].AsInt32() : -1;
+			var count = entry.ContainsKey("count") ? entry["count"].AsInt32() : 0;
+			if (col < 0 || col >= PLANT_COLUMNS || count <= 0)
+			{
+				continue;
+			}
+			var placed = 0;
+			var attempts = 0;
+			while (placed < count && attempts < 60)
+			{
+				attempts += 1;
+				var lane = _spawn_rng.RandiRange(0, get_row_count() - 1);
+				if (!_can_add_grave(lane, col))
+				{
+					continue;
+				}
+				_create_grave(lane, col);
+				placed += 1;
+				created += 1;
+			}
+		}
+		Log.Info($"墓碑：本关立起 {created} 座（{entries}）");
+		if (created > 0)
+		{
+			_pick_special_grave();
+		}
+		return created;
 	}
 
 	/// <summary>
@@ -892,7 +1851,11 @@ public partial class BattleManager : Node
 	/// </summary>
 	public bool _can_add_grave(int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1161");
+		if (map == null || !map.can_use_row(lane))
+		{
+			return false;
+		}
+		return get_grave_at(lane, col) == null && get_plant_at(lane, col) == null;
 	}
 
 	/// <summary>
@@ -903,12 +1866,39 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void _pick_special_grave()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1171");
+		var candidates = new Godot.Collections.Array<GraveStone>();
+		foreach (var raw_key in _graves.Keys)
+		{
+			if (_graves[raw_key].As<GraveStone>() is GraveStone grave && IsInstanceValid(grave) && grave.lane > 0)
+			{
+				candidates.Add(grave);
+			}
+		}
+		if (candidates.Count == 0)
+		{
+			return;
+		}
+		candidates[_spawn_rng.RandiRange(0, candidates.Count - 1)].make_special();
 	}
 
 	public GraveStone _create_grave(int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1181");
+		var grave = new GraveStone
+		{
+			Name = "GraveStone",
+			Position = map.get_plant_anchor(col, lane) + GraveStone.DRAW_OFFSET,
+			// 原版 RenderLayer::RENDER_LAYER_GROUND + 5：压在地面上、垫在植物(10)下面
+			ZIndex = lane * Entity.Z_INDEX_STEP + 5,
+		};
+		get_battlefield().AddChild(grave);
+		// 原版 `mGridCelLook = Rand(20)`：列 = look % 5，行 = 顶行 1 / 特殊 0 / 其余 2 + look % 2。
+		// 特殊碑在立完之后由 `_pick_special_grave()` 换行，这里先按普通碑选。
+		var row = lane == 0 ? 1 : _spawn_rng.RandiRange(2, 3);
+		grave.setup(lane, col, _spawn_rng.RandiRange(0, GraveStone.LOOK_COLUMNS - 1)
+			+ GraveStone.LOOK_COLUMNS * row);
+		_graves[cell_key(lane, col)] = grave;
+		grave.removed += () => _on_grave_removed(grave);
+		return grave;
 	}
 
 	/// <summary>
@@ -916,7 +1906,9 @@ public partial class BattleManager : Node
 	/// </summary>
 	public GraveStone get_grave_at(int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1199");
+		var key = cell_key(lane, col);
+		var grave = _graves.ContainsKey(key) ? _graves[key].As<GraveStone>() : null;
+		return IsInstanceValid(grave) ? grave : null;
 	}
 
 	/// <summary>
@@ -924,7 +1916,15 @@ public partial class BattleManager : Node
 	/// </summary>
 	public Godot.Collections.Array<GraveStone> get_graves()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1205");
+		var output = new Godot.Collections.Array<GraveStone>();
+		foreach (var raw_key in _graves.Keys)
+		{
+			if (_graves[raw_key].As<GraveStone>() is GraveStone grave && IsInstanceValid(grave) && !grave.is_dying())
+			{
+				output.Add(grave);
+			}
+		}
+		return output;
 	}
 
 	/// <summary>
@@ -932,12 +1932,20 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void remove_grave(GraveStone grave)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1214");
+		if (grave == null || !IsInstanceValid(grave))
+		{
+			return;
+		}
+		grave.remove_now();
 	}
 
 	public void _on_grave_removed(GraveStone grave)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1220");
+		var key = cell_key(grave.lane, grave.col);
+		if (_graves.ContainsKey(key) && _graves[key].As<GraveStone>() == grave)
+		{
+			_graves.Remove(key);
+		}
 	}
 
 	/// <summary>
@@ -948,15 +1956,51 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void _spawn_zombies_from_graves()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1230");
+		var graves = get_graves();
+		if (graves.Count == 0 || _closing)
+		{
+			return;
+		}
+		var spawned = 0;
+		foreach (var grave in graves)
+		{
+			if (!grave.is_risen())
+			{
+				continue;
+			}
+			var zombie_id = _pick_grave_zombie_type();
+			if (zombie_id == "")
+			{
+				continue;
+			}
+			if (spawn_zombie_from_grave(zombie_id, grave.lane, grave.col, _grave_rise_wave) != null)
+			{
+				spawned += 1;
+			}
+		}
+		Log.Info($"墓碑：最后一波之后从墓碑里爬出 {spawned} 只僵尸");
+		_check_battle_cleared();
 	}
 
 	/// <summary>
 	/// 放一只从墓碑里爬出来的僵尸：落点压在墓碑这一格，进场即 `rise`（原版 `Zombie::RiseFromGrave()`）
 	/// </summary>
-	public Zombie spawn_zombie_from_grave(StringName zombie_id, int lane, int col, int wave_number = 0, float rise_seconds = 0.0f)
+	public Zombie spawn_zombie_from_grave(StringName zombie_id, int lane, int col,
+		int wave_number = 0, float rise_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1248");
+		if (map == null)
+		{
+			return null;
+		}
+		// 落点照原版 `mPosX = GridToPixelX(col, row) - 25`；y 由 `spawn_summoned_zombie()` 按行算
+		var at = new Vector2(map.get_plant_anchor(col, lane).X - 25.0f, 0.0f);
+		var zombie = spawn_summoned_zombie(zombie_id, lane, at, wave_number);
+		if (zombie == null)
+		{
+			return null;
+		}
+		zombie.rise_from_grave(zombie.Position, rise_seconds);
+		return zombie;
 	}
 
 	/// <summary>
@@ -965,7 +2009,39 @@ public partial class BattleManager : Node
 	/// </summary>
 	public StringName _pick_grave_zombie_type()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1263");
+		var candidates = new Godot.Collections.Array<StringName>();
+		var weights = new Godot.Collections.Array<int>();
+		var total = 0;
+		var allowed = level.get_allowed_zombies(registries);
+		foreach (var zombie_id in new Godot.Collections.Array<StringName> { "pvz:normal", "pvz:cone" })
+		{
+			if (!allowed.Contains(zombie_id))
+			{
+				continue;
+			}
+			var def = ZombieRegistry.find(registries, zombie_id);
+			if (def == null || def.pick_weight <= 0)
+			{
+				continue;
+			}
+			candidates.Add(zombie_id);
+			weights.Add(def.pick_weight);
+			total += def.pick_weight;
+		}
+		if (candidates.Count == 0 || total <= 0)
+		{
+			return "";
+		}
+		var roll = _spawn_rng.RandiRange(0, total - 1);
+		for (var index = 0; index < candidates.Count; index++)
+		{
+			roll -= weights[index];
+			if (roll < 0)
+			{
+				return candidates[index];
+			}
+		}
+		return candidates[candidates.Count - 1];
 	}
 
 	#endregion
@@ -980,7 +2056,33 @@ public partial class BattleManager : Node
 	/// </summary>
 	public Zombie whack_zombie_at(Vector2 point, float radius = 45.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1292");
+		if (_closing)
+		{
+			return null;
+		}
+		var center = point + new Vector2(0.0f, -20.0f);
+		Zombie best = null;
+		foreach (var zombie in _zombies)
+		{
+			if (zombie == null || !IsInstanceValid(zombie) || !zombie.is_alive())
+			{
+				continue;
+			}
+			if (!_circle_hits_rect(center, radius, zombie.get_hit_rect()))
+			{
+				continue;
+			}
+			if (best == null || zombie.ZIndex >= best.ZIndex)
+			{
+				best = zombie;
+			}
+		}
+		if (best == null)
+		{
+			return null;
+		}
+		best.take_hammer_hit();
+		return best;
 	}
 
 	/// <summary>
@@ -988,7 +2090,8 @@ public partial class BattleManager : Node
 	/// </summary>
 	public static bool _circle_hits_rect(Vector2 center, float radius, Rect2 rect)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1311");
+		var nearest = center.Clamp(rect.Position, rect.Position + rect.Size);
+		return center.DistanceTo(nearest) <= radius;
 	}
 
 	#endregion
@@ -1004,9 +2107,55 @@ public partial class BattleManager : Node
 	/// 「本波还剩多少血」按它统计，非波次生成（关卡固定登场）可以留 0。
 	/// 之后的行走 / 啃食由僵尸自己的组件推进，走到棋盘边缘时它会发 `reached_house`，本类据此判负。
 	/// </summary>
-	public Zombie spawn_zombie(StringName zombie_id, int lane, float extra_offset_x = 0.0f, int wave_number = 0)
+	public Zombie spawn_zombie(StringName zombie_id, int lane, float extra_offset_x = 0.0f,
+		int wave_number = 0)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1325");
+		if (_closing)
+		{
+			return null;
+		}
+		// 可取消 + 可改值：模组可以禁掉这一只，或换成别的僵尸 / 换行
+		var spawning = CoreEvents.emit(CoreEvents.BATTLE_ZOMBIE_SPAWNING, new GodotDictionary
+		{
+			{ "zombie_id", zombie_id },
+			{ "lane", lane },
+			{ "wave", Mathf.Max(wave_number, 0) },
+			{ "summoned", false },
+			{ "cancelled", false },
+		});
+		if (CoreEvents.is_cancelled(spawning))
+		{
+			Log.Info($"战斗管理器：僵尸出场被模组取消（{zombie_id} / 第 {lane} 行）");
+			return null;
+		}
+		var spawn_id = spawning.ContainsKey("zombie_id") ? spawning["zombie_id"].AsStringName() : zombie_id;
+		var spawn_lane = spawning.ContainsKey("lane") ? spawning["lane"].AsInt32() : lane;
+		if (spawn_lane < 0 || spawn_lane >= get_row_count())
+		{
+			Log.Warn($"战斗管理器：僵尸行号越界（{spawn_lane} / 共 {get_row_count()} 行）");
+			return null;
+		}
+		var zombie = ZombieRegistry.create_zombie(registries, spawn_id);
+		if (zombie == null)
+		{
+			return null;
+		}
+		// 夜晚关用夜影（原版 `IMAGE_PLANTSHADOW2`）
+		zombie.set_shadow_night(is_night_stage());
+		_apply_level_zombie_scale(zombie);
+		zombie.from_wave = Mathf.Max(wave_number, 0);
+		zombie.set_cell(spawn_lane);
+		var offset = _spawn_offset_x(spawn_id) + extra_offset_x;
+		zombie.Position = get_zombie_spawn_position(spawn_lane) + new Vector2(offset, 0.0f);
+		_register_zombie(zombie);
+		EmitSignal(SignalName.zombie_spawned, zombie);
+		CoreEvents.emit(CoreEvents.BATTLE_ZOMBIE_SPAWNED, new GodotDictionary
+		{
+			{ "zombie", zombie },
+			{ "lane", spawn_lane },
+			{ "zombie_id", spawn_id },
+		});
+		return zombie;
 	}
 
 	/// <summary>
@@ -1017,7 +2166,54 @@ public partial class BattleManager : Node
 	/// </summary>
 	public Zombie spawn_summoned_zombie(StringName zombie_id, int lane, Vector2 at, int wave_number = 0)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1370");
+		if (_closing)
+		{
+			return null;
+		}
+		var spawning = CoreEvents.emit(CoreEvents.BATTLE_ZOMBIE_SPAWNING, new GodotDictionary
+		{
+			{ "zombie_id", zombie_id },
+			{ "lane", lane },
+			{ "wave", Mathf.Max(wave_number, 0) },
+			{ "summoned", true },
+			{ "cancelled", false },
+		});
+		if (CoreEvents.is_cancelled(spawning))
+		{
+			Log.Info($"战斗管理器：召唤僵尸被模组取消（{zombie_id} / 第 {lane} 行）");
+			return null;
+		}
+		var spawn_id = spawning.ContainsKey("zombie_id") ? spawning["zombie_id"].AsStringName() : zombie_id;
+		if (lane < 0 || lane >= get_row_count())
+		{
+			Log.Warn($"战斗管理器：召唤僵尸行号越界（{lane} / 共 {get_row_count()} 行）");
+			return null;
+		}
+		var zombie = ZombieRegistry.create_zombie(registries, spawn_id);
+		if (zombie == null)
+		{
+			return null;
+		}
+		zombie.set_shadow_night(is_night_stage());
+		_apply_level_zombie_scale(zombie);
+		zombie.from_wave = Mathf.Max(wave_number, 0);
+		zombie.set_cell(lane);
+		var y = at.Y;
+		if (map != null)
+		{
+			y = map.get_zombie_y(at.X, lane);
+		}
+		zombie.Position = new Vector2(at.X, y);
+		_register_zombie(zombie);
+		EmitSignal(SignalName.zombie_spawned, zombie);
+		CoreEvents.emit(CoreEvents.BATTLE_ZOMBIE_SPAWNED, new GodotDictionary
+		{
+			{ "zombie", zombie },
+			{ "lane", lane },
+			{ "zombie_id", spawn_id },
+			{ "summoned", true },
+		});
+		return zombie;
 	}
 
 	/// <summary>
@@ -1025,7 +2221,31 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void _register_zombie(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1411");
+		get_battlefield().AddChild(zombie);
+		_zombies.Add(zombie);
+		_spawned_zombies += 1;
+		zombie.died += () => _on_zombie_died(zombie);
+		zombie.removed += () => _on_zombie_removed(zombie);
+		zombie.reached_house += () => _on_zombie_reached_house(zombie);
+		// 业务组件（舞王）只拿一个 Callable，不反向 import BattleManager
+		zombie.summon_service = Callable.From((StringName id, int lane, Vector2 at) =>
+			spawn_summoned_zombie(id, lane, at));
+		// 蹦极同样只拿两个口子：选目标格 / 抓走一格最上面的植物
+		zombie.bungee_target_service = Callable.From((GodotArray excluded, int column) =>
+			pick_bungee_target(excluded, column));
+		zombie.bungee_steal_service = Callable.From((int lane, int col) => steal_plant_at(lane, col));
+		// 梯子：某格有没有梯子 / 在某格架梯（梯子僵尸与所有爬梯僵尸共用）
+		zombie.ladder_service = Callable.From((int lane, int col) => has_ladder_at(lane, col));
+		zombie.ladder_add_service = Callable.From((int lane, int col) => add_ladder(lane, col));
+		// 投石车：选目标 / 打一发篮球
+		zombie.catapult_target_service = Callable.From((int lane, float x) => find_catapult_target(lane, x));
+		zombie.catapult_fire_service = Callable.From((Zombie shooter, Plant target) =>
+			catapult_fire(shooter, target));
+		// 战利品：掉头 / 魅惑雪人 / 倒地三处共用，真正生成金币在战斗界面
+		zombie.loot_service = Callable.From((Zombie source, StringName reason) =>
+			request_zombie_loot(source, reason));
+		// 巨人投小鬼的距离按原版 `StageHasRoof()` 缩 180 px
+		zombie.stage_has_roof = map != null && map.is_roof_stage();
 	}
 
 	/// <summary>
@@ -1033,7 +2253,12 @@ public partial class BattleManager : Node
 	/// </summary>
 	public Zombie attach_zombie(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1436");
+		if (zombie == null || _closing)
+		{
+			return null;
+		}
+		_register_zombie(zombie);
+		return zombie;
 	}
 
 	/// <summary>
@@ -1041,7 +2266,7 @@ public partial class BattleManager : Node
 	/// </summary>
 	public RandomNumberGenerator get_spawn_rng()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1444");
+		return _spawn_rng;
 	}
 
 	/// <summary>
@@ -1049,7 +2274,15 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void request_zombie_loot(Zombie zombie, StringName reason = default)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1449");
+		if (zombie == null || !IsInstanceValid(zombie))
+		{
+			return;
+		}
+		if (reason == default)
+		{
+			reason = "death";
+		}
+		EmitSignal(SignalName.zombie_loot_requested, zombie, reason);
 	}
 
 	/// <summary>
@@ -1060,7 +2293,13 @@ public partial class BattleManager : Node
 	/// </summary>
 	public Vector2 get_zombie_spawn_position(int lane)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1459");
+		var x = BattleMap.BOARD_SIZE.X + ZOMBIE_SPAWN_OFFSET_X;
+		var y = lane * 100.0f + BattleMap.LAWN_YMIN - BattleMap.ZOMBIE_Y_OFFSET;
+		if (map != null)
+		{
+			y = map.get_zombie_y(x, lane);
+		}
+		return new Vector2(x, y);
 	}
 
 	/// <summary>
@@ -1070,7 +2309,11 @@ public partial class BattleManager : Node
 	/// </summary>
 	public float _spawn_offset_x(StringName zombie_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1470");
+		if (zombie_id == "pvz:pole_vaulter")
+		{
+			return POLE_VAULTER_SPAWN_EXTRA + _spawn_rng.RandfRange(0.0f, POLE_VAULTER_SPAWN_RANDOM);
+		}
+		return _spawn_rng.RandfRange(0.0f, ZOMBIE_SPAWN_RANDOM_OFFSET);
 	}
 
 	/// <summary>
@@ -1078,7 +2321,11 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void _apply_level_zombie_scale(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1478");
+		if (level == null || Mathf.IsEqualApprox(level.zombie_scale, 1.0f))
+		{
+			return;
+		}
+		zombie.set_body_scale(level.zombie_scale);
 	}
 
 	#region 僵王（转发；实现全在 `BossServices`）
@@ -1088,7 +2335,8 @@ public partial class BattleManager : Node
 	/// </summary>
 	public Zombie spawn_final_boss()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1488");
+		var services = _ensure_boss();
+		return services != null ? services.spawn() : null;
 	}
 
 	/// <summary>
@@ -1096,7 +2344,8 @@ public partial class BattleManager : Node
 	/// </summary>
 	public Zombie get_boss()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1494");
+		var services = _ensure_boss();
+		return services?.get_boss();
 	}
 
 	/// <summary>
@@ -1104,7 +2353,8 @@ public partial class BattleManager : Node
 	/// </summary>
 	public int get_boss_health()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1500");
+		var services = _ensure_boss();
+		return services?.health() ?? 0;
 	}
 
 	/// <summary>
@@ -1112,7 +2362,8 @@ public partial class BattleManager : Node
 	/// </summary>
 	public int get_boss_max_health()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1506");
+		var services = _ensure_boss();
+		return services?.max_health() ?? 0;
 	}
 
 	/// <summary>
@@ -1120,7 +2371,8 @@ public partial class BattleManager : Node
 	/// </summary>
 	public int count_empty_flower_pots()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1512");
+		var services = _ensure_boss();
+		return services?.count_empty_flower_pots() ?? 0;
 	}
 
 	/// <summary>
@@ -1128,7 +2380,8 @@ public partial class BattleManager : Node
 	/// </summary>
 	public bool is_boss_dropping_rv()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1518");
+		var services = _ensure_boss();
+		return services != null && services.is_dropping_rv();
 	}
 
 	/// <summary>
@@ -1136,7 +2389,26 @@ public partial class BattleManager : Node
 	/// </summary>
 	public BossServices _ensure_boss()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1524");
+		if (boss != null && IsInstanceValid(boss))
+		{
+			return boss;
+		}
+		if (level == null || !level.is_final_boss)
+		{
+			return null;
+		}
+		var services = new BossServices
+		{
+			Name = "BossServices",
+		};
+		AddChild(services);
+		if (!services.setup_mode(this, level))
+		{
+			services.QueueFree();
+			return null;
+		}
+		boss = services;
+		return boss;
 	}
 
 	#endregion
@@ -1150,7 +2422,18 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void play_lawn_mower_intro()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1545");
+		_ensure_mowers();
+		if (_mowers.Count == 0)
+		{
+			return;
+		}
+		var pending = new System.Collections.Generic.List<LawnMower>(_mowers);
+		pending.Sort((a, b) => b.lane.CompareTo(a.lane));
+		for (var i = 0; i < pending.Count; i++)
+		{
+			pending[i].play_intro(i * 0.05f);
+		}
+		Log.Info($"战斗管理器：小推车入场（{pending.Count} 辆）");
 	}
 
 	/// <summary>
@@ -1158,7 +2441,23 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void notify_house_reached(Zombie zombie = null)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1557");
+		var lane = zombie != null ? zombie.lane : -1;
+		var mower = get_mower_for_lane(lane);
+		if (mower != null && mower.can_save())
+		{
+			// 进屋这只已经在 BOARD_EDGE 左侧、出了车头攻击框，直接结算；
+			// `mow_zombie()` 自己会先 `_begin_trigger()`（原版 `MowZombie()` 同一条路，第一只按 25 减速）
+			if (zombie != null)
+			{
+				mower.mow_zombie(zombie);
+			}
+			else
+			{
+				mower.trigger();
+			}
+			return;
+		}
+		flow?.notify_house_reached();
 	}
 
 	/// <summary>
@@ -1166,7 +2465,14 @@ public partial class BattleManager : Node
 	/// </summary>
 	public LawnMower get_mower_for_lane(int lane)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1573");
+		foreach (var mower in _mowers)
+		{
+			if (mower != null && IsInstanceValid(mower) && mower.lane == lane)
+			{
+				return mower;
+			}
+		}
+		return null;
 	}
 
 	/// <summary>
@@ -1176,7 +2482,18 @@ public partial class BattleManager : Node
 	/// </summary>
 	public LawnMower get_bottom_mower()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1583");
+		foreach (var mower in _mowers)
+		{
+			if (mower == null || !IsInstanceValid(mower))
+			{
+				continue;
+			}
+			if (mower.state == LawnMower.State.READY)
+			{
+				return mower;
+			}
+		}
+		return null;
 	}
 
 	/// <summary>
@@ -1184,7 +2501,7 @@ public partial class BattleManager : Node
 	/// </summary>
 	public int get_mower_triggered_wave(int lane)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1593");
+		return _mower_wave_by_lane.ContainsKey(lane) ? _mower_wave_by_lane[lane].AsInt32() : -100;
 	}
 
 	/// <summary>
@@ -1196,7 +2513,7 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void reset_mower_wave_history()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1602");
+		_mower_wave_by_lane.Clear();
 	}
 
 	/// <summary>
@@ -1204,12 +2521,30 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void _on_zombie_reached_house(Zombie zombie = null)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1607");
+		// 我是僵尸：走出左沿 = 从场上消失，不判负（原版 `CheckForBoardEdge()` 的
+		// `IsIZombieLevel()` 分支走 `DieNoLoot()`）
+		if (is_izombie_level())
+		{
+			if (zombie != null && IsInstanceValid(zombie) && zombie.is_alive())
+			{
+				zombie.set_death_cause("izombie_exit");
+				zombie.die();
+			}
+			return;
+		}
+		CoreEvents.emit(CoreEvents.BATTLE_ZOMBIE_HOUSE_REACHED, new GodotDictionary
+		{
+			{ "zombie", zombie },
+			{ "lane", zombie != null ? zombie.lane : -1 },
+		});
+		notify_house_reached(zombie);
 	}
 
 	public void _on_mower_triggered(int lane)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1622");
+		_mower_wave_by_lane[lane] = flow != null ? flow.wave : 0;
+		EmitSignal(SignalName.lawn_mower_triggered, lane);
+		CoreEvents.emit(CoreEvents.BATTLE_LAWN_MOWER_TRIGGERED, new GodotDictionary { { "lane", lane } });
 	}
 
 	#endregion
@@ -1221,12 +2556,27 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void _connect_flow()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1631");
+		flow.phase_changed += _on_flow_phase_changed;
+		flow.wave_started += _on_flow_wave_started;
+		flow.all_waves_spawned += _on_flow_all_waves_spawned;
 	}
 
 	public void _create_seed_bank()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1637");
+		var cards = level.get_starting_cards(registries);
+		if (cards.Count == 0)
+		{
+			Log.Warn("BattleManager：本关没有可用卡片，卡槽为空");
+			return;
+		}
+		var bank = new SeedBank();
+		if (!bank.setup(cards, level.starting_sun))
+		{
+			seed_bank = null;
+			return;
+		}
+		seed_bank = bank;
+		_connect_seed_bank();
 	}
 
 	/// <summary>
@@ -1236,12 +2586,38 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void _connect_seed_bank()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1652");
+		if (seed_bank == null)
+		{
+			return;
+		}
+		seed_bank.sun_changed -= _on_sun_changed;
+		seed_bank.sun_changed += _on_sun_changed;
+		seed_bank.packet_ready -= _on_card_ready;
+		seed_bank.packet_ready += _on_card_ready;
+		seed_bank.selection_changed -= _on_card_selection_changed;
+		seed_bank.selection_changed += _on_card_selection_changed;
 	}
 
 	public void _create_map()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1663");
+		if (scene == null || string.IsNullOrEmpty(scene.map_scene))
+		{
+			return;
+		}
+		var instance = AssetRegistry.instantiate(scene.map_scene);
+		var created = instance as BattleMap;
+		if (created == null)
+		{
+			Log.Error($"BattleManager：地图场景建不起来（{scene.map_scene}）");
+			if (instance != null)
+			{
+				instance.Free();
+			}
+			return;
+		}
+		created.Name = "Map";
+		AddChild(created);
+		_attach_map(created);
 	}
 
 	/// <summary>
@@ -1249,11 +2625,28 @@ public partial class BattleManager : Node
 	///
 	/// 地图逻辑（几何 / 每格地形 / 昼夜 / 泳池 / 雾）全在 `BattleMap` 一个脚本里；
 	/// 本类只管「把场景数据交给它」，然后问它要 `Lawn` 层。宿主只负责把地图实例
-	/// 摆进 `MapSlot`（层序：地图 &lt; HUD &lt; 手持物）。
+	/// 摆进 `MapSlot`（层序：地图 < HUD < 手持物）。
 	/// </summary>
 	public void _attach_map(BattleMap map_instance)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1683");
+		map = map_instance;
+		if (map == null)
+		{
+			return;
+		}
+		// 浓雾的左沿按冒险关号分档（原版 `LeftFogColumn()`）：4-1 / 4-2~4-6 / 4-7 起各不同
+		map.set_fog_stage_level(level != null ? level.adventure_level : 0,
+			level != null ? level.fog_left_column() : 0);
+		if (!map.activate(scene))
+		{
+			Log.Warn($"BattleManager：地图没有装配（场景 {(scene != null ? scene.id.ToString() : "?")}）");
+		}
+		battlefield = map.get_lawn();
+		if (battlefield == null)
+		{
+			battlefield = map;
+			Log.Warn("BattleManager：地图没有 Lawn 层，植物 / 僵尸退回挂在地图节点下");
+		}
 	}
 
 	#region 钉耙
@@ -1266,7 +2659,40 @@ public partial class BattleManager : Node
 	/// </summary>
 	public bool place_rake()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1704");
+		if (_closing || map == null || _rake_placed)
+		{
+			return false;
+		}
+		// 原版 `StageHasZombieWalkInFromRight()` 为假的关不摆：打僵尸是墓碑放怪，不是从右边走进来
+		if (level != null && level.is_whack_a_zombie)
+		{
+			return false;
+		}
+		var candidates = new System.Collections.Generic.List<int>();
+		for (var lane = 0; lane < get_row_count(); lane++)
+		{
+			if (lane == 5 || map.is_pool_row(lane) || !map.can_use_row(lane))
+			{
+				continue;
+			}
+			candidates.Add(lane);
+		}
+		if (candidates.Count == 0)
+		{
+			return false;
+		}
+		var chosen_lane = candidates[_spawn_rng.RandiRange(0, candidates.Count - 1)];
+		var rake = new Rake
+		{
+			Name = "Rake",
+		};
+		rake.setup(this, chosen_lane);
+		get_battlefield().AddChild(rake);
+		rake.removed += () => _on_rake_removed(rake);
+		_rake = rake;
+		_rake_placed = true;
+		Log.Info($"战斗管理器：钉耙就位（行 {chosen_lane} / 列 {Rake.COL}）");
+		return true;
 	}
 
 	/// <summary>
@@ -1274,12 +2700,15 @@ public partial class BattleManager : Node
 	/// </summary>
 	public Rake get_rake()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1730");
+		return IsInstanceValid(_rake) ? _rake : null;
 	}
 
 	public void _on_rake_removed(Rake rake)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1734");
+		if (_rake == rake)
+		{
+			_rake = null;
+		}
 	}
 
 	#endregion
@@ -1290,14 +2719,19 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void _ensure_mowers()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1742");
+		if (_mowers_built)
+		{
+			return;
+		}
+		_mowers_built = true;
+		_create_mowers();
 	}
 
 	/// <summary>
 	/// 建本关的小推车：按本周目的可玩行（空 = 全部行），关闭推车的关不建
 	///
 	/// 屋顶关额外一档：**没买屋顶清洁车就一辆都不摆**（原版 `Board::InitLawnMowers()` 的
-	/// `StageHasRoof() &amp;&amp; !mPurchases[STORE_ITEM_ROOF_CLEANER]` 直接 return），
+	/// `StageHasRoof() && !mPurchases[STORE_ITEM_ROOF_CLEANER]` 直接 return），
 	/// 买了一律换成 `RoofCleaner`（原版 `LawnMowerInitialize()` 先判 `StageHasRoof()`）。
 	/// 车出生在视野外（`LawnMower.get_offscreen_x()`，按视口左沿算），随后的
 	/// `play_lawn_mower_intro()` 再把它滚到待命位。
@@ -1307,7 +2741,86 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void _create_mowers()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1759");
+		_mowers.Clear();
+		if (scene == null || !scene.has_lawn_mower || level == null)
+		{
+			return;
+		}
+		// 非冒险的砸罐子关不摆车（原版 `Board::InitLawnMowers()`：僵尸进屋直接判负）
+		if (!level.has_lawn_mowers)
+		{
+			Log.Info("小推车：本关不摆（砸罐子解谜关）");
+			return;
+		}
+		var roof_stage = scene.is_roof_stage();
+		if (roof_stage && !roof_cleaner_owned)
+		{
+			Log.Info("小推车：屋顶关还没买屋顶清洁车，本关不摆");
+			return;
+		}
+		var rows = get_row_count();
+		if (rows <= 0)
+		{
+			return;
+		}
+		var lanes = new System.Collections.Generic.List<int>();
+		var playable = map != null ? map.get_playable_rows() : new Godot.Collections.Array<int>();
+		if (playable.Count == 0)
+		{
+			for (var row = 0; row < rows; row++)
+			{
+				lanes.Add(row);
+			}
+		}
+		else
+		{
+			foreach (var row in playable)
+			{
+				if (row >= 0 && row < rows)
+				{
+					lanes.Add(row);
+				}
+			}
+		}
+		foreach (var lane in lanes)
+		{
+			var instance = AssetRegistry.instantiate("res://src/battle/lawn/lawn_mower.tscn");
+			var mower = instance as LawnMower;
+			if (mower == null)
+			{
+				Log.Error($"BattleManager：小推车场景建不起来（行 {lane}）");
+				if (instance != null)
+				{
+					instance.Free();
+				}
+				continue;
+			}
+			// 屋顶优先（原版先判 `StageHasRoof()`）；其次泳池行且买过清洁车 → `PoolCleaner`
+			var kind = LawnMower.Kind.LAWN;
+			if (roof_stage)
+			{
+				kind = LawnMower.Kind.ROOF;
+			}
+			else if (pool_cleaner_owned && map != null && map.is_pool_row(lane))
+			{
+				kind = LawnMower.Kind.POOL;
+			}
+			var y = 0.0f;
+			if (map != null)
+			{
+				y = map.get_zombie_y(LawnMower.STAND_X + 40.0f, lane) + 23.0f;
+			}
+			else
+			{
+				y = lane * 100.0f + BattleMap.LAWN_YMIN + 23.0f;
+			}
+			mower.setup(this, lane, y, kind);
+			get_battlefield().AddChild(mower);
+			mower.triggered += _on_mower_triggered;
+			_mowers.Add(mower);
+		}
+		Log.Info($"战斗管理器：小推车就绪（{_mowers.Count} 辆 / 行 {lanes} / 清洁车 泳池 {pool_cleaner_owned}·" +
+			$"屋顶 {roof_cleaner_owned}）");
 	}
 
 	#endregion
@@ -1316,17 +2829,57 @@ public partial class BattleManager : Node
 
 	public void _on_flow_phase_changed(int phase, int previous)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1815");
+		EmitSignal(SignalName.phase_changed, phase, previous);
+		CoreEvents.emit(CoreEvents.BATTLE_PHASE_CHANGED, new GodotDictionary
+		{
+			{ "phase", phase },
+			{ "previous", previous },
+		});
+		if (phase == (int)BattleFlow.Phase.BATTLE && !_started_emitted)
+		{
+			_started_emitted = true;
+			// 传送带什么时候开始走由流程决定（`BattleLevel.start_conveyor()` → `SeedBank.set_conveyor_paused(false)`），
+			// 这里只报「开战了」；否则会绕过流程里的「弹出 / 装配 / 滚动」三步
+			EmitSignal(SignalName.battle_started);
+			CoreEvents.emit(CoreEvents.BATTLE_STARTED, new GodotDictionary
+			{
+				{ "level_id", get_level_key() },
+			});
+		}
+		if (phase == (int)BattleFlow.Phase.WIN)
+		{
+			_emit_finished(true);
+		}
+		else if (phase == (int)BattleFlow.Phase.LOSE)
+		{
+			_emit_finished(false);
+		}
 	}
 
 	public void _on_flow_wave_started(int wave, int total, bool is_flag)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1830");
+		EmitSignal(SignalName.wave_started, wave, total, is_flag);
+		CoreEvents.emit(CoreEvents.BATTLE_WAVE_STARTED, new GodotDictionary
+		{
+			{ "wave", wave },
+			{ "total", total },
+			{ "is_flag", is_flag },
+		});
+		// 订阅方（出怪系统）可能在本信号里同步放僵尸，放完再判一次清场
+		_check_battle_cleared();
 	}
 
 	public void _on_flow_all_waves_spawned()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1841");
+		EmitSignal(SignalName.all_waves_spawned);
+		CoreEvents.emit(CoreEvents.BATTLE_ALL_WAVES_SPAWNED, new GodotDictionary());
+		// 夜晚关：最后一波之后 2.1 秒，剩下的墓碑各爬一只僵尸（原版 `mRiseFromGraveCounter`）
+		if (_is_night_stage_with_graves())
+		{
+			_grave_rise_left = GRAVE_RISE_DELAY;
+			_grave_rise_wave = flow != null ? flow.wave : 0;
+		}
+		_check_battle_cleared();
 	}
 
 	/// <summary>
@@ -1336,12 +2889,26 @@ public partial class BattleManager : Node
 	/// </summary>
 	public bool _is_night_stage_with_graves()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1854");
+		if (level != null && !level.rise_zombies_from_graves)
+		{
+			return false;
+		}
+		return _graves.Count > 0 && is_night_stage();
 	}
 
 	public void _emit_finished(bool won)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1860");
+		if (_finished_emitted)
+		{
+			return;
+		}
+		_finished_emitted = true;
+		EmitSignal(SignalName.battle_finished, won);
+		CoreEvents.emit(CoreEvents.BATTLE_FINISHED, new GodotDictionary
+		{
+			{ "won", won },
+			{ "level_id", get_level_key() },
+		});
 	}
 
 	#endregion
@@ -1353,22 +2920,58 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void _register_plant(Plant plant, int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1871");
+		var key = cell_key(lane, col);
+		var stack = _plant_cells.ContainsKey(key) ? _plant_cells[key].AsGodotArray() : new GodotArray();
+		stack.Add(plant);
+		_plant_cells[key] = stack;
+		plant.update_z_index();
 	}
 
 	public void _on_plant_removed(Plant plant)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1879");
+		_plants.Remove(plant);
+		var key = cell_key(plant.lane, plant.col);
+		if (_plant_cells.ContainsKey(key))
+		{
+			var stack = _plant_cells[key].AsGodotArray();
+			stack.Remove(plant);
+			if (stack.Count == 0)
+			{
+				_plant_cells.Remove(key);
+			}
+			else
+			{
+				_plant_cells[key] = stack;
+			}
+		}
+		EmitSignal(SignalName.plant_removed, plant);
+		CoreEvents.emit(CoreEvents.BATTLE_PLANT_REMOVED, new GodotDictionary
+		{
+			{ "plant", plant },
+			{ "lane", plant.lane },
+			{ "col", plant.col },
+			{ "cause", plant.death_cause },
+		});
 	}
 
 	public void _on_zombie_died(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1897");
+		// 图鉴：记下「击败过这种僵尸」（原版 `AlmanacPlayerDefeatedZombie()`）。
+		// 只改内存档，落盘跟着关卡结算的 `save_users()` 走，不在每只僵尸死时写盘。
+		var profile = UserManager.Instance?.get_current_profile();
+		profile?.mark_zombie_defeated(zombie.id);
+		EmitSignal(SignalName.zombie_died, zombie);
+		CoreEvents.emit(CoreEvents.BATTLE_ZOMBIE_DIED, new GodotDictionary
+		{
+			{ "zombie", zombie },
+			{ "lane", zombie.lane },
+		});
 	}
 
 	public void _on_zombie_removed(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1907");
+		_zombies.Remove(zombie);
+		_check_battle_cleared();
 	}
 
 	/// <summary>
@@ -1379,17 +2982,44 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void _check_battle_cleared()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1916");
+		if (flow == null || !flow.is_running())
+		{
+			return;
+		}
+		if (!flow.all_waves_are_spawned)
+		{
+			return;
+		}
+		// 墓碑里还有僵尸没爬出来（原版 `AreAnyZombiesOnScreen()` 把 `mRiseFromGraveCounter` 也算在场）
+		if (_grave_rise_left > 0.0f)
+		{
+			return;
+		}
+		if (_spawned_zombies <= 0)
+		{
+			return;
+		}
+		if (get_living_zombie_count() > 0)
+		{
+			return;
+		}
+		flow.notify_battle_cleared();
 	}
 
 	public void _on_sun_changed(int value)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1931");
+		EmitSignal(SignalName.sun_changed, value);
+		CoreEvents.emit(CoreEvents.BATTLE_SUN_CHANGED, new GodotDictionary { { "value", value } });
 	}
 
 	public void _on_card_ready(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1936");
+		var card = seed_bank != null ? seed_bank.get_card(index) : null;
+		CoreEvents.emit(CoreEvents.CARD_READY, new GodotDictionary
+		{
+			{ "index", index },
+			{ "card_id", card != null ? card.id : "" },
+		});
 	}
 
 	/// <summary>
@@ -1397,7 +3027,17 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void _on_card_selection_changed(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/battle/battle_manager.gd:1945");
+		if (index < 0)
+		{
+			CoreEvents.emit(CoreEvents.CARD_DESELECTED, new GodotDictionary());
+			return;
+		}
+		var card = seed_bank != null ? seed_bank.get_card(index) : null;
+		CoreEvents.emit(CoreEvents.CARD_SELECTED, new GodotDictionary
+		{
+			{ "index", index },
+			{ "card_id", card != null ? card.id : "" },
+		});
 	}
 
 	#endregion
