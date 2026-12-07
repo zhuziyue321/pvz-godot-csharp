@@ -1,0 +1,658 @@
+using Godot;
+using GodotArray = Godot.Collections.Array;
+using GodotDictionary = Godot.Collections.Dictionary;
+using System;
+
+namespace Pvz;
+
+/// <summary>
+/// 一种僵尸的静态定义：`zombie` 注册表里登记的值。
+///
+/// 只放**数据**，不放行为：移动 / 啃食 / 掉头 / 掉胳膊都归未来的僵尸组件，这里回答
+/// 「这是什么僵尸、多少血、什么时候出、动画在哪个场景里、有哪些动作、哪些部件要藏」。
+///
+/// 动画由 R2GA 从 `pak/reanim/&lt;名&gt;.reanim` 转成场景 + 每个动作一份 `.tres`：
+/// `animations` 存的是**动作后缀**（`walk` / `eat` / `death` …），
+/// 完整动画名 = `&lt;reanim&gt;_&lt;后缀&gt;`，取它走 `get_animation_name()`。
+///
+/// `hidden` / `shown` 是部件名前缀（节点名 = reanim track 名），对应原版
+/// `Zombie::SetupReanimLayers()` 的 render group 显隐 —— 普通 / 旗帜 / 路障 / 铁桶 /
+/// 铁网门 / 鸭圈共用同一份 `Zombie.reanim` 场景，只靠这两张表区分。
+///
+/// 移植自 `src/core/zombie/zombie_def.gd`（`extends RefCounted`）；签名由 C0 契约波次冻结，实现层只改函数体。
+/// </summary>
+public partial class ZombieDef : RefCounted
+{
+	/// <summary>
+	/// 常用动作角色
+	/// </summary>
+	public static readonly StringName ROLE_IDLE = "idle";
+
+	public static readonly StringName ROLE_WALK = "walk";
+
+	public static readonly StringName ROLE_EAT = "eat";
+
+	public static readonly StringName ROLE_DIE = "die";
+
+	/// <summary>
+	/// 原版 `Zombie::PlayDeathAnim()` 的另外两支倒地：一半概率换 `death2`，
+	/// 1% 概率（还要关卡 / 场上人数门槛）换 `superlongdeath`；没有这两段的僵尸退回 `die`
+	/// </summary>
+	public static readonly StringName ROLE_DIE_2 = "die2";
+
+	public static readonly StringName ROLE_DIE_LONG = "die_long";
+
+	public static readonly StringName ROLE_RISE = "rise";
+
+	/// <summary>
+	/// 撑杆跳：起跳前跑（`run`）、腾空（`jump`）；落地后回到 `walk`
+	/// </summary>
+	public static readonly StringName ROLE_RUN = "run";
+
+	public static readonly StringName ROLE_JUMP = "jump";
+
+	/// <summary>
+	/// 读报僵尸：报纸破了以后没有报纸的两套动作
+	/// </summary>
+	public static readonly StringName ROLE_WALK_NOPAPER = "walk_nopaper";
+
+	public static readonly StringName ROLE_EAT_NOPAPER = "eat_nopaper";
+
+	public static readonly StringName ROLE_GASP = "gasp";
+
+	/// <summary>
+	/// 泳池：潜水僵尸在水里游（`swim`，只露呼吸管）、上浮啃食（`uptoeat` 播完接 `eat`）、
+	/// 跳水（`jumpinpool`）；普通系在水里被淹死时改播 `waterdeath`（只沉不倒地）
+	/// </summary>
+	public static readonly StringName ROLE_SWIM = "swim";
+
+	public static readonly StringName ROLE_SURFACE = "uptoeat";
+
+	public static readonly StringName ROLE_JUMP_IN_POOL = "jumpinpool";
+
+	public static readonly StringName ROLE_WATER_DEATH = "waterdeath";
+
+	/// <summary>
+	/// 舞王 / 伴舞：入场太空步、召唤定格、举手的循环
+	/// </summary>
+	public static readonly StringName ROLE_MOONWALK = "moonwalk";
+
+	public static readonly StringName ROLE_POINT = "point";
+
+	public static readonly StringName ROLE_ARMRAISE = "armraise";
+
+	/// <summary>
+	/// 海豚骑士：带着海豚在草地上走（`walkdolphin`）、骑在游着的海豚上（`ride`）、
+	/// 海豚跃过一株（`dolphinjump`，播一次停住，落水后接 `walk`）
+	/// </summary>
+	public static readonly StringName ROLE_WALK_DOLPHIN = "walkdolphin";
+
+	public static readonly StringName ROLE_RIDE = "ride";
+
+	public static readonly StringName ROLE_DOLPHIN_JUMP = "dolphinjump";
+
+	/// <summary>
+	/// 雪橇车滑行：原版 `PlayZombieReanim("anim_push")`（四人推着雪橇滑）
+	/// </summary>
+	public static readonly StringName ROLE_PUSH = "push";
+
+	/// <summary>
+	/// 迷雾世界：小丑爆炸（`pop`）、矿工挖 / 钻出 / 落地 / 眩晕、跳跳的高跷弹跳
+	/// </summary>
+	public static readonly StringName ROLE_POP = "pop";
+
+	public static readonly StringName ROLE_DIG = "dig";
+
+	public static readonly StringName ROLE_DRILL = "drill";
+
+	public static readonly StringName ROLE_LANDING = "landing";
+
+	public static readonly StringName ROLE_DIZZY = "dizzy";
+
+	public static readonly StringName ROLE_POGO = "pogo";
+
+	/// <summary>
+	/// 梯子僵尸：扛着梯子走 / 啃（`ladderwalk` / `laddereat`）、架梯（`placeladder`）；
+	/// 梯子架出去以后改回普通 `walk` / `eat`
+	/// </summary>
+	public static readonly StringName ROLE_LADDER_WALK = "ladderwalk";
+
+	public static readonly StringName ROLE_LADDER_EAT = "laddereat";
+
+	public static readonly StringName ROLE_LADDER_PLACE = "placeladder";
+
+	/// <summary>
+	/// 投石车：发射（`shoot`，播一次停住）、装填待机（`idle`）
+	/// </summary>
+	public static readonly StringName ROLE_CATAPULT_SHOOT = "shoot";
+
+	public static readonly StringName ROLE_CATAPULT_IDLE = "idle";
+
+	/// <summary>
+	/// 巨人 / 红眼：砸击（`smash`）、投掷（`throw`），都是播一次停住
+	/// </summary>
+	public static readonly StringName ROLE_GARG_SMASH = "smash";
+
+	public static readonly StringName ROLE_GARG_THROW = "throw";
+
+	/// <summary>
+	/// 小鬼：被扔出（`thrown`）、落地（`land`），都是播一次停住
+	/// </summary>
+	public static readonly StringName ROLE_IMP_THROWN = "thrown";
+
+	public static readonly StringName ROLE_IMP_LAND = "land";
+
+	/// <summary>
+	/// 默认走路速度区间（原版 `Zombie::PickRandomSpeed()` 的兜底分支 `RandRangeFloat(0.23f, 0.37f)`）
+	///
+	/// 单位是**原版 `mVelX`（px/tick，逻辑 100 tick/s）**，每只僵尸出场时在区间里抽一个；
+	/// 其余类型（撑杆 0.66~0.68 / 旗帜 0.45 / 冰车 0.6 …）等各自行为移植时在数据表里覆盖。
+	/// </summary>
+	public const float DEFAULT_WALK_SPEED_MIN = 0.23f;
+
+	public const float DEFAULT_WALK_SPEED_MAX = 0.37f;
+
+	/// <summary>
+	/// 原版 `Zombie::CanLoseBodyParts()` 排除的僵尸：这些类型 `mHasHead` 恒 true，不会掉头掉手
+	/// （冰车 / 蹦极 / 投石车 / 巨人 / 红眼 / 雪橇队；飞行与僵王由 flags 判）。
+	/// 其中冰车 / 投石车另有本体 &lt; 200 的残血流失，见 `get_drain_health_threshold()`。
+	/// </summary>
+	public static readonly Godot.Collections.Array<StringName> NO_BODY_PARTS_IDS = new Godot.Collections.Array<StringName>
+	{
+		"pvz:zomboni",
+		"pvz:bungee",
+		"pvz:catapult",
+		"pvz:gargantuar",
+		"pvz:redeye_gargantuar",
+		"pvz:bobsled",
+	};
+
+	/// <summary>
+	/// 原版 `Zombie::GetDrawPos()` 里 `mImageOffsetX/Y` 的按类型再偏移（画的时候整体挪，不影响逻辑坐标）
+	///
+	/// 撑杆跳 `(-6, -11)`：原版 `mZombieType == ZOMBIE_POLEVAULTER` 那一支，让站姿比普通僵尸高一点。
+	/// 其余类型原版不加偏移，这里也不加（别把这张表当「贴图微调」用）。
+	/// </summary>
+	public static readonly GodotDictionary DRAW_OFFSETS = new GodotDictionary
+	{
+		{ (Variant)"pvz:pole_vaulter", (Variant)new Vector2(-6.0f, -11.0f) },
+		{ (Variant)"pvz:football", (Variant)new Vector2(0.0f, -16.0f) },
+		{ (Variant)"pvz:pogo", (Variant)new Vector2(0.0f, 16.0f) },
+		{ (Variant)"pvz:balloon", (Variant)new Vector2(0.0f, 17.0f) },
+		{ (Variant)"pvz:yeti", (Variant)new Vector2(0.0f, -20.0f) },
+		{ (Variant)"pvz:gargantuar", (Variant)new Vector2(0.0f, -8.0f) },
+		{ (Variant)"pvz:redeye_gargantuar", (Variant)new Vector2(0.0f, -8.0f) },
+	};
+
+	/// <summary>
+	/// 角色 → 依次尝试的动作后缀
+	///
+	/// 特殊种没有通用动作名：舞王 / 蹦极 / 僵王 / 冰车没有 `walk`（`moonwalk` / `bungi_drop` /
+	/// `boss_stomp_1` / `zamboni_drive` 顶替），冰车和蹦极也没有 `idle`。别名表把这些收口，
+	/// 调用方仍然只写 `play_walk()` / `play_idle()`。
+	/// </summary>
+	public static readonly GodotDictionary ANIM_ALIASES = new GodotDictionary
+	{
+		{ (Variant)"idle", (Variant)new GodotArray { (Variant)"idle", (Variant)"idle2", (Variant)"moonwalk", (Variant)"armraise", (Variant)"drive", (Variant)"land", (Variant)"walk" } },
+		{ (Variant)"walk", (Variant)new GodotArray { (Variant)"walk", (Variant)"walk2", (Variant)"walk_nopaper", (Variant)"walkdolphin", (Variant)"walk_stopped", (Variant)"drive", (Variant)"drop", (Variant)"stomp_1" } },
+		{ (Variant)"eat", (Variant)new GodotArray { (Variant)"eat", (Variant)"eat2", (Variant)"eat_nopaper", (Variant)"smash", (Variant)"grab" } },
+		{ (Variant)"die", (Variant)new GodotArray { (Variant)"death", (Variant)"die", (Variant)"death2", (Variant)"superlongdeath" } },
+		{ (Variant)"die2", (Variant)new GodotArray { (Variant)"death2" } },
+		{ (Variant)"die_long", (Variant)new GodotArray { (Variant)"superlongdeath" } },
+		{ (Variant)"rise", (Variant)new GodotArray { (Variant)"rise", (Variant)"rise2" } },
+		{ (Variant)"dance", (Variant)new GodotArray { (Variant)"dance", (Variant)"moonwalk" } },
+		{ (Variant)"run", (Variant)new GodotArray { (Variant)"run", (Variant)"walk" } },
+		{ (Variant)"jump", (Variant)new GodotArray { (Variant)"jump", (Variant)"walk" } },
+	};
+
+	/// <summary>
+	/// 带命名空间的僵尸 id（`pvz:normal`）
+	/// </summary>
+	public StringName id = "";
+
+	/// <summary>
+	/// 界面显示名（中文）
+	/// </summary>
+	public string display_name = "";
+
+	/// <summary>
+	/// reanim 名（`Zombie`），动画命名前缀
+	/// </summary>
+	public string reanim_name = "";
+
+	/// <summary>
+	/// 由 R2GA 生成、可直接实例化的动画场景
+	/// </summary>
+	public string scene_path = "";
+
+	/// <summary>
+	/// 可用的动作后缀（`walk` / `eat` / …），顺序 = R2GA 生成顺序
+	/// </summary>
+	public Godot.Collections.Array<StringName> animations = new Godot.Collections.Array<StringName> {  };
+
+	/// <summary>
+	/// 原版 `mZombieValue`（出怪价值）
+	/// </summary>
+	public int value = 0;
+
+	/// <summary>
+	/// 原版 `mStartingLevel`
+	/// </summary>
+	public int starting_level = 0;
+
+	/// <summary>
+	/// 原版 `mFirstAllowedWave`
+	/// </summary>
+	public int first_wave = 0;
+
+	/// <summary>
+	/// 原版 `mPickWeight`（出怪权重）
+	/// </summary>
+	public int pick_weight = 0;
+
+	/// <summary>
+	/// 本体血量（原版 `mBodyHealth`，不含头盔 / 护盾）
+	/// </summary>
+	public int body_health = 0;
+
+	/// <summary>
+	/// 走路速度下界 / 上界（原版 `mVelX`，px/tick；出场时在这个区间里随机抽）
+	/// </summary>
+	public float walk_speed_min = DEFAULT_WALK_SPEED_MIN;
+
+	public float walk_speed_max = DEFAULT_WALK_SPEED_MAX;
+
+	/// <summary>
+	/// 走路动画每帧占几个逻辑 tick（原版 `mAnimTicksPerFrame`）
+	///
+	/// 0 = 原版 `PickRandomSpeed()` 的默认分支：速度 &lt; 0.3 走 12，否则 15。
+	/// 定速类型（旗帜 0.45 / 撑杆跳 0.66~0.68 / 橄榄球 …）原版不进那个分支、仍是 12；
+	/// 撑杆跳在 `ZombieInitialize()` 里单独改成 6，所以这里按类型覆盖。
+	/// </summary>
+	public int ticks_per_frame = 0;
+
+	/// <summary>
+	/// 倒地动画帧率（原版 `Zombie::PlayDeathAnim()` 的 `aDeathAnimRate`）
+	///
+	/// 0 = 原版默认分支 `RandRangeFloat(24.0, 30.0)`（每次死亡现抽）；
+	/// 橄榄球 / 蹦极 24、巨人 14、矿工 18、雪人 14、僵王 18 … 这些定速类型显式写。
+	/// </summary>
+	public float death_rate = 0.0f;
+
+	/// <summary>
+	/// 啃食动画帧率（原版 `Zombie::UpdateAnimSpeed()` 的 `ApplyAnimRate`）
+	///
+	/// 0 = 普通僵尸的 36 fps；撑杆跳 20（`UpdateAnimSpeed()` 里单独一条类型分支）。
+	/// </summary>
+	public float eat_rate = 0.0f;
+
+	/// <summary>
+	/// 啃食动画里的两个咬合时间点（原版 `Zombie::Animate()` 的 `aLeftHandTime` / `aRightHandTime`）
+	///
+	/// 空 = 0.14 / 0.68（普通僵尸的 `Zombie_eat` 骨架）；撑杆跳 0.38 / 0.80（手臂长、动作慢）。
+	/// </summary>
+	public Godot.Collections.Array<float> chew_phases = new Godot.Collections.Array<float> {  };
+
+	/// <summary>
+	/// 头盔血量上限（原版 `mHelmHealth`；0 = 没有头盔：路障 370 / 铁桶 1100）
+	/// </summary>
+	public int helmet_health = 0;
+
+	/// <summary>
+	/// 头盔种类（`cone` / `bucket`）：决定藏哪个部件、掉落粒子和破损贴图
+	/// </summary>
+	public StringName helmet_kind = "";
+
+	/// <summary>
+	/// 护盾血量上限（原版 `mShieldHealth`；0 = 没有护盾：铁网门 1100）
+	/// </summary>
+	public int shield_health = 0;
+
+	/// <summary>
+	/// 护盾种类（`door` / `newspaper` / `ladder`）：同上
+	/// </summary>
+	public StringName shield_kind = "";
+
+	/// <summary>
+	/// 撑杆跳起跳判定框（原版 `mZombieAttackRect = Rect(-29, 0, 70, 115)`）；
+	/// `Vector2.ZERO` 尺寸 = 不是撑杆跳，按普通攻击框
+	/// </summary>
+	public Rect2 vault_rect = new Rect2();
+
+	/// <summary>
+	/// 啃食 / 咬合判定框（原版 `mZombieAttackRect`）；空矩形 = 普通僵尸 `Rect(50, 0, 20, 115)`
+	///
+	/// 读报僵尸读报时是 `Rect(20, 0, 50, 115)`（报纸伸得更远），橄榄球是 `Rect(50, 0, 57, 115)`。
+	/// </summary>
+	public Rect2 attack_rect = new Rect2();
+
+	/// <summary>
+	/// 受击 / 子弹碰撞框（原版 `mZombieRect`）；空矩形 = 普通僵尸 `Rect(36, 0, 42, 115)`
+	///
+	/// 橄榄球比普通僵尸宽（`Rect(50, 0, 57, 115)`），子弹更容易擦到。
+	/// </summary>
+	public Rect2 zombie_rect = new Rect2();
+
+	/// <summary>
+	/// 空中形态的受击 / 啃食框（只给气球僵尸；空尺寸 = 与地面形态共用）
+	///
+	/// 原版气球 `mZombieRect = Rect(36, 30, 42, 115)` / `mZombieAttackRect = Rect(20, 30, 50, 115)`，
+	/// 整只抬高了 30 px；落地后回到普通框。
+	/// </summary>
+	public Rect2 air_zombie_rect = new Rect2();
+
+	public Rect2 air_attack_rect = new Rect2();
+
+	/// <summary>
+	/// 额外标记：`is_boss` / `is_aquatic` / `is_flying` / `is_pole_vaulter` / `has_flag_pole`
+	/// </summary>
+	public GodotDictionary flags = new GodotDictionary {  };
+
+	/// <summary>
+	/// 默认隐藏的部件名前缀（原版 render group HIDDEN）
+	/// </summary>
+	public string[] hidden_prefixes = new string[] {  };
+
+	/// <summary>
+	/// 强制显示的部件名前缀（压过 `hidden_prefixes`）
+	/// </summary>
+	public string[] shown_prefixes = new string[] {  };
+
+	/// <summary>
+	/// 头部换图（原版 `SetImageOverride("anim_head1", ...)`）；空 = 用 reanim 自带贴图
+	///
+	/// 红眼巨人借普通巨人的 reanim，只把头换成 `Zombie_gargantuar_head_redeye.png`。
+	/// </summary>
+	public string head_override = "";
+
+	/// <summary>
+	/// 掉头后头部换图（原版 `SetImageOverride("anim_head1", ..._HEAD2_REDEYE)`）
+	/// </summary>
+	public string head_override_damaged = "";
+
+	/// <summary>
+	/// 植物僵尸的「头」种类（迷你游戏 植物僵尸 / 植物僵尸 2）
+	///
+	/// 原版 `ZombieType::ZOMBIE_PEA_HEAD` 等六种，`ZombieInitialize()` 里各挂一份植物 reanim。
+	/// 空 = 普通僵尸。取值见 `WAR_AND_PEAS_HEADS`：`pea` / `wallnut` / `jalapeno` /
+	/// `tallnut` / `gatling` / `squash`。见 `docs/模块/植物僵尸.md`。
+	/// </summary>
+	public StringName zombotany_head = "";
+
+	public static ZombieDef from_dict(GodotDictionary data)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:214");
+	}
+
+	public static string[] _to_names(Variant raw)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:259");
+	}
+
+	/// <summary>
+	/// `[0.38, 0.8]` → `Array[float]`；结构不对时返回空数组（= 用默认时间点）
+	/// </summary>
+	public static Godot.Collections.Array<float> _to_floats(Variant raw)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:268");
+	}
+
+	/// <summary>
+	/// `[x, y, w, h]` → `Rect2`；结构不对时返回空矩形（= 没有单独判定框）
+	/// </summary>
+	public static Rect2 _to_rect(Variant raw)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:277");
+	}
+
+	/// <summary>
+	/// 这个角色有没有可用动画（走别名表）
+	/// </summary>
+	public bool has_animation(StringName role)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:285");
+	}
+
+	/// <summary>
+	/// 角色 → 完整动画名（`&lt;reanim&gt;_&lt;后缀&gt;`）；没有时返回空 `StringName`
+	///
+	/// 别名表里没有的角色按同名后缀直接找，所以 `&amp;"pogo"` / `&amp;"drop"` 这类
+	/// 单种僵尸专属动作也能直接点名播。
+	/// </summary>
+	public StringName get_animation_name(StringName role)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:293");
+	}
+
+	/// <summary>
+	/// 全部可用动作的完整动画名（调试 / 动画预览用）
+	/// </summary>
+	public Godot.Collections.Array<StringName> get_animation_full_names()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:304");
+	}
+
+	public bool is_boss()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:311");
+	}
+
+	public bool is_aquatic()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:315");
+	}
+
+	public bool is_flying()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:319");
+	}
+
+	public bool is_pole_vaulter()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:323");
+	}
+
+	/// <summary>
+	/// 潜水僵尸（原版 `ZOMBIE_SNORKEL`）：泳池行走到水边跳水，之后只露呼吸管
+	/// </summary>
+	public bool is_snorkel()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:328");
+	}
+
+	/// <summary>
+	/// 蹦极僵尸（原版 `ZOMBIE_BUNGEE`）：没有 walk / idle / death，空降后抓走一格植物
+	/// </summary>
+	public bool is_bungee()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:333");
+	}
+
+	/// <summary>
+	/// 梯子僵尸（原版 `ZOMBIE_LADDER`）：扛梯子只架在坚果 / 高坚果 / 南瓜头上
+	/// </summary>
+	public bool is_ladder()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:338");
+	}
+
+	/// <summary>
+	/// 投石车僵尸（原版 `ZOMBIE_CATAPULT`）：停在 650 之前往植物扔篮球，20 发打完再走
+	/// </summary>
+	public bool is_catapult()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:343");
+	}
+
+	/// <summary>
+	/// 巨人 / 红眼（原版 `ZOMBIE_GARGANTUAR` / `ZOMBIE_REDEYE_GARGANTUAR`）：砸扁植物、半血投小鬼
+	/// </summary>
+	public bool is_gargantuar()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:348");
+	}
+
+	/// <summary>
+	/// 小鬼僵尸（原版 `ZOMBIE_IMP`）：被巨人扔出后落地行走
+	/// </summary>
+	public bool is_imp()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:353");
+	}
+
+	/// <summary>
+	/// 冰车（原版 `ZOMBIE_ZAMBONI`）：开过去碾植物、车头铺冰道，没有 `_ground` 轨道
+	/// </summary>
+	public bool is_zamboni()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:358");
+	}
+
+	/// <summary>
+	/// 雪橇车（原版 `ZOMBIE_BOBSLED`）：只在冰道上滑，滑完起跳下车变普通僵尸
+	/// </summary>
+	public bool is_bobsled()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:363");
+	}
+
+	/// <summary>
+	/// 海豚骑士（原版 `ZOMBIE_DOLPHIN_RIDER`）：带着海豚走 / 骑 / 跃过一株后落水行走
+	/// </summary>
+	public bool is_dolphin_rider()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:368");
+	}
+
+	/// <summary>
+	/// 夜晚三种：读报 / 橄榄球 / 舞王（伴舞由舞王召唤，不单独出怪）
+	/// </summary>
+	public bool is_newspaper()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:373");
+	}
+
+	public bool is_football()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:377");
+	}
+
+	public bool is_dancer()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:381");
+	}
+
+	/// <summary>
+	/// 迷雾世界五种：小丑 / 气球 / 矿工 / 跳跳 / 雪人
+	/// </summary>
+	public bool is_jackbox()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:386");
+	}
+
+	public bool is_balloon()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:390");
+	}
+
+	public bool is_digger()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:394");
+	}
+
+	public bool is_pogo()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:398");
+	}
+
+	public bool is_yeti()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:402");
+	}
+
+	public bool is_backup_dancer()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:406");
+	}
+
+	/// <summary>
+	/// 植物僵尸（原版 `ZOMBIE_PEA_HEAD` 一族，挑战 15 / 31）：头是植物 reanim
+	/// </summary>
+	public bool is_zombotany()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:411");
+	}
+
+	/// <summary>
+	/// 坚果头 / 高坚果头：原版拿 `SetHelmType(HELMTYPE_WALLNUT / TALLNUT)` 当头盔，
+	/// 没有 `anim_cone` / `anim_bucket`，靠植物头自身的裂纹贴图表现破损
+	/// </summary>
+	public bool is_nut_helmet()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:417");
+	}
+
+	/// <summary>
+	/// 原版 `Zombie::CanLoseBodyParts()`：会不会掉胳膊 / 掉头
+	///
+	/// 排除冰车 / 蹦极 / 投石车 / 巨人 / 红眼巨人 / 僵王 / 飞行 / 带雪橇的雪橇队；
+	/// 这些类型 `mHasHead` 恒 true，不会掉头（冰车 / 投石车的 &lt;200 流失另算）。
+	/// </summary>
+	public bool can_lose_body_parts()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:425");
+	}
+
+	/// <summary>
+	/// 原版 `Zombie::Update()` 的 `isDying` 附加线：冰车 / 投石车本体 &lt; 200 也开始残血流失
+	///
+	/// 这两种不能掉头（`mHasHead` 恒 true），但原版单独补了 `mBodyHealth &lt; 200` 的 dying 分支；
+	/// 返回 0 表示只看掉头。
+	/// </summary>
+	public int get_drain_health_threshold()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:433");
+	}
+
+	/// <summary>
+	/// 原版 `Zombie::CheckForBoardEdge()` 的 `aEdgeX`（进屋 / 无头撞线的判定线）
+	///
+	/// 普通 -100；巨人 / 红眼 / 撑杆跳 -150；投石车 / 橄榄球 / 冰车 -175；
+	/// 舞王 / 伴舞 / 潜水 -130。无头僵尸的 1800 撞线是这条 + 70。
+	/// </summary>
+	public float get_board_edge()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:443");
+	}
+
+	/// <summary>
+	/// 旗帜僵尸：要往 `Zombie_flaghand` 上挂旗杆（原版 `AttachReanim`）
+	/// </summary>
+	public bool has_flag_pole()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:456");
+	}
+
+	/// <summary>
+	/// 按类型取绘制偏移；没有就是 `Vector2.ZERO`
+	/// </summary>
+	public static Vector2 get_draw_offset(StringName zombie_id)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:461");
+	}
+
+	public bool has_helmet()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:465");
+	}
+
+	public bool has_shield()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:469");
+	}
+
+	public GodotDictionary get_stats()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:473");
+	}
+}

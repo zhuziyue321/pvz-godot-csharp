@@ -1,0 +1,154 @@
+using Godot;
+using GodotArray = Godot.Collections.Array;
+using GodotDictionary = Godot.Collections.Dictionary;
+using System;
+
+namespace Pvz;
+
+/// <summary>
+/// 植物行为组件基类：宿主 `Plant` + `PlantDef`，一株植物最多挂一个具体行为（射击 / 产阳光 / 爆炸 / 吞食）。
+///
+/// 为什么是组件而不是子类（红线 6）：植物 = 本体（血量 / 位置 / 动画）+ 行为组件，
+/// 状态只存一份 —— 组件只推进「什么时候做什么」，动画与收场仍然走 `Plant` 的方法。
+///
+/// 场上查询的口径与 `ZombieEatComponent` 一致：植物与僵尸都挂在战场层（`BattleMap.get_lawn()`）
+/// 下，组件只在自己宿主的**父节点**里找兄弟，不扫全场景、也不认识 `BattleManager`。
+///
+/// 子类要做的事：`_process()` 里推进自己的节拍，用 `param()` 读数据表里的行为参数；
+/// 想打 / 产 / 炸时调用 `Plant` / `BulletRegistry` / `CoreEvents`，别自己改血量或队列释放。
+///
+/// 移植自 `src/core/plant/components/plant_behavior_component.gd`（`extends Node`）；签名由 C0 契约波次冻结，实现层只改函数体。
+/// </summary>
+public partial class PlantBehaviorComponent : Node
+{
+	/// <summary>
+	/// 原版逻辑帧率（100 tick/s）：数据表里的 `launch_rate` / `mStateCountdown` 都是这个口径
+	/// </summary>
+	public const float TICKS_PER_SECOND = 100.0f;
+
+	/// <summary>
+	/// 原版一格的宽度（`BOARD_WIDTH` 前的格子口径；攻击框高度用格高 100）
+	/// </summary>
+	public const float CELL_WIDTH = 80.0f;
+
+	public const float CELL_HEIGHT = 100.0f;
+
+	/// <summary>
+	/// 棋盘宽（原版 `BOARD_WIDTH` = 800）：默认攻击框一直延伸到棋盘右沿
+	/// </summary>
+	public const float BOARD_WIDTH = 800.0f;
+
+	/// <summary>
+	/// 宿主植物（`setup()` 成功后才有）
+	/// </summary>
+	public Plant plant = null;
+
+	/// <summary>
+	/// 植物定义（行为参数都从这里读）
+	/// </summary>
+	public PlantDef definition = null;
+
+	/// <summary>
+	/// 绑定宿主；在 `add_child()` **之前**调（组件的 `_ready()` 要用参数）
+	/// </summary>
+	public virtual void setup(Plant host, PlantDef def)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_behavior_component.gd:29");
+	}
+
+	/// <summary>
+	/// 行为参数（没写用 [param fallback]）
+	/// </summary>
+	public Variant param(StringName key, Variant fallback = default)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_behavior_component.gd:35");
+	}
+
+	/// <summary>
+	/// tick → 秒
+	/// </summary>
+	public static float ticks_to_seconds(float ticks)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_behavior_component.gd:42");
+	}
+
+	/// <summary>
+	/// 本株还能不能干活（还活着、还没被释放、没在白天睡觉）
+	/// </summary>
+	public bool is_active()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_behavior_component.gd:47");
+	}
+
+	#region 场上查询
+
+	/// <summary>
+	/// 同层里还活着的、仍然属于僵尸阵营的僵尸（父节点里的兄弟）
+	///
+	/// 被迷糊菇策反的僵尸已经换成植物阵营，植物这边不再把它当目标（原版 `mMindControlled` 排除）。
+	/// </summary>
+	public Godot.Collections.Array<Zombie> get_zombies()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_behavior_component.gd:56");
+	}
+
+	/// <summary>
+	/// 同一格里压在本株下面的那株（叠种：咖啡豆下面睡着的蘑菇）
+	/// </summary>
+	public Plant get_plant_under()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_behavior_component.gd:71");
+	}
+
+	/// <summary>
+	/// 在 [param rect]（板坐标）里找同行、最靠前（x 最小）的僵尸；没有返回 null
+	///
+	/// 原版 `Plant::FindTargetZombie()`：取攻击框里 `mZombieRect.mX` 最小的那只（先打到最前面），
+	/// 僵王不受行限制，重叠量 `&gt;= 0` 即可选中，并且要过 `EffectedByDamage(damage_flags)`。
+	/// </summary>
+	public Zombie find_zombie_in_rect(Rect2 rect, int damage_flags = DamageRangeFlags.ALL)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_behavior_component.gd:90");
+	}
+
+	/// <summary>
+	/// 圆形范围内的僵尸（原版 `Board::KillAllZombiesInRadius()`）
+	///
+	/// [param row_range] = 0 只打同行，1 = 上下各扩一行；判定用「圆心到僵尸矩形的距离 ≤ 半径」。
+	/// 行过滤照原版 `abs(aRow - row) &lt; aRowRange` 前的僵王口径：僵王的行距恒按 0 算（任何 row_range 都跨行）。
+	/// </summary>
+	public Godot.Collections.Array<Zombie> get_zombies_in_radius(Vector2 center, float radius, int row_range, int damage_flags = DamageRangeFlags.ALL)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_behavior_component.gd:108");
+	}
+
+	/// <summary>
+	/// 这个组件自己管眨眼（地雷待发有独立节拍）：宿主 `Plant` 的通用眨眼计时就跳过
+	/// </summary>
+	public virtual bool handles_own_blink()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_behavior_component.gd:124");
+	}
+
+	/// <summary>
+	/// 矩形重叠量（原版 `Board::GetRectOverlap()`）
+	///
+	/// **只算横轴**：`min(右沿) - max(左沿)`，可为负，Y 完全不参与。
+	/// 原版所有索敌 / 命中都只看 X —— 抛射类（瓜 / 卷心菜）的 `mY` 含飞行高度，
+	/// 靠「不看 Y」才打得中同一行的僵尸；改成二维会在接投手后永远不命中。
+	/// </summary>
+	public static float rect_overlap(Rect2 a, Rect2 b)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_behavior_component.gd:133");
+	}
+
+	/// <summary>
+	/// 点到矩形的最短距离（点落在矩形里是 0）
+	/// </summary>
+	public static float distance_to_rect(Vector2 point, Rect2 rect)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_behavior_component.gd:139");
+	}
+
+	#endregion
+}

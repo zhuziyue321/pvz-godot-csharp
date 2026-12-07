@@ -1,0 +1,962 @@
+using Godot;
+using GodotArray = Godot.Collections.Array;
+using GodotDictionary = Godot.Collections.Dictionary;
+using System;
+
+namespace Pvz;
+
+/// <summary>
+/// 僵尸掉部件的粒子 + 音效：原版 `Zombie::DropHead()` 与 `SetupReanimForLostArm()` 的尾部。
+///
+/// | 掉什么 | 粒子表 | 贴图 | 音效 |
+/// | ------ | ------ | ---- | ---- |
+/// | 头 | `pak/particles/ZombieHead.xml` | `ZombieHead.png`（64x61 单帧） | `limbs_pop.ogg` |
+/// | 胳膊 | `pak/particles/ZombieArm.xml` | `ZombieArm.png`（26x50 单帧） | `limbs_pop.ogg` |
+///
+/// 出生点照原版 `GetTrackPosition()`：取身体 reanim 里对应 track 的当前位置
+/// （`Anim_head1` / `Zombie_outerarm_lower`），找不到 track 才退回按原版手调偏移的近似值。
+/// 头掉下来后翻滚落地弹一下（`GroundConstraint 90` + `CollisionReflect .3`），
+/// 胳膊飞得更近、落地弹得更高（`GroundConstraint 60` + `CollisionReflect .5`），0.6 秒消失。
+///
+/// 音效只有一种（原版两处都 `PlayFoley(FOLEY_LIMBS_POP)`）；粒子只负责视觉，
+/// 不跟着僵尸移动 —— 与原版一致（掉下来就留在原地）。
+///
+/// 移植自 `src/core/zombie/zombie_particles.gd`（`extends RefCounted`）；签名由 C0 契约波次冻结，实现层只改函数体。
+/// </summary>
+public partial class ZombieParticles : RefCounted
+{
+	/// <summary>
+	/// 原版 `FOLEY_LIMBS_POP`
+	/// </summary>
+	public const string LIMBS_POP_FOLEY = "res://pak/sounds/limbs_pop.ogg";
+
+	/// <summary>
+	/// 头部 track（原版 `GetTrackPosition("anim_head1")`；R2GA 后节点名首字母大写）
+	/// </summary>
+	public static readonly StringName HEAD_TRACK = "Anim_head1";
+
+	/// <summary>
+	/// 外臂下段 track（原版 `SetupReanimForLostArm()` default 分支取的 `Zombie_outerarm_lower`）
+	/// </summary>
+	public static readonly StringName ARM_TRACK = "Zombie_outerarm_lower";
+
+	/// <summary>
+	/// 找不到 track 时的近似落点（相对僵尸原点；原版 mPos + imageOffset + 手调偏移）
+	/// </summary>
+	public static readonly Vector2 HEAD_FALLBACK = new Vector2(11.0f, -58.0f);
+
+	public static readonly Vector2 ARM_FALLBACK = new Vector2(45.0f, 78.0f);
+
+	/// <summary>
+	/// `particles/ZombieHead.xml` 逐字段翻译
+	/// </summary>
+	public static readonly GodotDictionary HEAD = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/particles/ZombieHead.png" },
+		{ (Variant)"cols", (Variant)1 },
+		{ (Variant)"rows", (Variant)1 },
+		{ (Variant)"row", (Variant)0 },
+		{ (Variant)"frames", (Variant)1 },
+		{ (Variant)"count", (Variant)1 },
+		{ (Variant)"duration", (Variant)180 },
+		{ (Variant)"system_duration", (Variant)180 },
+		{ (Variant)"scale_min", (Variant)0.8f },
+		{ (Variant)"scale_max", (Variant)0.8f },
+		{ (Variant)"radius_min", (Variant)0.0f },
+		{ (Variant)"radius_max", (Variant)0.0f },
+		{ (Variant)"speed_min", (Variant)330.0f },
+		{ (Variant)"speed_max", (Variant)330.0f },
+		{ (Variant)"angle_min", (Variant)150.0f },
+		{ (Variant)"angle_max", (Variant)185.0f },
+		{ (Variant)"friction_x", (Variant)0.0f },
+		{ (Variant)"friction_y", (Variant)0.0f },
+		{ (Variant)"accel_x", (Variant)0.0f },
+		{ (Variant)"accel_y", (Variant)17.0f },
+		{ (Variant)"spin_min", (Variant)(-720.0f) },
+		{ (Variant)"spin_max", (Variant)720.0f },
+		{ (Variant)"random_launch_spin", (Variant)false },
+		{ (Variant)"ground_y", (Variant)90.0f },
+		{ (Variant)"bounce", (Variant)0.3f },
+		{ (Variant)"collision_spin_min", (Variant)(-3.0f) },
+		{ (Variant)"collision_spin_max", (Variant)(-6.0f) },
+		{ (Variant)"alpha_fade_from", (Variant)0.95f },
+	};
+
+	/// <summary>
+	/// `particles/ZombieHeadPool.xml` 逐字段翻译：泳池里掉头不喷普通头，而是往水面砸一颗
+	/// 「水花头」—— 没有 `GroundConstraint`、没有反弹，飞起来直接落进水里化掉
+	/// </summary>
+	public static readonly GodotDictionary HEAD_POOL = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/particles/ZombieHead.png" },
+		{ (Variant)"cols", (Variant)1 },
+		{ (Variant)"rows", (Variant)1 },
+		{ (Variant)"row", (Variant)0 },
+		{ (Variant)"frames", (Variant)1 },
+		{ (Variant)"count", (Variant)1 },
+		{ (Variant)"duration", (Variant)50 },
+		{ (Variant)"system_duration", (Variant)50 },
+		{ (Variant)"scale_min", (Variant)0.8f },
+		{ (Variant)"scale_max", (Variant)0.8f },
+		{ (Variant)"radius_min", (Variant)0.0f },
+		{ (Variant)"radius_max", (Variant)0.0f },
+		{ (Variant)"speed_min", (Variant)330.0f },
+		{ (Variant)"speed_max", (Variant)330.0f },
+		{ (Variant)"angle_min", (Variant)150.0f },
+		{ (Variant)"angle_max", (Variant)185.0f },
+		{ (Variant)"friction_x", (Variant)0.0f },
+		{ (Variant)"friction_y", (Variant)0.0f },
+		{ (Variant)"accel_x", (Variant)0.0f },
+		{ (Variant)"accel_y", (Variant)17.0f },
+		{ (Variant)"spin_min", (Variant)(-720.0f) },
+		{ (Variant)"spin_max", (Variant)720.0f },
+		{ (Variant)"random_launch_spin", (Variant)false },
+		{ (Variant)"alpha_fade_from", (Variant)0.8f },
+	};
+
+	/// <summary>
+	/// `particles/ZombieArm.xml` 逐字段翻译（没写 `ParticleDuration`，用 `SystemDuration`）
+	/// </summary>
+	public static readonly GodotDictionary ARM = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/particles/ZombieArm.png" },
+		{ (Variant)"cols", (Variant)1 },
+		{ (Variant)"rows", (Variant)1 },
+		{ (Variant)"row", (Variant)0 },
+		{ (Variant)"frames", (Variant)1 },
+		{ (Variant)"count", (Variant)1 },
+		{ (Variant)"system_duration", (Variant)60 },
+		{ (Variant)"scale_min", (Variant)0.8f },
+		{ (Variant)"scale_max", (Variant)0.8f },
+		{ (Variant)"radius_min", (Variant)0.0f },
+		{ (Variant)"radius_max", (Variant)0.0f },
+		{ (Variant)"speed_min", (Variant)40.0f },
+		{ (Variant)"speed_max", (Variant)40.0f },
+		{ (Variant)"angle_min", (Variant)90.0f },
+		{ (Variant)"angle_max", (Variant)185.0f },
+		{ (Variant)"friction_x", (Variant)0.0f },
+		{ (Variant)"friction_y", (Variant)0.0f },
+		{ (Variant)"accel_x", (Variant)0.0f },
+		{ (Variant)"accel_y", (Variant)15.0f },
+		{ (Variant)"spin_min", (Variant)0.0f },
+		{ (Variant)"spin_max", (Variant)360.0f },
+		{ (Variant)"random_launch_spin", (Variant)false },
+		{ (Variant)"ground_y", (Variant)60.0f },
+		{ (Variant)"bounce", (Variant)0.5f },
+		{ (Variant)"collision_spin_min", (Variant)3.0f },
+		{ (Variant)"collision_spin_max", (Variant)6.0f },
+		{ (Variant)"alpha_fade_from", (Variant)0.9f },
+	};
+
+	/// <summary>
+	/// `particles/Dust_Foot.xml` 逐字段翻译（撑杆跳跑动扬尘；6~8 颗、0.2 秒）
+	///
+	/// 原版用 `Field Position X 0 EaseOut [10 20] / Y 0 EaseOut [-10 0]` 让尘土往右上方飘，
+	/// 这里没有 Position 场，折成「角度 100~110°、速度 10~22」的初速（方向 x 正 / y 略负）。
+	/// `ParticleAlpha [.4 .6],20 0` 的起始随机值也折成固定 0.5（`alpha_track`）。
+	/// </summary>
+	public static readonly GodotDictionary DUST_FOOT = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/particles/Dust_puffs.png" },
+		{ (Variant)"cols", (Variant)3 },
+		{ (Variant)"rows", (Variant)1 },
+		{ (Variant)"row", (Variant)0 },
+		{ (Variant)"frames", (Variant)3 },
+		{ (Variant)"count_min", (Variant)6 },
+		{ (Variant)"count_max", (Variant)8 },
+		{ (Variant)"duration", (Variant)20 },
+		{ (Variant)"system_duration", (Variant)20 },
+		{ (Variant)"box_x", (Variant)new GodotArray { (Variant)0.0f, (Variant)10.0f } },
+		{ (Variant)"box_y", (Variant)new GodotArray { (Variant)0.0f, (Variant)4.0f } },
+		{ (Variant)"scale_start_min", (Variant)0.2f },
+		{ (Variant)"scale_start_max", (Variant)0.3f },
+		{ (Variant)"scale_min", (Variant)0.6f },
+		{ (Variant)"scale_max", (Variant)0.8f },
+		{ (Variant)"scale_ramp_ticks", (Variant)14.0f },
+		{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.5f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)0.2f } } },
+		{ (Variant)"tint", (Variant)new Color(0.5f, 0.4f, 0.1f) },
+		{ (Variant)"random_angle", (Variant)false },
+		{ (Variant)"angle_min", (Variant)100.0f },
+		{ (Variant)"angle_max", (Variant)110.0f },
+		{ (Variant)"speed_min", (Variant)10.0f },
+		{ (Variant)"speed_max", (Variant)22.0f },
+		{ (Variant)"friction_x", (Variant)0.0f },
+		{ (Variant)"friction_y", (Variant)0.0f },
+		{ (Variant)"accel_x", (Variant)0.0f },
+		{ (Variant)"accel_y", (Variant)0.0f },
+		{ (Variant)"random_launch_spin", (Variant)true },
+		{ (Variant)"spin_min", (Variant)(-200.0f) },
+		{ (Variant)"spin_max", (Variant)200.0f },
+	};
+
+	/// <summary>
+	/// 扬尘的出生点（原版 `mX + 81, mY + 106`，相对僵尸原点）
+	/// </summary>
+	public static readonly Vector2 DUST_FOOT_OFFSET = new Vector2(81.0f, 106.0f);
+
+	/// <summary>
+	/// 伴舞从地里升起：`particles/DancerRise.xml` 的「土块飞溅」一支
+	///
+	/// 原版同一系统里还有一簇大土块（`DIRTBIG`，2 秒后落定）；这里只保留飞溅那支，
+	/// 大土块在草坪上滞留 2 秒会盖住僵尸，视觉噪音比原版大。
+	/// </summary>
+	public static readonly GodotDictionary DANCER_RISE = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/images/dirtsmall.png" },
+		{ (Variant)"cols", (Variant)8 },
+		{ (Variant)"rows", (Variant)2 },
+		{ (Variant)"row", (Variant)1 },
+		{ (Variant)"frames", (Variant)8 },
+		{ (Variant)"count_min", (Variant)10 },
+		{ (Variant)"count_max", (Variant)14 },
+		{ (Variant)"duration_min", (Variant)30 },
+		{ (Variant)"duration_max", (Variant)40 },
+		{ (Variant)"system_duration", (Variant)40 },
+		{ (Variant)"box_x", (Variant)new GodotArray { (Variant)(-25.0f), (Variant)25.0f } },
+		{ (Variant)"box_y", (Variant)new GodotArray { (Variant)(-30.0f), (Variant)0.0f } },
+		{ (Variant)"speed_min", (Variant)100.0f },
+		{ (Variant)"speed_max", (Variant)200.0f },
+		{ (Variant)"random_angle", (Variant)true },
+		{ (Variant)"angle_min", (Variant)120.0f },
+		{ (Variant)"angle_max", (Variant)240.0f },
+		{ (Variant)"friction_x", (Variant)0.02f },
+		{ (Variant)"friction_y", (Variant)0.02f },
+		{ (Variant)"accel_x", (Variant)0.0f },
+		{ (Variant)"accel_y", (Variant)5.0f },
+		{ (Variant)"random_launch_spin", (Variant)true },
+		{ (Variant)"spin_min", (Variant)(-1720.0f) },
+		{ (Variant)"spin_max", (Variant)1720.0f },
+		{ (Variant)"scale_min", (Variant)0.7f },
+		{ (Variant)"scale_max", (Variant)0.9f },
+		{ (Variant)"particle_alpha_fade_from", (Variant)0.7f },
+	};
+
+	/// <summary>
+	/// 升起时的音效（原版 `FOLEY_GRAVESTONE_RUMBLE`）
+	/// </summary>
+	public const string GRAVESTONE_RUMBLE_FOLEY = "res://pak/sounds/gravestone_rumble.ogg";
+
+	/// <summary>
+	/// 升起时在「僵尸脚下 + (60, 110)」撒一把土（原版 `PARTICLE_DANCER_RISE` 的出生点）
+	/// </summary>
+	public static void dancer_rise(Node parent, Vector2 at, int z_index_)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:201");
+	}
+
+	/// <summary>
+	/// `particles/TallNutBlock.xml` 逐字段翻译（撑杆跳撞高坚果那一下的星星）
+	/// </summary>
+	public static readonly GodotDictionary TALL_NUT_BLOCK = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/particles/Star40.png" },
+		{ (Variant)"cols", (Variant)1 },
+		{ (Variant)"rows", (Variant)1 },
+		{ (Variant)"row", (Variant)0 },
+		{ (Variant)"frames", (Variant)1 },
+		{ (Variant)"count", (Variant)6 },
+		{ (Variant)"duration", (Variant)20 },
+		{ (Variant)"system_duration", (Variant)200 },
+		{ (Variant)"radius_min", (Variant)10.0f },
+		{ (Variant)"radius_max", (Variant)50.0f },
+		{ (Variant)"speed_min", (Variant)100.0f },
+		{ (Variant)"speed_max", (Variant)100.0f },
+		{ (Variant)"random_angle", (Variant)true },
+		{ (Variant)"angle_min", (Variant)0.0f },
+		{ (Variant)"angle_max", (Variant)0.0f },
+		{ (Variant)"scale_min", (Variant)0.2f },
+		{ (Variant)"scale_max", (Variant)0.4f },
+		{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)0.4f } } },
+		{ (Variant)"alpha_fade_from", (Variant)0.8f },
+		{ (Variant)"tint", (Variant)new Color(1.0f, 0.9f, 0.0f) },
+		{ (Variant)"friction_x", (Variant)0.0f },
+		{ (Variant)"friction_y", (Variant)0.0f },
+		{ (Variant)"accel_x", (Variant)0.0f },
+		{ (Variant)"accel_y", (Variant)0.0f },
+		{ (Variant)"random_launch_spin", (Variant)true },
+		{ (Variant)"spin_min", (Variant)(-1400.0f) },
+		{ (Variant)"spin_max", (Variant)1400.0f },
+	};
+
+	/// <summary>
+	/// `particles/ZombieTrafficCone.xml` / `ZombiePail.xml` / `ZombieDoor.xml`
+	/// 的共同骨架（三者只有角度 / 寿命 / 落地高度 / 贴图不同）
+	/// </summary>
+	public static readonly GodotDictionary GEAR = new GodotDictionary
+	{
+		{ (Variant)"cols", (Variant)1 },
+		{ (Variant)"rows", (Variant)1 },
+		{ (Variant)"row", (Variant)0 },
+		{ (Variant)"frames", (Variant)1 },
+		{ (Variant)"count", (Variant)1 },
+		{ (Variant)"scale_min", (Variant)0.8f },
+		{ (Variant)"scale_max", (Variant)0.8f },
+		{ (Variant)"radius_min", (Variant)0.0f },
+		{ (Variant)"radius_max", (Variant)0.0f },
+		{ (Variant)"speed_min", (Variant)200.0f },
+		{ (Variant)"speed_max", (Variant)200.0f },
+		{ (Variant)"friction_x", (Variant)0.0f },
+		{ (Variant)"friction_y", (Variant)0.0f },
+		{ (Variant)"accel_x", (Variant)0.0f },
+		{ (Variant)"accel_y", (Variant)17.0f },
+		{ (Variant)"spin_min", (Variant)(-400.0f) },
+		{ (Variant)"spin_max", (Variant)(-200.0f) },
+		{ (Variant)"random_launch_spin", (Variant)false },
+		{ (Variant)"bounce", (Variant)0.3f },
+		{ (Variant)"collision_spin_min", (Variant)(-6.0f) },
+		{ (Variant)"collision_spin_max", (Variant)(-3.0f) },
+	};
+
+	/// <summary>
+	/// 头盔 / 护盾 / 杆的静态贴图（原版 `IMAGE_REANIM_ZOMBIE_*` / `IMAGE_ZOMBIEPOLE`）
+	/// </summary>
+	public static readonly GodotDictionary REANIM_TEXTURES = new GodotDictionary
+	{
+		{ (Variant)"cone", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_cone1.png", (Variant)"res://pak/reanim/Zombie_cone2.png", (Variant)"res://pak/reanim/Zombie_cone3.png" } },
+		{ (Variant)"bucket", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_bucket1.png", (Variant)"res://pak/reanim/Zombie_bucket2.png", (Variant)"res://pak/reanim/Zombie_bucket3.png" } },
+		{ (Variant)"door", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_screendoor1.png", (Variant)"res://pak/reanim/Zombie_screendoor2.png", (Variant)"res://pak/reanim/Zombie_screendoor3.png" } },
+		{ (Variant)"football", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_football_helmet.png", (Variant)"res://pak/reanim/Zombie_football_helmet2.png", (Variant)"res://pak/reanim/Zombie_football_helmet3.png" } },
+		{ (Variant)"newspaper", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_paper_paper1.png", (Variant)"res://pak/reanim/Zombie_paper_paper2.png", (Variant)"res://pak/reanim/Zombie_paper_paper3.png" } },
+		{ (Variant)"pole", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_polevaulter_pole.png" } },
+		{ (Variant)"digger_hardhat", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_digger_hardhat.png", (Variant)"res://pak/reanim/Zombie_digger_hardhat2.png", (Variant)"res://pak/reanim/Zombie_digger_hardhat3.png" } },
+	};
+
+	/// <summary>
+	/// 破损分档 / 掉落粒子的部件 track
+	/// </summary>
+	public static readonly GodotDictionary TRACKS = new GodotDictionary
+	{
+		{ (Variant)"cone", (Variant)"Anim_cone" },
+		{ (Variant)"bucket", (Variant)"Anim_bucket" },
+		{ (Variant)"door", (Variant)"Anim_screendoor" },
+		{ (Variant)"football", (Variant)"Zombie_football_helmet" },
+		{ (Variant)"newspaper", (Variant)"Zombie_paper_paper" },
+		{ (Variant)"pole", (Variant)"Zombie_polevaulter_pole" },
+		{ (Variant)"digger_hardhat", (Variant)"Zombie_digger_hardhat" },
+	};
+
+	/// <summary>
+	/// 头盔掉落：按破损档取 `cone1/2/3`、`bucket1/2/3`（原版 `DropHelm()` 的 `OverrideImage`）
+	/// </summary>
+	public static void drop_gear(Zombie zombie, StringName kind, int damage_index)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:299");
+	}
+
+	/// <summary>
+	/// 撑杆跳落地掉杆：借用 `ZombieHead.xml` 的翻滚 + `IMAGE_ZOMBIEPOLE` 覆盖
+	/// （原版 `DropZombiePole()` 的 `PARTICLE_ZOMBIE_HEAD` + `OverrideImage`）
+	/// </summary>
+	public static void drop_pole(Zombie zombie)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:308");
+	}
+
+	/// <summary>
+	/// 掉头：喷一颗头 + `limbs_pop`（原版 `Zombie::DropHead()` 末尾）
+	///
+	/// 泳池里换成 `ZombieHeadPool.xml`（没有落地约束 / 反弹，落水即化）。
+	/// </summary>
+	public static void drop_head(Zombie zombie)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:317");
+	}
+
+	/// <summary>
+	/// 撑杆跳跑动时脚下的尘土（原版 `PARTICLE_DUST_FOOT`，`UpdateZombieWalking()` 每圈
+	/// 0.16 / 0.67 各撒一把，位置 `(mX + 81, mY + 106)`；不挂在僵尸身上，落地就不动）
+	///
+	/// z 排在僵尸下一层（原版传的是 `mRenderOrder - 1`）：压着植物、压在僵尸身后。
+	/// </summary>
+	public static void dust_foot(Zombie zombie)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:326");
+	}
+
+	/// <summary>
+	/// 撑杆跳撞上高坚果 / 巨型坚果的那一下（原版 `PARTICLE_TALL_NUT_BLOCK`，在
+	/// `(植物 mX + 60, 植物 mY - 20)` 炸一把星星，z 压在本行僵尸之上 = `mRenderOrder + 1`）
+	///
+	/// [param at] 已经是草坪层坐标（调用方拿植物的 `position` 算）
+	/// </summary>
+	public static void tall_nut_block(Zombie zombie, Vector2 at)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:341");
+	}
+
+	/// <summary>
+	/// 掉胳膊：喷一条手臂 + `limbs_pop`（原版 `SetupReanimForLostArm()` 尾部；
+	/// 泳池里的僵尸原版不喷，`Zombie._drop_arm()` 已经按 `is_in_pool()` 挡掉，这里只管陆地那一支）。
+	/// `track` 是手臂粒子出生点：default 分支取 `Zombie_outerarm_lower`，撑杆跳取自己的下臂。
+	/// </summary>
+	public static void drop_arm(Zombie zombie, StringName track = default)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:355");
+	}
+
+	/// <summary>
+	/// 子弹命中僵尸的溅射 / 撞击音：具体分弹种演出交给 `BulletImpactEffect`
+	/// （原版 `Projectile::DoImpact()` 的 `AddAttachedParticle()` + `PlayImpactSound()`）
+	/// </summary>
+	public static void hit(Zombie zombie, Bullet bullet)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:361");
+	}
+
+	#region 内部
+
+	/// <summary>
+	/// 头盔 / 护盾按破损档取贴图（0 完好 / 1 一档破 / 2 二档破）
+	/// </summary>
+	public static string get_gear_texture(StringName kind, int damage_index)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:367");
+	}
+
+	/// <summary>
+	/// 三种掉落粒子的差异（逐字段照 `pak/particles/Zombie*.xml`）
+	/// </summary>
+	public static GodotDictionary _gear_definition(StringName kind, int damage_index)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:375");
+	}
+
+	/// <summary>
+	/// 在僵尸所在层（草坪层）原地播粒子；僵尸没入树 / 没父节点时静默跳过
+	/// </summary>
+	public static void _spawn(Zombie zombie, GodotDictionary definition, StringName track, Vector2 fallback, string foley = null)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:423");
+	}
+
+	/// <summary>
+	/// 取 track 当前位置（相对僵尸原点）；找不到节点 / 不在动画场景里时用 `fallback`
+	/// </summary>
+	public static Vector2 _track_offset(Zombie zombie, StringName track, Vector2 fallback)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:435");
+	}
+
+	#endregion
+
+	#region 迷雾世界：小丑爆炸 / 矿工泥土 / 跳跳掉棒
+
+	/// <summary>
+	/// `JackExplode.xml` 的小云：14 颗、紫红、飞得快（原版 `JackSmallClouds`）
+	/// </summary>
+	public static readonly GodotDictionary JACK_SMALL_CLOUDS = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/particles/ExplosionCloud.png" },
+		{ (Variant)"count", (Variant)14 },
+		{ (Variant)"duration_min", (Variant)40.0f },
+		{ (Variant)"duration_max", (Variant)60.0f },
+		{ (Variant)"system_duration", (Variant)200 },
+		{ (Variant)"radius_min", (Variant)10.0f },
+		{ (Variant)"radius_max", (Variant)50.0f },
+		{ (Variant)"speed_min", (Variant)2000.0f },
+		{ (Variant)"speed_max", (Variant)2500.0f },
+		{ (Variant)"random_angle", (Variant)true },
+		{ (Variant)"friction_x", (Variant)0.15f },
+		{ (Variant)"friction_y", (Variant)0.18f },
+		{ (Variant)"spin_min", (Variant)(-200.0f) },
+		{ (Variant)"spin_max", (Variant)200.0f },
+		{ (Variant)"random_launch_spin", (Variant)true },
+		{ (Variant)"scale_start_min", (Variant)0.5f },
+		{ (Variant)"scale_start_max", (Variant)0.5f },
+		{ (Variant)"scale_min", (Variant)0.5f },
+		{ (Variant)"scale_max", (Variant)0.5f },
+		{ (Variant)"particle_alpha_fade_from", (Variant)0.7f },
+		{ (Variant)"alpha_fade_from", (Variant)0.8f },
+		{ (Variant)"tint", (Variant)new Color(0.4f, 0.0f, 0.6f) },
+	};
+
+	/// <summary>
+	/// `JackExplode.xml` 的大云：14 颗、暗紫、铺满爆炸范围（原版 `JackExplodeBigCloud`）
+	/// </summary>
+	public static readonly GodotDictionary JACK_BIG_CLOUDS = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/particles/ExplosionCloud.png" },
+		{ (Variant)"count", (Variant)14 },
+		{ (Variant)"duration_min", (Variant)40.0f },
+		{ (Variant)"duration_max", (Variant)60.0f },
+		{ (Variant)"system_duration", (Variant)200 },
+		{ (Variant)"radius_min", (Variant)10.0f },
+		{ (Variant)"radius_max", (Variant)50.0f },
+		{ (Variant)"speed_min", (Variant)500.0f },
+		{ (Variant)"speed_max", (Variant)1200.0f },
+		{ (Variant)"random_angle", (Variant)true },
+		{ (Variant)"friction_x", (Variant)0.12f },
+		{ (Variant)"friction_y", (Variant)0.18f },
+		{ (Variant)"spin_min", (Variant)(-200.0f) },
+		{ (Variant)"spin_max", (Variant)200.0f },
+		{ (Variant)"random_launch_spin", (Variant)true },
+		{ (Variant)"scale_start_min", (Variant)1.2f },
+		{ (Variant)"scale_start_max", (Variant)1.6f },
+		{ (Variant)"scale_min", (Variant)1.2f },
+		{ (Variant)"scale_max", (Variant)1.6f },
+		{ (Variant)"particle_alpha_fade_from", (Variant)0.7f },
+		{ (Variant)"alpha_fade_from", (Variant)0.8f },
+		{ (Variant)"tint", (Variant)new Color(0.4f, 0.0f, 0.6f) },
+	};
+
+	/// <summary>
+	/// `DiggerTunnel.xml` / `DiggerRise.xml` 用的泥土（`IMAGE_DIRTSMALL`）在 `pak/particles` 里没有，
+	/// 借用扬尘 `Dust_puffs`：挖地时小把、钻出时大把
+	/// </summary>
+	public static readonly GodotDictionary DIGGER_DIRT = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/particles/Dust_puffs.png" },
+		{ (Variant)"cols", (Variant)3 },
+		{ (Variant)"rows", (Variant)1 },
+		{ (Variant)"row", (Variant)0 },
+		{ (Variant)"frames", (Variant)3 },
+		{ (Variant)"count_min", (Variant)4 },
+		{ (Variant)"count_max", (Variant)6 },
+		{ (Variant)"duration", (Variant)30 },
+		{ (Variant)"system_duration", (Variant)30 },
+		{ (Variant)"box_x", (Variant)new GodotArray { (Variant)(-25.0f), (Variant)5.0f } },
+		{ (Variant)"box_y", (Variant)new GodotArray { (Variant)(-10.0f), (Variant)0.0f } },
+		{ (Variant)"scale_start_min", (Variant)0.4f },
+		{ (Variant)"scale_start_max", (Variant)0.6f },
+		{ (Variant)"scale_min", (Variant)0.5f },
+		{ (Variant)"scale_max", (Variant)0.8f },
+		{ (Variant)"scale_ramp_ticks", (Variant)15.0f },
+		{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.8f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)0.6f } } },
+		{ (Variant)"tint", (Variant)new Color(0.5f, 0.4f, 0.1f) },
+		{ (Variant)"random_angle", (Variant)false },
+		{ (Variant)"angle_min", (Variant)140.0f },
+		{ (Variant)"angle_max", (Variant)220.0f },
+		{ (Variant)"speed_min", (Variant)150.0f },
+		{ (Variant)"speed_max", (Variant)350.0f },
+		{ (Variant)"accel_y", (Variant)1000.0f },
+		{ (Variant)"spin_min", (Variant)(-720.0f) },
+		{ (Variant)"spin_max", (Variant)720.0f },
+		{ (Variant)"random_launch_spin", (Variant)true },
+	};
+
+	/// <summary>
+	/// `ZombiePogo.xml` 的掉棒：1 根、0.4 秒、落地弹一下
+	/// </summary>
+	public static readonly GodotDictionary POGO_STICK = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/particles/ZombiePogo.png" },
+		{ (Variant)"cols", (Variant)2 },
+		{ (Variant)"rows", (Variant)1 },
+		{ (Variant)"row", (Variant)0 },
+		{ (Variant)"frames", (Variant)1 },
+		{ (Variant)"count", (Variant)1 },
+		{ (Variant)"duration", (Variant)40 },
+		{ (Variant)"system_duration", (Variant)40 },
+		{ (Variant)"scale_min", (Variant)0.8f },
+		{ (Variant)"scale_max", (Variant)0.8f },
+		{ (Variant)"speed_min", (Variant)200.0f },
+		{ (Variant)"speed_max", (Variant)200.0f },
+		{ (Variant)"angle_min", (Variant)100.0f },
+		{ (Variant)"angle_max", (Variant)120.0f },
+		{ (Variant)"accel_y", (Variant)1700.0f },
+		{ (Variant)"ground_y", (Variant)30.0f },
+		{ (Variant)"bounce", (Variant)0.3f },
+		{ (Variant)"spin_min", (Variant)(-200.0f) },
+		{ (Variant)"spin_max", (Variant)(-400.0f) },
+		{ (Variant)"alpha_fade_from", (Variant)0.6f },
+	};
+
+	/// <summary>
+	/// 小丑炸开（原版 `PARTICLE_JACKEXPLODE`）：两团紫云压在本行僵尸之上
+	/// </summary>
+	public static void jackbox_explode(Node parent, Vector2 at, int z)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:559");
+	}
+
+	/// <summary>
+	/// 地下挖掘时脚下冒的土（跟随僵尸位置）
+	/// </summary>
+	public static void digger_tunnel(Zombie zombie)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:571");
+	}
+
+	/// <summary>
+	/// 从地下钻出时的一大把土（原版出生点是 `mPosX + 60, mPosY + 118`）
+	/// </summary>
+	public static void digger_rise(Zombie zombie)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:583");
+	}
+
+	/// <summary>
+	/// 高跷崩断掉棒
+	/// </summary>
+	public static void pogo_break(Zombie zombie)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:597");
+	}
+
+	#endregion
+
+	#region 被小推车碾
+
+	/// <summary>
+	/// 原版 `REANIM_PUFF`：不能翻滚的僵尸被碾时炸开的一团白烟
+	/// （`puff.reanim` 转出的场景里 `Puff_puff` 这条动画自带「半秒后才显形」的帧表）
+	/// </summary>
+	public const string PUFF_SCENE = "res://assets/reanim/projectiles/puff/Puff.tscn";
+
+	public static readonly StringName PUFF_ANIM = "Puff_puff";
+
+	/// <summary>
+	/// 原版 `AddReanimation(mPosX - 73, mPosY - 56, mRenderOrder + 2, REANIM_PUFF)`
+	/// </summary>
+	public static readonly Vector2 PUFF_OFFSET = new Vector2(-73.0f, -56.0f);
+
+	/// <summary>
+	/// `particles/MowerCloud.xml` 第一台（`PowieSmallClouds`）：细碎的小灰云，初速 2000+ 一下炸开
+	/// </summary>
+	public static readonly GodotDictionary MOWER_CLOUD_SMALL = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/particles/ExplosionCloud.png" },
+		{ (Variant)"count", (Variant)3 },
+		{ (Variant)"spawn_rate", (Variant)150.0f },
+		{ (Variant)"duration_min", (Variant)40.0f },
+		{ (Variant)"duration_max", (Variant)60.0f },
+		{ (Variant)"system_duration", (Variant)200 },
+		{ (Variant)"radius_min", (Variant)10.0f },
+		{ (Variant)"radius_max", (Variant)50.0f },
+		{ (Variant)"speed_min", (Variant)2000.0f },
+		{ (Variant)"speed_max", (Variant)2500.0f },
+		{ (Variant)"random_angle", (Variant)true },
+		{ (Variant)"friction_x", (Variant)0.30f },
+		{ (Variant)"friction_y", (Variant)0.24f },
+		{ (Variant)"spin_min", (Variant)(-200.0f) },
+		{ (Variant)"spin_max", (Variant)200.0f },
+		{ (Variant)"random_launch_spin", (Variant)true },
+		{ (Variant)"scale_start_min", (Variant)0.5f },
+		{ (Variant)"scale_start_max", (Variant)0.5f },
+		{ (Variant)"scale_min", (Variant)0.5f },
+		{ (Variant)"scale_max", (Variant)0.5f },
+		{ (Variant)"particle_alpha_fade_from", (Variant)0.7f },
+		{ (Variant)"alpha_fade_from", (Variant)0.8f },
+		{ (Variant)"tint", (Variant)new Color(0.5f, 0.55f, 0.45f) },
+	};
+
+	/// <summary>
+	/// `particles/MowerCloud.xml` 第二台（`PowieBigClouds`）：大团灰云，铺满车后那一片
+	/// </summary>
+	public static readonly GodotDictionary MOWER_CLOUD_BIG = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/particles/ExplosionCloud.png" },
+		{ (Variant)"count", (Variant)10 },
+		{ (Variant)"spawn_rate", (Variant)150.0f },
+		{ (Variant)"duration_min", (Variant)40.0f },
+		{ (Variant)"duration_max", (Variant)60.0f },
+		{ (Variant)"system_duration", (Variant)200 },
+		{ (Variant)"radius_min", (Variant)10.0f },
+		{ (Variant)"radius_max", (Variant)50.0f },
+		{ (Variant)"speed_min", (Variant)400.0f },
+		{ (Variant)"speed_max", (Variant)700.0f },
+		{ (Variant)"random_angle", (Variant)true },
+		{ (Variant)"friction_x", (Variant)0.20f },
+		{ (Variant)"friction_y", (Variant)0.10f },
+		{ (Variant)"spin_min", (Variant)(-200.0f) },
+		{ (Variant)"spin_max", (Variant)200.0f },
+		{ (Variant)"random_launch_spin", (Variant)true },
+		{ (Variant)"scale_start_min", (Variant)0.6f },
+		{ (Variant)"scale_start_max", (Variant)0.8f },
+		{ (Variant)"scale_min", (Variant)0.6f },
+		{ (Variant)"scale_max", (Variant)0.8f },
+		{ (Variant)"particle_alpha_fade_from", (Variant)0.7f },
+		{ (Variant)"alpha_fade_from", (Variant)0.8f },
+		{ (Variant)"tint", (Variant)new Color(0.5f, 0.55f, 0.45f) },
+	};
+
+	/// <summary>
+	/// 原版 `AddTodParticle(mPosX + 110, mPosY, mRenderOrder + 1, PARTICLE_MOWER_CLOUD)`
+	/// </summary>
+	public static readonly Vector2 MOWER_CLOUD_OFFSET = new Vector2(110.0f, 0.0f);
+
+	/// <summary>
+	/// `particles/MoweredZombieHead.xml`：`ZombieHead.xml` 的「被碾」版本 —— 往车后上方甩，落地才滚
+	/// </summary>
+	public static readonly GodotDictionary MOWERED_HEAD = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/particles/ZombieHead.png" },
+		{ (Variant)"cols", (Variant)1 },
+		{ (Variant)"rows", (Variant)1 },
+		{ (Variant)"row", (Variant)0 },
+		{ (Variant)"frames", (Variant)1 },
+		{ (Variant)"count", (Variant)1 },
+		{ (Variant)"duration", (Variant)180 },
+		{ (Variant)"system_duration", (Variant)180 },
+		{ (Variant)"scale_min", (Variant)0.8f },
+		{ (Variant)"scale_max", (Variant)0.8f },
+		{ (Variant)"radius_min", (Variant)0.0f },
+		{ (Variant)"radius_max", (Variant)0.0f },
+		{ (Variant)"speed_min", (Variant)330.0f },
+		{ (Variant)"speed_max", (Variant)330.0f },
+		{ (Variant)"angle_min", (Variant)190.0f },
+		{ (Variant)"angle_max", (Variant)220.0f },
+		{ (Variant)"accel_y", (Variant)17.0f },
+		{ (Variant)"spin_min", (Variant)(-720.0f) },
+		{ (Variant)"spin_max", (Variant)720.0f },
+		{ (Variant)"random_launch_spin", (Variant)false },
+		{ (Variant)"ground_y", (Variant)0.0f },
+		{ (Variant)"bounce", (Variant)0.3f },
+		{ (Variant)"alpha_fade_from", (Variant)0.95f },
+	};
+
+	/// <summary>
+	/// `particles/MoweredZombieArm.xml`：比普通掉臂飞得更猛，`EmitterOffsetX 30` 往车后偏一点
+	/// </summary>
+	public static readonly GodotDictionary MOWERED_ARM = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/particles/ZombieArm.png" },
+		{ (Variant)"cols", (Variant)1 },
+		{ (Variant)"rows", (Variant)1 },
+		{ (Variant)"row", (Variant)0 },
+		{ (Variant)"frames", (Variant)1 },
+		{ (Variant)"count", (Variant)1 },
+		{ (Variant)"system_duration", (Variant)60 },
+		{ (Variant)"scale_min", (Variant)0.8f },
+		{ (Variant)"scale_max", (Variant)0.8f },
+		{ (Variant)"radius_min", (Variant)0.0f },
+		{ (Variant)"radius_max", (Variant)0.0f },
+		{ (Variant)"speed_min", (Variant)340.0f },
+		{ (Variant)"speed_max", (Variant)340.0f },
+		{ (Variant)"angle_min", (Variant)190.0f },
+		{ (Variant)"angle_max", (Variant)220.0f },
+		{ (Variant)"accel_y", (Variant)15.0f },
+		{ (Variant)"spin_start", (Variant)(-90.0f) },
+		{ (Variant)"spin_min", (Variant)(-180.0f) },
+		{ (Variant)"spin_max", (Variant)(-360.0f) },
+		{ (Variant)"random_launch_spin", (Variant)false },
+		{ (Variant)"ground_y", (Variant)0.0f },
+		{ (Variant)"bounce", (Variant)0.5f },
+		{ (Variant)"collision_spin_min", (Variant)15.0f },
+		{ (Variant)"collision_spin_max", (Variant)15.0f },
+		{ (Variant)"alpha_fade_from", (Variant)0.9f },
+	};
+
+	/// <summary>
+	/// 原版 `EmitterOffsetX 30`（只在出生点往车后挪，不进粒子场）
+	/// </summary>
+	public static readonly Vector2 MOWERED_ARM_OFFSET = new Vector2(30.0f, 0.0f);
+
+	/// <summary>
+	/// `particles/ZombieFlag.xml`：旗杆脱手，旗子飞出去插在地上（`IMAGE_REANIM_ZOMBIE_FLAG3`）
+	/// </summary>
+	public static readonly GodotDictionary FLAG = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/reanim/Zombie_flag3.png" },
+		{ (Variant)"cols", (Variant)1 },
+		{ (Variant)"rows", (Variant)1 },
+		{ (Variant)"row", (Variant)0 },
+		{ (Variant)"frames", (Variant)1 },
+		{ (Variant)"count", (Variant)1 },
+		{ (Variant)"system_duration", (Variant)50 },
+		{ (Variant)"scale_min", (Variant)0.8f },
+		{ (Variant)"scale_max", (Variant)0.8f },
+		{ (Variant)"radius_min", (Variant)0.0f },
+		{ (Variant)"radius_max", (Variant)0.0f },
+		{ (Variant)"speed_min", (Variant)200.0f },
+		{ (Variant)"speed_max", (Variant)200.0f },
+		{ (Variant)"angle_min", (Variant)120.0f },
+		{ (Variant)"angle_max", (Variant)160.0f },
+		{ (Variant)"accel_y", (Variant)17.0f },
+		{ (Variant)"spin_start", (Variant)30.0f },
+		{ (Variant)"spin_min", (Variant)(-200.0f) },
+		{ (Variant)"spin_max", (Variant)(-600.0f) },
+		{ (Variant)"random_launch_spin", (Variant)false },
+		{ (Variant)"ground_y", (Variant)90.0f },
+		{ (Variant)"bounce", (Variant)0.3f },
+		{ (Variant)"collision_spin_min", (Variant)(-3.0f) },
+		{ (Variant)"collision_spin_max", (Variant)(-6.0f) },
+		{ (Variant)"alpha_fade_from", (Variant)0.8f },
+	};
+
+	/// <summary>
+	/// 旗手那只手（原版 `GetTrackPosition("Zombie_flaghand")`）
+	/// </summary>
+	public static readonly StringName FLAG_TRACK = "Zombie_flaghand";
+
+	/// <summary>
+	/// 找不到 track 时的近似落点（原版手位 + (-10.75, -63.025)，再补回发射器中心的 63.025）
+	/// </summary>
+	public static readonly Vector2 FLAG_FALLBACK = new Vector2(-10.75f, -63.0f);
+
+	/// <summary>
+	/// 原版 `PARTICLE_CATAPULT_EXPLOSION` / `PARTICLE_ZAMBONI_EXPLOSION` 的出生点 `(mPosX + 80, mPosY + 60)`
+	/// </summary>
+	public static readonly Vector2 VEHICLE_EXPLOSION_OFFSET = new Vector2(80.0f, 60.0f);
+
+	/// <summary>
+	/// 投石车爆炸的两团云（`CatapultExplosion.xml` 的 `ZamboniSmallClouds` / `ZamboniBigClouds`）
+	/// </summary>
+	public static readonly GodotDictionary VEHICLE_CLOUD_SMALL = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/particles/ExplosionCloud.png" },
+		{ (Variant)"count", (Variant)14 },
+		{ (Variant)"spawn_rate", (Variant)150.0f },
+		{ (Variant)"duration_min", (Variant)40.0f },
+		{ (Variant)"duration_max", (Variant)60.0f },
+		{ (Variant)"system_duration", (Variant)200 },
+		{ (Variant)"radius_min", (Variant)10.0f },
+		{ (Variant)"radius_max", (Variant)50.0f },
+		{ (Variant)"speed_min", (Variant)2000.0f },
+		{ (Variant)"speed_max", (Variant)2500.0f },
+		{ (Variant)"random_angle", (Variant)true },
+		{ (Variant)"friction_x", (Variant)0.15f },
+		{ (Variant)"friction_y", (Variant)0.18f },
+		{ (Variant)"spin_min", (Variant)(-200.0f) },
+		{ (Variant)"spin_max", (Variant)200.0f },
+		{ (Variant)"random_launch_spin", (Variant)true },
+		{ (Variant)"scale_min", (Variant)0.5f },
+		{ (Variant)"scale_max", (Variant)0.5f },
+		{ (Variant)"scale_start_min", (Variant)0.5f },
+		{ (Variant)"scale_start_max", (Variant)0.5f },
+		{ (Variant)"particle_alpha_fade_from", (Variant)0.7f },
+		{ (Variant)"alpha_fade_from", (Variant)0.8f },
+	};
+
+	public static readonly GodotDictionary VEHICLE_CLOUD_BIG = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/particles/ExplosionCloud.png" },
+		{ (Variant)"count", (Variant)14 },
+		{ (Variant)"spawn_rate", (Variant)150.0f },
+		{ (Variant)"duration_min", (Variant)40.0f },
+		{ (Variant)"duration_max", (Variant)60.0f },
+		{ (Variant)"system_duration", (Variant)200 },
+		{ (Variant)"radius_min", (Variant)10.0f },
+		{ (Variant)"radius_max", (Variant)50.0f },
+		{ (Variant)"speed_min", (Variant)500.0f },
+		{ (Variant)"speed_max", (Variant)1200.0f },
+		{ (Variant)"random_angle", (Variant)true },
+		{ (Variant)"friction_x", (Variant)0.12f },
+		{ (Variant)"friction_y", (Variant)0.18f },
+		{ (Variant)"spin_min", (Variant)(-200.0f) },
+		{ (Variant)"spin_max", (Variant)200.0f },
+		{ (Variant)"random_launch_spin", (Variant)true },
+		{ (Variant)"scale_min", (Variant)1.2f },
+		{ (Variant)"scale_max", (Variant)1.6f },
+		{ (Variant)"scale_start_min", (Variant)1.2f },
+		{ (Variant)"scale_start_max", (Variant)1.6f },
+		{ (Variant)"particle_alpha_fade_from", (Variant)0.7f },
+		{ (Variant)"alpha_fade_from", (Variant)0.8f },
+	};
+
+	/// <summary>
+	/// 爆炸里飞出来的单个大零件（井盖 / 炮杆 / 篮球 / 车头 / 轮子 / 刷子）：一帧、80 tick、往车后上方甩
+	/// </summary>
+	public static readonly GodotDictionary VEHICLE_PART = new GodotDictionary
+	{
+		{ (Variant)"cols", (Variant)1 },
+		{ (Variant)"rows", (Variant)1 },
+		{ (Variant)"row", (Variant)0 },
+		{ (Variant)"frames", (Variant)1 },
+		{ (Variant)"count", (Variant)1 },
+		{ (Variant)"duration", (Variant)80 },
+		{ (Variant)"system_duration", (Variant)80 },
+		{ (Variant)"scale_min", (Variant)0.8f },
+		{ (Variant)"scale_max", (Variant)0.8f },
+		{ (Variant)"radius_min", (Variant)0.0f },
+		{ (Variant)"radius_max", (Variant)0.0f },
+		{ (Variant)"speed_min", (Variant)600.0f },
+		{ (Variant)"speed_max", (Variant)600.0f },
+		{ (Variant)"angle_min", (Variant)130.0f },
+		{ (Variant)"angle_max", (Variant)200.0f },
+		{ (Variant)"accel_y", (Variant)13.0f },
+		{ (Variant)"spin_min", (Variant)(-720.0f) },
+		{ (Variant)"spin_max", (Variant)720.0f },
+		{ (Variant)"random_launch_spin", (Variant)false },
+		{ (Variant)"alpha_fade_from", (Variant)0.9f },
+	};
+
+	/// <summary>
+	/// 爆炸里的碎渣（`IMAGE_ZOMBOSS_PARTICLES` 5 帧、`EmitterBoxX [-35 35]` / `EmitterBoxY 30`）
+	/// </summary>
+	public static readonly GodotDictionary VEHICLE_DEBRIS = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/particles/Zomboss_particles.png" },
+		{ (Variant)"cols", (Variant)5 },
+		{ (Variant)"rows", (Variant)1 },
+		{ (Variant)"row", (Variant)0 },
+		{ (Variant)"frames", (Variant)5 },
+		{ (Variant)"count_min", (Variant)6 },
+		{ (Variant)"count_max", (Variant)10 },
+		{ (Variant)"duration", (Variant)80 },
+		{ (Variant)"system_duration", (Variant)80 },
+		{ (Variant)"scale_min", (Variant)0.4f },
+		{ (Variant)"scale_max", (Variant)0.6f },
+		{ (Variant)"box_x", (Variant)new GodotArray { (Variant)(-35.0f), (Variant)35.0f } },
+		{ (Variant)"box_y", (Variant)new GodotArray { (Variant)30.0f, (Variant)30.0f } },
+		{ (Variant)"speed_min", (Variant)600.0f },
+		{ (Variant)"speed_max", (Variant)800.0f },
+		{ (Variant)"angle_min", (Variant)130.0f },
+		{ (Variant)"angle_max", (Variant)200.0f },
+		{ (Variant)"accel_y", (Variant)13.0f },
+		{ (Variant)"spin_min", (Variant)(-720.0f) },
+		{ (Variant)"spin_max", (Variant)720.0f },
+		{ (Variant)"random_launch_spin", (Variant)false },
+		{ (Variant)"alpha_fade_from", (Variant)0.9f },
+	};
+
+	/// <summary>
+	/// 投石车 / 冰车的零件表（原版两个 xml 的 3~4 台发射器）
+	/// </summary>
+	public static readonly GodotDictionary VEHICLE_PARTS = new GodotDictionary
+	{
+		{ (Variant)"catapult", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_catapult_manhole.png", (Variant)"res://pak/reanim/Zombie_catapult_pole_damage.png", (Variant)"res://pak/reanim/Zombie_catapult_basketball.png" } },
+		{ (Variant)"zamboni", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_zamboni_1_damage1.png", (Variant)"res://pak/reanim/Zombie_zamboni_wheel.png", (Variant)"res://pak/reanim/Zombie_zamboni_brush.png" } },
+	};
+
+	/// <summary>
+	/// 原版 `FOLEY_EXPLOSION`
+	/// </summary>
+	public const string EXPLOSION_FOLEY = "res://pak/sounds/explosion.ogg";
+
+	/// <summary>
+	/// 不能翻滚的僵尸被碾（原版 `MowDown()` 的 `REANIM_PUFF` + `PARTICLE_MOWER_CLOUD` 那一支）：
+	/// 白烟压在僵尸身上（`mRenderOrder + 2`），两团灰云甩在车后（`mPosX + 110`、`mRenderOrder + 1`）
+	/// </summary>
+	public static void mow_puff(Zombie zombie)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:878");
+	}
+
+	/// <summary>
+	/// 被碾掉的胳膊（原版 `DropArm()` 在 `PHASE_ZOMBIE_MOWERED` 时换 `PARTICLE_MOWERED_ZOMBIE_ARM`）
+	/// </summary>
+	public static void mowered_arm(Zombie zombie)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:893");
+	}
+
+	/// <summary>
+	/// 被碾掉的头（原版 `DropHead()` 在 `PHASE_ZOMBIE_MOWERED` 时换 `PARTICLE_MOWERED_ZOMBIE_HEAD`）
+	/// </summary>
+	public static void mowered_head(Zombie zombie)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:898");
+	}
+
+	/// <summary>
+	/// 旗杆脱手（原版 `DropFlag()`）：旗子从手上甩出去，插在地上
+	///
+	/// 原版还要把杆的 reanim 摘掉、换回内臂的显隐；杆本身由 `ZombieAnimator.release_flag_pole()` 收掉。
+	/// </summary>
+	public static void drop_flag(Zombie zombie)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:905");
+	}
+
+	/// <summary>
+	/// 投石车 / 冰车被碾（原版 `PARTICLE_CATAPULT_EXPLOSION` / `PARTICLE_ZAMBONI_EXPLOSION`）：
+	/// 两团橙云 + 碎渣 + 车上甩出来的大零件，僵尸本体当场 `DieWithLoot()` 消失
+	/// </summary>
+	public static void vehicle_explosion(Zombie zombie, bool zamboni)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:911");
+	}
+
+	#endregion
+}

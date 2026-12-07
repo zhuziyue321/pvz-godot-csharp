@@ -1,0 +1,685 @@
+using Godot;
+using GodotArray = Godot.Collections.Array;
+using GodotDictionary = Godot.Collections.Dictionary;
+using System;
+
+namespace Pvz;
+
+/// <summary>
+/// 通用 reanim 动画场景播放器：R2GA 把 `.reanim` 转成「场景 + 每个动作一份 `.tres`」后，
+/// 这里负责实例化、按动画名播放、镜像、以及可选的部件可见性遮罩。
+///
+/// 生成物结构（R2GA `-om auto`）：根 `Node2D` 下每个 reanim track 一个 `Sprite2D`
+/// （节点名 = track 名，如 `Zombie_body` / `Anim_cone`），每个动作一个 `AnimationPlayer`
+/// （节点 `Anim_&lt;Reanim&gt;_&lt;动作&gt;`，默认库里一条同名动画），另有 `AnimLib` 装 `ALL_ANIMS`。
+/// 所以播放**不关心是哪个播放器**：按动画名在所有 `AnimationPlayer` 里找，找到就播、其余停掉。
+///
+/// 两个子类：
+///   · `PlantAnimator`：角色名走 `PlantDef` 的别名表；
+///   · `ZombieAnimator`：角色名走 `ZombieDef` 的别名表，并开「手动推进 + 部件遮罩」——
+///     僵尸 reanim 里路障 / 铁桶 / 铁网门 / 鸭圈等部件是**同一条时间轴上的不同 track**，
+///     原版靠 `AssignRenderGroupToPrefix` 按僵尸类型显隐；转成场景后没有 render group，
+///     只能每帧把不该显示的 `Sprite2D` 再按回 `visible = false`。为了压得住
+///     `AnimationPlayer` 写的 `visible` 轨道，这类实例用**手动推进**（`advance()`）：
+///     先让播放器写完，再覆盖遮罩。
+///
+/// 移植自 `src/core/reanim/reanim_animator.gd`（`extends Node2D`）；签名由 C0 契约波次冻结，实现层只改函数体。
+/// </summary>
+public partial class ReanimAnimator : Node2D
+{
+	/// <summary>
+	/// 一次性动画播完（`loop = false` 时才有）；参数是完整动画名
+	/// </summary>
+	[Signal]
+	public delegate void animation_finishedEventHandler(StringName anim_name);
+
+	/// <summary>
+	/// 原版 reanim 的「地面轨迹」轨道：`GetTrackVelocity("_ground")` 读它，
+	/// 场景里对应一个同名的空 `Sprite2D`（R2GA 按 track 名建节点）
+	/// </summary>
+	public static readonly NodePath GROUND_TRACK_PATH = new NodePath("_ground:position");
+
+	/// <summary>
+	/// 上面那条轨道在场景里的节点名
+	/// </summary>
+	public const string GROUND_NODE_NAME = "_ground";
+
+	/// <summary>
+	/// 闪白 shader：单遍里做原版「正常画一遍 + additive 再画一遍」的合成
+	///
+	/// 原版把 additive 那一遍的顶点色写成 `Color(grayness, grayness, grayness, 255)`，
+	/// 混合口径 `SRCALPHA/ONE`（`D3DInterface::SetupDrawMode()`），最终像素是
+	/// `c + tex.rgb * (grayness / 255) * alpha` —— 加的是**被原图调制的白**，暗部加得少，
+	/// 于是整体提亮泛白但保留明暗层次。这里在单遍里直接做同样的加法，
+	/// 不要退化成「加一个常数白」（那会把暗部也顶到纯白，变成白色剪影）。
+	/// </summary>
+	public const string HIT_FLASH_SHADER = @"
+shader_type canvas_item;
+uniform float hit_flash : hint_range(0.0, 1.0) = 0.0;
+// 世界 y 裁剪线：像素世界 y 超过它就丢弃。默认 1e9 = 不裁。
+// 原版僵尸出土时靠 `Zombie::DrawReanim()` 的 `g->SetClipRect()` 把地面以下那半截藏掉，
+// canvas_item 没有节点级裁剪矩形，折成 vertex 里算一次世界坐标、fragment 里 discard。
+// 只有出土的僵尸会把它压到脚底那条线（`ZombieAnimator.set_rise_clip()`），其余实例不碰。
+uniform float clip_bottom = 1e9;
+varying vec2 world_pos;
+void vertex()
+	{
+		world_pos = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy;,
+	} void fragment() {
+if (world_pos.y > clip_bottom) {
+discard;
+}
+vec4 tex = texture(TEXTURE, UV);
+COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
+}
+";
+
+	/// <summary>
+	/// 上面 shader 的 uniform 名
+	/// </summary>
+	public static readonly StringName FLASH_PARAM = "hit_flash";
+
+	/// <summary>
+	/// 整株绘制倍率的缩放锚点（reanim 坐标 = 格子左上起算；取格子底边中点）
+	///
+	/// 原版没有绘制倍率这一档（`Plant::Draw()` 1:1 画 reanim），倍率只给「原版贴图搬过来
+	/// 明显偏大」的个别植物用（`PlantDef.draw_scale`，参照 `../Dream` 的 `BodyCorrect` 手工缩放）。
+	/// 锚点定在底边中点是为了**底边不动、只往里收**：缩放后落位 / 影子 / 碰撞框都不用重调。
+	/// </summary>
+	public static readonly Vector2 DRAW_SCALE_PIVOT = new Vector2(40.0f, 80.0f);
+
+	/// <summary>
+	/// 生成场景的根（挂在本节点下，名字统一叫 `Body`）
+	/// </summary>
+	private Node2D _body = null;
+
+	/// <summary>
+	/// 本实例的缩放锚点（默认格子底边中点；僵尸动画器改成 reanim 的 `(30,120)`，见 `set_draw_pivot()`）
+	/// </summary>
+	private Vector2 _draw_pivot = DRAW_SCALE_PIVOT;
+
+	/// <summary>
+	/// 场景里全部 `AnimationPlayer`（含 `AnimLib`）
+	/// </summary>
+	private Godot.Collections.Array<AnimationPlayer> _players = new Godot.Collections.Array<AnimationPlayer> {  };
+
+	/// <summary>
+	/// 场景里全部 `Sprite2D`（遮罩用；名字 = reanim track 名）
+	/// </summary>
+	private Godot.Collections.Array<Sprite2D> _sprites = new Godot.Collections.Array<Sprite2D> {  };
+
+	/// <summary>
+	/// `_ground` 轨道那个节点（有就走路时读它，见 `get_ground_offset_x()`）
+	/// </summary>
+	private Sprite2D _ground_sprite = null;
+
+	/// <summary>
+	/// 当前正在播的完整动画名；没在播是空
+	/// </summary>
+	private StringName _current_name = "";
+
+	/// <summary>
+	/// 是否手动推进（遮罩用）
+	/// </summary>
+	private bool _manual_advance = false;
+
+	/// <summary>
+	/// 是否被定格（`set_frozen()`；被啃的植物停摆用）
+	/// </summary>
+	private bool _frozen = false;
+
+	/// <summary>
+	/// 最近一次设定的播放倍率：解冻时按它恢复（原版改的是 `mAnimRate`，不是「回到 1.0」）
+	/// </summary>
+	private float _speed = 1.0f;
+
+	/// <summary>
+	/// 换动作时的姿势混合：总时长 / 剩余（秒），对应原版 `Reanimator::PlayReanim` 的 `theBlendTime`
+	/// </summary>
+	private float _blend_total = 0.0f;
+
+	private float _blend_left = 0.0f;
+
+	/// <summary>
+	/// 混合起点：`Sprite2D` → `{position, rotation, scale, skew, self_modulate}`
+	/// </summary>
+	private GodotDictionary _blend_pose = new GodotDictionary {  };
+
+	/// <summary>
+	/// 默认隐藏 / 强制显示的节点名前缀
+	/// </summary>
+	private string[] _hidden_prefixes = new string[] {  };
+
+	private string[] _shown_prefixes = new string[] {  };
+
+	/// <summary>
+	/// 「这几条动画里亮过的部件都要亮」的并集（节点名 → true）
+	///
+	/// 用途：植物是身体 + 头两个 reanim 叠着播的，R2GA 把 `shooting` 单独导成了一条只亮头的动画，
+	/// 只播它就会把身体藏掉。战斗动作（射击 / 咬 / 吞）用「动作 + 待机」的可见并集来兜住身体，
+	/// 见 `Plant.play_shoot()`。
+	/// </summary>
+	private GodotDictionary _force_visible = new GodotDictionary {  };
+
+	/// <summary>
+	/// 日志前缀（"PlantAnimator" / "ZombieAnimator"）
+	/// </summary>
+	private string _log_name = "ReanimAnimator";
+
+	/// <summary>
+	/// 白闪强度（0~1，原版 additive 那一遍的亮度）；材质第一次要用时才建
+	/// </summary>
+	private float _flash = 0.0f;
+
+	/// <summary>
+	/// 整层共用的闪白材质（植物 / 子弹一路够用；僵尸按身体 / 头盔 / 盾分三路，见子类）
+	/// </summary>
+	private ShaderMaterial _flash_layer_material = null;
+
+	/// <summary>
+	/// 整株绘制倍率（1.0 = 按 reanim 原尺寸，见 `DRAW_SCALE_PIVOT`）
+	/// </summary>
+	private float _draw_scale = 1.0f;
+
+	/// <summary>
+	/// 场景根自己的位置（R2GA 场景一般是 0；缩放的位移补偿要叠在它上面，不能覆盖）
+	/// </summary>
+	private Vector2 _body_base_position = Vector2.Zero;
+
+	/// <summary>
+	/// 当前是否镜像（`set_facing_left()`；缩放与镜像都写在场景根 `scale.x` 上，必须一起算）
+	/// </summary>
+	private bool _face_left = false;
+
+	/// <summary>
+	/// 镜像时整体要不要额外平移（像素）：0 = 就地镜像
+	///
+	/// 原版僵尸镜像走 `Zombie::AnimateZombie()` 的 `anOffsetX += 90 * mScaleZombie`，因为
+	/// `Zombie::GetZombieRect()` 的镜像公式 `mWidth - x - w`（`mWidth = 120`）把镜像轴当作
+	/// 身体中点 x = 60，而 reanim 原点在身体左沿 —— 只就地翻 `scale.x` 会把画面挪到
+	/// `[-120, 0]`，和碰撞框错开 90。僵尸动画器设成 90 复刻原版；植物没有这套口径，保持 0。
+	/// </summary>
+	public float mirror_shift_x = 0.0f;
+
+	/// <summary>
+	/// 循环口径的本地副本缓存：`{源 Animation: {LOOP_LINEAR / LOOP_NONE: Animation}}`
+	///
+	/// 为什么不能直接写 `Animation.loop_mode`：R2GA 生成的动画被**同一场景的所有实例共享**
+	/// （`AssetRegistry` 缓存 `PackedScene`，`.tres` 也是缓存加载）。卡面 / 落点幽灵走
+	/// `play_static()`（`loop = false`）时会把共享资源改成不循环 —— 场上正在循环的向日葵
+	/// 转到末尾就停住（`AnimationPlayer` 到段尾才读这个值）。
+	///
+	/// 这里按「源资源 + 想要的口径」留一份副本：同一口径全场共用一份（每个动作最多两份），
+	/// 播放前把它换进**本实例独占的库**，共享资源一个字节都不写。进程级缓存，不随场景切换清空。
+	/// </summary>
+	private static GodotDictionary _loop_variants = new GodotDictionary {  };
+
+	/// <summary>
+	/// 副本 → 原始资源：`_loop_variant()` 先把传进来的副本归一回源，避免来回切换时反复复制
+	/// </summary>
+	private static GodotDictionary _loop_origins = new GodotDictionary {  };
+
+	/// <summary>
+	/// 闪白用的 shader：全场编一份就够（同一份源码建多个 `Shader` 会各编一遍）
+	/// </summary>
+	private static Shader _flash_shader = null;
+
+	/// <summary>
+	/// 实例化并挂上动画场景；失败返回 false（已打日志，调用方不必判空后再打）
+	/// </summary>
+	public bool _setup_scene(string scene_path, string label, bool manual_advance = false)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:134");
+	}
+
+	/// <summary>
+	/// `_setup_scene()` 的公开入口：给不 subclass 本类的调用方（如 `Bullet`）用
+	/// </summary>
+	public bool setup_scene(string scene_path, string label, bool manual_advance = false)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:171");
+	}
+
+	/// <summary>
+	/// 按前缀设置部件可见性：先看 `shown`（强制显示），再看 `hidden`（隐藏），都不命中则显示。
+	///
+	/// 对应原版 `Zombie::SetupReanimLayers()` 的 `AssignRenderGroupToPrefix`。
+	///
+	/// **必须 `duplicate()`**：`PackedStringArray` 是**按引用传递**的值类型容器，
+	/// 传入的往往是注册表里 `ZombieDef.hidden_prefixes` 那一份（全类型共享）。
+	/// 直接赋值会让 `add_hidden_prefixes()`（掉头 / 掉胳膊）的 `append` 写回
+	/// 共享数组 —— 结果是「一只僵尸掉头，全场同类僵尸的头一起消失」，
+	/// 而且污染会一直留在 `ZombieDef` 上，之后新出场的同类僵尸出生就没头。
+	/// </summary>
+	public void set_visibility_mask(string[] hidden, string[] shown)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:184");
+	}
+
+	/// <summary>
+	/// 设置「可见并集」：这些动画里任意一条亮过的部件都强制显示，其余一律隐藏（传空 = 取消）
+	///
+	/// 必须在手动推进模式（`_setup_scene(..., manual_advance = true)`）下用：`AnimationPlayer` 每帧
+	/// 都会把 `visible` 轨道写回来，只有推进之后再覆盖才压得住（与僵尸部件遮罩同一套机制）。
+	///
+	/// [param all_keys] 见 `_collect_visible()`：默认只认第 0 帧（战斗动作），眨眼这类叠层要传 true。
+	/// </summary>
+	public void set_visible_union(Godot.Collections.Array<StringName> anim_names, bool all_keys = false)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:196");
+	}
+
+	/// <summary>
+	/// 取消可见并集（回普通「谁在播谁说了算」）
+	/// </summary>
+	public void clear_visible_union()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:204");
+	}
+
+	/// <summary>
+	/// 按完整动画名播放（`loop = false` 时播完停在末帧）
+	///
+	/// `speed` 是原版 `mAnimRate / FPS` 的比例：1.0 = reanim 原始帧率。
+	/// `start_time` 是起始相位（秒，超出长度时按循环取余）：原版预览僵尸
+	/// 会把 `mAnimTime` 随机丢到 0~0.99 秒，见 `ZombiePreview`。
+	/// `blend_seconds` &gt; 0 时把**切换前那一帧的姿势**混到新动画上（原版 `theBlendTime`）：
+	/// 原版僵尸倒地要混 20 帧，硬切会让手 / 脚 / 头一帧内平移十几像素。
+	/// </summary>
+	public virtual bool play(StringName anim_name, bool loop = true, float speed = 1.0f, float start_time = 0.0f, float blend_seconds = 0.0f)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:218");
+	}
+
+	/// <summary>
+	/// 定格（原版被啃时 `mAnimRate = 0`）：只压播放器倍率，动画进度与数据都不动，
+	/// 恢复后从原处接着播。分层实例的每个 `AnimationPlayer` 一起停。
+	/// </summary>
+	public virtual void set_frozen(bool frozen)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:253");
+	}
+
+	/// <summary>
+	/// 只改播放倍率、**不动播放进度**（原版 `Zombie::ApplyAnimRate()`）
+	///
+	/// 原版换的是 `mAnimRate`，`mAnimTime` 原地继续 —— 走路循环走到一半被冰冻，帧率当场砍半、
+	/// 姿势不跳。所以「倍率变了」不许走 `play()`：`play()` 会把动画拉回第 0 帧，
+	/// 表现就是「减速那一下动画重新起步」。
+	/// </summary>
+	public void set_play_rate(float rate)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:266");
+	}
+
+	/// <summary>
+	/// 现在是不是被定格的（`Plant.keep_eaten_freeze()` 每口续期前判一次，避免重复写）
+	/// </summary>
+	public bool is_frozen()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:273");
+	}
+
+	/// <summary>
+	/// 播到第 0 帧后定格：卡面这类只要**静态姿势**的地方用
+	///
+	/// 原版种子包卡面不是「播动画」，而是 `ReanimatorCache` 预先离屏画好的静态缓存图
+	/// （`anim_idle` 首帧，豌豆系再叠 `anim_head_idle`）。这里让播放器停在首帧，
+	/// 效果与那张缓存图一致，同时保留 R2GA 场景的全部姿势数据（不用另存一套图）。
+	/// </summary>
+	public virtual bool play_static(StringName anim_name)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:282");
+	}
+
+	/// <summary>
+	/// 按角色播放；角色 → 动画名由子类的 `_resolve_role()` 决定
+	/// </summary>
+	public virtual bool play_role(StringName role, bool loop = true, float speed = 1.0f, float blend_seconds = 0.0f)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:294");
+	}
+
+	/// <summary>
+	/// 角色 → 完整动画名（只查不播）：状态机要拿完整名凑可见并集 / 判「有没有这段」
+	/// </summary>
+	public StringName resolve_role_name(StringName role)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:304");
+	}
+
+	public virtual void stop()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:308");
+	}
+
+	public virtual bool is_playing()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:313");
+	}
+
+	/// <summary>
+	/// 当前播放的完整动画名；没在播是空
+	/// </summary>
+	public virtual StringName get_current_animation()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:321");
+	}
+
+	/// <summary>
+	/// 全部可用动画（完整名，含 `ALL_ANIMS`）
+	/// </summary>
+	public virtual Godot.Collections.Array<StringName> get_animation_names()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:326");
+	}
+
+	/// <summary>
+	/// 场景里按节点名取部件（节点名 = reanim track 名，如 `Anim_stem` / `Anim_face`）；没有时 null
+	///
+	/// 分层播放要用身体层的 `anim_stem` / 头层的 `anim_face` 当挂点（原版
+	/// `AttachToAnotherReanimation` 挂的就是这两条轨道）。
+	/// </summary>
+	public Sprite2D get_sprite(StringName node_name)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:338");
+	}
+
+	/// <summary>
+	/// 把场景里的部件全部藏掉
+	///
+	/// `AnimationPlayer.stop()` 只停推进、不回滚属性（Godot 4 没有自动 RESET），一次性叠层
+	/// （眨眼）播完必须自己收，否则最后一帧的贴图会留在画面上。
+	/// </summary>
+	public void hide_sprites()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:349");
+	}
+
+	/// <summary>
+	/// 某段动画现在的播放位置（秒）；没在播返回 -1
+	/// </summary>
+	public float get_playback_position(StringName anim_name)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:355");
+	}
+
+	/// <summary>
+	/// 取某段动画资源本身（读关键帧 / 轨道用，例如戴夫眨眼要取贴图帧）；没有时 null
+	/// </summary>
+	public Animation get_animation(StringName anim_name)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:363");
+	}
+
+	/// <summary>
+	/// 某段动画按 1.0 倍速播完要多久（秒）；没这段动画返回 -1
+	///
+	/// 倍速是「原版 `mAnimRate / FPS`」的比例，所以反算倍率（`length / 目标时长`）时要用它。
+	/// </summary>
+	public float get_animation_length(StringName anim_name)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:375");
+	}
+
+	/// <summary>
+	/// 把正在播的某段动画定位到指定秒（`update = true` 时立刻写属性）
+	///
+	/// 手动推进的实例在 `play()` 之后不会马上写第一帧，分层播放靠它采样起始姿势
+	/// （原版 `mFrameBasePose = mFrameStart` 那条基准帧）。
+	/// </summary>
+	public void seek_animation(StringName anim_name, float seconds, bool update = true)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:391");
+	}
+
+	/// <summary>
+	/// 某段动画里 `_ground` 轨道的「整段位移 / 关键帧数」：`{distance, frames}`；没有时返回 `{}`
+	///
+	/// 原版 `Reanimation::GetTrackVelocity("_ground")` 按相邻帧的横坐标差算瞬时速度，
+	/// `Zombie::UpdateAnimSpeed()` 又用整段位移反推动画帧率 —— 走路速度与脚步节奏都要这两个数，
+	/// 两处必须读同一份（见 `ZombieWalkComponent`）。没有这条轨道（冰车 `drive` 这类不是靠
+	/// 地面轨迹推进的动作）就当「没有」，调用方退回各自的老口径。
+	/// </summary>
+	public GodotDictionary get_ground_metrics(StringName anim_name)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:404");
+	}
+
+	/// <summary>
+	/// `_ground` 节点现在的 x（原版 `GetTrackVelocity("_ground")` 读的就是它的逐帧位移）
+	///
+	/// 走路时前后两帧的差值 = 这一帧僵尸该在世界里走的距离，所以行走组件直接吃它
+	/// （见 `ZombieWalkComponent._take_step()`）；场景里没有这个节点时返回 `NAN`，调用方自走兜底。
+	/// </summary>
+	public float get_ground_offset_x()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:432");
+	}
+
+	/// <summary>
+	/// 朝左/朝右：整株 / 整只镜像（reanim 只画朝右一套）
+	/// </summary>
+	public virtual void set_facing_left(bool face_left)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:439");
+	}
+
+	/// <summary>
+	/// 整株绘制倍率（`PlantDef.draw_scale`；1.0 = 原样）
+	///
+	/// 缩的是场景根 `Body`（＝整棵 reanim），不碰任何动画轨道 —— 动画每帧写的都是子节点。
+	/// 位移补偿按 `_draw_pivot`（默认 `DRAW_SCALE_PIVOT`，僵尸另设 `(30,120)`）折算，
+	/// 所以缩完**底边位置不变**，落位不用跟着改。
+	/// </summary>
+	public void set_draw_scale(float value)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:449");
+	}
+
+	/// <summary>
+	/// 当前整株绘制倍率
+	/// </summary>
+	public float get_draw_scale()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:455");
+	}
+
+	/// <summary>
+	/// 改缩放锚点（reanim 本地坐标）：在 `set_draw_scale()` 之前定一次就够
+	///
+	/// 僵尸要的是 reanim 的脚底 `(30,120)` —— 原版 `Zombie::GetDrawPos()` 把 reanim 放在
+	/// `(anOffsetX + 30 - 30s, anOffsetY + 120 - 120s)`，等价于绕 `(30,120)` 缩放。
+	/// </summary>
+	public void set_draw_pivot(Vector2 value)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:463");
+	}
+
+	/// <summary>
+	/// 场景根的镜像 + 整株倍率：两者共用 `scale.x`，必须一处写，否则互相覆盖
+	/// </summary>
+	public void _apply_body_transform()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:469");
+	}
+
+	/// <summary>
+	/// 整只淡出（原版 `Zombie::DrawReanim()` 把 `mZombieFade` 折算成整层 alpha）：
+	/// 乘在场景根上，压不到动画每帧写的 `self_modulate` 轨道，两者相乘正好
+	/// </summary>
+	public void set_body_alpha(float alpha)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:482");
+	}
+
+	/// <summary>
+	/// 整只染色（原版 `mBodyReanim-&gt;mColorOverride`）：同样乘在场景根上，压不到动画每帧写的
+	/// `self_modulate`。只改 RGB，alpha 仍归 `set_body_alpha()` 管 —— 倒地淡出时染色不能被重置
+	/// </summary>
+	public void set_body_tint(Color color)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:489");
+	}
+
+	/// <summary>
+	/// 白闪强度（0 = 原样，1 = 最亮）：原版 `mExtraAdditiveColor` 的 additive 提亮
+	///
+	/// 材质第一次要闪的时候才建（不闪的实例一个 shader 都不占），建好后整层共用一份。
+	/// 强度是乘在**原图颜色**上的加法，不是加常数白 —— 口径见 `HIT_FLASH_SHADER`。
+	/// </summary>
+	public virtual void set_flash(float amount)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:498");
+	}
+
+	#region 子类扩展
+
+	/// <summary>
+	/// 角色 → 完整动画名；子类覆盖
+	/// </summary>
+	public virtual StringName _resolve_role(StringName _role)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:512");
+	}
+
+	/// <summary>
+	/// 手动推进模式下每帧的后处理（默认什么都不做）
+	/// </summary>
+	public virtual void _after_advance()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:517");
+	}
+
+	#endregion
+
+	#region 内部
+
+	public override void _Process(double delta)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:523");
+	}
+
+	/// <summary>
+	/// 把某条动画换成「想要循环口径」的那一份（只动本实例的库）
+	///
+	/// 源本来就是这口径（且全场没人写过它）时直接共用源，不再复制：
+	/// 常见情形是「战斗里循环 + 卡面定格」两派，每个动作最多留两份。
+	/// </summary>
+	public void _apply_loop_variant(AnimationPlayer player, StringName anim_name, Animation source, bool loop)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:539");
+	}
+
+	/// <summary>
+	/// 取某个循环口径的动画（见 `_loop_variants` 的说明）
+	///
+	/// 传进来的可能是上一次换进去的副本，先归一回**场景里那份原始资源**再查缓存 ——
+	/// 否则「循环 → 不循环 → 循环」来回切会一次复制一份，越攒越多。
+	/// </summary>
+	public Animation _loop_variant(Animation source, bool loop)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:553");
+	}
+
+	/// <summary>
+	/// 复制一份「只用来改循环口径」的动画
+	///
+	/// 优先按 `.tres` 路径重新加载一份不进缓存的实例：R2GA 把每个动作都导成了单独的
+	/// `.tres`，轨道数据由加载器原样读回，不复制轨道本身（内存成本只是一份壳）。
+	/// 没有路径的动画（R2GA 的 `ALL_ANIMS` 这类内嵌子资源）才退回 `duplicate()`，
+	/// 拿回来的轨道数对不上就放弃 —— 宁可维持原口径，也不要拿一条空动画把画面播没。
+	/// </summary>
+	public Animation _copy_animation(Animation source)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:581");
+	}
+
+	/// <summary>
+	/// 本实例独占的动画库：条目仍指向场景里那份共享 `Animation`，只是库本身归自己
+	/// </summary>
+	public AnimationLibrary _make_instance_library(AnimationPlayer player)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:596");
+	}
+
+	/// <summary>
+	/// 闪白用的 shader：整层共用一份
+	/// </summary>
+	public Shader _make_flash_shader()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:606");
+	}
+
+	/// <summary>
+	/// 记下混合起点（切动作前调）；`seconds &lt;= 0` / 没有上一段画面时清空
+	/// </summary>
+	public void _begin_blend(float seconds)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:614");
+	}
+
+	/// <summary>
+	/// 把当前（新动画写完的）姿势往混合起点插值：权重 0 = 完全是起点，1 = 完全是新动画
+	/// </summary>
+	public void _apply_blend(float delta)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:643");
+	}
+
+	public void _collect_nodes(Node root)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:665");
+	}
+
+	public void _stop_all()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:676");
+	}
+
+	public void _apply_mask()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:681");
+	}
+
+	/// <summary>
+	/// 把某条动画里「亮着」的部件收进并集（读 `visible` 轨道的关键帧值）
+	///
+	/// 默认只看**第 0 帧**：动作中途才亮的多半是「闪一下」的部件 —— 各射手的 `shooting` 都在中段
+	/// 亮一帧 `*_blink`（枪口 / 眼神），整段按住就变成常驻。
+	/// [param all_keys] 为 true 时扫全部关键帧：眨眼这种「本体不动、闭眼帧在中段」的叠层必须用它，
+	/// 否则闭眼那一帧本身会被并集压掉（看着就是「不眨眼」）。
+	/// </summary>
+	public void _collect_visible(StringName anim_name, bool all_keys = false)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:699");
+	}
+
+	/// <summary>
+	/// 一条 `visible` 轨道会不会把部件点亮：默认看第 0 帧，[param all_keys] 时看任意一帧
+	/// </summary>
+	public bool _track_lights_up(Animation animation, int index, bool all_keys)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:719");
+	}
+
+	/// <summary>
+	/// 并集模式下仍然要显示的部件（`shown` 前缀压过一切）
+	/// </summary>
+	public bool _is_forced_shown(string node_name)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:729");
+	}
+
+	public bool _is_visible_by_mask(string node_name)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:736");
+	}
+
+	public void _on_player_animation_finished(StringName anim_name)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:746");
+	}
+
+	#endregion
+}
