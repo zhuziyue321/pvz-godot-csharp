@@ -657,7 +657,13 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public static bool _callable_valid(Callable callback)
 	{
-		return callback.Method != "" || callback.Delegate != null;
+		// 默认构造的 `Callable` 是 `null::null`：`Method` 读出来不是空串但一 Call 就报
+		// 「call on a null instance」，所以必须看接收者对象还在不在
+		if (callback.Delegate != null)
+			return true;
+		if (callback.Target == null || !GodotObject.IsInstanceValid(callback.Target))
+			return false;
+		return !string.IsNullOrEmpty(callback.Method);
 	}
 
 	public void _set_phase(Phase next)

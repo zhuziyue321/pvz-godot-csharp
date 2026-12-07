@@ -83,7 +83,16 @@ public partial class SoundManager : Node
         {
             return;
         }
-        var key = string.IsNullOrEmpty(gateKey.ToString()) ? new StringName(stream.ResourcePath) : gateKey;
+        // 限流键：显式 gate 优先；没有就用音源路径，路径为空（运行时合成 / 无资源路径的音源）
+        // 再退到实例 id —— 别直接拿可能为 null 的 ResourcePath 去构 StringName（会 NRE）
+        var key = gateKey;
+        if (string.IsNullOrEmpty(key.ToString()))
+        {
+            var path = stream.ResourcePath;
+            key = string.IsNullOrEmpty(path)
+                ? new StringName(stream.GetInstanceId().ToString())
+                : new StringName(path);
+        }
         var now = Time.GetTicksMsec();
         var last = _foleyLastPlayed.TryGetValue(key, out var value) ? value : 0UL;
         if (now - last < (ulong)(FOLEY_MIN_INTERVAL * 1000.0f))

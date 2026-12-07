@@ -50,9 +50,10 @@ public partial class ModLoader : Node
     /// <summary>
     /// 本体内容登记脚本（走 AssetRegistry 按路径取，避免与 autoload 互引成环）
     ///
-    /// 差异：源版路径是 `core_battle_content.gd`，本仓库为同名 `.cs`。
+    /// 差异：源版路径是 `core_battle_content.gd`，本仓库为 `CoreBattleContent.cs`
+    /// （`res://` 文件名区分大小写，写小写会「资源不存在」，整张核心内容表都不会登记）。
     /// </summary>
-    public const string CORE_CONTENT_SCRIPT = "res://src/core/battle/core_battle_content.cs";
+    public const string CORE_CONTENT_SCRIPT = "res://src/core/battle/CoreBattleContent.cs";
 
     /// <summary>autoload 单例（未挂上时为 null）</summary>
     public static ModLoader Instance { get; private set; }
