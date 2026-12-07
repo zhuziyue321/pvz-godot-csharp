@@ -1,6 +1,6 @@
 [gd_scene load_steps=3 format=3]
 
-[ext_resource type="Script" path="res://src/battle/hud/house_name_notice.gd" id="1_notice"]
+[ext_resource type="Script" path="res://src/battle/hud/HouseNameNotice.cs" id="1_notice"]
 [ext_resource type="FontFile" path="res://assets/fonts/方正少儿_GBK.ttf" id="2_font"]
 
 [node name="HouseNameNotice" type="Control"]

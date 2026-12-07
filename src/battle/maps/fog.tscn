@@ -1,6 +1,6 @@
 [gd_scene load_steps=3 format=3]
 
-[ext_resource type="Script" path="res://src/battle/maps/battle_map.gd" id="1_map"]
+[ext_resource type="Script" path="res://src/battle/maps/BattleMap.cs" id="1_map"]
 [ext_resource type="Texture2D" path="res://pak/images/background4.jpg" id="2_bg"]
 
 [node name="Fog" type="Control"]

@@ -1,6 +1,6 @@
 [gd_scene load_steps=17 format=3]
 
-[ext_resource type="Script" path="res://src/battle/hud/battle_hud.gd" id="1_hud"]
+[ext_resource type="Script" path="res://src/battle/hud/BattleHud.cs" id="1_hud"]
 [ext_resource type="Texture2D" path="res://pak/images/ShovelBank.png" id="2_shovel_bank"]
 [ext_resource type="Texture2D" path="res://pak/images/Shovel_hi_res.png" id="3_shovel"]
 [ext_resource type="Texture2D" path="res://pak/images/FlagMeter.png" id="4_meter"]

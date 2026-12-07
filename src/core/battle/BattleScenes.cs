@@ -1,0 +1,197 @@
+using Godot;
+using GodotArray = Godot.Collections.Array;
+using GodotDictionary = Godot.Collections.Dictionary;
+using System;
+
+namespace Pvz;
+
+/// <summary>
+/// 本体的六个战斗场景 + `battle_scene` 注册表的登记 / 取用。
+///
+/// 六个场景就是原版 `BackgroundType` 里会被冒险模式用到的那几套环境
+/// （白天前院 / 夜晚前院 / 后院泳池 / 后院浓雾 / 屋顶 / 月夜屋顶）。
+///
+/// 拆成两半看：
+///   · **数据**（本文件 + `BattleSceneSetting`）：昼夜 / 雾 / 地形 / 掉阳光 / 小推车，
+///     进 `battle_scene` 注册表，关卡只记场景 id；
+///   · **场景**（`src/battle/maps/*.tscn`，一图一个）：只放四层容器 + 底图纹理，
+///     地图逻辑（几何 / 每格地形 / 昼夜 / 泳池 / 雾）全在 `BattleMap` 一个脚本里。
+/// 与 Dream「一个场景一个 `.gd` 设置类 + 若干 bg 场景」等价，只是改成注册表登记（类 Forge 口径）。
+///
+/// 登记时机：`CoreBattleContent.register_all()`，由 `ModLoader.prepare_install()` 在
+/// 任何模组 `on_load()` 之前调用 —— 所以模组在自己的关卡里可以直接引用 `pvz:front_day`。
+///
+/// 取用：`BattleScenes.find(ModLoader.registries, BattleScenes.ROOF)`
+/// （本类刻意不引用 `ModLoader`，避免与 autoload 形成脚本环）。
+///
+/// 移植自 `src/core/battle/battle_scenes.gd`（`extends RefCounted`）；签名由 C0 契约波次冻结，实现层只改函数体。
+/// </summary>
+public partial class BattleScenes : RefCounted
+{
+	/// <summary>
+	/// 注册表名
+	/// </summary>
+	public static readonly StringName TABLE = "battle_scene";
+
+	#region 核心场景 id
+
+	public static readonly StringName FRONT_DAY = "pvz:front_day";
+
+	public static readonly StringName FRONT_NIGHT = "pvz:front_night";
+
+	public static readonly StringName BACKYARD = "pvz:backyard";
+
+	public static readonly StringName FOG = "pvz:fog";
+
+	public static readonly StringName ROOF = "pvz:roof";
+
+	public static readonly StringName MOON_ROOF = "pvz:moon_roof";
+
+	/// <summary>
+	/// 最终 boss（5-10）：夜屋顶 + `background6boss`，几何与屋顶逐格相同
+	/// </summary>
+	public static readonly StringName BOSS = "pvz:boss";
+
+	public static readonly Godot.Collections.Array<StringName> ALL_IDS = new Godot.Collections.Array<StringName>
+	{
+		FRONT_DAY,
+		FRONT_NIGHT,
+		BACKYARD,
+		FOG,
+		ROOF,
+		MOON_ROOF,
+		BOSS,
+	};
+
+	#endregion
+
+	#region 底图（原版 `IMAGE_BACKGROUND1..5`；pak 只读，不自制替代品）
+
+	public const string BG_FRONT_DAY = "res://pak/images/background1.jpg";
+
+	public const string BG_FRONT_NIGHT = "res://pak/images/background2.jpg";
+
+	public const string BG_BACKYARD = "res://pak/images/background3.jpg";
+
+	public const string BG_FOG = "res://pak/images/background4.jpg";
+
+	public const string BG_ROOF = "res://pak/images/background5.jpg";
+
+	/// <summary>
+	/// 僵王关专属夜景（原版 `IMAGE_BACKGROUND6BOSS`，带月亮 / 星空）
+	/// </summary>
+	public const string BG_BOSS = "res://pak/images/background6boss.jpg";
+
+	#endregion
+
+	#region 地图场景（一图一个；场景只有四层容器 + 底图，逻辑在 `BattleMap`）
+
+	public const string MAP_FRONT_DAY = "res://src/battle/maps/front_day.tscn";
+
+	public const string MAP_FRONT_NIGHT = "res://src/battle/maps/front_night.tscn";
+
+	public const string MAP_BACKYARD = "res://src/battle/maps/backyard.tscn";
+
+	public const string MAP_FOG = "res://src/battle/maps/fog.tscn";
+
+	public const string MAP_ROOF = "res://src/battle/maps/roof.tscn";
+
+	public const string MAP_MOON_ROOF = "res://src/battle/maps/moon_roof.tscn";
+
+	/// <summary>
+	/// 僵王关：同一套屋顶几何，只把底图换成 `background6boss`
+	/// </summary>
+	public const string MAP_BOSS = "res://src/battle/maps/boss.tscn";
+
+	#endregion
+
+	/// <summary>
+	/// 月夜屋顶没有专属底图（DLC 素材不在仓库），用屋顶底图压暗 + 偏蓝模拟夜色。
+	/// 将来 `assets/` 有了 1066x600 的月夜屋顶图，改成那边路径并把 tint 还原成白色即可。
+	/// </summary>
+	public static readonly Color MOON_ROOF_TINT = new Color(0.55f, 0.62f, 0.85f, 1.0f);
+
+	/// <summary>
+	/// 泳池 / 浓雾：6 行，第 3、4 行（下标 2、3）是水道 —— 原版 `map_pool.tres` 的 plant_cell_type。
+	/// 常量数组刻意不标 `Array[BattleSceneSetting.Terrain]`：跨类枚举当泛型参数写容易踩类型擦除，
+	/// 赋值时由 `BattleSceneSetting.row_terrain.assign()` 收口。
+	/// </summary>
+	public static readonly GodotArray POOL_ROW_TERRAIN = new GodotArray
+	{
+		(Variant)(int)BattleSceneSetting.Terrain.LAND,
+		(Variant)(int)BattleSceneSetting.Terrain.LAND,
+		(Variant)(int)BattleSceneSetting.Terrain.POOL,
+		(Variant)(int)BattleSceneSetting.Terrain.POOL,
+		(Variant)(int)BattleSceneSetting.Terrain.LAND,
+		(Variant)(int)BattleSceneSetting.Terrain.LAND,
+	};
+
+	/// <summary>
+	/// 前院 / 屋顶：5 行同一种地形
+	/// </summary>
+	public static readonly GodotArray FRONT_ROW_TERRAIN = new GodotArray
+	{
+		(Variant)(int)BattleSceneSetting.Terrain.LAND,
+		(Variant)(int)BattleSceneSetting.Terrain.LAND,
+		(Variant)(int)BattleSceneSetting.Terrain.LAND,
+		(Variant)(int)BattleSceneSetting.Terrain.LAND,
+		(Variant)(int)BattleSceneSetting.Terrain.LAND,
+	};
+
+	public static readonly GodotArray ROOF_ROW_TERRAIN = new GodotArray
+	{
+		(Variant)(int)BattleSceneSetting.Terrain.ROOF,
+		(Variant)(int)BattleSceneSetting.Terrain.ROOF,
+		(Variant)(int)BattleSceneSetting.Terrain.ROOF,
+		(Variant)(int)BattleSceneSetting.Terrain.ROOF,
+		(Variant)(int)BattleSceneSetting.Terrain.ROOF,
+	};
+
+	#region 登记
+
+	/// <summary>
+	/// 把六个核心场景登记进 `battle_scene` 表；返回成功条数
+	/// </summary>
+	public static int register_into(ModRegistries registries)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/battle/battle_scenes.gd:95");
+	}
+
+	/// <summary>
+	/// 建出六个核心场景（每次调用都是新实例；登记后由注册表持有，不要再改）
+	/// </summary>
+	public static Godot.Collections.Array<BattleSceneSetting> build_all()
+	{
+		throw new NotImplementedException("TODO 移植 src/core/battle/battle_scenes.gd:110");
+	}
+
+	/// <summary>
+	/// 一条场景数据的构造（字段顺序见 `BattleSceneSetting` 的声明）
+	/// </summary>
+	public static BattleSceneSetting _make(StringName scene_id, string scene_display_name, BattleSceneSetting.Stage scene_stage, GodotArray row_terrain, bool day, bool fog, bool day_sun, bool lawn_mower, string background, string map_scene, Color tint = default)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/battle/battle_scenes.gd:131");
+	}
+
+	#endregion
+
+	#region 取用
+
+	/// <summary>
+	/// 按 id 取场景设置；表没建 / 没这条 / id 非法都返回 null（不记 error，查询是正常路径）
+	/// </summary>
+	public static BattleSceneSetting find(ModRegistries registries, Variant scene_id)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/battle/battle_scenes.gd:164");
+	}
+
+	/// <summary>
+	/// 已登记的场景 id（登记顺序）；表不存在返回空数组
+	/// </summary>
+	public static Godot.Collections.Array<StringName> get_registered_ids(ModRegistries registries)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/battle/battle_scenes.gd:175");
+	}
+
+	#endregion
+}

@@ -1,6 +1,6 @@
 [gd_scene load_steps=13 format=3]
 
-[ext_resource type="Script" path="res://src/battle/card/seed_chooser_screen.gd" id="1_root"]
+[ext_resource type="Script" path="res://src/battle/card/SeedChooserScreen.cs" id="1_root"]
 [ext_resource type="Texture2D" path="res://pak/images/SeedChooser_Background.png" id="2_bg"]
 [ext_resource type="Texture2D" path="res://pak/images/SeedPacketSilhouette.png" id="3_shadow"]
 [ext_resource type="Texture2D" path="res://pak/images/SeedChooser_Button.png" id="4_start"]

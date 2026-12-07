@@ -20,14 +20,8 @@ import sys
 SRC_ROOT = r"C:\Users\zhuziyue321\Desktop\pvz-dream-refactor"
 DST_ROOT = r"C:\Users\zhuziyue321\Desktop\pvz-godot-csharp"
 SCOPE = [
-    "src/core/entity",
-    "src/core/plant",
-    "src/core/zombie",
-    "src/core/bullet",
-    "src/core/card",
-    "src/core/effect",
-    "src/core/particle",
-    "src/core/reanim",
+    "src/core/battle",
+    "src/battle",
 ]
 
 # GodotSharp.dll 里的 public 类型（Godot 命名空间）：用来区分「引擎类型」与「未知类型」

@@ -1,0 +1,27 @@
+using Godot;
+using GodotArray = Godot.Collections.Array;
+using GodotDictionary = Godot.Collections.Dictionary;
+using System;
+
+namespace Pvz;
+
+/// <summary>
+/// 关卡戴夫对话：把一段台词交给宿主播完（角色出场 → 逐句等点击 → 离场）。
+///
+/// 台词内容属于关卡，事件只负责搬运：`lines` 每项 `{"text": String, "event": StringName}`，
+/// `event` 非空时宿主在念到那句时按事件名处理（1-5：显示保龄球红线）。
+///
+/// 移植自 `src/core/battle/timeline/events/battle_event_dave_dialog.gd`（`extends BattleTimelineEvent`）；签名由 C0 契约波次冻结，实现层只改函数体。
+/// </summary>
+public partial class BattleEventDaveDialog : BattleTimelineEvent
+{
+	/// <summary>
+	/// 台词数组（由关卡脚本构造，见 `BattleLevel.dave_dialog()`）
+	/// </summary>
+	public GodotArray lines = new GodotArray {  };
+
+	public override void run(Node host)
+	{
+		throw new NotImplementedException("TODO 移植 src/core/battle/timeline/events/battle_event_dave_dialog.gd:12");
+	}
+}

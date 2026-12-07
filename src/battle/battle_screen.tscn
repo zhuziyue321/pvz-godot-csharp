@@ -1,10 +1,10 @@
 [gd_scene load_steps=10 format=3]
 
-[ext_resource type="Script" path="res://src/battle/battle_screen.gd" id="1_root"]
+[ext_resource type="Script" path="res://src/battle/BattleScreen.cs" id="1_root"]
 [ext_resource type="FontFile" path="res://assets/fonts/方正少儿_GBK.ttf" id="2_font"]
 [ext_resource type="PackedScene" path="res://src/menus/start_menu/options_dialog.tscn" id="3_pause"]
-[ext_resource type="Script" path="res://src/battle/sun/sky_sun_spawner.gd" id="4_sun_spawner"]
-[ext_resource type="Script" path="res://src/battle/battle_camera.gd" id="5_camera"]
+[ext_resource type="Script" path="res://src/battle/sun/SkySunSpawner.cs" id="4_sun_spawner"]
+[ext_resource type="Script" path="res://src/battle/BattleCamera.cs" id="5_camera"]
 [ext_resource type="PackedScene" path="res://src/ui/widgets/pvz_dialog_frame_plain.tscn" id="6_game_over_frame"]
 [ext_resource type="PackedScene" path="res://src/ui/widgets/pvz_stone_button.tscn" id="7_stone_button"]
 [ext_resource type="PackedScene" path="res://src/ui/widgets/pvz_confirm_dialog.tscn" id="8_confirm"]

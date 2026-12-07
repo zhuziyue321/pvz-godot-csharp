@@ -1,0 +1,139 @@
+using Godot;
+using GodotArray = Godot.Collections.Array;
+using GodotDictionary = Godot.Collections.Dictionary;
+using System;
+
+namespace Pvz;
+
+/// <summary>
+/// 冰道：照原版 `Board::mIceMinX` / `Board::mIceTimer` + `Board::DrawIce()`。
+///
+/// 一行一条：`mIceMinX` 是最左端（车头铺到哪），`mIceTimer` 是剩余存活 tick（原版 3000 tick = 30 秒）。
+/// 冰车每帧把 `min(旧值, x + 118)` 写进来，冰道只往左长、不会往右缩；计时器归零时整行冰
+/// 直接消失并复位到 800（原版 `UpdateIce()` 同口径）。颜色 alpha 在最后 2.55 秒线性淡出
+/// （`ClampInt(255 * mIceTimer / 10, 0, 255)`）。
+///
+/// 画法与 `DrawIce()` 一致：从 `min_x + 13` 开始铺 `ice.png`（150x72，右沿对齐），
+/// 左端压一张 `ice_cap.png`（25x72），纵向贴在行底 `grid_to_pixel(8, row).y + 20`。
+///
+/// 未接：冰面闪光粒子（`PARTICLE_ICE_SPARKLE`）与雪橇车压出的细碎反光，差异见
+/// `docs/模块/关卡3-6~3-9.md` §4。
+///
+/// 移植自 `src/battle/maps/ice_trail.gd`（`extends Control`）；签名由 C0 契约波次冻结，实现层只改函数体。
+/// </summary>
+public partial class IceTrail : Control
+{
+	/// <summary>
+	/// 原版 `IMAGE_ICE` / `IMAGE_ICE_CAP`
+	/// </summary>
+	public const string ICE_TEXTURE = "res://pak/images/ice.png";
+
+	public const string CAP_TEXTURE = "res://pak/images/ice_cap.png";
+
+	/// <summary>
+	/// 原版 `BOARD_ICE_START`：没有冰时 `mIceMinX` 的初值（= 棋盘右沿）
+	/// </summary>
+	public const float NO_ICE_X = 800.0f;
+
+	/// <summary>
+	/// 原版 `DrawIce()` 的 `aPosY = GridToPixelY(8, gridY) + 20`
+	/// </summary>
+	public const float ICE_TOP_OFFSET = 20.0f;
+
+	/// <summary>
+	/// 原版 `UpdateZamboni()` 把 `mIceTimer` 顶回 3000 tick（100 tick/s）
+	/// </summary>
+	public const float ICE_SECONDS = 30.0f;
+
+	/// <summary>
+	/// 最后这一段按 alpha 淡出（`mIceTimer / 10` 夹到 0..255 → 2550 tick）
+	/// </summary>
+	public const float FADE_SECONDS = 2.55f;
+
+	/// <summary>
+	/// 原版从 `mIceMinX + 13` 起画冰面（左边 13px 留给 `ice_cap`）
+	/// </summary>
+	public const float ICE_START_OFFSET = 13.0f;
+
+	/// <summary>
+	/// 火爆辣椒把这一行的 `mIceTimer` 压到 20 tick（0.2 秒）就化完
+	/// </summary>
+	public const float MELT_SECONDS = 0.2f;
+
+	/// <summary>
+	/// 每行最左端的冰（行数由地图给）
+	/// </summary>
+	private float[] _min_x = new float[] {  };
+
+	/// <summary>
+	/// 每行剩余秒数（&lt;= 0 = 这行没冰）
+	/// </summary>
+	private float[] _timer = new float[] {  };
+
+	/// <summary>
+	/// 地图（取行高 / 行底 y）
+	/// </summary>
+	private BattleMap _map = null;
+
+	private Texture2D _ice_texture = null;
+
+	private Texture2D _cap_texture = null;
+
+	/// <summary>
+	/// 绑定地图：按行数开表，全部复位成「没冰」
+	/// </summary>
+	public void setup(BattleMap map)
+	{
+		throw new NotImplementedException("TODO 移植 src/battle/maps/ice_trail.gd:44");
+	}
+
+	/// <summary>
+	/// 冰车铺冰：把这一行最左端推到 `min_x`（只往左长），计时器顶回 30 秒
+	/// </summary>
+	public void lay(int row, float min_x)
+	{
+		throw new NotImplementedException("TODO 移植 src/battle/maps/ice_trail.gd:61");
+	}
+
+	/// <summary>
+	/// 这一行最左端有冰的 x（`NO_ICE_X` = 没冰）；雪橇车用 `x + 10 &lt; 它` 判离冰
+	/// </summary>
+	public float get_min_x(int row)
+	{
+		throw new NotImplementedException("TODO 移植 src/battle/maps/ice_trail.gd:72");
+	}
+
+	/// <summary>
+	/// 某个 x 在不在冰上（原版 `mPosX + 10 &gt;= mIceMinX` 才算踩着冰）
+	/// </summary>
+	public bool has_ice(int row, float x)
+	{
+		throw new NotImplementedException("TODO 移植 src/battle/maps/ice_trail.gd:81");
+	}
+
+	/// <summary>
+	/// 原版火爆辣椒：`mIceTimer[row] = min(mIceTimer[row], 20)`（20 tick 后化完）
+	/// </summary>
+	public void melt(int row)
+	{
+		throw new NotImplementedException("TODO 移植 src/battle/maps/ice_trail.gd:86");
+	}
+
+	/// <summary>
+	/// 清掉所有行的冰（重开 / 换关；地图重建时旧节点本来也会被丢，这里给模组留个口）
+	/// </summary>
+	public void clear_all()
+	{
+		throw new NotImplementedException("TODO 移植 src/battle/maps/ice_trail.gd:96");
+	}
+
+	public override void _Process(double delta)
+	{
+		throw new NotImplementedException("TODO 移植 src/battle/maps/ice_trail.gd:103");
+	}
+
+	public override void _Draw()
+	{
+		throw new NotImplementedException("TODO 移植 src/battle/maps/ice_trail.gd:118");
+	}
+}

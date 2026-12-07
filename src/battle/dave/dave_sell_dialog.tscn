@@ -1,6 +1,6 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://src/battle/dave/dave_sell_dialog.gd" id="1_root"]
+[ext_resource type="Script" path="res://src/battle/dave/DaveSellDialog.cs" id="1_root"]
 [ext_resource type="PackedScene" path="res://src/ui/widgets/pvz_dialog_frame_plain.tscn" id="2_frame"]
 [ext_resource type="PackedScene" path="res://src/ui/widgets/pvz_stone_button.tscn" id="3_button"]
 [ext_resource type="FontFile" path="res://assets/fonts/方正少儿_GBK.ttf" id="4_font"]

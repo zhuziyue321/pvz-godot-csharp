@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://bx7ea3tijm8sa"]
 
-[ext_resource type="Script" uid="uid://ovahi5ffx6vs" path="res://src/battle/maps/battle_map.gd" id="1_map"]
+[ext_resource type="Script" path="res://src/battle/maps/BattleMap.cs" id="1_map"]
 [ext_resource type="Texture2D" uid="uid://ooubexkcf7aj" path="res://pak/images/background1.jpg" id="2_bg"]
 
 [node name="FrontDay" type="Control" unique_id=974974404]
