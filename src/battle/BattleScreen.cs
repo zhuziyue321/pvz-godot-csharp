@@ -92,6 +92,11 @@ public partial class BattleScreen : Control
 	public const float HUD_REFRESH_INTERVAL = 0.1f;
 
 	/// <summary>
+	/// 流程等「等玩家」演出时的轮询步长（秒）
+	/// </summary>
+	public const float CINEMATIC_POLL_STEP = 0.1f;
+
+	/// <summary>
 	/// 出错时停留多久再回主菜单（让玩家看到原因）
 	/// </summary>
 	public const float ABORT_HOLD_TIME = 2.0f;
@@ -531,6 +536,19 @@ public partial class BattleScreen : Control
 	/// 场上还没被点开的战利品（退出关卡时要一起清掉）
 	/// </summary>
 	private LootDrop _loot_drop = null;
+
+	/// <summary>
+	/// 战利品整段流程（掉落 → 等点开 → 淡出）；`BattleEventGain` 不等它，
+	/// 由 `finish_level()` 先 await 这个再结算
+	/// </summary>
+	private Task _loot_task = null;
+
+	/// <summary>
+	/// 正在进行的「等玩家」演出层数（选卡面板 / 戴夫对话）。
+	/// 流程事件调完这几个 void 方法后靠 `wait_cinematic_idle()` 等它归零，
+	/// 否则后面的开战步骤会在面板还开着的时候跑起来
+	/// </summary>
+	private int _cinematic_busy = 0;
 
 	/// <summary>
 	/// 点开战利品后的全屏白场（原版 `mBoardFadeOutCounter` 那段）
@@ -1943,6 +1961,24 @@ public partial class BattleScreen : Control
 	}
 
 	/// <summary>
+	/// 等「等玩家」的演出收场（选卡面板确认 / 戴夫讲完）。
+	///
+	/// 这几个宿主方法在 C# 契约里是 `void`（`BattleEvent*` 无法 await），
+	/// 流程事件调完它们后接着 await 本方法，就能拿回源版 `await screen.xxx()` 的时序。
+	/// </summary>
+	public async Task wait_cinematic_idle()
+	{
+		while (_cinematic_busy > 0)
+		{
+			if (!IsInstanceValid(this) || _leaving)
+			{
+				return;
+			}
+			await _wait(CINEMATIC_POLL_STEP);
+		}
+	}
+
+	/// <summary>
 	/// 展示僵尸：把本关整关出怪表摆到街道上（原版 `CutScene::PlaceStreetZombies()`）
 	/// </summary>
 	public void show_zombie_preview(Godot.Collections.Array<StringName> zombie_ids)
@@ -2149,6 +2185,8 @@ public partial class BattleScreen : Control
 		}
 		_set_modal(true);
 		_chooser.play_open();
+		// 选卡是**等玩家**的：流程事件靠 `wait_cinematic_idle()` 卡在这里，确认后才往下走
+		_cinematic_busy += 1;
 		var result = await ToSignal(_chooser, "confirmed");
 		if (_leaving)
 		{
@@ -2182,6 +2220,7 @@ public partial class BattleScreen : Control
 
 	private void _free_chooser()
 	{
+		_cinematic_busy = Mathf.Max(_cinematic_busy - 1, 0);
 		if (_chooser != null && IsInstanceValid(_chooser))
 		{
 			_chooser.QueueFree();
@@ -2254,9 +2293,19 @@ public partial class BattleScreen : Control
 	#region 关卡战利品
 
 	/// <summary>
-	/// 胜利后的战利品：掉在草坪上，等玩家点开、棋盘淡出完才返回（`BattleEventGain` 调）
+	/// 胜利后的战利品：掉在草坪上，等玩家点开、棋盘淡出完才返回（`BattleEventGain` 调）。
+	///
+	/// 契约里它是 `void`（`BattleEventGain.run()` 不 await 它），紧跟其后的 `finish_level()`
+	/// 又会立刻结算；所以这里把整段流程存成 `_loot_task`，由 `finish_level()` 先 await 它，
+	/// 保证「点开战利品 → 淡出 → 结算」的先后顺序与原版一致。
 	/// </summary>
 	public async void gain_level_loot(string loot)
+	{
+		_loot_task = _gain_level_loot(loot);
+		await _loot_task;
+	}
+
+	private async Task _gain_level_loot(string loot)
 	{
 		if (_leaving || _level_finished)
 		{
@@ -3007,6 +3056,15 @@ public partial class BattleScreen : Control
 			return;
 		}
 		_level_finished = true;
+		// `BattleEventGain` 不 await 战利品那段（它签名是 void）：这里先把「掉落 → 点开 → 淡出」等完
+		if (_loot_task != null && !_loot_task.IsCompleted)
+		{
+			await _loot_task;
+		}
+		if (!IsInstanceValid(this))
+		{
+			return;
+		}
 		// 先等还在飞的币落袋，否则推车那几枚会落在本关合计之外
 		await _wait_coins_settled();
 		if (!IsInstanceValid(this))
@@ -3203,6 +3261,21 @@ public partial class BattleScreen : Control
 		{
 			return;
 		}
+		// 整段过场（5 秒 + 重选卡 + 准备安放）记进「演出中」：
+		// 开战事件会先 `wait_cinematic_idle()` 再 `start_next_stage()`
+		_cinematic_busy += 1;
+		try
+		{
+			await _run_survival_interlude_flow();
+		}
+		finally
+		{
+			_cinematic_busy = Mathf.Max(_cinematic_busy - 1, 0);
+		}
+	}
+
+	private async Task _run_survival_interlude_flow()
+	{
 		_hand?.clear();
 		_hud?.clear_shovel();
 		_operation_allowed = false;
@@ -4154,6 +4227,20 @@ public partial class BattleScreen : Control
 		{
 			return;
 		}
+		// 1.75 秒的演出：记进「演出中」，开战事件会先等它播完
+		_cinematic_busy += 1;
+		try
+		{
+			await _play_ready_set_plant_flow();
+		}
+		finally
+		{
+			_cinematic_busy = Mathf.Max(_cinematic_busy - 1, 0);
+		}
+	}
+
+	private async Task _play_ready_set_plant_flow()
+	{
 		var animator = new ReanimAnimator
 		{
 			Name = "ReadySetPlant",
@@ -4208,10 +4295,12 @@ public partial class BattleScreen : Control
 	{
 		if (!IsInstanceValid(dave))
 		{
+			_cinematic_busy = Mathf.Max(_cinematic_busy - 1, 0);
 			return;
 		}
 		dave.QueueFree();
 		_hud?.set_dave_talking(false);
+		_cinematic_busy = Mathf.Max(_cinematic_busy - 1, 0);
 	}
 
 	private BattleCrazyDave _spawn_dave(GodotArray lines)
@@ -4225,6 +4314,7 @@ public partial class BattleScreen : Control
 		dave.talk_event += _on_dave_talk_event;
 		// 戴夫在场期间钱库让到右边（原版 `DrawUICoinBank()`）
 		_hud?.set_dave_talking(true);
+		_cinematic_busy += 1;
 		dave.start(lines);
 		return dave;
 	}

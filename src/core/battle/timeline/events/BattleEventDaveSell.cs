@@ -24,7 +24,14 @@ public partial class BattleEventDaveSell : BattleTimelineEvent
 	public override async Task run(Node host)
 	{
 		if (host is BattleScreen screen)
+		{
 			screen.play_dave_sell(money_hint_level);
-		await wait_seconds(host, 0.0f);
+			// 宿主是 `void`（协程）：等报价框答完、戴夫讲完再走下一步
+			await screen.wait_cinematic_idle();
+		}
+		else
+		{
+			await wait_seconds(host, 0.0f);
+		}
 	}
 }

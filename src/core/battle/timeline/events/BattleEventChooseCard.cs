@@ -25,6 +25,7 @@ public partial class BattleEventChooseCard : BattleTimelineEvent
 			return;
 		}
 		screen.begin_choose_card();
-		await wait_seconds(host, 0.0f);
+		// 宿主那边是 `void`（协程），靠这个口等到玩家确认、面板收起
+		await screen.wait_cinematic_idle();
 	}
 }

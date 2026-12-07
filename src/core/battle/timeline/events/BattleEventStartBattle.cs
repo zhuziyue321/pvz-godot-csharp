@@ -48,6 +48,11 @@ public partial class BattleEventStartBattle : BattleTimelineEvent
 			return;
 		}
 
+		// 「准备…安放…植物」这类宿主演出是 void 协程：等它播完再开波
+		await screen.wait_cinematic_idle();
+		if (screen.is_flow_cancelled())
+			return;
+
 		// 覆盖在开打前一刻应用（重新配流程 / 重生成出怪计划），排到 `start_battle()` 之后就不生效了
 		if (wave_count > 0 || allowed_zombies.Count > 0)
 			screen.apply_battle_overrides(wave_count, allowed_zombies);
@@ -79,6 +84,8 @@ public partial class BattleEventStartBattle : BattleTimelineEvent
 				{
 					in_interlude = true;
 					screen.run_survival_stage_interlude(survival);
+					// 过场是 void 协程：等「5 秒提示 + 重选卡 + 准备安放」整段演完再进下一阶
+					await screen.wait_cinematic_idle();
 					if (!GodotObject.IsInstanceValid(host) || !host.IsInsideTree())
 						return;
 					if (screen.is_flow_cancelled())

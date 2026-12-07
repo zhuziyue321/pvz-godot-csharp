@@ -24,7 +24,14 @@ public partial class BattleEventDaveDialog : BattleTimelineEvent
 	public override async Task run(Node host)
 	{
 		if (host is BattleScreen screen)
+		{
 			screen.play_dave_dialog(lines);
-		await wait_seconds(host, 0.0f);
+			// 宿主是 `void`（协程），等戴夫讲完离场再走下一步
+			await screen.wait_cinematic_idle();
+		}
+		else
+		{
+			await wait_seconds(host, 0.0f);
+		}
 	}
 }
