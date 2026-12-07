@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -622,1025 +623,2199 @@ public partial class BattleScreen : Control
 	/// </summary>
 	private ColorRect _zombies_won_fade = null;
 
+
+	private Control _map_slot = null;
+	private Control _sun_layer = null;
+	private SkySunSpawner _sun_spawner = null;
+	private BattleCamera _camera = null;
+	private Control _hud_slot = null;
+	private CanvasLayer _ui_layer = null;
+	private Control _overlay = null;
+	private OptionsDialog _pause_dialog = null;
+	private PvzConfirmDialog _confirm_dialog = null;
+	private PanelContainer _result_panel = null;
+	private Label _result_label = null;
+	private Button _result_button = null;
+	private Control _game_over_dialog = null;
+	private PvzStoneButton _game_over_retry = null;
+	private PvzStoneButton _game_over_menu = null;
+	private Label _abort_label = null;
+
+	#region 进关参数小工具
+
+	private int _entry_int(string key, int fallback = 0)
+	{
+		return _entry.ContainsKey(key) ? _entry[key].AsInt32() : fallback;
+	}
+
+	private bool _entry_bool(string key, bool fallback = false)
+	{
+		return _entry.ContainsKey(key) ? _entry[key].AsBool() : fallback;
+	}
+
+	private StringName _entry_name(string key)
+	{
+		return _entry.ContainsKey(key) ? _entry[key].AsStringName() : "";
+	}
+
+	private string _entry_str(string key)
+	{
+		return _entry.ContainsKey(key) ? _entry[key].AsString() : "";
+	}
+
+	private bool _is_challenge_entry()
+	{
+		return _entry.ContainsKey("challenge_index");
+	}
+
+	#endregion
+
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:312");
+		_map_slot = GetNode<Control>("MapSlot");
+		_sun_layer = GetNode<Control>("SunLayer");
+		_sun_spawner = GetNode<SkySunSpawner>("SunLayer/SkySunSpawner");
+		_camera = GetNode<BattleCamera>("BattleCamera");
+		_hud_slot = GetNode<Control>("HudLayer/HudSlot");
+		_ui_layer = GetNode<CanvasLayer>("UILayer");
+		_overlay = GetNode<Control>("UILayer/Overlay");
+		_pause_dialog = GetNode<OptionsDialog>("UILayer/Overlay/PauseDialog");
+		_confirm_dialog = GetNode<PvzConfirmDialog>("UILayer/Overlay/ConfirmDialog");
+		_result_panel = GetNode<PanelContainer>("UILayer/Overlay/ResultPanel");
+		_result_label = GetNode<Label>("UILayer/Overlay/ResultPanel/VBox/ResultLabel");
+		_result_button = GetNode<Button>("UILayer/Overlay/ResultPanel/VBox/ResultButton");
+		_game_over_dialog = GetNode<Control>("UILayer/Overlay/GameOverDialog");
+		_game_over_retry = GetNode<PvzStoneButton>("UILayer/Overlay/GameOverDialog/Retry");
+		_game_over_menu = GetNode<PvzStoneButton>("UILayer/Overlay/GameOverMenu");
+		_abort_label = GetNode<Label>("UILayer/Overlay/AbortLabel");
+
+		_result_button.Pressed += _return_to_menu;
+		// 原版 `GameOverDialog`：页脚「再次尝试」，右上角另挂「主菜单」
+		_game_over_retry.Pressed += _restart_level;
+		_game_over_menu.Pressed += _return_to_menu;
+		_pause_dialog.setup_in_game();
+		// 暂停中树是停的，这块面板要自己认「暂停 / 游戏菜单」的当前绑定
+		_pause_dialog.close_actions.Clear();
+		_pause_dialog.close_actions.Add(KeyBindings.ACTION_PAUSE);
+		_pause_dialog.close_actions.Add(KeyBindings.ACTION_MENU);
+		_pause_dialog.closed += _on_pause_closed;
+		_pause_dialog.almanac_requested += _open_almanac;
+		_pause_dialog.restart_requested += _request_restart;
+		_pause_dialog.main_menu_requested += _request_leave_to_menu;
+		_confirm_dialog.confirmed += _on_confirm_accepted;
+		_confirm_dialog.canceled += _on_confirm_canceled;
+		_hide_overlay();
+
+		_entry = BattleLauncher.take();
+		if (!_setup_level())
+		{
+			return;
+		}
+		// 进关装配开始前：模组想换卡池 / 改出怪表 / 调参数，挂这里
+		CoreEvents.emit(CoreEvents.BATTLE_PREPARING, new GodotDictionary
+		{
+			{ "level", _entry_int("level") },
+			{ "level_id", _level_def != null ? _level_def.level_id : new StringName("") },
+			{ "is_replay", _entry_bool("is_replay") },
+		});
+		_create_seed_bank();
+		if (!_create_hud())
+		{
+			return;
+		}
+		// 能选卡的关：从进关起卡槽卡片与铲子 / 菜单木牌先不画
+		if (_level_def != null && _level_def.can_choose_cards)
+		{
+			_hud.set_chooser_mode(true);
+		}
+		if (!_create_flow())
+		{
+			return;
+		}
+		if (!_create_manager())
+		{
+			return;
+		}
+		// 开局预置植物要在流程起播前就摆好（过场第一帧就得看得见）
+		_apply_initial_plants();
+		_create_modes();
+		_create_spawner();
+		_create_sun_spawner();
+		_create_bullet_collision();
+		_connect_sun_requests();
+		_create_hand();
+		_create_whack_system();
+		_create_beghouled_system();
+		_create_pot_system();
+		_create_izombie_system();
+		_create_placement_preview();
+		_create_operation_hints();
+		_create_debug_overlay();
+		_create_assists();
+		_place_layers();
+		GetViewport().SizeChanged += _place_layers;
+		_create_house_name_notice();
+		_refresh_hud();
+		SetProcess(true);
+		CoreEvents.emit(CoreEvents.BATTLE_LEVEL_ENTERED, new GodotDictionary
+		{
+			{ "level", _entry_int("level") },
+			{ "level_id", _level_def != null ? _level_def.level_id : new StringName("") },
+			{ "scene_id", _scene_setting != null ? _scene_setting.id : new StringName("") },
+			{ "round", _entry_int("round", 1) },
+			{ "wave_count", _entry_int("wave_count") },
+			{ "is_replay", _entry_bool("is_replay") },
+		});
+		_run_level_flow();
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:382");
+		if (_flow == null || _leaving)
+		{
+			return;
+		}
+		_hud_accum += (float)delta;
+		if (_hud_accum >= HUD_REFRESH_INTERVAL)
+		{
+			_hud_accum = 0.0f;
+			_refresh_hud();
+		}
 	}
 
 	/// <summary>
-	/// 键盘：`空格` = 暂停 / 继续，`Esc` = 游戏菜单（本工程里两者落到同一块暂停面板）。
+	/// 键盘：`空格` = 暂停 / 继续，`Esc` = 游戏菜单（本工程两者落到同一块暂停面板）。
 	///
-	/// 原版 `Board::KeyDown()`：`RETURN` / `SPACE` → `DoPauseDialog()`（GAME PAUSED 弹窗），
-	/// `ESCAPE` → `DoNewOptions(false)`（游戏菜单木牌面板）；本工程两种入口落到同一块暂停面板上。
-	/// 卡槽 1~0 / 铲子 Q / 一键收集 A 这些**原版没有**的键，统一由 `BattleExtras` 自己收
-	/// （见 `_create_assists()`），本函数只剩原版那两下。
-	///
-	/// 用 `_input` 而不是 `_unhandled_input`：面板里的按钮会持有焦点，空格会被 GUI 先当成
-	/// 「按下当前焦点按钮」吃掉，导致「空格呼出 / 恢复」时好时坏（`../Dream` 同款处理）。
+	/// 用 `_Input` 而不是 `_UnhandledInput`：面板里的按钮会持有焦点，空格会被 GUI 先当成
+	/// 「按下当前焦点按钮」吃掉，导致「空格呼出 / 恢复」时好时坏。
 	/// </summary>
 	public override void _Input(InputEvent @event)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:400");
+		if (_almanac != null)
+		{
+			return;
+		}
+		if (GlobalUtils.Instance != null && GlobalUtils.Instance.is_modal_overlay_open())
+		{
+			return;
+		}
+		if (@event.IsActionPressed(KeyBindings.ACTION_MENU))
+		{
+			// 手上还拿着卡 / 铲子时 ESC 先归手持物，空手那一下才弹暂停
+			if (_hand != null && _hand.has_item())
+			{
+				return;
+			}
+			AcceptEvent();
+			_toggle_pause_menu();
+			return;
+		}
+		if (@event.IsActionPressed(KeyBindings.ACTION_PAUSE) && _can_pause_by_key())
+		{
+			AcceptEvent();
+			_toggle_pause_menu();
+		}
 	}
 
-	/// <summary>
-	/// 空格只在**正式开打**后当暂停键
-	/// （开场过场 / 选卡自动放行期间不弹暂停；原版过场里也归过场）
-	/// </summary>
-	public bool _can_pause_by_key()
+	private bool _can_pause_by_key()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:422");
+		return _flow != null && (int)_flow.phase == (int)BattleFlow.Phase.BATTLE;
 	}
 
 	#region 外挂辅助（`BattleExtras` 问的几个只读条件 / 转发）
 
-	/// <summary>
-	/// 滑动收集的放行条件：没在离场 / 操作已放开 / 手上没东西 / 没开暂停面板 / 没开图鉴
-	/// </summary>
-	public bool _can_slide_collect()
+	private bool _can_slide_collect()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:428");
+		if (_leaving || !_operation_allowed || _almanac != null)
+		{
+			return false;
+		}
+		if (_hand != null && _hand.has_item())
+		{
+			return false;
+		}
+		return _pause_dialog == null || !_pause_dialog.Visible;
 	}
 
-	/// <summary>
-	/// 战斗快捷键的放行条件：没在离场 / 操作已放开 / 没开选卡 / 暂停 / 图鉴
-	/// </summary>
-	public bool _can_use_hotkeys()
+	private bool _can_use_hotkeys()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:437");
+		if (_leaving || !_operation_allowed || _almanac != null)
+		{
+			return false;
+		}
+		return _chooser == null && (_pause_dialog == null || !_pause_dialog.Visible);
 	}
 
-	/// <summary>
-	/// 卡槽快捷键：第 [param slot] 槽（1 起）→ HUD 的点卡同一条路
-	/// </summary>
-	public void _activate_card_slot(int slot)
+	private void _activate_card_slot(int slot)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:444");
+		if (_hud != null)
+		{
+			_hud.activate_packet(slot - 1);
+		}
 	}
 
-	/// <summary>
-	/// 铲子快捷键：→ HUD 的铲子按钮同一条路
-	/// </summary>
-	public void _toggle_shovel_hotkey()
+	private void _toggle_shovel_hotkey()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:450");
+		if (_hud != null)
+		{
+			_hud.toggle_shovel();
+		}
 	}
 
 	#endregion
 
 	#region 进关装配
 
-	/// <summary>
-	/// 校验进关参数、取场景 / 关卡定义、实例化地图；失败时提示并回主菜单
-	/// </summary>
-	public bool _setup_level()
+	private bool _setup_level()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:458");
+		if (_entry.Count == 0)
+		{
+			_abort("没有进关参数\n请从主菜单的冒险木牌进入");
+			return false;
+		}
+		_scene_setting = BattleScenes.find(ModLoader.Instance.registries, _entry_name("scene_id"));
+		if (_scene_setting == null)
+		{
+			_abort($"场景没有登记：{_entry_name("scene_id")}");
+			return false;
+		}
+		var key = _entry.ContainsKey("level_id") ? _entry["level_id"] : _entry["level"];
+		_level_def = BattleLevels.create(ModLoader.Instance.registries, key);
+		if (_level_def == null)
+		{
+			_abort($"关卡定义取不到（{key}）");
+			return false;
+		}
+		return _create_map();
 	}
 
-	/// <summary>
-	/// 实例化本关地图场景并摆进 `MapSlot`（装配交给战斗管理器，保证层序：地图 &lt; HUD &lt; 手持物）
-	/// </summary>
-	public bool _create_map()
+	private bool _create_map()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:477");
+		if (string.IsNullOrEmpty(_scene_setting.map_scene))
+		{
+			_abort($"场景 {_scene_setting.id} 没有地图场景");
+			return false;
+		}
+		var instance = AssetRegistry.instantiate(_scene_setting.map_scene);
+		_map = instance as BattleMap;
+		if (_map == null)
+		{
+			_abort($"地图场景建不起来：{_scene_setting.map_scene}");
+			instance?.Free();
+			return false;
+		}
+		_map_slot.AddChild(_map);
+		return true;
 	}
 
-	/// <summary>
-	/// 建出战卡槽：本关卡组（解锁进度 / 关卡固定卡组）+ 初始阳光
-	///
-	/// 卡槽只做「显示 / 拿起 / 冷却」，种植由地图的 `Lawn` 层接（届时调 `SeedBank.try_use()`）。
-	/// </summary>
-	public void _create_seed_bank()
+	private void _create_seed_bank()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:495");
+		var cards = _level_def.get_starting_cards(ModLoader.Instance.registries);
+		if (cards.Count == 0)
+		{
+			Log.Error("战斗场景：本关没有可用卡片，卡槽只占位");
+			return;
+		}
+		var bank = new SeedBank
+		{
+			// 拉霸：三格卡面当卷轴，卡槽底板换 SunBank
+			is_slot_machine = _level_def.is_slot_machine,
+		};
+		if (_level_def.conveyor_mode)
+		{
+			var pool = _level_def.get_conveyor_cards(ModLoader.Instance.registries);
+			var initial = _level_def.get_conveyor_initial_cards(ModLoader.Instance.registries);
+			if (!bank.setup_conveyor(pool, _level_def.conveyor_weights, initial,
+					_level_def.conveyor_initial_delay))
+			{
+				return;
+			}
+			// 僵王战：补卡翻倍 + 按场面调权重（规则写在关卡脚本 `conveyor_weight_for()`）
+			bank.conveyor_interval_scale = _level_def.conveyor_interval_scale;
+			bank.conveyor_weight_rule = Callable.From((StringName card_id, int weight, SeedBank target, Node field) =>
+				_level_def.conveyor_weight_for(card_id, weight, target, field));
+			bank.conveyor_context = _manager;
+			_seed_bank = bank;
+			Log.Info($"战斗场景：传送带卡槽就绪（卡池 {pool.Count} 张 / 开局 {initial.Count} 张）");
+			return;
+		}
+		if (!bank.setup(cards, _level_def.starting_sun))
+		{
+			return;
+		}
+		_seed_bank = bank;
+		Log.Info($"战斗场景：卡槽就绪（{cards.Count} 张卡 / 初始阳光 {bank.sun}）");
 	}
 
-	/// <summary>
-	/// 建战斗 HUD：卡槽 / 铲子 / 菜单 / 波次进度条 / 大字提示
-	/// </summary>
-	public bool _create_hud()
+	private bool _create_hud()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:525");
+		var instance = AssetRegistry.instantiate(HUD_SCENE);
+		_hud = instance as BattleHud;
+		if (_hud == null)
+		{
+			Log.Error($"战斗场景：HUD 场景实例化失败（{HUD_SCENE}）");
+			instance?.Free();
+			return false;
+		}
+		_hud_slot.AddChild(_hud);
+		_hud.setup(_seed_bank);
+		// 铲子要通关 1-4 才解锁；非冒险模式照原版直接画
+		_hud.set_shovel_enabled(_level_def.show_shovel
+			&& (_level_def.adventure_level <= 0 || _level_def.adventure_level > 4
+				|| AdventureProgress.is_shovel_unlocked()));
+		_hud.packet_selected += _on_packet_selected;
+		_hud.packet_deselected += _on_packet_deselected;
+		_hud.packet_rejected += _on_packet_rejected;
+		_hud.menu_pressed += _open_pause_menu;
+		_hud.shovel_toggled += _on_shovel_toggled;
+		if (_level_def.is_final_boss)
+		{
+			_hud.set_boss_mode(true);
+		}
+		return true;
 	}
 
-	/// <summary>
-	/// 把 HUD / 阳光层摆到棋盘位置（底图按原图比例居中，800x600 在 1066x600 视口里左沿是 133）
-	/// </summary>
-	public void _place_layers()
+	private void _place_layers()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:554");
+		if (_manager == null)
+		{
+			return;
+		}
+		var map = _manager.get_map();
+		if (map == null)
+		{
+			return;
+		}
+		var origin = map.get_battle_origin();
+		if (_sun_layer != null)
+		{
+			_sun_layer.Position = origin;
+			_sun_layer.Size = BattleMap.BOARD_SIZE;
+		}
+		if (_hud != null)
+		{
+			_hud.place_at(origin);
+		}
+		_position_chooser(origin);
 	}
 
-	/// <summary>
-	/// 进关的「{用户名}的房子」白字：原版 `CutScene::StartLevelIntro()` 在过场一开始就
-	/// `DisplayAdvice(aHouseMessage, MESSAGE_STYLE_HOUSE_NAME)`（2.5 秒后淡出，时长见 `HouseNameNotice`）。
-	///
-	/// 原版对生存 / 挑战模式改显挑战名，那些模式还没移植，这里先只做冒险关卡。
-	/// </summary>
-	public void _create_house_name_notice()
+	private void _create_house_name_notice()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:573");
+		if (_ui_layer == null || _level_def == null)
+		{
+			return;
+		}
+		var is_challenge = _is_challenge_entry();
+		if (_level_def.adventure_level <= 0 && !is_challenge)
+		{
+			return;
+		}
+		var instance = AssetRegistry.instantiate(HOUSE_NAME_NOTICE_SCENE);
+		var notice = instance as HouseNameNotice;
+		if (notice == null)
+		{
+			Log.Error($"战斗场景：进关房屋名场景实例化失败（{HOUSE_NAME_NOTICE_SCENE}）");
+			instance?.Free();
+			return;
+		}
+		// 挂 `UILayer`（屏幕坐标）：原版字钉在屏幕上，镜头右移看僵尸时不跟草坪跑
+		_ui_layer.AddChild(notice);
+		notice.show_house_name(is_challenge ? _level_def.display_name : _house_name_text(),
+			_survival_flags_text());
 	}
 
-	/// <summary>
-	/// 生存模式「已完成几面旗」：原版按**已完成阶数**算，不算本阶正在打的进度
-	/// </summary>
-	public string _survival_flags_text()
+	private string _survival_flags_text()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:599");
+		if (_flow is not BattleFlowSurvival survival || survival.survival_stage <= 0)
+		{
+			return "";
+		}
+		var flags = Mathf.FloorToInt((float)(survival.survival_stage * survival.waves_per_stage)
+			/ BattleFlow.FLAG_WAVE_EVERY);
+		return _flags_completed_text(flags);
 	}
 
-	/// <summary>
-	/// 进关房屋名 = 当前用户名 + 场地后缀
-	/// （原版 `TodReplaceString(aHouseMessage, "{PLAYER}", mApp-&gt;mPlayerInfo-&gt;mName)`）
-	/// </summary>
-	public string _house_name_text()
+	private string _house_name_text()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:610");
+		var profile = UserManager.Instance?.get_current_profile();
+		var user_name = profile != null ? profile.name : PLACEHOLDER_PLAYER_NAME;
+		return user_name + _house_name_suffix();
 	}
 
-	/// <summary>
-	/// 场地后缀照原版 `CutScene::StartLevelIntro()` 按背景类型选：
-	/// `[PLAYERS_HOUSE]`（前院）/ `[PLAYERS_BACKYARD]`（后院）/ `[PLAYERS_ROOF]`（屋顶）
-	/// </summary>
-	public string _house_name_suffix()
+	private string _house_name_suffix()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:618");
+		if (_scene_setting == null)
+		{
+			return "的房子";
+		}
+		if (_scene_setting.stage == BattleSceneSetting.Stage.POOL)
+		{
+			return "的后院";
+		}
+		if (_scene_setting.stage == BattleSceneSetting.Stage.ROOF)
+		{
+			return "的屋顶";
+		}
+		return "的房子";
 	}
 
-	/// <summary>
-	/// 造战斗段执行器并套参数；开打由流程事件决定，这里只准备实例
-	///
-	/// 波次的「什么时候发生什么」全在 `BattleFlow` 里（原版 `Board::UpdateZombieSpawning()`），
-	/// 本脚本只把它的提示信号接到 HUD / 音效上：大波预告、首波 / 旗帜波警报、最后一波大字与音效。
-	/// </summary>
-	public bool _create_flow()
+	private bool _create_flow()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:634");
+		_flow = BattleFlows.create(ModLoader.Instance.registries, _entry_name("flow_id"));
+		if (_flow == null)
+		{
+			_abort($"战斗流程取不到：{_entry_name("flow_id")}");
+			return false;
+		}
+		_level_def.configure_flow(_flow, _scene_setting, _entry_int("round", 1));
+		_flow.huge_wave_incoming += _on_huge_wave_incoming;
+		_flow.huge_wave_sound += _on_huge_wave_sound;
+		_flow.next_wave_coming += _on_next_wave_coming;
+		_flow.final_wave_incoming += _on_final_wave_incoming;
+		_flow.final_wave_sound += _on_final_wave_sound;
+		_flow.phase_changed += _on_flow_phase_changed;
+		if (_flow is BattleFlowSurvival survival)
+		{
+			survival.next_stage_started += _on_survival_next_stage;
+		}
+		_level_def.on_flow_started(_flow);
+		if (_hud != null)
+		{
+			_hud.set_level_name(_level_name_text());
+		}
+		return true;
 	}
 
-	/// <summary>
-	/// 右下角关卡名（原版 `Board::DrawLevel()`：`[LEVEL] + GetStageString()`）
-	///
-	/// 冒险 = 「关卡1-1」；生存 = 挑战名 + 「 - N面旗帜完成」（原版 `GetSurvivalFlagsCompleted()`）；
-	/// 迷你游戏 / 其它挑战直接用关卡显示名。
-	/// </summary>
-	public string _level_name_text()
+	private string _level_name_text()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:660");
+		if (_level_def == null)
+		{
+			return "";
+		}
+		if (_level_def.is_survival && _flow is BattleFlowSurvival survival)
+		{
+			return $"{_level_def.display_name} - {_flags_completed_text(survival.get_flags_completed())}";
+		}
+		if (_level_def.is_survival)
+		{
+			return _level_def.display_name;
+		}
+		if (_level_def.adventure_level > 0)
+		{
+			return $"关卡{_level_def.display_name}";
+		}
+		return _level_def.display_name;
 	}
 
-	/// <summary>
-	/// 原版 `[FLAGS_COMPLETED]`：`{FLAGS}面旗帜完成`，`{FLAGS}` 由 `Pluralize` 给「1轮 / N轮」
-	/// </summary>
-	public string _flags_completed_text(int flags)
+	private string _flags_completed_text(int flags)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:674");
+		var count = Mathf.Max(flags, 0);
+		var word = count == 1 ? "1轮" : $"{count}轮";
+		return $"{word}面旗帜完成";
 	}
 
-	/// <summary>
-	/// 建本场战斗的管理器：把已经装配好的流程 / 卡槽 / 地图交给它，事件从它转发
-	///
-	/// 管理器每场一个、挂在战斗场景下（随场景销毁），是战斗状态的唯一出口：
-	/// 植物 / 僵尸、阳光、波次、胜负都从它的信号走，本脚本只把事件接到 HUD。
-	/// </summary>
-	public bool _create_manager()
+	private bool _create_manager()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:684");
+		_manager = new BattleManager
+		{
+			Name = "BattleManager",
+		};
+		AddChild(_manager);
+		if (!_manager.setup(_level_def, _scene_setting, _entry_int("round", 1),
+				ModLoader.Instance.registries, _flow, _seed_bank, _map))
+		{
+			_abort("战斗管理器初始化失败");
+			return false;
+		}
+		if (_seed_bank != null && _seed_bank.is_conveyor)
+		{
+			_seed_bank.conveyor_context = _manager;
+		}
+		// 泳池清洁车 / 屋顶清洁车 / 坚果愈合术 / 钉耙：按当前用户档的商店购买记录
+		var profile = UserManager.Instance?.get_current_profile();
+		_manager.pool_cleaner_owned = profile != null && profile.owns_pool_cleaner();
+		_manager.roof_cleaner_owned = profile != null && profile.owns_roof_cleaner();
+		_manager.wall_nut_first_aid_owned = profile != null && profile.owns_wall_nut_first_aid();
+		if (profile != null && profile.rake_stock > 0 && _level_def.allow_rake && _manager.place_rake())
+		{
+			profile.consume_rake();
+			UserManager.Instance.save_users();
+		}
+		_manager.battle_started += _on_battle_started;
+		_manager.wave_started += _on_wave_started;
+		_manager.all_waves_spawned += _on_all_waves_spawned;
+		_manager.battle_ended += _on_battle_ended;
+		_manager.zombie_died += _on_zombie_died_for_loot;
+		_manager.zombie_loot_requested += _on_zombie_loot_requested;
+		// 地图此时已 relayout，镜头停靠点才能按底图算准
+		if (_camera != null)
+		{
+			var start_x = float.NaN;
+			if (_level_def != null && _level_def.has_camera_init_x())
+			{
+				start_x = _level_def.camera_init_x;
+			}
+			_camera.bind(_map, start_x);
+		}
+		return true;
 	}
 
-	/// <summary>
-	/// 建本关的「模式节点」：只有某些关 / 某个模式才成立的东西都住进各自的目录
-	/// （`src/battle/bowling` / `pot` / `whack` / `izombie` / `tutorial` / `boss`）。
-	///
-	/// 本函数只做「按关卡开关建节点 + 交给它管理器 / 关卡 / 宿主」；模式内部的流程与表现
-	/// 全在节点里。加新迷你游戏时**不要**往本脚本里加分支，照这些节点写一个新的。
-	/// </summary>
-	public void _create_modes()
+	private void _create_modes()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:730");
+		_tutorial = new TutorialDirector
+		{
+			Name = "TutorialDirector",
+		};
+		AddChild(_tutorial);
+		if (!_tutorial.setup_mode(_manager, _level_def, this) || !_tutorial.mount(_overlay))
+		{
+			_tutorial.QueueFree();
+			_tutorial = null;
+		}
+		if (_level_def != null && _level_def.is_bowling)
+		{
+			_bowling = new BowlingMode
+			{
+				Name = "BowlingMode",
+			};
+			AddChild(_bowling);
+			if (!_bowling.setup_mode(_manager, _level_def, this))
+			{
+				_bowling.QueueFree();
+				_bowling = null;
+			}
+		}
 	}
 
-	/// <summary>
-	/// 显示 / 隐藏保龄球红线（1-5 戴夫台词「我们去玩保龄球！」念到时显示；幂等）
-	/// </summary>
 	public void show_bowling_stripe(bool visible = true)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:748");
+		if (_bowling != null)
+		{
+			_bowling.show_stripe(visible);
+		}
+	}
+
+	private void _create_spawner()
+	{
+		_spawner = new ZombieSpawner
+		{
+			Name = "ZombieSpawner",
+		};
+		AddChild(_spawner);
+		if (!_spawner.setup(_manager, ModLoader.Instance.registries))
+		{
+			Log.Warn("战斗场景：出怪系统没有就绪，本场不会出僵尸");
+			_spawner.QueueFree();
+			_spawner = null;
+		}
+	}
+
+	private void _create_sun_spawner()
+	{
+		if (_sun_spawner == null)
+		{
+			Log.Warn("战斗场景：场景里没有 SkySunSpawner 节点，本关不掉阳光");
+			return;
+		}
+		var drop_sky = _level_def == null || _level_def.drop_sky_sun;
+		_sun_spawner.setup(_manager, _scene_setting, _sun_layer, drop_sky);
+		_sun_spawner.set_pick_gate(Callable.From((Vector2 at) => _can_pick_sun(at)));
 	}
 
 	/// <summary>
-	/// 建出怪执行器：本关允许种类取 `_level_def.allowed_zombies`，每波由关卡的
-	/// `on_wave_started()` 先跑（本脚本的回调连在它前面），再由它放僵尸。
-	///
-	/// 失败只告警不中断：没有出怪时 `BattleManager` 的清场判定会卡在「本场没出过怪」，
-	/// 表现为打不完，但地图 / 卡槽仍可用，比直接退出关卡好排查。
+	/// 阳光这一下能不能吃左键（原版命中顺序：手持物 → 卡槽条 → 阳光）
 	/// </summary>
-	public void _create_spawner()
+	private bool _can_pick_sun(Vector2 at_world)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:758");
+		if (_hand != null && _hand.has_item())
+		{
+			return false;
+		}
+		if (!_operation_allowed)
+		{
+			return false;
+		}
+		if (_hud == null || _sun_layer == null)
+		{
+			return true;
+		}
+		var screen = _sun_layer.GetGlobalTransformWithCanvas() * at_world;
+		return !_hud.get_seed_bank_rect().HasPoint(screen);
 	}
 
-	/// <summary>
-	/// 天降阳光：节点本身在 `battle_screen.tscn` 的 `SunLayer` 下，这里把这一场的
-	/// 管理器 / 场景数据 / 阳光层 / 「本关掉不掉天降」交给它，再注入点击优先级策略
-	///
-	/// `drop_sky_sun == false`（夜晚关 / 传送带关）只是不掉**天空**阳光，
-	/// 向日葵产的照样要落 —— 所以不能像以前那样连 `setup()` 都跳过。
-	/// </summary>
-	public void _create_sun_spawner()
+	private void _create_bullet_collision()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:773");
+		var collision = new BulletCollision
+		{
+			Name = "BulletCollision",
+		};
+		AddChild(collision);
+		collision.setup(_manager);
 	}
 
-	/// <summary>
-	/// 阳光这一下能不能吃左键（原版 `Board::MouseHitTest()` 的先后：手持物 → 卡槽条 → 阳光）
-	///
-	/// 拿卡 / 铲子时不归阳光：事件落空后由 `HandSystem._unhandled_input` 接走，这一下是种 / 铲
-	/// （原版 Coin 那时根本不在命中列表里）。点在卡槽条整条木条上也归卡槽（原版先问
-	/// `mSeedBank-&gt;MouseHitTest()`），否则阳光飘到卡槽上方那一小会儿会把选卡点掉。
-	///
-	/// [param at_world] 是 800x600 世界画布（相机之前）里的点，卡槽矩形是屏幕坐标，先换过去。
-	/// </summary>
-	public bool _can_pick_sun(Vector2 at_world)
+	private void _connect_sun_requests()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:789");
+		var events = ModLoader.Instance.events;
+		events.subscribe(CoreEvents.BATTLE_SUN_SPAWN_REQUESTED, _on_sun_spawn_requested, 0, this);
+		events.subscribe(CoreEvents.BATTLE_COIN_SPAWN_REQUESTED, _on_coin_spawn_requested, 0, this);
+		events.subscribe(CoreEvents.BATTLE_COIN_MAGNET_REQUESTED, _on_coin_magnet_requested, 0, this);
+		events.subscribe(CoreEvents.BATTLE_PLANT_MORPH_REQUESTED, _on_plant_morph_requested, 0, this);
 	}
 
-	/// <summary>
-	/// 子弹 × 僵尸的碰撞层（原版 `Projectile::CheckForCollision()`）：每帧在战斗场景里跑一遍
-	///
-	/// 子弹自己只管飞，命中判定收在这一层，见 `BulletCollision` 的说明。
-	/// </summary>
-	public void _create_bullet_collision()
+	private void _on_sun_spawn_requested(GodotDictionary payload)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:805");
-	}
-
-	/// <summary>
-	/// 植物产阳光：植物发事件（位置 / 面值 / 宿主），这里交给阳光生成器落一颗
-	///
-	/// 走事件而不是让植物直接找阳光层：植物不认识 UI 层，阳光层也不认识植物（红线 6）。
-	/// </summary>
-	public void _connect_sun_requests()
-	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:815");
-	}
-
-	public void _on_sun_spawn_requested(GodotDictionary payload)
-	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:822");
+		if (_sun_spawner == null)
+		{
+			return;
+		}
+		var at = payload.ContainsKey("position") ? payload["position"].AsVector2() : Vector2.Zero;
+		var value = payload.ContainsKey("value") ? payload["value"].AsInt32() : Sun.DEFAULT_VALUE;
+		var scale = payload.ContainsKey("scale") ? payload["scale"].AsSingle() : Sun.DEFAULT_SCALE;
+		_sun_spawner.spawn_from_plant(at, value, scale);
 	}
 
 	/// <summary>
 	/// 金盏花产钱：板坐标 → 屏幕坐标，落一枚会弹跳的 `COIN_MOTION_COIN` 钱
-	///
-	/// 与僵尸掉钱同一套落地 / 撞边 / 淡出（`CoinBase.setup_ground()`）；区别只是出生点来自植物。
 	/// </summary>
-	public void _on_coin_spawn_requested(GodotDictionary payload)
+	private void _on_coin_spawn_requested(GodotDictionary payload)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:834");
+		if (_ui_layer == null || _manager == null)
+		{
+			return;
+		}
+		var plant = payload.ContainsKey("plant") ? payload["plant"].As<Plant>() : null;
+		if (plant != null && (!IsInstanceValid(plant) || !plant.is_alive()))
+		{
+			return;
+		}
+		var kind = payload.ContainsKey("kind") ? payload["kind"].AsStringName() : new StringName("silver");
+		var scene = _coin_scene(kind);
+		var coin = AssetRegistry.instantiate(scene) as CoinBase;
+		if (coin == null)
+		{
+			Log.Error($"战斗场景：金盏花产钱场景实例化失败（{scene}）");
+			return;
+		}
+		var board_at = payload.ContainsKey("position") ? payload["position"].AsVector2() : Vector2.Zero;
+		var origin = _manager.get_map()?.get_battle_origin() ?? Vector2.Zero;
+		var ground = Mathf.Clamp(board_at.Y + COIN_GROUND_DROP + GD.Randi() % COIN_GROUND_JITTER,
+			COIN_GROUND_Y_MIN, COIN_GROUND_Y_MAX);
+		const float half = 30.0f;
+		coin.setup_ground(origin.Y + ground,
+			new Rect2(origin.X + half, 0.0f, BattleMap.BOARD_SIZE.X - half * 2.0f, 1.0f), false);
+		coin.scored += _on_coin_scored;
+		coin.expired += _on_coin_expired;
+		_ui_layer.AddChild(coin);
+		coin.Position = origin + board_at;
+		_coins_in_flight += 1;
+		Log.Info($"战斗场景：金盏花冒钱（{coin.get_label()}）");
+	}
+
+	private static string _coin_scene(StringName kind)
+	{
+		return COIN_SCENES.ContainsKey(kind) ? COIN_SCENES[kind].AsString() : COIN_SCENES["gold"].AsString();
 	}
 
 	/// <summary>
 	/// 吸金菇：挑离它最近的一枚「已经能捡」的钱，让它飞进钱袋
-	///
-	/// 原版 `FindGoldMagnetTarget()`：全场找 `mCoinAge &gt;= 50`、还没被收、值钱的最近一枚。
-	/// 本作的币挂在 `UILayer`（屏幕坐标，节点原点 = 币心），盘面坐标要减掉棋盘原点再比距离。
-	/// 吸到就回填 `found = true`，让植物那边播 `anim_attract`。
 	/// </summary>
-	public void _on_coin_magnet_requested(GodotDictionary payload)
+	private void _on_coin_magnet_requested(GodotDictionary payload)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:869");
+		if (_ui_layer == null)
+		{
+			return;
+		}
+		var plant = payload.ContainsKey("plant") ? payload["plant"].As<Plant>() : null;
+		if (plant == null || !IsInstanceValid(plant) || !plant.is_alive())
+		{
+			return;
+		}
+		var origin = _manager?.get_map()?.get_battle_origin() ?? Vector2.Zero;
+		var center = origin + plant.Position + new Vector2(40.0f, 40.0f);
+		CoinBase best = null;
+		var best_distance = float.PositiveInfinity;
+		foreach (var child in _ui_layer.GetChildren())
+		{
+			if (child is not CoinBase coin || !coin.can_be_picked())
+			{
+				continue;
+			}
+			var distance = center.DistanceTo(coin.Position);
+			if (distance < best_distance)
+			{
+				best_distance = distance;
+				best = coin;
+			}
+		}
+		if (best == null)
+		{
+			return;
+		}
+		best.request_collect();
+		CoreEvents.set_flag(payload, CoreEvents.KEY_FOUND);
 	}
 
-	/// <summary>
-	/// 模仿者变身：植物只发事件，换株的记账（占格 / z 序 / 事件）由管理器做
-	/// </summary>
-	public void _on_plant_morph_requested(GodotDictionary payload)
+	private void _on_plant_morph_requested(GodotDictionary payload)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:896");
+		if (_manager == null)
+		{
+			return;
+		}
+		var plant = payload.ContainsKey("plant") ? payload["plant"].As<Plant>() : null;
+		if (plant == null)
+		{
+			return;
+		}
+		var target = payload.ContainsKey("target_id") ? payload["target_id"].AsStringName() : new StringName("");
+		_manager.morph_plant(plant, target);
 	}
 
 	public override void _ExitTree()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:905");
+		// 本场景注册的监听都挂了 owner = self，一条就能退干净
+		ModLoader.Instance.events.unsubscribe_owner(this);
 	}
 
-	/// <summary>
-	/// 建手持物系统：挂进 `UILayer`（CanvasLayer 10），z 只跟同层的全屏面板比较
-	///
-	/// 层级照原版 `Board::Draw()`：`mSeedBank-&gt;Draw()`（Board.cpp 8771）之后才画
-	/// `mCursorObject-&gt;Draw()`（9583），所以跟手的植物要**盖住卡槽 / 铲子 / 菜单**。
-	/// 卡槽栏在 `HudLayer`（CanvasLayer -1），层号已经低于本层，跟手的植物自然压在它上面；
-	/// 同层里 `Overlay` 的 4096 仍压住手持物（`HandSystem` 自己取 4092）。
-	/// 手持物本身是屏幕坐标的东西（原版 `CursorObject` 只减宽屏偏移、不跟镜头），
-	/// 挂进 `UILayer` 正好免掉相机变换；落格幽灵 `PlantPlacementPreview` 仍留在草坪层跟着地图走。
-	/// 卡 / 铲子的「拿起 → 点草坪 → 触发」都走这里；具体做什么由 `HeldItem.callback` 决定。
-	/// </summary>
-	public bool _create_hand()
+	private bool _create_hand()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:919");
+		_hand = new HandSystem
+		{
+			Name = "HandSystem",
+		};
+		_ui_layer.AddChild(_hand);
+		_hand.item_taken += _on_hand_item_taken;
+		_hand.item_cleared += _on_hand_item_cleared;
+		_hand.item_triggered += _on_hand_item_triggered;
+		return true;
 	}
 
-	/// <summary>
-	/// 打僵尸：墓碑放怪机关 + 锤子光标
-	///
-	/// 机关挂在本场景下（只跑逻辑，不画东西）；光标挂 `UILayer`，与手持物同一套屏幕坐标。
-	/// 光标显示条件每帧现问 `_can_show_hammer()`：拿着卡片 / 铲子时让位，空手才露锤子。
-	/// </summary>
-	public void _create_whack_system()
+	private void _create_whack_system()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:933");
+		if (_manager == null || _level_def == null || !_level_def.is_whack_a_zombie)
+		{
+			return;
+		}
+		_whack = new WhackAZombieDirector
+		{
+			Name = "WhackAZombieDirector",
+		};
+		AddChild(_whack);
+		if (!_whack.setup(_manager, this))
+		{
+			_whack.QueueFree();
+			_whack = null;
+			return;
+		}
+		_hammer = new HammerCursor
+		{
+			Name = "HammerCursor",
+		};
+		_ui_layer.AddChild(_hammer);
+		_hammer.setup(Callable.From(() => _can_show_hammer()));
+		_whack.cursor = _hammer;
 	}
 
-	/// <summary>
-	/// 僵尸迷阵 / 旋风：整块盘面逻辑挂在本场景下（只跑逻辑，画面件自己挂草坪层）
-	/// </summary>
-	public void _create_beghouled_system()
+	private void _create_beghouled_system()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:951");
+		if (_manager == null || _level_def == null)
+		{
+			return;
+		}
+		if (!(_level_def.is_beghouled || _level_def.is_beghouled_twist))
+		{
+			return;
+		}
+		_beghouled = new BeghouledMode
+		{
+			Name = "BeghouledMode",
+			twist = _level_def.is_beghouled_twist,
+		};
+		AddChild(_beghouled);
+		if (!_beghouled.setup_mode(_manager, _level_def, this))
+		{
+			_beghouled.QueueFree();
+			_beghouled = null;
+		}
 	}
 
 	public BeghouledMode get_beghouled()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:966");
+		return _beghouled;
 	}
 
-	/// <summary>
-	/// 建砸罐子的罐子层（原版 `Challenge` 的 `ScaryPotterPopulate` / 开罐那套）
-	///
-	/// 挂在本场景下（不是 `UILayer`）：罐子是棋盘坐标的东西，跟着地图走。
-	/// 真正摆罐要等流程的 `spawn_pots()`；这里只装好、接上信号。
-	/// </summary>
-	public void _create_pot_system()
+	private void _create_pot_system()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:974");
+		if (_manager == null || _level_def == null || !_level_def.is_pot_mode)
+		{
+			return;
+		}
+		_pots = new ScaryPotDirector
+		{
+			Name = "ScaryPotDirector",
+		};
+		AddChild(_pots);
+		if (!_pots.setup(_manager, this, BattleLevel.ToVariantArray(_level_def.pot_batches)))
+		{
+			_pots.QueueFree();
+			_pots = null;
+		}
 	}
 
-	/// <summary>
-	/// 建我是僵尸的导演（纸板植物盘 / 脑子 / 一轮吃完判定 / 整关流程）
-	///
-	/// 与砸罐子同一分工：逻辑挂在场景下，场上东西由导演摆；不再画额外 UI。
-	/// </summary>
-	public void _create_izombie_system()
+	private void _create_izombie_system()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:988");
+		if (_manager == null || _level_def == null || !_level_def.is_izombie)
+		{
+			return;
+		}
+		_izombie = new IzombieDirector
+		{
+			Name = "IzombieDirector",
+		};
+		AddChild(_izombie);
+		if (!_izombie.setup(_manager, this, _level_def))
+		{
+			_izombie.QueueFree();
+			_izombie = null;
+		}
 	}
 
-	/// <summary>
-	/// 拉霸（关卡 `run_flow()` 的 `begin_slot_machine()` 调）：机身 / 卷轴 / 拉杆整套
-	///
-	/// 必须在 HUD 与卡槽都装配好之后才建（`SlotMachineView` 要往卡槽控件上挂），
-	/// 所以不放在 `_ready` 的 `_create_modes()` 里，而由关卡流程在合适时机喊一声。
-	/// </summary>
 	public void setup_slot_machine()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1003");
+		if (_slot_machine != null && IsInstanceValid(_slot_machine))
+		{
+			return;
+		}
+		if (_level_def == null || !_level_def.is_slot_machine)
+		{
+			return;
+		}
+		_slot_machine = new SlotMachineMode
+		{
+			Name = "SlotMachineMode",
+		};
+		AddChild(_slot_machine);
+		if (!_slot_machine.setup_slot(this))
+		{
+			_slot_machine.QueueFree();
+			_slot_machine = null;
+		}
 	}
 
-	#region 解谜模式转发（关卡脚本只认这几个名字，实现全在导演里）
+	#region 解谜模式转发
 
-	/// <summary>
-	/// 砸罐子：摆第 [param index] 批罐子（流程 `spawn_pots()` 调）
-	/// </summary>
 	public void spawn_pot_batch(int index, GodotArray batches = null)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1018");
+		_pots?.spawn_batch_with(index, batches ?? new GodotArray());
 	}
 
-	/// <summary>
-	/// 砸罐子整关：开打 → 一批批清 → 批间清场 / 戴夫台词 / 摆下一批 → 判胜
-	/// </summary>
-	public void run_pot_battle(GodotArray batches = null, GodotArray dialogs = null, bool endless = false)
+	public async void run_pot_battle(GodotArray batches = null, GodotArray dialogs = null, bool endless = false)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1024");
+		if (_pots != null)
+		{
+			_pots.run_battle(batches ?? new GodotArray(), dialogs ?? new GodotArray(), endless);
+		}
 	}
 
-	/// <summary>
-	/// 我是僵尸整关：摆盘 → 放 5 颗脑子 → 玩家放僵尸吃脑 → 普通关吃完判胜 / 无尽关换轮
-	/// </summary>
-	public void run_izombie_battle(bool endless = false)
+	public async void run_izombie_battle(bool endless = false)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1030");
+		if (_izombie != null)
+		{
+			_izombie.run_battle(endless);
+		}
 	}
 
 	#endregion
 
-	/// <summary>
-	/// 锤子光标现在该不该露：操作已放开、空手、没被选卡 / 暂停 / 图鉴 / 设置挡着
-	/// </summary>
-	public bool _can_show_hammer()
+	private bool _can_show_hammer()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1039");
+		if (!_operation_allowed || _leaving || _level_finished)
+		{
+			return false;
+		}
+		if (_hand != null && _hand.has_item())
+		{
+			return false;
+		}
+		return _chooser == null && !_pause_dialog.Visible && _almanac == null
+			&& (GlobalUtils.Instance == null || !GlobalUtils.Instance.is_modal_overlay_open());
 	}
 
 	/// <summary>
-	/// 空手点草坪：
-	///   · 打僵尸 → 挥锤砸僵尸（原版 `CURSOR_TYPE_HAMMER` 分支）；
-	///   · 砸罐子 → 抡锤砸罐子（原版 `Board::MouseDown()` 的 `GRIDITEM_SCARY_POT` 分支）；
-	///   · 其它关 → 不接（种植物 / 铲子走手持物的回调）。
-	///
-	/// 用 `_unhandled_input`：卡槽 / 阳光 / 面板 / 草坪上的种子包先吃掉的点击不会落到这里。
+	/// 空手点草坪：打僵尸 → 挥锤；砸罐子 → 砸罐；僵尸迷阵 → 盘面拖动；玉米加农炮 → 选目标
 	/// </summary>
 	public override void _UnhandledInput(InputEvent @event)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1054");
+		if (!_operation_allowed || _leaving || _level_finished)
+		{
+			return;
+		}
+		if (@event is not InputEventMouseButton button || button.ButtonIndex != MouseButton.Left || !button.Pressed)
+		{
+			return;
+		}
+		if (_hand != null && _hand.has_item())
+		{
+			return;
+		}
+		if (_chooser != null || _pause_dialog.Visible || _almanac != null
+			|| (GlobalUtils.Instance != null && GlobalUtils.Instance.is_modal_overlay_open()))
+		{
+			return;
+		}
+		var map = _manager?.get_map();
+		if (map == null)
+		{
+			return;
+		}
+		var point = GetViewport().GetMousePosition();
+		if (!map.get_board_rect().HasPoint(point))
+		{
+			return;
+		}
+		var board_point = point - map.get_battle_origin();
+		if (_pots != null)
+		{
+			if (_pots.try_break_at(board_point))
+			{
+				AcceptEvent();
+			}
+			return;
+		}
+		if (_whack != null)
+		{
+			_hammer?.play_swing();
+			_whack.whack_at(board_point);
+			AcceptEvent();
+			return;
+		}
+		if (_beghouled != null)
+		{
+			if (_beghouled.handle_pointer_down(board_point))
+			{
+				AcceptEvent();
+			}
+			return;
+		}
+		var cannon = _find_ready_cob_cannon(board_point);
+		if (cannon != null && _begin_cob_aim(cannon, board_point))
+		{
+			AcceptEvent();
+		}
 	}
 
-	/// <summary>
-	/// 找落点处「已经就绪」的玉米加农炮（占两格，按 140 宽的碰撞框判，不按格找）
-	/// </summary>
-	public Plant _find_ready_cob_cannon(Vector2 board_point)
+	private Plant _find_ready_cob_cannon(Vector2 board_point)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1094");
+		if (_manager == null)
+		{
+			return null;
+		}
+		foreach (var plant in _manager.get_plants())
+		{
+			if (plant == null || !IsInstanceValid(plant) || !plant.is_alive())
+			{
+				continue;
+			}
+			if (plant.behavior is not PlantCobCannonComponent behavior || !behavior.is_ready_to_fire())
+			{
+				continue;
+			}
+			if (plant.get_collision_rect().HasPoint(board_point))
+			{
+				return plant;
+			}
+		}
+		return null;
 	}
 
-	/// <summary>
-	/// 把一株就绪的玉米加农炮端进手里：手持物换成「瞄准光标」，下一次点草坪就开炮
-	/// </summary>
-	public bool _begin_cob_aim(Plant cannon, Vector2 click_point)
+	private bool _begin_cob_aim(Plant cannon, Vector2 click_point)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1109");
+		if (cannon.behavior is not PlantCobCannonComponent behavior || !behavior.try_begin_aim())
+		{
+			return false;
+		}
+		if (_hand == null)
+		{
+			return false;
+		}
+		// 原版 `mCobCannonCursorDelayCounter = 30` + 100 px 半径：这 0.3 秒内的近点点击算误点
+		_cob_aim_ms = (int)Time.GetTicksMsec();
+		_cob_aim_click = click_point;
+		_seed_bank?.clear_selection();
+		var item = new HeldItem();
+		item.setup("cob_cannon_target", "玉米加农炮",
+			Callable.From((HeldItem held, Vector2 at) => _on_hand_fire_cob(held, at)));
+		item.payload = cannon;
+		item.preview_node = _make_cob_target_preview();
+		return _hand.take(item);
 	}
 
-	/// <summary>
-	/// 玉米炮的瞄准光标：原版 `IMAGE_COBCANNON_TARGET`（`CobCannon_target.png`）
-	/// </summary>
-	public CanvasItem _make_cob_target_preview()
+	private CanvasItem _make_cob_target_preview()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1128");
+		return new Sprite2D
+		{
+			Texture = AssetRegistry.get_texture("res://pak/images/CobCannon_target.png"),
+			Centered = true,
+		};
 	}
 
-	/// <summary>
-	/// 瞄准光标点草坪：按点中的位置开炮（落点取鼠标点，不吸附格心）
-	/// </summary>
-	public bool _on_hand_fire_cob(HeldItem item, Vector2 at)
+	private bool _on_hand_fire_cob(HeldItem item, Vector2 at)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1136");
+		if (_manager == null || item == null || !_operation_allowed)
+		{
+			return false;
+		}
+		// 原版 `MouseDownCobcannonFire()`：点炮身 0.3 秒内、离原点击位置 < 100 px 算误点
+		if ((int)Time.GetTicksMsec() - _cob_aim_ms < 300 && at.DistanceTo(_cob_aim_click) < 100.0f)
+		{
+			return false;
+		}
+		if (item.payload.As<Plant>() is not Plant cannon || !IsInstanceValid(cannon))
+		{
+			return false;
+		}
+		if (cannon.behavior is not PlantCobCannonComponent behavior)
+		{
+			return false;
+		}
+		var map = _manager.get_map();
+		if (map == null)
+		{
+			return false;
+		}
+		var cell = map.get_cell_at(at);
+		if (cell.X < 0)
+		{
+			return false;
+		}
+		var target = (at - map.get_battle_origin()).Clamp(Vector2.Zero, BattleMap.BOARD_SIZE);
+		return behavior.fire_at(target, cell.Y);
 	}
 
-	/// <summary>
-	/// 建「目标格子半透明幽灵」：挂进草坪层（与植物同一套 800x600 坐标），换卡 / 收起由卡的回调驱动
-	///
-	/// 没有地图（装配失败）时没有格子可算，直接不建。
-	/// </summary>
-	public void _create_placement_preview()
+	private void _create_placement_preview()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1163");
+		if (_manager == null || _manager.get_map() == null)
+		{
+			return;
+		}
+		_placement_preview = new PlantPlacementPreview
+		{
+			Name = "PlantPlacementPreview",
+		};
+		_manager.get_battlefield().AddChild(_placement_preview);
+		if (!_placement_preview.setup(_manager,
+				Callable.From((int index, int lane, int col) => _placement_reject_reason(index, lane, col))))
+		{
+			_placement_preview.QueueFree();
+			_placement_preview = null;
+		}
 	}
 
-	/// <summary>
-	/// 「这一格能不能用这张卡」的统一出口：模式节点回答，普通关退回管理器
-	///
-	/// `PlantPlacementPreview` 与 `_can_plant_hint` 都走这里，省得各自记一套模式分支。
-	/// </summary>
-	public string _placement_reject_reason(int card_index, int lane, int col)
+	private string _placement_reject_reason(int card_index, int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1177");
+		if (_bowling != null)
+		{
+			return _bowling.reject_reason(card_index, lane, col);
+		}
+		if (_izombie != null)
+		{
+			return _izombie.reject_reason(card_index, lane, col);
+		}
+		if (_manager == null)
+		{
+			return "战斗已经结束";
+		}
+		if (_allows_zombie_card_placement() && _is_zombie_card(card_index))
+		{
+			return _zombie_card_place_reject_reason(card_index, lane, col);
+		}
+		return _manager.get_place_reject_reason(card_index, lane, col);
 	}
 
-	/// <summary>
-	/// 本关是不是允许把卡槽里的僵尸卡放到草坪（只有 `BattleLevel.can_place_zombie_cards` 的关）
-	/// </summary>
-	public bool _allows_zombie_card_placement()
+	private bool _allows_zombie_card_placement()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1191");
+		return _level_def != null && _level_def.can_place_zombie_cards && _seed_bank != null;
 	}
 
-	/// <summary>
-	/// 卡槽第 [param card_index] 张是不是僵尸卡（我是僵尸 / 测试沙盒的选卡第二页）
-	/// </summary>
-	public bool _is_zombie_card(int card_index)
+	private bool _is_zombie_card(int card_index)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1196");
+		if (_seed_bank == null)
+		{
+			return false;
+		}
+		var card = _seed_bank.get_card(card_index);
+		return card != null && card.is_zombie();
 	}
 
-	/// <summary>
-	/// 僵尸卡落点判定：系统规则（冷却 / 阳光 / 行列 / 草皮）先判，再问关卡有没有额外限制
-	///
-	/// 僵尸不占格子，也不管那一格有没有植物 —— 它落在那一列，照常往前走 / 吃。
-	/// </summary>
-	public string _zombie_card_place_reject_reason(int card_index, int lane, int col)
+	private string _zombie_card_place_reject_reason(int card_index, int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1206");
+		if (_seed_bank == null)
+		{
+			return "卡槽不可用";
+		}
+		var bank_reason = _seed_bank.get_reject_reason(card_index);
+		if (!string.IsNullOrEmpty(bank_reason))
+		{
+			return bank_reason;
+		}
+		var map = _manager.get_map();
+		if (map == null)
+		{
+			return "战斗已经结束";
+		}
+		if (lane < 0 || lane >= _manager.get_row_count())
+		{
+			return "这里不能放（行号越界）";
+		}
+		if (!map.can_use_row(lane))
+		{
+			return "这一行还没有草皮";
+		}
+		if (col < 0 || col >= BattleManager.PLANT_COLUMNS)
+		{
+			return "这里不能放（列号越界）";
+		}
+		var card = _seed_bank.get_card(card_index);
+		if (card == null)
+		{
+			return "卡片数据缺失";
+		}
+		if (!card.is_zombie())
+		{
+			return "这张卡不是僵尸";
+		}
+		var def = ZombieRegistry.find(ModLoader.Instance.registries, card.zombie_id);
+		if (def == null)
+		{
+			return "这张卡没有对应的僵尸";
+		}
+		return _level_def != null ? _level_def.get_zombie_card_reject_reason(def, lane, col) : "";
 	}
 
-	/// <summary>
-	/// 收起目标格子幽灵（放下卡 / 换铲子 / 种下之后）
-	/// </summary>
-	public void _clear_placement_preview()
+	private void _clear_placement_preview()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1235");
+		_placement_preview?.clear();
 	}
 
-	/// <summary>
-	/// 建「可操作格子」四角框提示：挂地形层（泳池水面之后、植物之下），坐标与地图同一套
-	///
-	/// 开关在 `GameplaySettings` 里（默认关）；拿 / 放由它自己订阅 `HandSystem` 的信号驱动，
-	/// 宿主不用在每个入口再喊一遍。
-	/// </summary>
-	public void _create_operation_hints()
+	private void _create_operation_hints()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1244");
+		if (_manager == null || _manager.get_map() == null)
+		{
+			return;
+		}
+		_operation_hints = new OperationHintOverlay
+		{
+			Name = "OperationHintOverlay",
+		};
+		_manager.get_map().get_terrain().AddChild(_operation_hints);
+		if (!_operation_hints.setup(_manager, _hand))
+		{
+			_operation_hints.QueueFree();
+			_operation_hints = null;
+		}
 	}
 
-	/// <summary>
-	/// 建「碰撞箱 / 血量条」调试显示：挂草坪层末尾、`z_index` 压在实体之上
-	///
-	/// 开关在 `GameplaySettings`（默认全关，设置页「调试显示」分组）；全关时不重画。
-	/// 放在 `_create_operation_hints()` 之后建，子节点顺序也在植物 / 僵尸之后，双保险压得住。
-	/// </summary>
-	public void _create_debug_overlay()
+	private void _create_debug_overlay()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1259");
+		if (_manager == null || _manager.get_map() == null)
+		{
+			return;
+		}
+		_debug_overlay = new EntityDebugOverlay
+		{
+			Name = "EntityDebugOverlay",
+		};
+		_manager.get_map().get_lawn().AddChild(_debug_overlay);
+		if (!_debug_overlay.setup(_manager))
+		{
+			_debug_overlay.QueueFree();
+			_debug_overlay = null;
+		}
 	}
 
-	/// <summary>
-	/// 建「原版没有」的战斗辅助：自动收集 / 伤害数字 / 额外键鼠
-	///
-	/// 三件都是外挂节点：设置的读取、计时、判定都在各自文件里，本体不出现设置分支。
-	/// `BattleExtras` 只拿宿主给的四个回调（能不能滑动 / 能不能用快捷键 / 激活卡槽 / 拿铲子），
-	/// 走的是和点卡 / 点按钮完全相同的 HUD 方法，所以音效、蜂鸣、阳光红闪这些表现都不另写。
-	/// </summary>
-	public void _create_assists()
+	private void _create_assists()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1275");
+		_auto_collector = new AutoCollector
+		{
+			Name = "AutoCollector",
+		};
+		AddChild(_auto_collector);
+		if (_manager != null && _manager.get_map() != null)
+		{
+			_damage_numbers = new DamageNumberLayer
+			{
+				Name = "DamageNumberLayer",
+			};
+			AddChild(_damage_numbers);
+			if (!_damage_numbers.setup(_manager.get_battlefield()))
+			{
+				_damage_numbers.QueueFree();
+				_damage_numbers = null;
+			}
+		}
+		_extra_input = new BattleExtras
+		{
+			Name = "BattleExtras",
+		};
+		_extra_input.setup(Callable.From(() => _can_slide_collect()),
+			Callable.From(() => _can_use_hotkeys()),
+			Callable.From((int slot) => _activate_card_slot(slot)),
+			Callable.From(() => _toggle_shovel_hotkey()));
+		AddChild(_extra_input);
 	}
 
-	/// <summary>
-	/// 跑关卡流程（后台协程；`run_flow()` 自己 await 每一步，不阻塞 _ready）
-	/// </summary>
-	public void _run_level_flow()
+	private async void _run_level_flow()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1297");
+		_timeline = new BattleTimelineRunner();
+		_timeline.run(_level_def, this);
 	}
 
 	#endregion
 
 	#region 调试 / 模组用的宿主能力
 
-	/// <summary>
-	/// 本场战斗的管理器（模组没有场景引用，靠它拿 `get_zombies()` 这类公开接口）
-	///
-	/// 玩法代码仍走各自注入的引用，不从这里取；`_manager` 建好之前返回 null。
-	/// </summary>
 	public BattleManager get_battle_manager()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1307");
+		return _manager;
 	}
 
-	/// <summary>
-	/// 模式节点（教程 / 保龄球 / 砸罐子 / 我是僵尸…）读宿主这几样东西；别让它们直接摸私有字段
-	/// </summary>
 	public BattleHud get_battle_hud()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1312");
+		return _hud;
 	}
 
 	public BattleMap get_battle_map()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1316");
+		return _map;
 	}
 
 	public SeedBank get_seed_bank()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1320");
+		return _seed_bank;
 	}
 
 	public HandSystem get_hand_system()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1324");
+		return _hand;
 	}
 
 	public SkySunSpawner get_sun_spawner()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1328");
+		return _sun_spawner;
 	}
 
 	public Control get_ui_overlay()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1332");
+		return _overlay;
 	}
 
-	/// <summary>
-	/// 本关定义（模式节点读自己的开关与配置，别让它们从管理器里摸）
-	/// </summary>
 	public BattleLevel get_battle_level()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1337");
+		return _level_def;
 	}
 
-	/// <summary>
-	/// 玩家操作是否已放开（教程 / 过场里是锁着的）
-	/// </summary>
 	public bool is_operation_allowed()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1342");
+		return _operation_allowed;
 	}
 
-	/// <summary>
-	/// 手持植物的跟手预览（砸罐子的可用种子包用它；与卡槽拿卡同一套）
-	/// </summary>
 	public CanvasItem make_plant_preview(CardDef card)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1347");
+		return _make_plant_preview(card);
 	}
 
-	/// <summary>
-	/// 本场是不是该收手了（离场 / 已结算）；模式里的等待循环靠它兜底退出
-	/// </summary>
 	public bool is_battle_over()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1352");
+		return _leaving || _result_panel.Visible || _game_over_dialog.Visible;
 	}
 
 	#endregion
 
-	#region 流程事件用的宿主能力（`BattleLevel` 与 `timeline/` 只认这几个方法）
+	#region 流程事件用的宿主能力
 
-	/// <summary>
-	/// 当前战斗段执行器
-	/// </summary>
 	public BattleFlow get_battle_flow()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1359");
+		return _flow;
 	}
 
-	/// <summary>
-	/// 流程是否已被取消（退出关卡 / 切场景）；事件与关卡脚本在每个 await 后都该问一次
-	/// </summary>
 	public bool is_flow_cancelled()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1364");
+		return _leaving;
 	}
 
 	/// <summary>
 	/// 展示僵尸：把本关整关出怪表摆到街道上（原版 `CutScene::PlaceStreetZombies()`）
-	///
-	/// 出怪表取 `ZombieSpawner` 开场预生成的整关清单；清单取不到（出怪系统没起来 /
-	/// 关卡是手写事件）才退回事件传入的 `zombie_ids`。镜头右移由流程事件接着调。
 	/// </summary>
 	public void show_zombie_preview(Godot.Collections.Array<StringName> zombie_ids)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1372");
+		_clear_zombie_preview();
+		if (_manager == null || _manager.get_battlefield() == null)
+		{
+			return;
+		}
+		var ids = zombie_ids ?? new Godot.Collections.Array<StringName>();
+		if (_spawner != null)
+		{
+			var plan_ids = _spawner.get_preview_zombie_ids();
+			if (plan_ids.Count > 0)
+			{
+				ids = plan_ids;
+			}
+		}
+		var preview = new ZombiePreview
+		{
+			Name = "ZombiePreview",
+		};
+		if (!preview.setup(_manager, _camera, GetViewportRect().Size))
+		{
+			preview.Free();
+			return;
+		}
+		_manager.get_battlefield().AddChild(preview);
+		var count = preview.build(ids);
+		if (count <= 0)
+		{
+			preview.clear();
+			preview.QueueFree();
+			return;
+		}
+		_zombie_preview = preview;
+		Log.Info($"战斗场景：展示僵尸预览（{count} 只 / 出怪表 {ids.Count} 只）");
 	}
 
-	/// <summary>
-	/// 镜头右移看预览僵尸（事件在摆好僵尸并停留后调，对齐 Dream `move_look_zombie`）
-	/// </summary>
-	public void move_camera_look_zombie()
+	public async void move_camera_look_zombie()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1397");
+		if (_leaving || _camera == null)
+		{
+			return;
+		}
+		_camera.move_look_zombie();
 	}
 
-	public void _clear_zombie_preview()
+	private void _clear_zombie_preview()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1403");
+		if (_zombie_preview != null && IsInstanceValid(_zombie_preview))
+		{
+			_zombie_preview.clear();
+			_zombie_preview.QueueFree();
+		}
+		_zombie_preview = null;
 	}
 
-	/// <summary>
-	/// 立本关的墓碑（`BattleEventSpawnGraves`）：交给管理器摆，升起动画自己走，不阻塞流程
-	/// </summary>
 	public void spawn_graves(Godot.Collections.Array<GodotDictionary> entries)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1411");
+		if (_leaving || _manager == null)
+		{
+			return;
+		}
+		_manager.spawn_graves(entries);
 	}
 
 	/// <summary>
-	/// 选卡：弹原版 `SeedChooserScreen`，等玩家把卡槽填满后确认（`Let's Rock!`）
-	///
-	/// 选完把卡组重填进 `SeedBank`（冷却从这里重新起算，与原版 `CloseSeedChooser()` 同口径），
-	/// 再对齐原版 `CutScene` 的收尾节奏：确认后画面再停 0.24 秒，然后**面板滑出与镜头左移并行**
-	/// （都是 `TimeSeedChoserSlideOffStart` = 4500 tick 起）—— 面板 0.25 秒滑完，镜头 1.5 秒停稳。
-	///
-	/// [param preselect] 非空 = 这次用这份预选（生存旗间重选卡时传当前卡组；
-	/// 原版 `InitSurvivalStage()` 每次重开选卡界面都保留上一阶选的卡）。
+	/// 选卡：弹原版 `SeedChooserScreen`，等玩家填满卡槽后确认；
+	/// 收尾照 `CutScene`：确认后停 0.24 秒，再面板滑出与镜头左移并行
 	/// </summary>
-	public void begin_choose_card(Godot.Collections.Array<CardDef> preselect = null)
+	public async void begin_choose_card(Godot.Collections.Array<CardDef> preselect = null)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1425");
+		if (_leaving)
+		{
+			return;
+		}
+		_reveal_seed_bank();
+		var chosen = await _run_seed_chooser(preselect ?? new Godot.Collections.Array<CardDef>());
+		if (_leaving)
+		{
+			return;
+		}
+		if (chosen.Count == 0)
+		{
+			Log.Warn("战斗场景：选卡没有结果，沿用按解锁进度自动填好的卡组");
+		}
+		else
+		{
+			_apply_chosen_cards(chosen);
+		}
+		var card_ids = new Godot.Collections.Array<StringName>();
+		foreach (var item in chosen)
+		{
+			if (item.Obj is CardDef card)
+			{
+				card_ids.Add(card.id);
+			}
+		}
+		CoreEvents.emit(CoreEvents.CARD_CHOOSE_CONFIRMED, new GodotDictionary
+		{
+			{ "count", card_ids.Count },
+			{ "card_ids", card_ids },
+		});
+		if (_chooser != null)
+		{
+			await ToSignal(GetTree().CreateTimer(CHOOSER_CLOSE_DELAY, false), SceneTreeTimer.SignalName.Timeout);
+			if (_leaving)
+			{
+				return;
+			}
+		}
+		else
+		{
+			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+			if (_leaving)
+			{
+				return;
+			}
+		}
+		var closing = _close_seed_chooser();
+		await play_camera_back();
+		if (_leaving)
+		{
+			return;
+		}
+		await _await_tween(closing);
+		_free_chooser();
 	}
 
-	/// <summary>
-	/// 弹选卡界面并等确认；返回按卡槽顺序排好的卡（空数组 = 没选出东西 / 界面起不来）
-	///
-	/// 确认之后**不销毁面板**：滑出要等 0.24 秒才起、而且与镜头左移并行，
-	/// 收尾统一交给 `begin_choose_card()` 的 `_close_seed_chooser()` / `_free_chooser()`。
-	/// </summary>
-	public GodotArray _run_seed_chooser(Godot.Collections.Array<CardDef> preselect = null)
+	private async Task<GodotArray> _run_seed_chooser(Godot.Collections.Array<CardDef> preselect)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1468");
+		if (_level_def == null)
+		{
+			return new GodotArray();
+		}
+		var pages = _level_def.get_chooser_pages(ModLoader.Instance.registries);
+		var candidates = new Godot.Collections.Array<CardDef>();
+		foreach (var entry in pages)
+		{
+			if (!entry.ContainsKey("cards"))
+			{
+				continue;
+			}
+			foreach (var card_variant in entry["cards"].AsGodotArray())
+			{
+				if (card_variant.Obj is CardDef card)
+				{
+					candidates.Add(card);
+				}
+			}
+		}
+		if (candidates.Count == 0)
+		{
+			Log.Warn("战斗场景：没有可选的卡，跳过选卡界面");
+			return new GodotArray();
+		}
+		var instance = AssetRegistry.instantiate(CHOOSER_SCENE);
+		_chooser = instance as SeedChooserScreen;
+		if (_chooser == null)
+		{
+			Log.Error($"战斗场景：选卡界面实例化失败（{CHOOSER_SCENE}）");
+			instance?.Free();
+			return new GodotArray();
+		}
+		_overlay.AddChild(_chooser);
+		// 排到 Overlay 最底层：暂停菜单 / 图鉴 / 结算是后加的兄弟节点，要盖在选卡界面之上
+		_overlay.MoveChild(_chooser, 0);
+		_position_chooser();
+		var slots = Mathf.Min(Mathf.Max(_level_def.get_card_slot_count(), 1), candidates.Count);
+		var locked_count = 0;
+		var preselected = new Godot.Collections.Array<CardDef>();
+		if (preselect.Count > 0)
+		{
+			preselected = preselect;
+		}
+		else
+		{
+			// 二周目：原版 `CrazyDavePickSeeds()` 先代挑 3 张锁进前 3 槽（至少给玩家留 1 槽）
+			locked_count = _level_def.get_locked_card_count(slots, candidates.Count);
+			preselected = _level_def.pick_locked_cards(ModLoader.Instance.registries, candidates, locked_count);
+			foreach (var card in _level_def.get_preselected_cards(ModLoader.Instance.registries))
+			{
+				preselected.Add(card);
+			}
+		}
+		if (!_chooser.setup_pages(BattleLevel.ToVariantArray(pages), slots, preselected, locked_count))
+		{
+			_chooser.QueueFree();
+			_chooser = null;
+			return new GodotArray();
+		}
+		CoreEvents.emit(CoreEvents.BATTLE_CARD_CHOOSE_OPENED, new GodotDictionary
+		{
+			{ "level_id", _level_def.level_id },
+			{ "slots", slots },
+			{ "candidate_count", candidates.Count },
+		});
+		_chooser.menu_requested += _open_pause_menu;
+		_chooser.almanac_requested += _open_chooser_almanac;
+		if (_hud != null)
+		{
+			_hud.set_chooser_mode(true);
+		}
+		_set_modal(true);
+		_chooser.play_open();
+		var result = await ToSignal(_chooser, "confirmed");
+		if (_leaving)
+		{
+			return new GodotArray();
+		}
+		return result.Length > 0 ? result[0].AsGodotArray() : new GodotArray();
 	}
 
-	/// <summary>
-	/// 起选卡面板滑出，立刻返回「滑完」的信号（面板不在时给一个立刻完成的计时器信号）
-	///
-	/// 原版滑出与镜头左移同拍起、并行播，所以这里不能自己 await 完再让宿主起左移。
-	/// </summary>
-	public Tween _close_seed_chooser()
+	private Tween _close_seed_chooser()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1529");
+		if (_chooser != null && IsInstanceValid(_chooser))
+		{
+			return _chooser.play_close();
+		}
+		return null;
 	}
 
 	/// <summary>
-	/// 等一条「可能早就跑完」的补间：`Tween` 结束即被场景树回收，直接 `await tween.finished`
-	/// 会对已回收对象 connect（`Parameter "obj" is null`），或者等一个已经发射过的信号而永久挂住。
-	/// 所以先看 `is_valid() / is_running()`，跑完（或本来就没有）就只让一帧。
+	/// 等一条「可能早就跑完」的补间：`Tween` 结束即被场景树回收，
+	/// 所以先看 `IsValid() / IsRunning()`，跑完（或本来就没有）就只让一帧
 	/// </summary>
-	public void _await_tween(Tween tween)
+	private async Task _await_tween(Tween tween)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1538");
+		if (tween != null && GodotObject.IsInstanceValid(tween) && tween.IsValid() && tween.IsRunning())
+		{
+			await ToSignal(tween, Tween.SignalName.Finished);
+			return;
+		}
+		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 	}
 
-	/// <summary>
-	/// 收掉选卡界面：卡片 / 铲子还给 HUD，Overlay 放开点击（面板滑完才调）
-	/// </summary>
-	public void _free_chooser()
+	private void _free_chooser()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1546");
+		if (_chooser != null && IsInstanceValid(_chooser))
+		{
+			_chooser.QueueFree();
+		}
+		_chooser = null;
+		if (_hud != null)
+		{
+			_hud.set_chooser_mode(false);
+		}
+		_set_modal(false);
 	}
 
-	/// <summary>
-	/// 把玩家选出的卡组写回 `SeedBank` 并重建 HUD 卡槽栏
-	///
-	/// 阳光沿用当前余额（选卡期间天降阳光 / 植物产阳光都不会走，与开打前一致）。
-	/// </summary>
-	public void _apply_chosen_cards(GodotArray chosen)
+	private void _apply_chosen_cards(GodotArray chosen)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1558");
+		if (_seed_bank == null)
+		{
+			Log.Warn("战斗场景：卡槽不可用，选卡结果没有写回");
+			return;
+		}
+		var cards = new Godot.Collections.Array<CardDef>();
+		foreach (var item in chosen)
+		{
+			if (item.Obj is CardDef card)
+			{
+				cards.Add(card);
+			}
+		}
+		if (cards.Count == 0)
+		{
+			return;
+		}
+		var sun = _seed_bank.sun;
+		if (!_seed_bank.setup(cards, sun))
+		{
+			Log.Error("战斗场景：选卡结果写回卡槽失败");
+			return;
+		}
+		_hud?.setup(_seed_bank);
+		var ids = new System.Collections.Generic.List<string>();
+		foreach (var card in cards)
+		{
+			ids.Add(card.id.ToString());
+		}
+		Log.Info($"战斗场景：选卡完成（{cards.Count} 张：{string.Join(", ", ids)}）");
 	}
 
-	/// <summary>
-	/// 选卡界面摆到棋盘原点（800x600 坐标；16:9 下是 (133,0)）
-	/// </summary>
-	public void _position_chooser(Vector2 origin = default)
+	private void _position_chooser(Vector2 origin = default)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1579");
+		if (_chooser == null || !IsInstanceValid(_chooser))
+		{
+			return;
+		}
+		if (origin.X < 0.0f)
+		{
+			if (_manager == null || _manager.get_map() == null)
+			{
+				return;
+			}
+			origin = _manager.get_map().get_battle_origin();
+		}
+		_chooser.Position = origin;
 	}
 
-	/// <summary>
-	/// 本关是否已经失败（结算事件据此跳过胜利收尾）
-	/// </summary>
 	public bool is_level_failed()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1590");
+		return _flow != null && (int)_flow.phase == (int)BattleFlow.Phase.LOSE;
 	}
 
+	#endregion
 	#region 关卡战利品
 
 	/// <summary>
-	/// 胜利后的战利品：把本关奖励掉在草坪上，等玩家点开、棋盘淡出完才返回（`BattleEventGain` 调）
-	///
-	/// 顺序照原版：僵尸倒地那一拍就掉（`Zombie::DropLoot()`）→ 玩家点开（`Coin::Collect()`）
-	/// → `FadeOutLevel()` 播胜利音乐、逐辆把没用的小推车换成金币 → 600 tick 白场 → 颁奖屏。
+	/// 胜利后的战利品：掉在草坪上，等玩家点开、棋盘淡出完才返回（`BattleEventGain` 调）
 	/// </summary>
-	public void gain_level_loot(string loot)
+	public async void gain_level_loot(string loot)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1599");
+		if (_leaving || _level_finished)
+		{
+			return;
+		}
+		// 生存 / 自制关卡没有掉在地上的战利品：锁定操作 + 播完白场就交给 `finish_level()`
+		if (_is_survival_level() || _is_custom_level())
+		{
+			_lock_after_win();
+			await _fade_out_level();
+			return;
+		}
+		var loot_def = _pick_level_loot(loot);
+		if (loot_def == null)
+		{
+			Log.Warn($"战斗场景：本关战利品「{loot}」取不到，跳过掉落直接结算");
+			return;
+		}
+		_level_loot = loot_def;
+		_lock_after_win();
+		// 原版掉奖励那一拍播 `FOLEY_SPAWN_SUN`；胜利音乐要等玩家点开才响
+		_play_sfx(SFX_LOOT_SPAWN);
+		var drop = _spawn_loot_drop(loot_def);
+		if (drop == null)
+		{
+			return;
+		}
+		await _wait_loot_picked(drop);
+		if (!IsInstanceValid(this) || _leaving)
+		{
+			return;
+		}
+		var picked_at = IsInstanceValid(drop) ? drop.Position : _loot_spawn_position();
+		_spawn_loot_collect_fx(loot_def, picked_at, drop);
+		Log.Info($"战斗场景：战利品已收（{loot_def.id} / {loot_def.display_name} / 面值 {loot_def.coins}）");
+		await _fade_out_level();
 	}
 
 	/// <summary>
-	/// 点开战利品那一拍的特效（原版 `Coin::Collect()` 里连着发的两样）
-	///
-	///   · `PARTICLE_STARBURST`：在战利品位置炸一圈星（见 [LootEffects]）；
-	///   · `FanOutCoins()`：钱袋 5 金币 / 奖杯 1 钻石 / 第 50 关银向日葵 3 钻石 / 金向日葵 5 钻石，
-	///     向上扇开 80 tick 后飞向钱袋角落（`(49, 558)`）收掉。
-	///
-	/// 每一枚飞进钱袋都会 [signal Coin.scored]，宿主在 [method _add_coins] 里记账并点亮左下角钱库 ——
-	/// 所以这里的币是**真钱**，`LootDef.coins` 只是给日志 / 文档看的合计值，不再单独入账。
-	///
-	/// [param drop] 这件战利品：它点开后自己会飞向棋盘中心并放大到 2 倍，
-	/// 光芒要挂在它中心一起走（原版 `AttachParticle(mAttachmentID, ..., w/2, h/2)`）。
+	/// 点开战利品那一拍的特效：星爆 + 飞散的币
 	/// </summary>
-	public void _spawn_loot_collect_fx(LootDef def, Vector2 at, Node2D drop = null)
+	private void _spawn_loot_collect_fx(LootDef def, Vector2 at, Node2D drop = null)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1643");
+		if (def == null || _ui_layer == null)
+		{
+			return;
+		}
+		LootEffects.burst(_ui_layer, at, LootDrop.Z_INDEX + 1);
+		if (def.award == LootDef.Award.NOTE || def.award == LootDef.Award.CREDITS_NOTE)
+		{
+			LootEffects.present_pickup(_ui_layer, at, LootDrop.Z_INDEX + 1);
+		}
+		else
+		{
+			LootEffects.seed_packet_pickup(_ui_layer, at, LootDrop.Z_INDEX - 1, _follow_anchor(at, drop));
+		}
+		var plan = LootAwards.fan_out(def.award);
+		if (plan.Count == 0)
+		{
+			return;
+		}
+		var bank = _coin_bank_target();
+		foreach (var entry in plan)
+		{
+			var kind = entry.ContainsKey("kind") ? entry["kind"].AsStringName() : new StringName("gold");
+			var count = Mathf.Max(entry.ContainsKey("count") ? entry["count"].AsInt32() : 1, 1);
+			for (var index = 0; index < count; index++)
+			{
+				var coin = _spawn_coin(kind, at, bank);
+				if (coin == null)
+				{
+					return;
+				}
+				// 原版角度 = PI/2 + PI*(i+1)/(n+1)：从右上方扇到左上方
+				var angle = Mathf.Pi * 0.5f + Mathf.Pi * (index + 1) / (count + 1);
+				coin.launch(new Vector2(Mathf.Sin(angle), Mathf.Cos(angle)) * COIN_FAN_SPEED);
+			}
+		}
 	}
 
 	/// <summary>
-	/// 光芒的跟随着：战利品还活着就每帧读它的中心（原版 `AttachParticle()`），
-	/// 飞完被释放后就停在最后一个位置（不要弹回点击点）
-	///
-	/// 捕获 `WeakRef` 而不是 `drop` 本身：战利品释放后捕获值会变成 null，
-	/// GDScript 会每帧报 `Lambda capture ... was freed`，直接捕获节点的写法一律走这条。
+	/// 光芒的跟随着：战利品还活着就每帧读它的中心，飞完被释放后就停在最后一个位置
 	/// </summary>
-	public Callable _follow_anchor(Vector2 at, Node2D drop)
+	private Callable _follow_anchor(Vector2 at, Node2D drop)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1676");
+		if (!IsInstanceValid(drop))
+		{
+			return default;
+		}
+		var last = at;
+		var weak = GodotObject.WeakRef(drop);
+		return Callable.From(() =>
+		{
+			if (weak.GetRef().As<Node2D>() is Node2D node && !node.IsQueuedForDeletion())
+			{
+				last = node.Position;
+			}
+			return last;
+		});
+	}
+
+	private CoinBase _spawn_coin(StringName kind, Vector2 at, Vector2 bank)
+	{
+		var scene = _coin_scene(kind);
+		var coin = AssetRegistry.instantiate(scene) as CoinBase;
+		if (coin == null)
+		{
+			Log.Error($"战斗场景：金币场景实例化失败（{kind} / {scene}）");
+			return null;
+		}
+		coin.setup(bank);
+		coin.scored += _on_coin_scored;
+		_ui_layer.AddChild(coin);
+		coin.Position = at;
+		_coins_in_flight += 1;
+		return coin;
+	}
+
+	private Vector2 _coin_bank_target()
+	{
+		var origin = _manager?.get_map()?.get_battle_origin() ?? Vector2.Zero;
+		return origin + COIN_BANK_BOARD_POS;
+	}
+
+	private void _add_coins(int value)
+	{
+		if (value <= 0)
+		{
+			return;
+		}
+		_level_coins += value;
+		if (_hud == null || !IsInstanceValid(_hud))
+		{
+			return;
+		}
+		_hud.set_coins(_wallet_coins() + _level_coins);
+	}
+
+	private void _on_coin_scored(int value)
+	{
+		_coins_in_flight = Mathf.Max(_coins_in_flight - 1, 0);
+		_add_coins(value);
+	}
+
+	private void _on_coin_expired()
+	{
+		_coins_in_flight = Mathf.Max(_coins_in_flight - 1, 0);
 	}
 
 	/// <summary>
-	/// 造一枚钱挂到 `UILayer`（屏幕坐标）：[param kind] 币种（`gold` / `silver` / `diamond`），
-	/// [param at] 出生点，[param bank] 钱袋落点
+	/// 2-1 第一次捡到僵尸掉的金 / 银币：底部弹一次「存钱来买更酷的道具吧！」
 	/// </summary>
-	public CoinBase _spawn_coin(StringName kind, Vector2 at, Vector2 bank)
+	private void _on_coin_advice_check(int _value, CoinBase coin)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1690");
+		if (_coin_advice_shown || coin == null || !IsInstanceValid(coin))
+		{
+			return;
+		}
+		if (coin.get_kind() != "gold" && coin.get_kind() != "silver")
+		{
+			return;
+		}
+		if (!_can_show_coin_advice())
+		{
+			return;
+		}
+		_coin_advice_shown = true;
+		show_tutorial_hint_fast(COIN_ADVICE_TEXT);
+		Log.Info("战斗场景：2-1 第一次捡钱，弹教学提示");
 	}
 
-	/// <summary>
-	/// 钱袋落点（屏幕坐标）：棋盘 `(49, 558)` 再补半个币的中心
-	/// </summary>
-	public Vector2 _coin_bank_target()
+	private bool _can_show_coin_advice()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1705");
+		if (_is_challenge_entry())
+		{
+			return false;
+		}
+		if (_level_def == null || _level_def.first_coin_after_wave <= 0)
+		{
+			return false;
+		}
+		return _entry_int("round", 1) <= 1;
 	}
 
-	/// <summary>
-	/// 记一笔钱：本关合计 + 左下角钱库（原版 `Coin::ScoreCoin()` → `AddCoins` + `ShowCoinBank()`）
-	///
-	/// 真正进钱包在通关结算那一步（`AdventureProgress.complete_level(level, _level_coins)`），
-	/// 这里只累计本关；钱库显示的是「钱包 + 本关已拾取」，与结算后的总额一致。
-	/// </summary>
-	public void _add_coins(int value)
+	private async Task _wait_coins_settled()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1716");
+		if (_coins_in_flight <= 0)
+		{
+			return;
+		}
+		var waited = 0.0f;
+		while (_coins_in_flight > 0 && waited < COIN_SETTLE_MAX_WAIT)
+		{
+			if (!IsInstanceValid(this) || _leaving)
+			{
+				return;
+			}
+			await _wait(LOOT_WAIT_STEP);
+			waited += LOOT_WAIT_STEP;
+		}
 	}
 
-	/// <summary>
-	/// 一枚币落袋（[signal Coin.scored]）：先销在途计数，再记账
-	/// </summary>
-	public void _on_coin_scored(int value)
+	private int _wallet_coins()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1726");
-	}
-
-	/// <summary>
-	/// 一枚币没人点、自己淡掉了（[signal Coin.expired]）：销在途计数，不记账
-	/// </summary>
-	public void _on_coin_expired()
-	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1732");
-	}
-
-	/// <summary>
-	/// 2-1 第一次捡到僵尸掉的钱：底部弹一次「存钱来买更酷的道具吧！」
-	///
-	/// 原版这条提示在 `Coin::Collect()` 末尾（`DisplayAdvice(..., ADVICE_CLICKED_ON_COIN)`）：
-	/// 条件 = 冒险首周目（`IsFirstTimeAdventureMode()` = 冒险模式且还没通关过）+ 第 11 关 +
-	/// 金 / 银币；`mHelpDisplayed[ADVICE_CLICKED_ON_COIN]` 保证一局只弹一次。
-	/// 所以它不是「钱一落地就弹」，而是「第一次把钱收进钱袋」才弹 —— 玩家没点那枚必掉的钱，
-	/// 后面捡别的金 / 银币也会补上；钻石不算。
-	/// </summary>
-	public void _on_coin_advice_check(int _value, CoinBase coin)
-	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1743");
-	}
-
-	/// <summary>
-	/// 这条提示的关卡 / 周目门槛（见 `_on_coin_advice_check()`；原版 `IsFirstTimeAdventureMode()`）
-	/// </summary>
-	public bool _can_show_coin_advice()
-	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1756");
-	}
-
-	/// <summary>
-	/// 等飞向钱袋的币全部落袋（结算前调，免得这几枚记在本关合计之外）
-	/// </summary>
-	public void _wait_coins_settled()
-	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1765");
-	}
-
-	/// <summary>
-	/// 钱包里已有的钱（当前用户档的 `coins`）
-	/// </summary>
-	public int _wallet_coins()
-	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1777");
+		var profile = UserManager.Instance?.get_current_profile();
+		return profile?.coins ?? 0;
 	}
 
 	/// <summary>
 	/// 本关该掉哪件战利品（原版 `Zombie::TrySpawnLevelAward()` 的三支）
-	///
-	///   · 迷你游戏：已通关过 → 钱袋；正好凑齐第 48 座奖杯 → 金向日葵；其余 → 奖杯；
-	///   · 冒险重打（二周目之后 / 这关早就通了）→ 钱袋；
-	///   · 冒险首通 → 关卡脚本显式指定，没写就按 `LootAwards` 的关卡表算（种子包 / 里程碑 / 纸条 / 银向日葵）。
 	/// </summary>
-	public LootDef _pick_level_loot(string loot)
+	private LootDef _pick_level_loot(string loot)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1787");
+		if (_is_challenge_entry())
+		{
+			var index = _entry_int("challenge_index");
+			if (ChallengeProgress.is_cleared(index))
+			{
+				return LootRegistry.find(ModLoader.Instance.registries, LootRegistry.MONEY_BAG);
+			}
+			if (ChallengeProgress.trophies_needed() == 1)
+			{
+				return LootRegistry.find(ModLoader.Instance.registries, LootRegistry.GOLD_SUNFLOWER);
+			}
+			return LootRegistry.find(ModLoader.Instance.registries, LootRegistry.TROPHY);
+		}
+		// 奖励是「掉的那一拍」定的，进度还没写：重打 / 周目在这里定格
+		var level = _entry_int("level");
+		_level_is_replay = AdventureProgress.is_replay(level);
+		var profile = UserManager.Instance?.get_current_profile();
+		var finished = profile != null && profile.finished_adventure > 0;
+		if (_level_is_replay)
+		{
+			return LootRegistry.find(ModLoader.Instance.registries, LootRegistry.MONEY_BAG);
+		}
+		// 二周目：纸条关仍掉纸条，其余一律钱袋（必须排在 `complete_loot` 前面）
+		if (finished && level > 0 && LootAwards.note_index(level) == 0)
+		{
+			return LootRegistry.find(ModLoader.Instance.registries, LootRegistry.MONEY_BAG);
+		}
+		var explicit_loot = loot?.Trim() ?? "";
+		if (!string.IsNullOrEmpty(explicit_loot))
+		{
+			var loot_def = LootRegistry.find(ModLoader.Instance.registries, explicit_loot);
+			if (loot_def != null)
+			{
+				return loot_def;
+			}
+			Log.Warn($"战斗场景：战利品「{explicit_loot}」没登记，改按关卡表算");
+		}
+		return LootRegistry.find(ModLoader.Instance.registries,
+			LootAwards.adventure_reward(level, _level_is_replay, finished));
 	}
 
-	/// <summary>
-	/// 胜利后锁住草坪操作：手上拿着的卡 / 铲子放下，目标格幽灵与 HUD 铲子一起收回
-	/// </summary>
-	public void _lock_after_win()
+	private void _lock_after_win()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1818");
+		set_operation_allowed(false);
+		_whack?.stop();
+		_beghouled?.stop();
+		_hand?.clear();
+		_clear_placement_preview();
+		_hud?.clear_shovel();
 	}
 
-	/// <summary>
-	/// 掉出一件战利品：贴图类自己建图标，种子包类用整张卡面（与原版一样直接落地，不套礼盒）
-	///
-	/// 挂 `UILayer`（屏幕坐标，不跟相机）：点开后飞向棋盘中心，飞行不受镜头位置影响。
-	/// </summary>
-	public LootDrop _spawn_loot_drop(LootDef def)
+	private LootDrop _spawn_loot_drop(LootDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1834");
+		var instance = AssetRegistry.instantiate(LOOT_SCENE);
+		var drop = instance as LootDrop;
+		if (drop == null)
+		{
+			Log.Error($"战斗场景：战利品场景实例化失败（{LOOT_SCENE}）");
+			instance?.Free();
+			return null;
+		}
+		var board_rect = new Rect2(Vector2.Zero, new Vector2(800.0f, 600.0f));
+		if (_manager != null && _manager.get_map() != null)
+		{
+			board_rect.Position = _manager.get_map().get_battle_origin();
+		}
+		var icon = _make_loot_icon(def);
+		if (!drop.setup(def, icon, board_rect))
+		{
+			if (icon != null && IsInstanceValid(icon))
+			{
+				icon.Free();
+			}
+			drop.Free();
+			return null;
+		}
+		_ui_layer.AddChild(drop);
+		// 入树之后才装配卡面 / 定格首帧
+		_play_loot_icon_static(icon);
+		_loot_drop = drop;
+		drop.begin_drop(_loot_spawn_position());
+		Log.Info($"战斗场景：掉落战利品 {def.id}（{def.display_name}）");
+		return drop;
 	}
 
-	/// <summary>
-	/// 战利品图标：贴图类返回 null（`LootDrop` 自己建 `Sprite2D`），种子包类返回整张卡面
-	/// </summary>
-	public CanvasItem _make_loot_icon(LootDef def)
+	private CanvasItem _make_loot_icon(LootDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1861");
+		if (def == null || def.kind != LootDef.Kind.SEED_PACKET)
+		{
+			return null;
+		}
+		var plant = PlantRegistry.find(ModLoader.Instance.registries, def.plant_id);
+		if (plant == null)
+		{
+			return null;
+		}
+		var packet = AssetRegistry.instantiate(PACKET_SCENE) as SeedPacketWidget;
+		if (packet == null)
+		{
+			Log.Error($"战斗场景：卡面场景实例化失败（{PACKET_SCENE}）");
+			return null;
+		}
+		// 50x70 的卡按原点居中，缩放照 `LOOT_SEED_SCALE`
+		packet.Position = new Vector2(-25.0f, -35.0f) * LOOT_SEED_SCALE;
+		packet.Scale = Vector2.One * LOOT_SEED_SCALE;
+		packet.SetMeta("loot_card", CardDef.from_plant_def(plant));
+		return packet;
 	}
 
-	/// <summary>
-	/// 种子包图标入树后装配卡面（与选卡界面同一张：底板 + 植物 idle 首帧 + 价格）
-	/// </summary>
-	public void _play_loot_icon_static(CanvasItem icon)
+	private void _play_loot_icon_static(CanvasItem icon)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1879");
+		if (icon is SeedPacketWidget packet)
+		{
+			if (packet.GetMeta("loot_card").Obj is CardDef card)
+			{
+				packet.setup(0, card);
+				packet.set_chooser_mode();
+			}
+			return;
+		}
+		if (icon is PlantAnimator animator)
+		{
+			var anim_name = icon.HasMeta("loot_animation")
+				? icon.GetMeta("loot_animation").AsStringName()
+				: new StringName("");
+			if (anim_name == "")
+			{
+				return;
+			}
+			animator.play_static(anim_name);
+		}
 	}
 
-	/// <summary>
-	/// 战利品掉在哪：最后一只僵尸倒下处（屏幕坐标），越界就收回草坪范围
-	/// </summary>
-	public Vector2 _loot_spawn_position()
+	private Vector2 _loot_spawn_position()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1898");
+		var board_pos = LOOT_FALLBACK_CELL;
+		if (_last_zombie_death != Vector2.Zero)
+		{
+			board_pos = _last_zombie_death;
+		}
+		board_pos.X = Mathf.Clamp(board_pos.X, LOOT_BOARD_X_MIN, LOOT_BOARD_X_MAX);
+		board_pos.Y = Mathf.Clamp(board_pos.Y, LOOT_BOARD_Y_MIN, LOOT_BOARD_Y_MAX);
+		var origin = _manager?.get_map()?.get_battle_origin() ?? Vector2.Zero;
+		return origin + board_pos;
 	}
 
 	/// <summary>
 	/// 等玩家点开战利品：原版奖励**不会自己消失**，所以这里也不设超时
-	/// （只有离开关卡 / 节点被清掉才结束等待，避免少看一次表演把玩家卡住的是「点了就继续」）
 	/// </summary>
-	public void _wait_loot_picked(LootDrop drop)
+	private async Task _wait_loot_picked(LootDrop drop)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1912");
+		while (IsInstanceValid(drop) && !drop.is_clicked())
+		{
+			if (!IsInstanceValid(this) || _leaving)
+			{
+				return;
+			}
+			await _wait(LOOT_WAIT_STEP);
+		}
+		if (_loot_drop == drop)
+		{
+			_loot_drop = null;
+		}
 	}
 
-	/// <summary>
-	/// 记下最后一只僵尸的位置（战利品就掉在那里），顺手判一次「僵尸掉钱」
-	/// </summary>
-	public void _on_zombie_died_for_loot(Zombie zombie)
+	private void _on_zombie_died_for_loot(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1922");
+		if (zombie == null || !IsInstanceValid(zombie))
+		{
+			return;
+		}
+		_last_zombie_death = zombie.Position;
+		_drop_zombie_coin(zombie, "death");
 	}
 
-	/// <summary>
-	/// 僵尸自己请求掉战利品（掉头那一帧 / 魅惑雪人当场）：不等倒地，当拍就掉
-	/// </summary>
-	public void _on_zombie_loot_requested(Zombie zombie, StringName reason)
+	private void _on_zombie_loot_requested(Zombie zombie, StringName reason)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1930");
+		if (zombie == null || !IsInstanceValid(zombie))
+		{
+			return;
+		}
+		_drop_zombie_coin(zombie, reason);
 	}
-
-	#region 僵尸掉钱
 
 	/// <summary>
 	/// 僵尸倒地掉钱（原版 `Zombie::DropLoot()` → `Board::DropLootPiece()`）
-	///
-	///   · 被小推车碾的**照掉**（原版 `MowDown()` 两条支路都以 `DropLoot()` / `DieWithLoot()` 收尾）；
-	///   · 战利品已经掉出来了就不再掉（原版 `HasLevelAwardDropped()`）；
-	///   · 首周目前 10 关不掉（`CanDropLoot()`：冒险要打到第 11 关 / 已经通关过）；
-	///   · 「小烦恼」关只有 1/4（`IsLittleTroubleLevel() &amp;&amp; Rand(4) != 0`），坚果保龄球整关不掉；
-	///   · `Rand(30000)` 的落点按僵尸价值 `mZombieValue` 放大：金色 250、银色 2500；
-	///   · 首周目 2-1 第 6 波后掉的第一枚固定成 1000（必出银子）。
-	///
-	/// 掉出来的钱先抛上草坪再落下，落地后停 7.5 秒（钻石 15 秒）没人点就自己淡掉。
 	/// </summary>
-	public void _drop_zombie_coin(Zombie zombie, StringName reason = default)
+	private void _drop_zombie_coin(Zombie zombie, StringName reason = default)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:1947");
+		if (_leaving)
+		{
+			return;
+		}
+		if (zombie.has_dropped_loot())
+		{
+			return;
+		}
+		// 雪人必掉 4 颗钻石；已被魅惑的雪人在魅惑那一刻就掉过
+		if (zombie.definition != null && zombie.definition.is_yeti())
+		{
+			if (reason == "mind_control" || !zombie.is_mind_controlled())
+			{
+				_drop_yeti_diamonds(zombie);
+				zombie.mark_loot_dropped();
+			}
+			return;
+		}
+		if (_level_loot != null || _level_finished)
+		{
+			return;
+		}
+		if (!_can_drop_loot())
+		{
+			return;
+		}
+		var divisor = _level_def != null ? _level_def.coin_drop_divisor() : 1;
+		if (divisor > 1 && GD.Randi() % (uint)divisor != 0)
+		{
+			return;
+		}
+		if (_bowling != null)
+		{
+			return;
+		}
+		// 原版一进来就置 `mDroppedLoot`：这次没掷中也不会在倒地时再掷一次
+		zombie.mark_loot_dropped();
+		var value = Mathf.Max(zombie.get_value(), 1);
+		var first = _is_first_zombie_coin();
+		var hit = first ? ZOMBIE_COIN_FIRST_HIT : (int)(GD.Randi() % ZOMBIE_COIN_DROP_RANGE);
+		StringName kind;
+		if (hit < ZOMBIE_COIN_GOLD_CHANCE * value)
+		{
+			kind = "gold";
+		}
+		else if (hit < ZOMBIE_COIN_SILVER_CHANCE * value)
+		{
+			kind = "silver";
+		}
+		else
+		{
+			return;
+		}
+		var rect = zombie.get_zombie_rect();
+		var center = rect.Position + new Vector2(rect.Size.X * 0.5f, rect.Size.Y * 0.25f);
+		var board_at = center + ZOMBIE_COIN_OFFSET;
+		var origin = _manager?.get_map()?.get_battle_origin() ?? Vector2.Zero;
+		var ground = Mathf.Clamp(board_at.Y + COIN_GROUND_DROP + GD.Randi() % COIN_GROUND_JITTER,
+			COIN_GROUND_Y_MIN, COIN_GROUND_Y_MAX);
+		// 原版撞边是拿「60x60 的钱框」算的，所以中心留 30
+		const float half = 30.0f;
+		var scene = _coin_scene(kind);
+		var coin = AssetRegistry.instantiate(scene) as CoinBase;
+		if (coin == null)
+		{
+			Log.Error($"战斗场景：金币场景实例化失败（{kind} / {scene}）");
+			return;
+		}
+		coin.setup_ground(origin.Y + ground,
+			new Rect2(origin.X + half, 0.0f, BattleMap.BOARD_SIZE.X - half * 2.0f, 1.0f), first);
+		coin.scored += _on_coin_scored;
+		coin.scored += (int scored) => _on_coin_advice_check(scored, coin);
+		coin.expired += _on_coin_expired;
+		_ui_layer.AddChild(coin);
+		coin.Position = origin + board_at;
+		_coins_in_flight += 1;
+		_first_coin_dropped = true;
+		Log.Info($"战斗场景：僵尸掉钱（{coin.get_label()} / 价值 {value} / 判定 {hit}）");
 	}
 
-	/// <summary>
-	/// 保龄球命中掉钱（原版 `Plant::UpdateBowling()` 的 `mLaunchCounter` 分支）：
-	/// 从坚果中心往上抛一枚，落到本行草坪上停 7.5 秒，点一下才进袋。
-	///
-	/// [param board_at] 棋盘坐标（坚果中心）；币挂在 `UILayer`，所以这里补一次棋盘原点。
-	/// </summary>
 	public void drop_bowling_coin(StringName kind, Vector2 board_at)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2015");
+		if (_ui_layer == null || _leaving)
+		{
+			return;
+		}
+		var origin = _manager?.get_map()?.get_battle_origin() ?? Vector2.Zero;
+		var scene = _coin_scene(kind);
+		var coin = AssetRegistry.instantiate(scene) as CoinBase;
+		if (coin == null)
+		{
+			Log.Error($"战斗场景：金币场景实例化失败（{kind} / {scene}）");
+			return;
+		}
+		var ground = Mathf.Clamp(board_at.Y + COIN_GROUND_DROP, COIN_GROUND_Y_MIN, COIN_GROUND_Y_MAX);
+		coin.setup_ground(origin.Y + ground,
+			new Rect2(origin.X + 30.0f, 0.0f, BattleMap.BOARD_SIZE.X - 60.0f, 1.0f));
+		coin.scored += _on_coin_scored;
+		coin.expired += _on_coin_expired;
+		_ui_layer.AddChild(coin);
+		coin.Position = origin + board_at;
+		_coins_in_flight += 1;
 	}
 
-	/// <summary>
-	/// 雪人掉钻石：4 颗从倒地位置各自散开下落（原版 `DropLootPiece(COIN_DIAMOND, ...)` × 4）
-	/// </summary>
-	public void _drop_yeti_diamonds(Zombie zombie)
+	private void _drop_yeti_diamonds(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2037");
+		if (_ui_layer == null)
+		{
+			return;
+		}
+		var origin = _manager?.get_map()?.get_battle_origin() ?? Vector2.Zero;
+		var rect = zombie.get_zombie_rect();
+		var center = rect.Position + new Vector2(rect.Size.X * 0.5f, rect.Size.Y * 0.25f);
+		var board_at = center + ZOMBIE_COIN_OFFSET;
+		var scene = _coin_scene("diamond");
+		for (var index = 0; index < YETI_DIAMOND_COUNT; index++)
+		{
+			var coin = AssetRegistry.instantiate(scene) as CoinBase;
+			if (coin == null)
+			{
+				Log.Error($"战斗场景：钻石场景实例化失败（{scene}）");
+				return;
+			}
+			var spawn = board_at + new Vector2((index - 1) * 18.0f, -index * 8.0f);
+			var ground = Mathf.Clamp(spawn.Y + COIN_GROUND_DROP + GD.Randi() % COIN_GROUND_JITTER,
+				COIN_GROUND_Y_MIN, COIN_GROUND_Y_MAX);
+			coin.setup_ground(origin.Y + ground,
+				new Rect2(origin.X + 30.0f, 0.0f, BattleMap.BOARD_SIZE.X - 60.0f, 1.0f), false);
+			coin.scored += _on_coin_scored;
+			coin.expired += _on_coin_expired;
+			_ui_layer.AddChild(coin);
+			coin.Position = origin + spawn;
+			_coins_in_flight += 1;
+		}
+		Log.Info($"战斗场景：雪人掉钻石 ×{YETI_DIAMOND_COUNT}");
 	}
 
-	/// <summary>
-	/// 2-1 那枚「必掉」的资格：关卡数据要求（`first_coin_after_wave`）、首周目、那一波之后、还没掉过
-	/// </summary>
-	public bool _is_first_zombie_coin()
+	private bool _is_first_zombie_coin()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2066");
+		if (_first_coin_dropped || _is_challenge_entry() || _level_def == null)
+		{
+			return false;
+		}
+		if (_level_def.first_coin_after_wave <= 0 || _flow == null)
+		{
+			return false;
+		}
+		if (_flow.wave <= _level_def.first_coin_after_wave)
+		{
+			return false;
+		}
+		var profile = UserManager.Instance?.get_current_profile();
+		if (profile != null && profile.finished_adventure > 0)
+		{
+			return false;
+		}
+		return !AdventureProgress.is_replay(_entry_int("level"));
 	}
 
 	#endregion
@@ -1650,47 +2825,104 @@ public partial class BattleScreen : Control
 	/// <summary>
 	/// 等一会儿（`process_always = false`：暂停菜单打开时这段流程跟着停）
 	/// </summary>
-	public void _wait(float seconds)
+	private async Task _wait(float seconds)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2082");
+		if (seconds <= 0.0f)
+		{
+			return;
+		}
+		await ToSignal(GetTree().CreateTimer(seconds, false), SceneTreeTimer.SignalName.Timeout);
 	}
 
 	/// <summary>
-	/// 棋盘淡出（原版 `Board::FadeOutLevel()` + `Board::Update()` 的 `mBoardFadeOutCounter`）
-	///
-	/// 600 tick：整段播胜利音乐；300 tick 补一口 `SOUND_LIGHTFILL`（纸条关不播）；
-	/// 200 tick 后转白；同时 200 tick 起每 40 tick 把一辆没用的小推车换成金币。
+	/// 棋盘淡出（原版 `FadeOutLevel()` + `mBoardFadeOutCounter`）
 	/// </summary>
-	public void _fade_out_level()
+	private async Task _fade_out_level()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2092");
+		var fade = _ensure_fade_rect();
+		fade.Visible = true;
+		fade.Color = new Color(1.0f, 1.0f, 1.0f, 0.0f);
+		_play_sfx(SFX_WIN_MUSIC);
+		_convert_mowers_to_coins();
+		await _wait(LOOT_LIGHTFILL_AT);
+		if (!IsInstanceValid(this) || _leaving)
+		{
+			return;
+		}
+		if (_level_def == null || !_level_def.is_note_level())
+		{
+			_play_sfx(SFX_LIGHTFILL);
+		}
+		await _wait(LOOT_FADE_SECONDS - LOOT_FADE_WHITE_SECONDS - LOOT_LIGHTFILL_AT);
+		if (!IsInstanceValid(this) || _leaving)
+		{
+			return;
+		}
+		var tween = CreateTween();
+		tween.TweenProperty(fade, "color:a", 1.0f, LOOT_FADE_WHITE_SECONDS);
+		await ToSignal(tween, Tween.SignalName.Finished);
 	}
 
 	/// <summary>
-	/// 没用掉的小推车逐辆折金币（原版 `Board::Update()` 里 `mScoreNextMowerCounter` 那段）
-	///
-	/// 200 tick 后开换、每 40 tick 一辆；首周目 1~10 关不换（`CanDropLoot()` 卡第 11 关）；
-	/// 重打给银币（1），首通给金币（5）。币从车头 `+(40, 40)` 冒出来，直接进收集飞向钱袋。
+	/// 没用掉的小推车逐辆折金币：2 秒后开换、每 0.4 秒一辆；
+	/// 首周目 1~10 关不换；重打给银币，首通给金币
 	/// </summary>
-	public void _convert_mowers_to_coins()
+	private async void _convert_mowers_to_coins()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2115");
+		if (_manager == null || !_can_drop_loot())
+		{
+			return;
+		}
+		var kind = _level_is_replay ? new StringName("silver") : new StringName("gold");
+		var bank = _coin_bank_target();
+		await _wait(MOWER_COIN_FIRST_DELAY);
+		while (IsInstanceValid(this) && !_leaving)
+		{
+			var mower = _manager.get_bottom_mower();
+			if (mower == null)
+			{
+				return;
+			}
+			var origin = _manager.get_map()?.get_battle_origin() ?? Vector2.Zero;
+			var at = origin + mower.Position + MOWER_COIN_OFFSET;
+			mower.die();
+			var coin = _spawn_coin(kind, at, bank);
+			coin?.collect_now();
+			_play_sfx(SFX_POINTS);
+			await _wait(MOWER_COIN_INTERVAL);
+		}
 	}
 
-	/// <summary>
-	/// 这一关给不给掉钱（原版 `CanDropLoot()`：冒险要打过第 11 关 / 已经通关过）
-	/// </summary>
-	public bool _can_drop_loot()
+	private bool _can_drop_loot()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2138");
+		if (_is_challenge_entry())
+		{
+			return true;
+		}
+		var profile = UserManager.Instance?.get_current_profile();
+		if (profile != null && profile.finished_adventure > 0)
+		{
+			return true;
+		}
+		return _entry_int("level") >= MOWER_COIN_MIN_LEVEL;
 	}
 
-	/// <summary>
-	/// 全屏白场（点开后棋盘被它盖住，颁奖屏再盖上来）
-	/// </summary>
-	public ColorRect _ensure_fade_rect()
+	private ColorRect _ensure_fade_rect()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2148");
+		if (_fade_rect != null && IsInstanceValid(_fade_rect))
+		{
+			return _fade_rect;
+		}
+		_fade_rect = new ColorRect
+		{
+			Name = "FadeOut",
+			ZIndex = FADE_Z_INDEX,
+			Color = new Color(1.0f, 1.0f, 1.0f, 0.0f),
+			MouseFilter = Control.MouseFilterEnum.Ignore,
+		};
+		_fade_rect.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+		_ui_layer.AddChild(_fade_rect);
+		return _fade_rect;
 	}
 
 	#endregion
@@ -1698,242 +2930,422 @@ public partial class BattleScreen : Control
 	#region 颁奖屏
 
 	/// <summary>
-	/// 这一关要不要进颁奖屏（原版 `LawnApp::CheckForGameEnd()` 冒险那一段，顺序照抄）
-	///
-	///   1. 重打 → 不进（`DoBackToMain()`）；
-	///   2. 首周目 1~49 关 → 进（`AWARD_FORLEVEL`）；
-	///   3. 第 50 关（此时进度已写，`mFinishedAdventure` 正好是 1）→ 进，走制作名单纸条；
-	///   4. 9/19/29/39/49 → 进（二周目也进）；
-	///   5. 其余（二周目普通关）→ 不进，直接进下一关（`PreNewGame()`）。
-	///
-	/// 迷你游戏：只有首次解锁新内容的通关才进。
+	/// 这一关要不要进颁奖屏（原版 `CheckForGameEnd()` 冒险那一段，顺序照抄）
 	/// </summary>
-	public bool _should_show_award(GodotDictionary result)
+	private bool _should_show_award(GodotDictionary result)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2172");
+		if (_is_survival_level())
+		{
+			return false;
+		}
+		if (_level_loot == null)
+		{
+			return false;
+		}
+		if (_is_challenge_entry())
+		{
+			return result.ContainsKey("first_clear") && result["first_clear"].AsBool();
+		}
+		if (_level_is_replay)
+		{
+			return false;
+		}
+		var profile = UserManager.Instance?.get_current_profile();
+		var finished = profile?.finished_adventure ?? 0;
+		var level = _entry_int("level");
+		if (finished == 0 && level < 50)
+		{
+			return true;
+		}
+		if (level == 50)
+		{
+			return finished == 1;
+		}
+		return LootAwards.note_index(level) > 0;
 	}
 
-	/// <summary>
-	/// 进颁奖屏：交给 `AwardLauncher` 切到独立场景（原版 `LawnApp::ShowAwardScreen()` 也是整屏换过去）
-	///
-	/// 终关的第二屏（制作名单纸条）由颁奖场景自己接着盖，本场景不再参与。
-	/// </summary>
-	public void _enter_award_scene(GodotDictionary result)
+	private void _enter_award_scene(GodotDictionary result)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2195");
+		var payload = new GodotDictionary
+		{
+			{ "loot_id", _level_loot.id.ToString() },
+			{ "level", _entry_int("level") },
+			{ "adventure", !_is_challenge_entry() },
+			{ "award_override", -1 },
+			{ "next_level", result.ContainsKey("next_level") ? result["next_level"].AsInt32() : 0 },
+		};
+		if (!AwardLauncher.prepare(payload))
+		{
+			Log.Error("战斗场景：颁奖屏参数不可用，直接回主菜单");
+			_return_to_menu();
+			return;
+		}
+		_stop_battle();
+		Log.Info($"战斗场景：进入颁奖屏（{_level_loot.display_name}）");
+		AwardLauncher.launch();
 	}
 
-	/// <summary>
-	/// 直接进下一关（原版颁奖屏的「下一关」= `PreNewGame(adv, false)`）
-	/// </summary>
-	public void _enter_next_level(int next_level)
+	private void _enter_next_level(int next_level)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2213");
+		var entry = AdventureProgress.build_entry(next_level);
+		if (entry.Count == 0 || !BattleLauncher.enter(entry))
+		{
+			Log.Error($"战斗场景：下一关（第 {next_level} 关）进不去，回主菜单");
+			_return_to_menu();
+		}
 	}
 
 	#endregion
 
 	/// <summary>
 	/// 收尾：通关推进，然后把「战斗结束」交给管理器（流程的 `gain` 与驱动器都会调，幂等）
-	///
-	/// 原版 `CheckForGameEnd()`：先写进度，再按「重打 / 首通 / 纸条关 / 终关」决定去向。
-	/// 这里只写到进度为止 —— 战利品动画已经播完，接下来由 `BattleManager.end_battle()`
-	/// 发战斗结束事件，`_on_battle_ended()` 回调再切场景（颁奖屏 / 下一关 / 主菜单）。
 	/// </summary>
-	public void finish_level()
+	public async void finish_level()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2226");
+		if (_level_finished || _flow == null)
+		{
+			return;
+		}
+		_level_finished = true;
+		// 先等还在飞的币落袋，否则推车那几枚会落在本关合计之外
+		await _wait_coins_settled();
+		if (!IsInstanceValid(this))
+		{
+			return;
+		}
+		var won = (int)_flow.phase == (int)BattleFlow.Phase.WIN;
+		GodotDictionary result;
+		if (won)
+		{
+			_level_def.on_level_won(_flow);
+			if (_is_custom_level())
+			{
+				result = new GodotDictionary
+				{
+					{ "ok", true }, { "next_level", 0 }, { "round", 0 }, { "coins", _level_coins },
+				};
+			}
+			else if (_is_challenge_entry())
+			{
+				var challenge_index = _entry_int("challenge_index");
+				if (_is_survival_level())
+				{
+					var survival = _flow as BattleFlowSurvival;
+					result = ChallengeProgress.complete_survival(challenge_index,
+						survival?.get_flags_completed() ?? 0, _level_coins, _level_def.display_name);
+				}
+				else
+				{
+					result = ChallengeProgress.complete(challenge_index, _level_coins, _level_def.display_name);
+				}
+			}
+			else
+			{
+				result = AdventureProgress.complete_level(_entry_int("level"), _level_coins);
+			}
+		}
+		else
+		{
+			_level_def.on_level_lost(_flow);
+			// 生存打到一半输了也要落盘（原版 `SurvivalSaveScore()`：记到第几面旗）
+			if (_is_survival_level() && _is_challenge_entry())
+			{
+				var survival = _flow as BattleFlowSurvival;
+				SurvivalProgress.save_score(_entry_int("challenge_index"), survival?.get_flags_completed() ?? 0);
+			}
+			result = new GodotDictionary();
+		}
+		var payload = new GodotDictionary
+		{
+			{ "won", won },
+			{ "level", _entry_int("level") },
+			{ "next_level", result.ContainsKey("next_level") ? result["next_level"].AsInt32() : 0 },
+			{ "round", result.ContainsKey("round") ? result["round"].AsInt32() : 0 },
+			{ "unlocked", result.ContainsKey("unlocked") ? result["unlocked"] : new GodotArray() },
+			{ "coins", result.ContainsKey("coins") ? result["coins"].AsInt32() : 0 },
+			{ "result", result },
+		};
+		if (_manager != null)
+		{
+			_manager.end_battle(payload);
+		}
+		else
+		{
+			// 管理器没建起来（异常路径）：至少把事件与路由补上，别把玩家卡在战斗场景里
+			CoreEvents.emit(CoreEvents.BATTLE_LEVEL_FINISHED, payload);
+			_on_battle_ended(payload);
+		}
 	}
 
 	/// <summary>
-	/// 战斗结束回调（`BattleManager.battle_ended`；战利品动画播完之后的唯一出口）
-	///
-	/// 这里只回答「进哪个新场景」：颁奖屏（独立场景）/ 下一关 / 主菜单；
-	/// 输的那一路先播 11 秒失败过场再弹石板结算对话框（原版 `DoGameOver()` + `GameOverDialog`，
-	/// 见 `模块/失败过场.md`），不切场景。
+	/// 战斗结束回调：这里只回答「进哪个新场景」。输的那一路先播失败过场再弹石板结算框
 	/// </summary>
-	public void _on_battle_ended(GodotDictionary payload)
+	private void _on_battle_ended(GodotDictionary payload)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2285");
+		if (_leaving)
+		{
+			return;
+		}
+		if (!payload.ContainsKey("won") || !payload["won"].AsBool())
+		{
+			_play_zombies_won_cutscene();
+			return;
+		}
+		var result = payload.ContainsKey("result") ? payload["result"].AsGodotDictionary() : new GodotDictionary();
+		if (!result.ContainsKey("ok") || !result["ok"].AsBool())
+		{
+			_show_result("通关结算失败\n详见日志");
+			return;
+		}
+		if (_should_show_award(result))
+		{
+			_enter_award_scene(result);
+			return;
+		}
+		var next_level = result.ContainsKey("next_level") ? result["next_level"].AsInt32() : 0;
+		if (_level_is_replay || next_level <= 0)
+		{
+			_return_to_menu();
+			return;
+		}
+		_enter_next_level(next_level);
 	}
-
-	#endregion
 
 	#region 流程回调
 
-	/// <summary>
-	/// 开打：正式战斗段开始后放开草坪操作
-	///
-	/// 只放开「手」：卡槽 / 传送带什么时候落下由流程的 `show_seed_bank()` 显式决定
-	/// （选卡关在 `choose_card()` 里落、传送带关在自己排的那一拍落），这里不再替它们做决定。
-	/// 1-1 / 1-5 的教程排在开战前，已经自己 `allow_operation()` 过。
-	/// </summary>
-	public void _on_battle_started()
+	private void _on_battle_started()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2314");
+		_operation_allowed = true;
+		Log.Info("战斗场景：玩家操作已放开（开战）");
 	}
 
 	/// <summary>
-	/// 阶段变了：胜利那一拍把场上剩下的阳光自动收走
-	///
-	/// 原版 `Board::FadeOutLevel()` 对所有 Coin 调 `TryAutoCollectAfterLevelAward()`
-	/// （出收集音、照样飞进卡槽）；失败那一边原版没有这一拍，直接掉结算。
+	/// 阶段变了：胜利那一拍把场上剩下的阳光自动收走（原版 `TryAutoCollectAfterLevelAward()`）
 	/// </summary>
-	public void _on_flow_phase_changed(int phase, int _previous)
+	private void _on_flow_phase_changed(int phase, int previous)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2323");
+		if (phase == (int)BattleFlow.Phase.WIN && _sun_spawner != null)
+		{
+			_sun_spawner.auto_collect_all();
+		}
+	}
+
+	private void _on_wave_started(int wave, int total, bool is_flag)
+	{
+		if (_hud != null)
+		{
+			_hud.set_wave(wave, total);
+		}
+		if (_level_def != null && _flow != null)
+		{
+			_level_def.on_wave_started(_flow, wave, is_flag);
+		}
+	}
+
+	private void _on_huge_wave_incoming(int wave)
+	{
+		_hud?.show_huge_wave_warning();
+	}
+
+	private void _on_huge_wave_sound()
+	{
+		_play_sfx(SFX_HUGE_WAVE);
+	}
+
+	private void _on_next_wave_coming(int wave, bool is_flag)
+	{
+		if (wave <= 1)
+		{
+			_play_sfx(SFX_AWOOGA);
+		}
+		else if (is_flag)
+		{
+			_play_sfx(SFX_SIREN);
+		}
+	}
+
+	private void _on_final_wave_incoming()
+	{
+		_hud?.show_final_wave();
+	}
+
+	private void _on_final_wave_sound()
+	{
+		_play_sfx(SFX_FINAL_WAVE);
+	}
+
+	private void _on_all_waves_spawned()
+	{
+		// 清场判定归管理器（场上僵尸清光后判胜）
+	}
+
+	#region 生存模式
+
+	private bool _is_survival_level()
+	{
+		return _level_def != null && _level_def.is_survival;
 	}
 
 	/// <summary>
-	/// 发波：更新进度条，再让关卡脚本跑本关的波次钩子。
-	///
-	/// 「最后一波」大字不在这里出 —— 原版是发波前 5 tick 由 `Board::NextWaveComing()` 插的，
-	/// 走 `BattleFlow.final_wave_incoming`（见 `_on_final_wave_incoming()`）。
-	/// 出怪由 `ZombieSpawner` 订阅同一个信号放（它的连接排在本方法之后），
-	/// 所以关卡钩子里做的调整对**这一波**已经生效。
+	/// 自制关卡（模组）：不占冒险序号、不写任何进度、不掉战利品
 	/// </summary>
-	public void _on_wave_started(int wave, int total, bool is_flag)
+	private bool _is_custom_level()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2334");
-	}
-
-	/// <summary>
-	/// 一大群僵尸即将来袭（原版 `mHugeWaveCountDown = 750` → 显示 7.5 秒）
-	/// </summary>
-	public void _on_huge_wave_incoming(int _wave)
-	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2342");
-	}
-
-	/// <summary>
-	/// 大波警报音（原版大波倒计时 725 tick 处）
-	/// </summary>
-	public void _on_huge_wave_sound()
-	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2348");
-	}
-
-	/// <summary>
-	/// 一波即将到来（原版 `Board::NextWaveComing()`）：首波 AWOOGA、旗帜波 SIREN
-	/// </summary>
-	public void _on_next_wave_coming(int wave, bool is_flag)
-	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2353");
-	}
-
-	/// <summary>
-	/// 最后一波大字（原版 `REANIM_FINAL_WAVE`，发波前 5 tick 就出）
-	/// </summary>
-	public void _on_final_wave_incoming()
-	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2361");
-	}
-
-	/// <summary>
-	/// 最后一波音效（原版大字出现后 60 tick）
-	/// </summary>
-	public void _on_final_wave_sound()
-	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2367");
-	}
-
-	/// <summary>
-	/// 最后一波已经发完：清场判定归管理器（场上僵尸清光后判胜）
-	/// </summary>
-	public void _on_all_waves_spawned()
-	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2372");
-	}
-
-	#region 生存模式（旗间接续）
-
-	/// <summary>
-	/// 本关是不是生存模式（5 场地 × 3 难度那 15 关）
-	/// </summary>
-	public bool _is_survival_level()
-	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2378");
-	}
-
-	/// <summary>
-	/// 这一关是不是模组自制关卡（`mods/custom_level` 一类）：进关参数带 `custom_level`
-	///
-	/// 自制关卡不占冒险序号、不写任何进度：结算只发「战斗结束」事件，不碰 `AdventureProgress` /
-	/// `ChallengeProgress`，也不掉战利品（见 `finish_level()` / `gain_level_loot()`）。
-	/// </summary>
-	public bool _is_custom_level()
-	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2386");
+		return _entry_bool("custom_level");
 	}
 
 	/// <summary>
 	/// 守住一面旗后的过场（`BattleEventStartBattle` 在 `flow.is_waiting_next_stage()` 时 await）
-	///
-	/// 原版 `Board::FadeOutLevel()` 的生存分支 + `InitSurvivalStage()`：
-	///   · 5 秒「更多僵尸即将到来！」+ `SOUND_HUGE_WAVE`，**不放**胜利音乐、不淡出棋盘；
-	///   · 5 秒后清掉手上的卡 / 铲子，重开选卡界面（预选保留上一阶的卡组），
-	///     再重播「准备…安放…植物」；
-	/// 草坪 / 阳光 / 小推车 / 卡槽余额一律不动 —— 所以这里只做表现，不碰管理器的实体。
-	///
-	/// 与原版的差异：原版这段整个棋盘是冻住的（`GamePause` / `FreezeEffectsForCutscene`），
-	/// 本作没冻，天降阳光 / 植物产阳光在过场里照走（写进 `模块/生存模式.md`）。
 	/// </summary>
-	public void run_survival_stage_interlude(BattleFlow _flow)
+	public async void run_survival_stage_interlude(BattleFlow flow)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2400");
+		if (_leaving || flow == null)
+		{
+			return;
+		}
+		_hand?.clear();
+		_hud?.clear_shovel();
+		_operation_allowed = false;
+		show_tutorial_hint("更多僵尸即将到来！");
+		_play_sfx(SFX_HUGE_WAVE);
+		Log.Info($"战斗场景：生存守住一面旗，{SURVIVAL_INTERLUDE_SECONDS} 秒后换下一阶");
+		await _wait(SURVIVAL_INTERLUDE_SECONDS);
+		if (!IsInstanceValid(this) || _leaving)
+		{
+			return;
+		}
+		show_tutorial_hint("");
+		// 重选卡：原版 `ShowSeedChooserScreen()` 会把上一阶选的卡留在界面上
+		begin_choose_card(_current_bank_cards());
+		_operation_allowed = true;
+		if (_level_def != null && _level_def.can_play_ready_set_plant())
+		{
+			play_ready_set_plant();
+		}
 	}
 
-	/// <summary>
-	/// 下一阶开表：出怪计划按新一阶的允许表重生成，进度条从 0 重新画
-	/// </summary>
-	public void _on_survival_next_stage(int stage, int _flags_completed)
+	private void _on_survival_next_stage(int stage, int flags_completed)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2426");
+		_spawner?.rebuild_survival_stage(stage);
+		_manager?.reset_mower_wave_history();
+		if (_hud != null && _flow != null)
+		{
+			_hud.set_wave(0, _flow.wave_count);
+		}
+		Log.Info($"战斗场景：生存进入第 {stage + 1} 阶");
 	}
 
-	/// <summary>
-	/// 当前卡槽里的卡（生存重选卡时原样预选回去）
-	/// </summary>
-	public Godot.Collections.Array<CardDef> _current_bank_cards()
+	private Godot.Collections.Array<CardDef> _current_bank_cards()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2437");
+		var cards = new Godot.Collections.Array<CardDef>();
+		if (_seed_bank == null)
+		{
+			return cards;
+		}
+		for (var index = 0; index < _seed_bank.get_count(); index++)
+		{
+			var card = _seed_bank.get_card(index);
+			if (card != null)
+			{
+				cards.Add(card);
+			}
+		}
+		return cards;
 	}
 
 	#endregion
 
 	/// <summary>
-	/// 拿起一张卡：做成手持物拿在鼠标上，点草坪种下（ESC 放下；右键不响应）
+	/// 拿起一张卡：做成手持物拿在鼠标上，点草坪种下
 	/// </summary>
-	public void _on_packet_selected(int index, CardDef card)
+	private void _on_packet_selected(int index, CardDef card)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2450");
+		if (card == null || !_operation_allowed)
+		{
+			return;
+		}
+		// 僵尸迷阵：五张卡都不是「拿着去种」的，点一下就是买东西
+		if (_beghouled != null && _beghouled.try_buy_packet(index))
+		{
+			_seed_bank?.clear_selection();
+			_clear_placement_preview();
+			return;
+		}
+		_hud?.clear_shovel();
+		var item = new HeldItem();
+		item.setup(card.id, card.display_name,
+			Callable.From((HeldItem held, Vector2 at) => _on_hand_place_plant(held, at)));
+		item.payload = index;
+		item.preview_node = _make_plant_preview(card);
+		item.cursor_offset = HAND_PREVIEW_OFFSET;
+		item.hint_filter = Callable.From((Vector2I cell) => _can_plant_hint(cell, index));
+		if (_hand == null || !_hand.take(item))
+		{
+			if (item.preview_node != null && IsInstanceValid(item.preview_node))
+			{
+				item.preview_node.Free();
+			}
+			return;
+		}
+		// 入树后把跟手那株定格在 idle 首帧（原版画的是静态缓存图）
+		if (item.preview_node is PlantAnimator animator)
+		{
+			animator.play_static(card.thumbnail_animation);
+		}
+		_placement_preview?.show_card(index, card);
 	}
 
-	/// <summary>
-	/// 再点一次同一张卡：把手持物放下（卡槽选中态由 `SeedBank` 自己清）
-	/// </summary>
-	public void _on_packet_deselected()
+	private void _on_packet_deselected()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2479");
+		_hand?.clear();
 	}
 
-	/// <summary>
-	/// 点了现在不能用的卡：冷却中 / 阳光不足
-	///
-	/// 音效与阳光数红闪由卡槽栏自己出（`SeedBankWidget._on_packet_clicked`：蜂鸣 +
-	/// 原版 `mOutOfMoneyCounter` 那 70 tick 的红字），原版不出文字，所以这里只转发事件。
-	/// </summary>
-	public void _on_packet_rejected(int index, string reason)
+	private void _on_packet_rejected(int index, string reason)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2488");
+		CoreEvents.emit(CoreEvents.CARD_REJECTED, new GodotDictionary
+		{
+			{ "index", index },
+			{ "reason", reason },
+		});
 	}
 
 	/// <summary>
 	/// 铲子拿起 / 放下：拿起时把手持物换成铲子（光标由 HUD 画），放下时清掉
 	/// </summary>
-	public void _on_shovel_toggled(bool held)
+	private void _on_shovel_toggled(bool held)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2493");
+		if (held && !_operation_allowed)
+		{
+			// 过场里铲子已经画出来、但操作还锁着：HUD 先把「拿在手上」切了，这里回滚
+			_hud?.clear_shovel();
+			return;
+		}
+		if (held && _tutorial != null)
+		{
+			_tutorial.note_shovel_taken();
+		}
+		CoreEvents.emit(CoreEvents.HAND_SHOVEL_TOGGLED, new GodotDictionary { { "held", held } });
+		if (held)
+		{
+			_seed_bank?.clear_selection();
+			// 手上要是还拿着植物卡，换手不经过 `item_cleared`，幽灵得自己收
+			_clear_placement_preview();
+			if (_hand != null)
+			{
+				var item = new HeldItem();
+				item.setup("shovel", "铲子",
+					Callable.From((HeldItem held_item, Vector2 at) => _on_hand_dig(held_item, at)));
+				item.hint_filter = Callable.From((Vector2I cell) => _can_dig_hint(cell));
+				_hand.take(item);
+			}
+		}
+		else
+		{
+			if (_hand != null && _hand.get_item() != null && _hand.get_item().id == "shovel")
+			{
+				_hand.clear();
+			}
+		}
 	}
 
 	#endregion
@@ -1941,121 +3353,306 @@ public partial class BattleScreen : Control
 	#region 手持物
 
 	/// <summary>
-	/// 植物卡的跟手预览：建一个只定格待机的植物动画实例（拿在手上时才建）
-	///
-	/// 只有外观，不参与战斗；姿势由拿起来之后补的 `play_static()` 定在 idle 首帧。
+	/// 植物卡的跟手预览：建一个只定格待机的动画实例
 	/// </summary>
-	public CanvasItem _make_plant_preview(CardDef card)
+	private CanvasItem _make_plant_preview(CardDef card)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2525");
+		if (card.is_zombie())
+		{
+			var zombie_animator = ZombieRegistry.create_animator(ModLoader.Instance.registries, card.zombie_id);
+			if (zombie_animator == null)
+			{
+				return null;
+			}
+			// 跟手画整只僵尸（原版 `CursorObject` 直接画僵尸本体，不缩成卡面大小）
+			zombie_animator.play_static(card.thumbnail_animation);
+			return zombie_animator;
+		}
+		if (card.plant_id == "")
+		{
+			return null;
+		}
+		var animator = PlantRegistry.create_animator(ModLoader.Instance.registries, card.plant_id);
+		if (animator == null)
+		{
+			return null;
+		}
+		// 模仿者的复制卡：跟手预览也照原版洗淡
+		if (card.is_imitater_copy)
+		{
+			animator.Modulate = Plant.IMITATER_WASHED_TINT;
+			if (Plant.IMITATER_LESS_WASHED_IDS.Contains(card.plant_id))
+			{
+				animator.Modulate = Plant.IMITATER_LESS_WASHED_TINT;
+			}
+		}
+		return animator;
 	}
 
 	/// <summary>
-	/// 手持植物卡点草坪：换算格子 → 管理器校验（阳光 / 冷却 / 占用 / 水面）→ 种下
-	///
-	/// 返回 true = 这次点击把卡用掉了（手持系统自动放下）；点在场外 / 不能种时返回 false 继续拿着。
+	/// 手持植物卡点草坪：换算格子 → 校验 → 种下 / 发坚果 / 放僵尸。
+	/// 返回 true = 这次点击把卡用掉了（手持系统自动放下）
 	/// </summary>
-	public bool _on_hand_place_plant(HeldItem item, Vector2 at)
+	private bool _on_hand_place_plant(HeldItem item, Vector2 at)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2550");
+		if (_manager == null || item == null || !_operation_allowed)
+		{
+			return false;
+		}
+		var map = _manager.get_map();
+		if (map == null)
+		{
+			return false;
+		}
+		var cell = map.get_cell_at(at);
+		if (cell.X < 0)
+		{
+			return false;
+		}
+		var index = item.payload.AsInt32();
+		var reason = _placement_reject_reason(index, cell.Y, cell.X);
+		if (!string.IsNullOrEmpty(reason))
+		{
+			// 只有**关卡自己**的限种才弹快速字幕，系统原因原版也不出字幕
+			var advice = "";
+			if (_bowling == null && _izombie == null)
+			{
+				advice = _manager.get_place_advice(index, cell.Y, cell.X);
+			}
+			if (!string.IsNullOrEmpty(advice))
+			{
+				show_tutorial_hint_fast(advice);
+			}
+			return false;
+		}
+		if (_bowling != null)
+		{
+			return _bowling.launch(index, cell.Y, cell.X) != null;
+		}
+		if (_izombie != null)
+		{
+			return _izombie.place_card(index, cell.Y, cell.X) != null;
+		}
+		if (_allows_zombie_card_placement() && _is_zombie_card(index))
+		{
+			return _place_zombie_card(index, cell.Y, cell.X);
+		}
+		return _manager.place_plant(index, cell.Y, cell.X) != null;
 	}
 
 	/// <summary>
-	/// 把卡槽里的僵尸卡放到草坪上（调试测试沙盒）
-	///
-	/// 口径同我是僵尸 `IzombieDirector.place_card()`：定点召唤、`mPosX = GridToPixelX(col) - 30`、
-	/// 不走出场随机错开；差别只有「不挂脑子目标、不进我是僵尸模式」，僵尸照常往前吃。
+	/// 把卡槽里的僵尸卡放到草坪上（调试测试沙盒）：定点召唤、左偏 30、不走出场随机错开
 	/// </summary>
-	public bool _place_zombie_card(int card_index, int lane, int col)
+	private bool _place_zombie_card(int card_index, int lane, int col)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2586");
+		if (_manager == null || _seed_bank == null)
+		{
+			return false;
+		}
+		var map = _manager.get_map();
+		var card = _seed_bank.get_card(card_index);
+		if (map == null || card == null || !card.is_zombie())
+		{
+			return false;
+		}
+		var anchor = map.get_plant_anchor(col, lane);
+		var zombie = _manager.spawn_summoned_zombie(card.zombie_id, lane,
+			new Vector2(anchor.X - ZOMBIE_CARD_PLACE_OFFSET, 0.0f), 0);
+		if (zombie == null)
+		{
+			return false;
+		}
+		// 卡在「召唤之后」才扣；扣不动就把它撤掉，别留一只白嫖的僵尸
+		if (!_seed_bank.try_use(card_index))
+		{
+			zombie.QueueFree();
+			return false;
+		}
+		CoreEvents.emit(CoreEvents.CARD_USED, new GodotDictionary
+		{
+			{ "index", card_index },
+			{ "card_id", card.id },
+			{ "sun_cost", card.sun_cost },
+		});
+		return true;
 	}
 
 	/// <summary>
-	/// 手持铲子点草坪：这一格有植物就拔掉（铲子一次一株，用完自动放下）
+	/// 手持铲子点草坪：这一格有植物就拔掉；砸罐子关还能砸罐
 	/// </summary>
-	public bool _on_hand_dig(HeldItem _item, Vector2 at)
+	private bool _on_hand_dig(HeldItem item, Vector2 at)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2612");
+		if (_manager == null)
+		{
+			return false;
+		}
+		var map = _manager.get_map();
+		if (map == null)
+		{
+			return false;
+		}
+		var cell = map.get_cell_at(at);
+		if (cell.X < 0)
+		{
+			return false;
+		}
+		// 砸罐子关：铲子也能砸罐子（原版 `ADVICE_USE_SHOVEL_ON_POTS`）
+		if (_pots != null && _pots.break_at_cell(cell.Y, cell.X))
+		{
+			return true;
+		}
+		var plant = _manager.get_plant_at(cell.Y, cell.X);
+		if (plant == null)
+		{
+			return false;
+		}
+		_manager.remove_plant(plant);
+		return true;
+	}
+
+	private bool _can_plant_hint(Vector2I cell, int card_index)
+	{
+		if (_manager == null || !_operation_allowed || cell.X < 0)
+		{
+			return false;
+		}
+		return string.IsNullOrEmpty(_placement_reject_reason(card_index, cell.Y, cell.X));
+	}
+
+	private bool _can_dig_hint(Vector2I cell)
+	{
+		if (_manager == null || !_operation_allowed || cell.X < 0)
+		{
+			return false;
+		}
+		// 砸罐子关：罐子也能铲
+		if (_pots != null && _pots.pot_at_cell(cell.Y, cell.X) != null)
+		{
+			return true;
+		}
+		return _manager.get_plant_at(cell.Y, cell.X) != null;
+	}
+
+	private void _on_hand_item_taken(HeldItem item)
+	{
+		if (item == null)
+		{
+			return;
+		}
+		Log.Info($"战斗场景：拿起手持物 {item.display_name}（{item.id}）");
+		CoreEvents.emit(CoreEvents.HAND_TAKEN, new GodotDictionary
+		{
+			{ "item_id", item.id },
+			{ "display_name", item.display_name },
+		});
+	}
+
+	private void _on_hand_item_triggered(HeldItem item, Vector2 at)
+	{
+		if (item == null)
+		{
+			return;
+		}
+		CoreEvents.emit(CoreEvents.HAND_TRIGGERED, new GodotDictionary
+		{
+			{ "item_id", item.id },
+			{ "at", at },
+		});
 	}
 
 	/// <summary>
-	/// 操作提示：这一格现在能不能种下手里这张卡（与 `_on_hand_place_plant` 同一套只读校验）
-	///
-	/// `card_index` 由 `HeldItem.hint_filter = _can_plant_hint.bind(index)` 补在参数末尾。
+	/// 放下手持物：卡槽 / 铲子 / 目标格子幽灵跟着收回
 	/// </summary>
-	public bool _can_plant_hint(Vector2I cell, int card_index)
+	private void _on_hand_item_cleared(HeldItem previous)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2634");
-	}
-
-	/// <summary>
-	/// 操作提示：这一格有没有能铲的东西（与 `_on_hand_dig` 同一口径）
-	/// </summary>
-	public bool _can_dig_hint(Vector2I cell)
-	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2642");
-	}
-
-	public void _on_hand_item_taken(HeldItem item)
-	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2651");
-	}
-
-	/// <summary>
-	/// 手持物点击触发（`HandSystem` 发，不管回调返回什么都会到）
-	/// </summary>
-	public void _on_hand_item_triggered(HeldItem item, Vector2 at)
-	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2662");
-	}
-
-	/// <summary>
-	/// 放下手持物：卡槽 / 铲子 / 目标格子幽灵 / HUD 提示跟着收回
-	/// </summary>
-	public void _on_hand_item_cleared(HeldItem previous)
-	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2672");
+		if (previous == null)
+		{
+			return;
+		}
+		CoreEvents.emit(CoreEvents.HAND_CLEARED, new GodotDictionary
+		{
+			{ "item_id", previous.id },
+			{ "display_name", previous.display_name },
+		});
+		if (previous.id == "shovel")
+		{
+			_hud?.clear_shovel();
+		}
+		else if (previous.id == "cob_cannon_target")
+		{
+			// 取消瞄准：把炮身上的提亮收回，炮回到待机
+			if (previous.payload.As<Plant>() is Plant cannon && IsInstanceValid(cannon))
+			{
+				if (cannon.behavior is PlantCobCannonComponent behavior)
+				{
+					behavior.cancel_aim();
+				}
+			}
+		}
+		else
+		{
+			_seed_bank?.clear_selection();
+		}
+		_clear_placement_preview();
 	}
 
 	#endregion
 
 	#region HUD
 
-	public void _refresh_hud()
+	private void _refresh_hud()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2696");
+		if (_flow == null || _hud == null)
+		{
+			return;
+		}
+		_hud.set_wave(_flow.wave, _flow.wave_count);
+		// 进度段的**连续**长度；拉霸这类关由关卡直接给比例（阳光 / 2000）
+		var ratio_override = _level_def != null ? _level_def.get_progress_ratio_override() : -1.0f;
+		_hud.set_meter_ratio(ratio_override >= 0.0f ? ratio_override : _flow.get_meter_progress());
+		_hud.set_flags_enabled((_level_def == null || _level_def.progress_meter_shows_flags())
+			&& _flow.progress_meter_has_flags());
+		_hud.set_progress_visible(_flow.progress_meter_visible());
+		_hud.set_progress_forced(ratio_override >= 0.0f);
+		// 僵王战：没有波次，进度条改画僵王血条
+		if (_level_def != null && _level_def.is_final_boss && _manager != null)
+		{
+			_hud.set_boss_health(_manager.get_boss_health(), _manager.get_boss_max_health());
+		}
 	}
 
 	/// <summary>
 	/// 播一条音效（走 `AssetRegistry` 缓存 + 音效池）
 	/// </summary>
-	public void _play_sfx(string path)
+	private void _play_sfx(string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2718");
+		var stream = AssetRegistry.get_audio(path);
+		if (stream != null)
+		{
+			SoundManager.Instance.play_sfx_with_pool(stream);
+		}
 	}
 
-	public void _show_result(string text)
+	private void _show_result(string text)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2724");
+		_result_label.Text = text;
+		_result_panel.Show();
+		_set_modal(true);
+		_result_button.GrabFocus();
 	}
 
 	/// <summary>
-	/// 失败结算对话框（照 `stabledecompile-master/Lawn/Widget/LawnDialog.cpp` 的 `GameOverDialog`）：
-	///
-	///   `LawnDialog(app, DIALOG_GAME_OVER, modal, "[GAME_OVER]", "", "", BUTTONS_FOOTER)`
-	///   头字「游戏结束」用 `FONT_DWARVENTODCRAFT24` / `#E0BB62`；
-	///   `mLawnYesButton-&gt;SetLabel("[TRY_AGAIN]")` → 页脚一颗石按钮「再次尝试」；
-	///   另有 `mMenuButton = MakeButton(1, ..., "[MAIN_MENU_BUTTON]")` 固定在屏幕 (635,-10) 163x46。
-	///
-	/// 尺寸走 `CalcSize(0,0)`：宽 = 左 107 + 中 93 + 右 120 = 320（不足一张 `dialog_topmiddle` 就补满）；
-	/// 高 = `DIALOG_HEADER_OFFSET` 45 + `dialog_top*` 97 + `dialog_bottom*` 112 = 254（正文为空，没有中间行）。
-	/// 页脚按钮按 `Resize()` 的算式：x 31 + (246-209)/2 = 49、y 254-36-46+2 = 174、209x46。
-	/// 空正文时 `mContentInsets.mTop += 15`，头字基线落在 95，正好在深色内芯里。
+	/// 失败结算对话框（照原版 `GameOverDialog`）：页脚「再次尝试」+ 右上角「主菜单」
 	/// </summary>
-	public void _show_game_over()
+	private void _show_game_over()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2742");
+		_game_over_dialog.Show();
+		// 右上角「主菜单」是屏幕坐标，跟着棋盘原点走
+		var origin = _map != null ? _map.get_battle_origin() : Vector2.Zero;
+		_game_over_menu.Position = origin + GAME_OVER_MENU_OFFSET;
+		_game_over_menu.Show();
+		_set_modal(true);
+		_game_over_retry.GrabFocus();
 	}
 
 	#endregion
@@ -2063,431 +3660,846 @@ public partial class BattleScreen : Control
 	#region 失败过场（僵尸吃掉了你的脑子）
 
 	/// <summary>
-	/// 整段照 `stabledecompile-master/Lawn/CutScene.cpp`：
-	///
-	///   `StartZombiesWon()` 停音乐换 `losemusic`、收菜单木牌与铲子、把手放下、开门内景；
-	///   `UpdateZombiesWon()` 用 `LostTime*` 排时间轴 —— 1.5s 镜头右移拍房子（2s）、
-	///   5.1s / 5.6s 两口啃食、6s 血字从中心爆到满屏 + 压暗 + 尖叫、7~8s 抖、
-	///   11s 收字并弹 `GameOverDialog`（本作对应 `_show_game_over()` 的石板对话框）。
-	///
-	/// 原版过场里 `CutScene::Update()` 不碰 `Board`，棋盘与僵尸全部冻住：
-	/// 这里用整棵树暂停等价处理，过场自己的节点挂 `PROCESS_MODE_ALWAYS` 照跑；
-	/// 对话框上的「再次尝试」/「主菜单」分别走 `_restart_level()` / `_stop_battle()`（都会解除暂停）。
+	/// 整段照原版 `CutScene.cpp`：停音乐换 `losemusic` → 镜头右移拍房子 →
+	/// 两口啃食 → 血字爆满屏 + 压暗 + 尖叫 → 抖 → 11 秒弹石板结算框
 	/// </summary>
-	public void _play_zombies_won_cutscene()
+	private async void _play_zombies_won_cutscene()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2766");
+		if (_leaving || _zombies_won_started)
+		{
+			return;
+		}
+		_zombies_won_started = true;
+		_play_sfx(SFX_LOSE_MUSIC);
+		if (_hud != null)
+		{
+			_hud.set_zombies_won_mode(true);
+			_hud.clear_shovel();
+		}
+		_hand?.clear();
+		// 提示条挂在 Overlay 上会压在血字之上，过场里不留教程 UI
+		if (_tutorial != null)
+		{
+			show_tutorial_hint("");
+			point_tutorial_arrow(0, "");
+		}
+		_map?.set_house_door_open(true);
+		GetTree().Paused = true;
+
+		await _wait_unpaused(ZOMBIES_WON_PAN_START);
+		if (!IsInstanceValid(this) || _leaving)
+		{
+			return;
+		}
+		// 镜头默认随树暂停，这段补间要自己跑完，临时改成 ALWAYS
+		if (_camera != null)
+		{
+			_camera.ProcessMode = ProcessModeEnum.Always;
+			_camera.move_entry();
+		}
+		await _wait_unpaused(ZOMBIES_WON_PAN_SECONDS);
+		if (!IsInstanceValid(this) || _leaving)
+		{
+			return;
+		}
+		// 补间与计时器同帧起跑，落地那一帧可能差一点：直接写死终点再恢复跟随暂停
+		if (_camera != null)
+		{
+			_camera.GlobalPosition = _camera.get_entry_position();
+			_camera.ProcessMode = ProcessModeEnum.Inherit;
+		}
+
+		await _wait_unpaused(ZOMBIES_WON_CHOMP_FIRST - ZOMBIES_WON_PAN_START - ZOMBIES_WON_PAN_SECONDS);
+		if (!IsInstanceValid(this) || _leaving)
+		{
+			return;
+		}
+		_play_sfx(SFX_CHOMP);
+		await _wait_unpaused(ZOMBIES_WON_CHOMP_SECOND - ZOMBIES_WON_CHOMP_FIRST);
+		if (!IsInstanceValid(this) || _leaving)
+		{
+			return;
+		}
+		_play_sfx(SFX_CHOMP);
+		await _wait_unpaused(ZOMBIES_WON_SPLASH_AT - ZOMBIES_WON_CHOMP_SECOND);
+		if (!IsInstanceValid(this) || _leaving)
+		{
+			return;
+		}
+
+		var splash = _spawn_zombies_won_splash();
+		_start_zombies_won_darken();
+		_play_sfx(SFX_SCREAM);
+		await _wait_unpaused(ZOMBIES_WON_SHAKE_START - ZOMBIES_WON_SPLASH_AT);
+		if (!IsInstanceValid(this) || _leaving)
+		{
+			return;
+		}
+		// 放大走完就定格（原版 `PLAY_ONCE_AND_HOLD`）：血字满屏停住，只留抖动
+		if (splash != null && IsInstanceValid(splash))
+		{
+			splash.set_frozen(true);
+		}
+		await _shake_zombies_won(splash, ZOMBIES_WON_SHAKE_END - ZOMBIES_WON_SHAKE_START);
+		if (!IsInstanceValid(this) || _leaving)
+		{
+			return;
+		}
+		await _wait_unpaused(ZOMBIES_WON_END - ZOMBIES_WON_SHAKE_END);
+		if (!IsInstanceValid(this) || _leaving)
+		{
+			return;
+		}
+		// 原版 `SetFramesForLayer("anim_screen")`：把血字那一层切空，露出结算对话框
+		if (splash != null && IsInstanceValid(splash))
+		{
+			splash.QueueFree();
+		}
+		_show_game_over();
 	}
 
 	/// <summary>
 	/// 过场里的等待：`process_always = true`，整棵树暂停时照走
 	/// </summary>
-	public void _wait_unpaused(float seconds)
+	private async Task _wait_unpaused(float seconds)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2836");
+		if (seconds <= 0.0f)
+		{
+			return;
+		}
+		await ToSignal(GetTree().CreateTimer(seconds, true), SceneTreeTimer.SignalName.Timeout);
 	}
 
 	/// <summary>
-	/// 血字 `REANIM_ZOMBIESWON`：摆在棋盘原点（原版 `AddReanimation(-BOARD_OFFSET, 0, ...)`，
-	/// 棋盘同时被推到 +BOARD_OFFSET，两者抵消 = 屏幕左上角）；`z_index` 走屏幕演出层
+	/// 血字 `REANIM_ZOMBIESWON`：摆在棋盘原点（棋盘同时被推到 +BOARD_OFFSET，两者抵消）
 	/// </summary>
-	public ReanimAnimator _spawn_zombies_won_splash()
+	private ReanimAnimator _spawn_zombies_won_splash()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2844");
+		var animator = new ReanimAnimator
+		{
+			Name = "ZombiesWon",
+		};
+		if (!animator.setup_scene(ZOMBIES_WON_SCENE, "ZombiesWon"))
+		{
+			animator.Free();
+			Log.Warn($"战斗场景：失败血字动画取不到（{ZOMBIES_WON_SCENE}）");
+			return null;
+		}
+		animator.ZIndex = ZOMBIES_WON_SPLASH_Z_INDEX;
+		animator.ProcessMode = ProcessModeEnum.Always;
+		animator.Position = _map != null ? _map.get_battle_origin() : Vector2.Zero;
+		_ui_layer.AddChild(animator);
+		animator.play(ZOMBIES_WON_ANIMATION, false, ZOMBIES_WON_ANIM_SPEED);
+		return animator;
 	}
 
-	/// <summary>
-	/// 全屏压暗（原版 `fullscreen` 轨道 alpha 0 → 0.5；`fullscreen2` 名字不匹配，原版不画）
-	/// </summary>
-	public void _start_zombies_won_darken()
+	private void _start_zombies_won_darken()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2863");
+		if (_zombies_won_fade != null && IsInstanceValid(_zombies_won_fade))
+		{
+			return;
+		}
+		var rect = new ColorRect
+		{
+			Name = "ZombiesWonFade",
+			ZIndex = ZOMBIES_WON_FADE_Z_INDEX,
+			Color = new Color(0.0f, 0.0f, 0.0f, 0.0f),
+			MouseFilter = Control.MouseFilterEnum.Ignore,
+			ProcessMode = ProcessModeEnum.Always,
+		};
+		rect.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+		_ui_layer.AddChild(rect);
+		_zombies_won_fade = rect;
+		var tween = rect.CreateTween();
+		tween.TweenProperty(rect, "color:a", ZOMBIES_WON_FADE_ALPHA, ZOMBIES_WON_FADE_SECONDS);
 	}
 
 	/// <summary>
 	/// 原版 `SetShakeOverride("ZombiesWon", 1)`：每逻辑帧把血字在 ±1px 里抖
-	/// （`mShakeX/Y = RandRangeFloat(-1, 1)`，7s 起抖、8s 停回原位）
 	/// </summary>
-	public void _shake_zombies_won(Node2D splash, float seconds)
+	private async Task _shake_zombies_won(Node2D splash, float seconds)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2881");
+		if (splash == null || !IsInstanceValid(splash) || seconds <= 0.0f)
+		{
+			await _wait_unpaused(seconds);
+			return;
+		}
+		var base_pos = splash.Position;
+		var deadline = Time.GetTicksMsec() + (ulong)(seconds * 1000.0f);
+		while (Time.GetTicksMsec() < deadline)
+		{
+			if (!IsInstanceValid(splash))
+			{
+				return;
+			}
+			splash.Position = base_pos + new Vector2((float)GD.RandRange(-1.0, 1.0), (float)GD.RandRange(-1.0, 1.0));
+			// 整棵树暂停时 `process_frame` 照发（暂停只停节点 `_Process`）
+			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+		}
+		if (IsInstanceValid(splash))
+		{
+			splash.Position = base_pos;
+		}
 	}
 
 	#endregion
 
-	#region 1-1 教程 / 演出宿主能力（关卡脚本只认这几个方法；实现全在 `TutorialDirector`）
+	#region 教程 / 演出宿主能力
 
-	/// <summary>
-	/// 提示条显示一句台词（空串 = 收起）
-	/// </summary>
 	public void show_tutorial_hint(string text)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2900");
+		_tutorial?.show_advice(text);
 	}
 
-	/// <summary>
-	/// 底部小提示条（原版 `MESSAGE_STYLE_HINT_FAST`）：5 秒后自己收起，不占流程
-	/// </summary>
 	public void show_tutorial_hint_fast(string text)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2906");
+		_tutorial?.show_fast_hint(text);
 	}
 
-	/// <summary>
-	/// 箭头指向：0 = 收起，1 = 卡槽里的植物卡，2 = 场上的阳光，3 = 卡槽右边的铲子，
-	/// 4 = 一块能种 `plant_id` 的草地（格心），5 = 草坪上第一株活着的植物
-	/// </summary>
 	public void point_tutorial_arrow(int target, StringName plant_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2913");
+		_tutorial?.point_at(target, plant_id);
 	}
 
-	/// <summary>
-	/// 教程专属：按关卡给的落点掉一颗阳光，顺便记下箭头要跟的那颗
-	/// </summary>
 	public void spawn_tutorial_sun(Vector2 position, int value)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2919");
+		_tutorial?.spawn_sun(position, value);
 	}
 
 	/// <summary>
-	/// 摆上本关的「开局预置植物」（`BattleLevel.initial_plants`）：装配完管理器就调，流程起播前
-	///
-	/// 每项 `{plant, cells, first_time}`；`first_time = true` 的只在「本关从未通关过」时摆
-	/// （1-5 铲子教学那 3 株豌豆射手：重打是保龄球正赛，草坪不能再被堵住）。
-	/// 入树 / 占格仍走 `spawn_system_plants()` → `BattleManager.spawn_plant_at()`，这里只做筛选。
+	/// 摆上本关的「开局预置植物」：`first_time = true` 的只在「本关从未通关过」时摆
 	/// </summary>
-	public void _apply_initial_plants()
+	private void _apply_initial_plants()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2929");
+		if (_level_def == null || _level_def.initial_plants.Count == 0)
+		{
+			return;
+		}
+		var cleared = is_level_cleared();
+		var placed = 0;
+		foreach (var entry in _level_def.initial_plants)
+		{
+			if (entry.ContainsKey("first_time") && entry["first_time"].AsBool() && cleared)
+			{
+				continue;
+			}
+			var plant_id = entry.ContainsKey("plant") ? entry["plant"].AsStringName() : new StringName("");
+			if (plant_id == "" || !entry.ContainsKey("cells"))
+			{
+				Log.Error("战斗场景：initial_plants 里有一条缺少 plant / cells，已跳过");
+				continue;
+			}
+			var cells = new Godot.Collections.Array<Vector2I>();
+			foreach (var cell_variant in entry["cells"].AsGodotArray())
+			{
+				cells.Add(cell_variant.AsVector2I());
+			}
+			if (cells.Count == 0)
+			{
+				continue;
+			}
+			spawn_system_plants(plant_id, cells);
+			placed += cells.Count;
+		}
+		Log.Info($"战斗场景：开局预置植物 {placed} 株");
 	}
 
-	/// <summary>
-	/// 开局摆植物（原版 `Board::NewPlant()`）：关卡脚本给植物 id 与格子，这里转给管理器
-	/// </summary>
 	public void spawn_system_plants(StringName plant_id, Godot.Collections.Array<Vector2I> cells)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2950");
+		if (_manager == null)
+		{
+			return;
+		}
+		foreach (var cell in cells)
+		{
+			_manager.spawn_plant_at(plant_id, cell.Y, cell.X);
+		}
 	}
 
-	/// <summary>
-	/// 教程「种草」闪烁期开 / 关（细节见 `TutorialDirector.set_sod_flash()`）
-	/// </summary>
 	public void set_tutorial_sod_flash(bool active)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2958");
+		_tutorial?.set_sod_flash(active);
 	}
 
-	/// <summary>
-	/// 教程等待条件的唯一数据源；kind 与 `BattleEventWaitAction.Kind` 同序
-	/// </summary>
 	public GodotDictionary get_tutorial_progress(int kind, StringName plant_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2964");
+		return _tutorial != null ? _tutorial.get_progress(kind, plant_id) : new GodotDictionary();
 	}
 
 	/// <summary>
 	/// 放开玩家操作（教程排在开战之前，靠这一步把草坪打开）
-	///
-	/// 卡槽栏落下**不归这里管**：首周目 1-1~1-7 由流程的 `set_seed_bank()` 在铺草皮之后落，
-	/// 传送带关由自己的 `show_seed_bank()` 落；这里默认顺手补一次只是为了兜底
-	/// （`_reveal_seed_bank()` 幂等，已经落过就不再动）。
-	///
-	/// [param reveal_seed_bank] 1-5 首周目铲子教学传 false：只放开手（能拿铲子 / 铲植物），
-	/// 传送带整条继续藏在屏幕上方 —— 原版教学期间卡槽不出现，铲子单独画。
-	/// 这种情况下 HUD 只把铲子放出来（`set_shovel_independent(true)`），开战那一拍再整条放下。
 	/// </summary>
 	public void set_operation_allowed(bool allowed, bool reveal_seed_bank = true)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2977");
+		_operation_allowed = allowed;
+		if (allowed)
+		{
+			_hud?.set_shovel_independent(!reveal_seed_bank);
+			if (reveal_seed_bank)
+			{
+				_reveal_seed_bank();
+			}
+		}
+		Log.Info($"战斗场景：玩家操作已{(allowed ? "放开" : "锁住")}");
 	}
 
-	/// <summary>
-	/// 卡槽栏落下（幂等；已经落过就不再动）
-	/// </summary>
-	public void _reveal_seed_bank()
+	private void _reveal_seed_bank()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2988");
+		_hud?.introduce_seed_bank();
 	}
 
 	/// <summary>
-	/// 流程 `show_seed_bank()` 的入口：卡槽 / 传送带从屏幕上方落下
-	///
-	/// 返回「还要等多久才落到位」（秒）：流程事件拿它决定要不要停一下再走下一步
-	/// （原版 `TimeSeedBankOnEnd` 之后才发小推车）。已经落过的返回 0。
+	/// 流程 `show_seed_bank()` 的入口：卡槽 / 传送带从屏幕上方落下；
+	/// 返回「还要等多久才落到位」（秒）
 	/// </summary>
 	public float show_seed_bank()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:2997");
+		if (_hud == null)
+		{
+			return 0.0f;
+		}
+		var already = _hud.is_seed_bank_revealed();
+		_reveal_seed_bank();
+		return already ? 0.0f : BattleHud.SEED_BANK_SLIDE_TIME;
 	}
 
 	/// <summary>
 	/// 流程 `set_seed_bank()` 的入口：**不弹选卡界面**，按关卡卡组直接把卡槽填好再落下来
-	///
-	/// 原版 `Board::InitLevel()` 的「卡槽错误的关卡」分支：`!ChooseSeedsOnCurrentLevel()` 时
-	/// 按 `GetNumSeedsInBank()`（= min(卡槽上限, 已解锁植物数)）依次填前 N 种植物，全程没有选卡界面；
-	/// 卡槽条则整体后移到 `CutScene` 的 `aTimePrepareEnd` 那一拍才落下（首周目 1-1~1-7）。
-	///
-	/// [param card_ids] 空 = 关卡 `starting_cards` / 解锁进度（`BattleLevel.get_starting_cards()`）；
-	/// 非空 = 本步显式指定的卡组（模组关卡中途换卡用）。
-	/// 返回卡槽落下还要多久（秒），流程事件据此停到落位（与小推车那一步对齐）。
 	/// </summary>
 	public float set_seed_bank(Godot.Collections.Array<StringName> card_ids = null)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3014");
+		if (_leaving || _level_def == null)
+		{
+			return 0.0f;
+		}
+		if (_seed_bank == null)
+		{
+			Log.Warn("战斗场景：没有卡槽，设置卡槽被跳过");
+			return 0.0f;
+		}
+		if (_seed_bank.is_conveyor)
+		{
+			Log.Warn("战斗场景：本关是传送带，设置卡槽请改用 setup_conveyor()");
+			return 0.0f;
+		}
+		var cards = card_ids != null && card_ids.Count > 0
+			? _resolve_cards(card_ids)
+			: _level_def.get_starting_cards(ModLoader.Instance.registries);
+		if (cards.Count == 0)
+		{
+			Log.Error("战斗场景：设置卡槽时没有可用卡片");
+			return 0.0f;
+		}
+		// 进关时已经按同一份卡组装配好了：这时只把卡槽放下来，不再重设
+		var rebuilt = false;
+		if (!_bank_has_cards(cards))
+		{
+			// 只换卡组，不动阳光
+			if (!_seed_bank.setup(cards, _seed_bank.sun))
+			{
+				Log.Error("战斗场景：设置卡槽失败（卡组为空）");
+				return 0.0f;
+			}
+			rebuilt = true;
+		}
+		if (_hud != null)
+		{
+			// 选卡界面那套「卡片 / 铲子 / 菜单木牌先藏」要撤掉
+			_hud.set_chooser_mode(false);
+			if (rebuilt)
+			{
+				_hud.setup(_seed_bank);
+			}
+		}
+		Log.Info($"战斗场景：设置卡槽（{cards.Count} 张卡{(rebuilt ? "" : "，沿用进关时那份")}）");
+		return show_seed_bank();
 	}
 
-	/// <summary>
-	/// 卡槽里现在是不是正好是这组卡（按 id 与顺序比）
-	/// </summary>
-	public bool _bank_has_cards(Godot.Collections.Array<CardDef> cards)
+	private bool _bank_has_cards(Godot.Collections.Array<CardDef> cards)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3048");
+		if (_seed_bank == null || _seed_bank.packets.Count != cards.Count)
+		{
+			return false;
+		}
+		for (var i = 0; i < cards.Count; i++)
+		{
+			var packet = _seed_bank.packets[i];
+			if (packet == null || packet.card == null || packet.card.id != cards[i].id)
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/// <summary>
-	/// 流程 `setup_conveyor()` 的入口：装配 / 重配传送带卡槽
-	///
-	/// 各参数留空（延迟传 -1）= 用关卡 `_init()` 的 `conveyor_*`（与进关时 `_create_seed_bank()` 同一口径）。
-	/// 重配后皮带仍是停着的，由流程的 `start_conveyor()` 放行。
+	/// 流程 `setup_conveyor()` 的入口：装配 / 重配传送带卡槽（留空 = 用关卡数据）
 	/// </summary>
-	public void setup_conveyor(Godot.Collections.Array<StringName> cards = null, Godot.Collections.Array<GodotDictionary> weights = null, Godot.Collections.Array<StringName> initial_cards = null, float initial_delay = -1.0f)
+	public void setup_conveyor(Godot.Collections.Array<StringName> cards = null,
+		Godot.Collections.Array<GodotDictionary> weights = null,
+		Godot.Collections.Array<StringName> initial_cards = null, float initial_delay = -1.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3062");
+		if (_seed_bank == null || _level_def == null)
+		{
+			Log.Warn("战斗场景：没有卡槽，装配传送带被跳过");
+			return;
+		}
+		var pool = cards != null && cards.Count > 0
+			? _resolve_cards(cards)
+			: _level_def.get_conveyor_cards(ModLoader.Instance.registries);
+		var initial = initial_cards != null && initial_cards.Count > 0
+			? _resolve_cards(initial_cards)
+			: _level_def.get_conveyor_initial_cards(ModLoader.Instance.registries);
+		var use_weights = weights != null && weights.Count > 0 ? weights : _level_def.conveyor_weights;
+		var delay = initial_delay >= 0.0f ? initial_delay : _level_def.conveyor_initial_delay;
+		if (!_seed_bank.setup_conveyor(pool, use_weights, initial, delay))
+		{
+			Log.Error("战斗场景：传送带装配失败（卡池为空）");
+			return;
+		}
+		_seed_bank.conveyor_interval_scale = _level_def.conveyor_interval_scale;
+		_seed_bank.conveyor_weight_rule = Callable.From((StringName card_id, int weight, SeedBank target, Node field) =>
+			_level_def.conveyor_weight_for(card_id, weight, target, field));
+		_seed_bank.conveyor_context = _manager;
+		_hud?.setup(_seed_bank);
+		Log.Info($"战斗场景：传送带装配完成（卡池 {pool.Count} 张 / 开局 {initial.Count} 张）");
 	}
 
-	/// <summary>
-	/// 流程 `start_conveyor()` 的入口：皮带开始滑动 + 定时补卡
-	/// </summary>
 	public void start_conveyor()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3087");
+		if (_seed_bank == null || !_seed_bank.is_conveyor)
+		{
+			Log.Warn("战斗场景：本关不是传送带，start_conveyor 被跳过");
+			return;
+		}
+		_seed_bank.set_conveyor_paused(false);
 	}
 
-	/// <summary>
-	/// 开战事件调：僵王关让 boss 登场（非 boss 关什么都不做）
-	/// </summary>
 	public void spawn_final_boss()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3095");
+		if (_manager == null || _level_def == null || !_level_def.is_final_boss)
+		{
+			return;
+		}
+		_manager.spawn_final_boss();
 	}
 
 	/// <summary>
-	/// 起本关的暴雨夜（4-10）：雨 + 黑幕/闪电，原版 `Challenge::UpdateStormyNight()`
-	///
-	/// 进关第一步就起（黑场从过场一直持续到打完），状态机全在 `StormWeather` 里。
-	/// 黑幕要挖空卡槽条 / 铲子 / 菜单，矩形由 HUD 现给（窗口缩放后自动跟上）。
+	/// 起本关的暴雨夜（4-10）：雨 + 黑幕 / 闪电，黑幕要挖空卡槽条 / 铲子 / 菜单
 	/// </summary>
 	public void start_storm_weather()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3105");
+		if (_leaving || _map == null || !IsInstanceValid(_map))
+		{
+			return;
+		}
+		var holes = default(Callable);
+		if (_hud != null && IsInstanceValid(_hud))
+		{
+			holes = Callable.From(() => _hud.get_storm_blackout_rects());
+		}
+		_map.start_storm_weather(holes);
 	}
 
-	/// <summary>
-	/// 卡 id → 卡定义（没登记的跳过并记一条错误）
-	/// </summary>
-	public Godot.Collections.Array<CardDef> _resolve_cards(Godot.Collections.Array<StringName> card_ids)
+	private Godot.Collections.Array<CardDef> _resolve_cards(Godot.Collections.Array<StringName> card_ids)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3115");
+		var cards = new Godot.Collections.Array<CardDef>();
+		foreach (var card_id in card_ids)
+		{
+			var card = CardRegistry.find(ModLoader.Instance.registries, card_id);
+			if (card == null)
+			{
+				Log.Error($"战斗场景：卡片 {card_id} 没有登记，已跳过");
+				continue;
+			}
+			cards.Add(card);
+		}
+		return cards;
 	}
 
 	/// <summary>
 	/// 开战覆盖（流程 `start_battle(wave_count, allowed_zombies)` 显式传数时由开战事件调）
-	///
-	/// 开打前一刻才生效：`BattleFlow` 重新 `setup()`（波数 / 首波），出怪计划按新波数重生成。
-	/// `-1` / 空数组 = 维持进关时配好的那一份。
 	/// </summary>
 	public void apply_battle_overrides(int wave_count, Godot.Collections.Array<StringName> allowed_zombies)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3130");
+		var round_index = _entry_int("round", 1);
+		if (wave_count > 0 && _flow != null && _level_def != null)
+		{
+			_level_def.configure_flow(_flow, _scene_setting, round_index, wave_count);
+		}
+		_spawner?.set_battle_overrides(wave_count, allowed_zombies);
+		Log.Info($"战斗场景：开战覆盖（波数 {(wave_count <= 0 ? "关卡字段" : wave_count.ToString())} / " +
+			$"允许出怪 {allowed_zombies?.Count ?? 0} 种）");
 	}
 
 	/// <summary>
-	/// 只把铲子单独画出来（卡槽继续藏着、玩家操作照旧锁着）
-	///
-	/// 原版 1-5 一进关 HUD 上就有铲子（`Board::DrawShovel()` 只看关卡 unlocked），
-	/// 但过场里板子是锁的、卡槽也还没落下；所以这一步只动 HUD 的「独立显示」开关，
-	/// 真正放玩家动手仍然走 `set_operation_allowed(true, false)`。幂等。
+	/// 只把铲子单独画出来（卡槽继续藏着、玩家操作照旧锁着）；幂等
 	/// </summary>
 	public void reveal_shovel()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3145");
+		_hud?.set_shovel_independent(true);
 	}
 
-	/// <summary>
-	/// 小推车入场（车由 BattleManager 建好，这里只发「滚进来」指令）
-	/// </summary>
 	public void play_lawn_mower_intro()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3151");
+		_manager?.play_lawn_mower_intro();
 	}
 
 	/// <summary>
-	/// 「准备…安放…植物」：整条 reanim 播一次（Ready → Set → Plant 由轨道自己排，共 1.75 秒）
-	///
-	/// 原版把整个 `REANIM_READYSETPLANT` 加在 `RENDER_LAYER_SCREEN_FADE`（画在棋盘 / 卡槽 / 手持物之上），
-	/// 所以这里挂 `Overlay` 而不是地图层；播完节点自毁，流程继续去开战。
-	/// 资源缺了（场景 / 动画名对不上）只等同样时长，不让一次演出卡住流程。
+	/// 「准备…安放…植物」：整条 reanim 播一次（1.75 秒），挂 `Overlay` 画在最上面
 	/// </summary>
-	public void play_ready_set_plant()
+	public async void play_ready_set_plant()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3161");
+		if (_leaving)
+		{
+			return;
+		}
+		var animator = new ReanimAnimator
+		{
+			Name = "ReadySetPlant",
+		};
+		if (!animator.setup_scene(READY_SET_SCENE, "ReadySetPlant"))
+		{
+			animator.Free();
+			await _wait(READY_SET_SECONDS);
+			return;
+		}
+		var origin = _manager?.get_map()?.get_battle_origin() ?? Vector2.Zero;
+		animator.Position = origin + READY_SET_ORIGIN;
+		_overlay.AddChild(animator);
+		if (!animator.play(READY_SET_ANIMATION, false))
+		{
+			animator.QueueFree();
+			await _wait(READY_SET_SECONDS);
+			return;
+		}
+		var stream = AssetRegistry.get_audio(READY_SET_SOUND);
+		if (stream != null)
+		{
+			SoundManager.Instance.play_sfx_with_pool(stream);
+		}
+		// `process_always = false`：暂停菜单打开时这段演出跟着一起冻住
+		await _wait(READY_SET_SECONDS);
+		if (IsInstanceValid(animator))
+		{
+			animator.QueueFree();
+		}
 	}
 
 	/// <summary>
 	/// 播一段戴夫对话：挂到 UI 层，等他离场才返回（关卡流程 `await` 这段）
-	///
-	/// 台词每项 `{"text": String, "event": StringName}`；`event` 在念到那一句时发回本类，
-	/// 由 `_on_dave_talk_event()` 解释（1-5 的 `show_bowling_stripe`）。
-	/// 对话期间 `BattleCrazyDave` 自己铺一块全屏点击板，挡住草坪 / 卡槽的点击。
 	/// </summary>
-	public void play_dave_dialog(GodotArray lines)
+	public async void play_dave_dialog(GodotArray lines)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3193");
+		if (_leaving || _ui_layer == null)
+		{
+			return;
+		}
+		var dave = _spawn_dave(lines);
+		if (dave == null)
+		{
+			return;
+		}
+		await ToSignal(dave, "finished");
+		_dismiss_dave(dave);
 	}
 
-	/// <summary>
-	/// 戴夫离场：释放角色，钱库回左下（原版 `DrawUICoinBank()` 只在 `mCrazyDaveState != OFF` 时让位）
-	/// </summary>
-	public void _dismiss_dave(BattleCrazyDave dave)
+	private void _dismiss_dave(BattleCrazyDave dave)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3202");
+		if (!IsInstanceValid(dave))
+		{
+			return;
+		}
+		dave.QueueFree();
+		_hud?.set_dave_talking(false);
 	}
 
-	/// <summary>
-	/// 把戴夫摆到 UI 层（棋盘原点）并开始念 [param lines]；调用方负责 await / 释放
-	/// </summary>
-	public BattleCrazyDave _spawn_dave(GodotArray lines)
+	private BattleCrazyDave _spawn_dave(GodotArray lines)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3211");
+		var dave = new BattleCrazyDave
+		{
+			Name = "CrazyDave",
+			Position = _manager?.get_map()?.get_battle_origin() ?? Vector2.Zero,
+		};
+		_ui_layer.AddChild(dave);
+		dave.talk_event += _on_dave_talk_event;
+		// 戴夫在场期间钱库让到右边（原版 `DrawUICoinBank()`）
+		_hud?.set_dave_talking(true);
+		dave.start(lines);
+		return dave;
 	}
 
 	/// <summary>
 	/// 戴夫推销卡槽（原版 `CutScene` 1501~1570 + `DIALOG_PURCHASE_PACKET_SLOT`）
-	///
-	/// 钱够：报价两句 → 停下弹「是 / 否」（`hold`）→ 按选择扣钱扩容 / 记一次拒绝 → 念结果。
-	/// 钱不够：只有 2-2（[param money_hint_level]）念「攒到 $750 我就卖你点实用的」；
-	/// 其余关静默跳过，原版同口径。
 	/// </summary>
-	public void play_dave_sell(bool money_hint_level)
+	public async void play_dave_sell(bool money_hint_level)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3233");
+		if (_leaving || _ui_layer == null)
+		{
+			return;
+		}
+		var profile = UserManager.Instance?.get_current_profile();
+		if (profile == null)
+		{
+			return;
+		}
+		var price = profile.get_card_slot_upgrade_price();
+		if (price <= 0)
+		{
+			return;
+		}
+		var coins = _wallet_coins();
+		if (coins < price)
+		{
+			if (!money_hint_level)
+			{
+				return;
+			}
+			play_dave_dialog(_dave_money_lines(price, coins));
+			return;
+		}
+		var dave = _spawn_dave(_dave_offer_lines(profile, price));
+		if (dave == null)
+		{
+			return;
+		}
+		// 原版报价那一拍会亮钱库
+		_hud?.set_coins(coins + _level_coins);
+		// `hold_reached` 与 `finished` 谁先来听谁：角色资源缺失时戴夫会直接 `finished`
+		var held = false;
+		var finished = false;
+		dave.hold_reached += (int index) => held = true;
+		dave.finished += () => finished = true;
+		while (!held && !finished && !_leaving)
+		{
+			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+		}
+		if (!held)
+		{
+			_dismiss_dave(dave);
+			return;
+		}
+		var accepted = await _ask_card_slot_purchase(profile, price);
+		if (_leaving || !IsInstanceValid(dave))
+		{
+			_dismiss_dave(dave);
+			return;
+		}
+		var bought = false;
+		if (accepted)
+		{
+			bought = _buy_card_slot_upgrade(price);
+		}
+		else
+		{
+			// 原版 `mDidntPurchasePacketUpgrade++`：拒绝两次后戴夫不再提
+			profile.card_slot_declines += 1;
+			UserManager.Instance.save_users();
+		}
+		dave.resume_after_hold(_dave_result_lines(bought));
+		await ToSignal(dave, "finished");
+		_dismiss_dave(dave);
+	}
+
+	private GodotArray _dave_offer_lines(PlayerProfile profile, int price)
+	{
+		var slots = profile.get_card_slot_num();
+		var cost = BattleHud.format_money(price);
+		var first = profile.card_slot_upgrades == 0;
+		var intro = first ? "嘿！想再增加一个卡片槽吗？" : "嘿！想多加一个卡片槽吗？";
+		// 原版 1502 在「你」和价格之间有个空格，1552 没有；两句分开搬
+		var cost_text = first
+			? $"这将花费你 {cost}，之后你每关能选{slots + 1}种植物而不是{slots}种！"
+			: $"这将花费你{cost}，之后你每关能选{slots + 1}种植物而不是{slots}种！";
+		return new GodotArray
+		{
+			new GodotDictionary { { "text", intro } },
+			new GodotDictionary { { "text", cost_text } },
+			// `{NO_CLICK}` + `hold`：这一句不画「点击继续」，等报价框答完再往下
+			new GodotDictionary { { "text", "{NO_CLICK}听起来怎么样？" }, { "hold", true } },
+		};
+	}
+
+	private GodotArray _dave_money_lines(int price, int coins)
+	{
+		var lines = new GodotArray();
+		if (coins > 0)
+		{
+			lines.Add(new GodotDictionary { { "text", $"嘿，你目前已经收集了 {BattleHud.format_money(coins)} 枚金币！" } });
+		}
+		lines.Add(new GodotDictionary
+		{
+			{ "text", $"当你收集到{BattleHud.format_money(price)}时， 我会卖给你一些实用的东西！" },
+		});
+		return lines;
+	}
+
+	private GodotArray _dave_result_lines(bool bought)
+	{
+		if (!bought)
+		{
+			return new GodotArray { new GodotDictionary { { "text", "真扫兴啊!" } } };
+		}
+		var profile = UserManager.Instance?.get_current_profile();
+		if (profile == null)
+		{
+			return new GodotArray { new GodotDictionary { { "text", "好的！" } } };
+		}
+		var price = profile.get_card_slot_upgrade_price();
+		// 第一档买完还会预告第二档（原版 1510），第二档买完只剩一句 1560
+		if (profile.card_slot_upgrades < BattleLevel.DAVE_SELL_MAX_UPGRADES && price > 0)
+		{
+			return new GodotArray
+			{
+				new GodotDictionary
+				{
+					{ "text", $"太好了！然后当你攒到{BattleHud.format_money(price)}，" +
+						$"我将给你升级到{profile.get_card_slot_num() + 1}个卡片槽！" },
+				},
+				new GodotDictionary { { "text", "回见！" } },
+			};
+		}
+		return new GodotArray { new GodotDictionary { { "text", "好的！" } } };
+	}
+
+	private async Task<bool> _ask_card_slot_purchase(PlayerProfile profile, int price)
+	{
+		if (_overlay == null)
+		{
+			return false;
+		}
+		var instance = AssetRegistry.instantiate(DAVE_SELL_DIALOG_SCENE);
+		var dialog = instance as DaveSellDialog;
+		if (dialog == null)
+		{
+			Log.Error($"战斗场景：戴夫报价框实例化失败（{DAVE_SELL_DIALOG_SCENE}）");
+			instance?.Free();
+			return false;
+		}
+		_overlay.AddChild(dialog);
+		_set_modal(true);
+		dialog.open(profile.get_card_slot_num() + 1, BattleHud.format_money(price));
+		var answer = await ToSignal(dialog, "answered");
+		if (IsInstanceValid(dialog))
+		{
+			dialog.QueueFree();
+		}
+		_set_modal(false);
+		return answer.Length > 0 && answer[0].AsBool();
+	}
+
+	private bool _buy_card_slot_upgrade(int price)
+	{
+		var profile = UserManager.Instance?.get_current_profile();
+		if (profile == null || price <= 0)
+		{
+			return false;
+		}
+		if (profile.coins < price || profile.is_card_slot_upgrade_max())
+		{
+			return false;
+		}
+		if (!profile.add_card_slot_upgrade())
+		{
+			return false;
+		}
+		profile.add_coins(-price);
+		UserManager.Instance.save_users();
+		// 本关的卡槽格数跟着涨：选卡面板的槽位、卡槽栏的排布都读这一个数
+		if (_level_def != null)
+		{
+			_level_def.card_slot_count = profile.get_card_slot_num();
+		}
+		_hud?.set_coins(profile.coins + _level_coins);
+		Log.Info($"战斗场景：买下第 {profile.card_slot_upgrades} 档卡槽扩充（-{BattleHud.format_money(price)}，" +
+			$"现 {profile.get_card_slot_num()} 格，余额 {BattleHud.format_money(profile.coins)}）");
+		return true;
+	}
+
+	private void _on_dave_talk_event(StringName event_name)
+	{
+		if (event_name == "show_bowling_stripe")
+		{
+			show_bowling_stripe(true);
+			return;
+		}
+		Log.Warn($"战斗场景：戴夫台词事件未处理（{event_name}）");
 	}
 
 	/// <summary>
-	/// 报价台词：第一档照 `CRAZY_DAVE_1501`，第二档照 `1551`（只有这两档归戴夫卖）
+	/// 相机归位：先 2 秒移回归位点，镜头停稳后再收掉预览僵尸
 	/// </summary>
-	public GodotArray _dave_offer_lines(PlayerProfile profile, int price)
+	public async Task play_camera_back()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3279");
+		if (!_leaving && _camera != null)
+		{
+			_camera.move_back_ori();
+		}
+		_clear_zombie_preview();
 	}
 
-	/// <summary>
-	/// 钱不够的提示（原版 `CRAZY_DAVE_1401` / `1402`；0 块钱不念第一条）
-	/// </summary>
-	public GodotArray _dave_money_lines(int price, int coins)
-	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3297");
-	}
-
-	/// <summary>
-	/// 买完 / 不买之后的结果台词（原版 `1510/1511`、`1560`、`1520/1570`）
-	/// </summary>
-	public GodotArray _dave_result_lines(bool bought)
-	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3308");
-	}
-
-	/// <summary>
-	/// 弹「升级到 N 个卡片槽？」的是 / 否框；返回玩家选择（界面起不来按不买处理）
-	/// </summary>
-	public bool _ask_card_slot_purchase(PlayerProfile profile, int price)
-	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3326");
-	}
-
-	/// <summary>
-	/// 扣钱 + 记一档卡槽扩充 + 落盘；本关立刻按新格数走（选卡界面读 `get_card_slot_count()`）
-	/// </summary>
-	public bool _buy_card_slot_upgrade(int price)
-	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3347");
-	}
-
-	/// <summary>
-	/// 戴夫台词里的触发事件（只认 1-5 用到的这一条，别的一律告警）
-	/// </summary>
-	public void _on_dave_talk_event(StringName event_name)
-	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3370");
-	}
-
-	/// <summary>
-	/// 相机归位：先 2 秒移回归位点（棋盘居中），镜头停稳后再收掉预览僵尸；已在归位点就直接返回
-	/// 顺序照原版 `CutScene::Update()`：`RemoveCutsceneZombies()` 排在整段过场结束
-	/// （`TimePanLeftEnd` 之后的草皮 / 推车 / 准备演出都播完）才调，镜头左移期间预览僵尸一直站在
-	/// 街上跟着画面走。先清再移会让玩家在右侧画面里看着整排僵尸凭空消失。
-	/// </summary>
-	public void play_camera_back()
-	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3382");
-	}
-
-	/// <summary>
-	/// 关卡级地图三步（流程开头逐个调）：能用的行 / 底图 / 草皮层
-	///
-	/// 分别对应 `BattleLevel.set_playable_rows()` / `set_background()` / `set_sod_layers()`，
-	/// 三步各自可省。二周目整份忽略：原版只有首周目前四关是未铺草皮地图
-	/// （`IsFirstTimeAdventureMode()`），二周目起满 5 行草皮、底图也不换。
-	/// </summary>
 	public void set_playable_rows(GodotArray rows)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3393");
+		if (!_can_apply_level_map())
+		{
+			return;
+		}
+		_map.set_playable_rows(rows);
 	}
 
-	/// <summary>
-	/// 换成本关的底图（原版 `IMAGE_BACKGROUND1UNSODDED`）
-	/// </summary>
 	public void set_unsodded_background(string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3400");
+		if (!_can_apply_level_map())
+		{
+			return;
+		}
+		_map.set_unsodded_background(path);
 	}
 
-	/// <summary>
-	/// 搭本关的草皮层（固定层满宽 / 揭示层宽 0 等 `roll_sod()` 起播）
-	/// </summary>
 	public void set_sod_layers(GodotArray layers, GodotArray rolls = null)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3407");
+		if (!_can_apply_level_map())
+		{
+			return;
+		}
+		_map.set_sod_layers(layers, rolls ?? new GodotArray());
 	}
 
-	/// <summary>
-	/// 关卡级地图能不能改：没在离场、首周目、地图还在
-	/// </summary>
-	public bool _can_apply_level_map()
+	private bool _can_apply_level_map()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3414");
+		if (_leaving || _map == null || !IsInstanceValid(_map))
+		{
+			return false;
+		}
+		return _entry_int("round", 1) <= 1;
 	}
 
-	/// <summary>
-	/// 铺草皮（1-1 首周目）：草皮从左往右滚开，2 秒铺完（草皮卷 / 泥点 / digger 音由地图起）
-	///
-	/// 排在相机归位之后（原版 `TimePanLeftEnd == TimeRollSodStart`）；没有草皮层的关直接返回。
-	/// </summary>
-	public void play_sod_reveal()
+	public async void play_sod_reveal()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3423");
+		if (_leaving || _map == null || !IsInstanceValid(_map))
+		{
+			return;
+		}
+		_map.play_sod_reveal();
 	}
 
 	/// <summary>
-	/// 本关是否**曾经**通关过（教程只播一次）
-	///
-	/// 口径取 round = 1（不是当前周目）：二周目重打 1-1 / 1-2 时记录里还是首周目的，
-	/// 传当前周目会让 `is_cleared()` 永远为 false，教程每轮重播（原版只给首次冒险播教程）。
+	/// 本关是否**曾经**通关过（教程只播一次）：口径固定取 round = 1
 	/// </summary>
 	public bool is_level_cleared()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3433");
+		var dir = UserManager.Instance.get_current_user_dir();
+		if (string.IsNullOrEmpty(dir))
+		{
+			return false;
+		}
+		var level = _entry_int("level");
+		if (level <= 0)
+		{
+			return false;
+		}
+		var save = AdventureSave.load_from_dir(dir);
+		return save.is_cleared(level, 1);
 	}
 
 	#endregion
@@ -2497,158 +4509,271 @@ public partial class BattleScreen : Control
 	/// <summary>
 	/// 遮罩层是否吃点击：有全屏面板打开时必须吃掉，否则会点到下面的地图 / 卡槽
 	/// </summary>
-	public void _set_modal(bool active)
+	private void _set_modal(bool active)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3449");
+		_overlay.MouseFilter = active ? Control.MouseFilterEnum.Stop : Control.MouseFilterEnum.Ignore;
+		_hand?.set_click_enabled(!active);
 	}
 
-	public void _hide_overlay()
+	private void _hide_overlay()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3456");
+		_pause_dialog.Visible = false;
+		if (_confirm_dialog != null)
+		{
+			_confirm_dialog.close();
+			_confirm_action = "";
+		}
+		_result_panel.Hide();
+		_game_over_dialog.Hide();
+		_game_over_menu.Hide();
+		_abort_label.Hide();
+		_set_modal(false);
 	}
 
-	public void _toggle_pause_menu()
+	private void _toggle_pause_menu()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3468");
+		if (_leaving || _result_panel.Visible || _game_over_dialog.Visible)
+		{
+			return;
+		}
+		if (_pause_dialog.Visible)
+		{
+			_close_pause_menu();
+		}
+		else
+		{
+			_open_pause_menu();
+		}
 	}
 
-	/// <summary>
-	/// 打开暂停菜单（原版 ESC / 右上菜单按钮 → `LawnApp::DoNewOptions(false)`）：
-	/// 面板是 `NewOptionsDialog` 的战斗分支；原版 Board 也停，所以整棵树暂停
-	/// </summary>
-	public void _open_pause_menu()
+	private void _open_pause_menu()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3479");
+		if (_leaving || _result_panel.Visible || _game_over_dialog.Visible || _pause_dialog.Visible)
+		{
+			return;
+		}
+		_hud?.clear_shovel();
+		_pause_dialog.open();
+		GetTree().Paused = true;
+		CoreEvents.emit(CoreEvents.BATTLE_PAUSED, new GodotDictionary { { "paused", true } });
 	}
 
-	public void _close_pause_menu()
+	private void _close_pause_menu()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3489");
+		_pause_dialog.close();
 	}
 
-	/// <summary>
-	/// 暂停面板关闭（「返回游戏」/ `Esc`）：解除树暂停
-	/// </summary>
-	public void _on_pause_closed()
+	private void _on_pause_closed()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3494");
+		GetTree().Paused = false;
+		CoreEvents.emit(CoreEvents.BATTLE_PAUSED, new GodotDictionary { { "paused", false } });
 	}
 
-	/// <summary>
-	/// 暂停菜单的「重新开始关卡」：原版 `NewOptionsDialog` 先按模式取文案，
-	/// 再弹 `DIALOG_CONFIRM_RESTART`（`BUTTONS_YES_NO`，是 = `[RESTART_LABEL]`）
-	/// </summary>
-	public void _request_restart()
+	private void _request_restart()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3501");
+		var texts = _restart_confirm_texts();
+		_confirm_action = "restart";
+		_confirm_dialog.open(texts[0], texts[1], "重新开始", "取消");
 	}
 
-	/// <summary>
-	/// 暂停菜单的「主菜单」：原版 `LawnApp::DoConfirmBackToMain()` 的 `DIALOG_CONFIRM_BACK_TO_MAIN`
-	///
-	/// 原版正文写「你的游戏已储存」；本作不做关卡内续玩（退出即放弃本关），
-	/// 文案改成「本关进度不会保存」，差异见 `docs/模块/选项面板.md`。
-	/// </summary>
-	public void _request_leave_to_menu()
+	private void _request_leave_to_menu()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3511");
+		_confirm_action = "menu";
+		_confirm_dialog.open("离开游戏？", "你想要回到\n主菜单吗？\n\n本关进度不会保存。", "离开", "取消");
 	}
 
-	/// <summary>
-	/// 重开确认框的标题 / 正文（原版按谜题 / 挑战 / 生存 / 普通四种分支取串）
-	/// </summary>
-	public string[] _restart_confirm_texts()
+	private string[] _restart_confirm_texts()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3517");
+		if (_level_def != null && _level_def.is_survival)
+		{
+			return new[] { "重新开始生存挑战？", "你想要再次从头\n进行这次生存挑战么？" };
+		}
+		if (_level_def != null && (_level_def.is_pot_mode || _level_def.is_izombie))
+		{
+			return new[] { "重新开始？", "你想要再次从头\n进行这个益智游戏么？" };
+		}
+		if (_level_def != null && _level_def.adventure_level > 0)
+		{
+			return new[] { "重新开始本关？", "你想要再次从头\n进行这一关卡么？" };
+		}
+		return new[] { "重新开始挑战？", "你想要再次从头\n进行这次挑战么？" };
 	}
 
-	public void _on_confirm_accepted()
+	private void _on_confirm_accepted()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3527");
+		var action = _confirm_action;
+		_confirm_action = "";
+		if (action == "restart")
+		{
+			_restart_level();
+		}
+		else if (action == "menu")
+		{
+			_return_to_menu();
+		}
 	}
 
-	/// <summary>
-	/// 取消：确认框自己已经隐藏，暂停面板照旧亮着
-	/// </summary>
-	public void _on_confirm_canceled()
+	private void _on_confirm_canceled()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3538");
+		_confirm_action = "";
 	}
 
-	/// <summary>
-	/// 暂停菜单的「查看图鉴」：原版是模态子对话框，这里把图鉴场景当覆盖层叠在暂停菜单上
-	/// </summary>
-	public void _open_almanac()
+	private void _open_almanac()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3543");
+		_open_almanac_overlay(true);
 	}
 
-	/// <summary>
-	/// 选卡界面的「图鉴」按钮：关掉之后回到选卡界面（没有暂停菜单要还原）
-	/// </summary>
-	public void _open_chooser_almanac()
+	private void _open_chooser_almanac()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3548");
+		_open_almanac_overlay(false);
 	}
 
-	public void _open_almanac_overlay(bool return_to_pause)
+	private void _open_almanac_overlay(bool return_to_pause)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3552");
+		if (_almanac != null || _leaving)
+		{
+			return;
+		}
+		var instance = AssetRegistry.instantiate(ALMANAC_SCENE);
+		_almanac = instance as Control;
+		if (_almanac == null)
+		{
+			Log.Error($"战斗场景：图鉴场景实例化失败（{ALMANAC_SCENE}）");
+			instance?.Free();
+			return;
+		}
+		_almanac_returns_to_pause = return_to_pause;
+		_almanac.Set("overlay_mode", true);
+		// 暂停中也要能点：跟着暂停菜单一起 ALWAYS
+		_almanac.ProcessMode = ProcessModeEnum.Always;
+		_almanac.TreeExited += _on_almanac_closed;
+		if (return_to_pause)
+		{
+			_pause_dialog.Visible = false;
+		}
+		_overlay.AddChild(_almanac);
 	}
 
-	public void _on_almanac_closed()
+	private void _on_almanac_closed()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3572");
+		_almanac = null;
+		if (_leaving || _result_panel.Visible || _game_over_dialog.Visible)
+		{
+			return;
+		}
+		if (_almanac_returns_to_pause)
+		{
+			_pause_dialog.Visible = true;
+		}
 	}
 
 	#endregion
 
 	#region 退出
 
-	/// <summary>
-	/// 回主菜单
-	/// </summary>
-	public void _return_to_menu()
+	private void _return_to_menu()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3583");
+		if (!_stop_battle())
+		{
+			return;
+		}
+		// 进关参数指定了回程场景（模组关卡）就回那里
+		var return_scene = _entry_str("return_scene");
+		if (!string.IsNullOrEmpty(return_scene))
+		{
+			GlobalUtils.Instance.change_scene(return_scene);
+			return;
+		}
+		// 生存本该回生存页（原版 `ShowChallengeScreen(SURVIVAL)`）：选关页属波次 E，
+		// 场景脚本还没移植，先回主菜单并落一条日志
+		if (_is_survival_level())
+		{
+			Log.Warn("战斗场景：选关页（挑战 / 生存）尚未移植，退出生存后回主菜单");
+			BattleLauncher.leave_to_start_menu();
+			return;
+		}
+		BattleLauncher.leave_to_start_menu();
 	}
 
 	/// <summary>
 	/// 收尾本场战斗：停流程 / 停管理器 / 发「退出关卡」；返回是否这一次真的收了尾
-	///
-	/// 去颁奖场景与回主菜单都先走这里（区别只在最后切哪个场景）。
 	/// </summary>
-	public bool _stop_battle()
+	private bool _stop_battle()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3602");
+		if (_leaving)
+		{
+			return false;
+		}
+		_release_pause();
+		_leaving = true;
+		_whack?.stop();
+		_beghouled?.stop();
+		if (_hammer != null)
+		{
+			_hammer.Visible = false;
+		}
+		_timeline?.stop();
+		_manager?.shutdown();
+		CoreEvents.emit(CoreEvents.BATTLE_LEVEL_EXITED, new GodotDictionary
+		{
+			{ "level", _entry_int("level") },
+		});
+		return true;
 	}
 
-	/// <summary>
-	/// 暂停菜单的「重新开始关卡」（原版 `BOARDRESULT_RESTART` + `PreNewGame`）：
-	/// 从头打同一关
-	/// </summary>
-	public void _restart_level()
+	private void _restart_level()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3625");
+		if (_leaving)
+		{
+			return;
+		}
+		_release_pause();
+		_leaving = true;
+		_timeline?.stop();
+		_manager?.shutdown();
+		var entry = _entry.Duplicate(true);
+		Log.Info($"战斗场景：重新开始第 {_entry_int("level")} 关");
+		if (!BattleLauncher.enter(entry))
+		{
+			_abort("重新开始关卡失败：进关参数无效");
+		}
 	}
 
-	/// <summary>
-	/// 离开战斗前把暂停状态收干净（切场景 / 重开时不能带着 `paused` 走）
-	/// </summary>
-	public void _release_pause()
+	private void _release_pause()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3641");
+		GetTree().Paused = false;
+		if (_pause_dialog != null)
+		{
+			_pause_dialog.Visible = false;
+		}
+		if (_confirm_dialog != null)
+		{
+			_confirm_dialog.close();
+		}
+		_confirm_action = "";
+		if (_almanac != null && IsInstanceValid(_almanac))
+		{
+			_almanac.QueueFree();
+		}
+		_almanac = null;
 	}
 
 	/// <summary>
 	/// 进关参数 / 资源有问题：提示一下再回主菜单，不留死在战斗场景里
 	/// </summary>
-	public void _abort(string message)
+	private async void _abort(string message)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/battle_screen.gd:3654");
+		Log.Error($"战斗场景：{message.Replace("\n", " ")}");
+		_release_pause();
+		_leaving = true;
+		_timeline?.stop();
+		_abort_label.Text = message;
+		_abort_label.Show();
+		_set_modal(true);
+		SetProcess(false);
+		await ToSignal(GetTree().CreateTimer(ABORT_HOLD_TIME), SceneTreeTimer.SignalName.Timeout);
+		GlobalUtils.Instance.change_scene(START_MENU_SCENE);
 	}
 
 	#endregion
-
-	#endregion // 源版 battle_screen.gd 的 #region 比 #endregion 多一处（GDScript 里只是注释），这里补齐
 }
