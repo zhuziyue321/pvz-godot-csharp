@@ -217,7 +217,14 @@ public partial class BossParticles : RefCounted
 	/// </summary>
 	public static void explode(Node parent, Vector2 at)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/boss_particles.gd:178");
+		if (parent == null)
+		{
+			return;
+		}
+		foreach (GodotDictionary definition in new GodotDictionary[] { EXPLOSION_PARTS, EXPLOSION_CORE_1, EXPLOSION_CORE_2, EXPLOSION_CORE_3 })
+		{
+			TodParticle.spawn(parent, at, definition);
+		}
 	}
 
 	/// <summary>
@@ -225,7 +232,7 @@ public partial class BossParticles : RefCounted
 	/// </summary>
 	public static void ground_mark(Node parent, Vector2 at, bool fire)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/boss_particles.gd:187");
+		TodParticle.spawn(parent, at, fire ? FIRE_GROUND_MARK : ICE_GROUND_MARK);
 	}
 
 	/// <summary>
@@ -233,6 +240,6 @@ public partial class BossParticles : RefCounted
 	/// </summary>
 	public static void embers(Node parent, Vector2 at, bool fire)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/boss_particles.gd:192");
+		TodParticle.spawn(parent, at, fire ? FIRE_EMBERS : ICE_EMBERS);
 	}
 }

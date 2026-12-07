@@ -53,17 +53,54 @@ public partial class ZombieNewspaperComponent : Node
 
 	public void setup(Zombie host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_newspaper_component.gd:32");
+		_zombie = host;
+		_zombie.shield_depleted += _on_shield_depleted;
+		if (_zombie.anim_state != null)
+		{
+			_zombie.anim_state.state_finished += _on_state_finished;
+		}
 	}
 
 	public void _on_shield_depleted(StringName kind, int _damage_index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_newspaper_component.gd:39");
+		if (kind != "newspaper" || _zombie == null)
+		{
+			return;
+		}
+		if (!_zombie.is_alive() || _zombie.state == Zombie.State.MOWERED)
+		{
+			return;
+		}
+		if (!_zombie.has_head())
+		{
+			// 原版没头就不进 MADDENING：报纸照掉，人还是慢悠悠地走
+			return;
+		}
+		_zombie.stop_eating();
+		_waiting_gasp = true;
+		if (_zombie.play_gasp())
+		{
+			SoundManager.Instance.play_foley(AssetRegistry.get_audio(RIP_FOLEY));
+		}
+		else
+		{
+			// 动画缺失时别卡在 STUN
+			_become_mad();
+		}
 	}
 
 	public void _on_state_finished(StringName finished_state)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_newspaper_component.gd:56");
+		if (!_waiting_gasp || finished_state != Zombie.ANIM_GASP)
+		{
+			return;
+		}
+		_waiting_gasp = false;
+		if (_zombie == null || !_zombie.is_alive())
+		{
+			return;
+		}
+		_become_mad();
 	}
 
 	/// <summary>
@@ -71,11 +108,34 @@ public partial class ZombieNewspaperComponent : Node
 	/// </summary>
 	public void _become_mad()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_newspaper_component.gd:66");
+		if (_zombie.walk != null)
+		{
+			_zombie.walk.speed = (float)GD.RandRange(MAD_SPEED_MIN, MAD_SPEED_MAX);
+		}
+		_zombie.set_motion_hold(false);
+		_zombie.set_newspaper_mad();
+		_zombie.play_walk();
+		if (_zombie.has_head() && _count_zombies_on_screen() <= RARRGH_MAX_ZOMBIES)
+		{
+			SoundManager.Instance.play_foley(AssetRegistry.get_audio(RARRGH_FOLEY));
+		}
 	}
 
 	public int _count_zombies_on_screen()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_newspaper_component.gd:76");
+		Node parent = _zombie.GetParent();
+		if (parent == null)
+		{
+			return 0;
+		}
+		int count = 0;
+		foreach (Node child in parent.GetChildren())
+		{
+			if (child is Zombie zombie && zombie.is_alive())
+			{
+				count += 1;
+			}
+		}
+		return count;
 	}
 }

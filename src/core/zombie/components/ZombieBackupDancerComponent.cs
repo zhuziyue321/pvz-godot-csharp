@@ -48,7 +48,7 @@ public partial class ZombieBackupDancerComponent : Node
 
 	public void setup(Zombie host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_backup_dancer_component.gd:27");
+		_zombie = host;
 	}
 
 	/// <summary>
@@ -56,12 +56,26 @@ public partial class ZombieBackupDancerComponent : Node
 	/// </summary>
 	public void attach_leader(Zombie leader)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_backup_dancer_component.gd:32");
+		_leader = leader;
+		if (_zombie == null || !_zombie.is_alive() || _zombie.is_rising())
+		{
+			return;
+		}
+		_zombie.rise_from_grave(_zombie.Position);
+		// 原版升起时 `SetAnimRate(0)`：冻在 `anim_armraise` 第 0 帧
+		_zombie.state = Zombie.State.RISE;
+		_zombie.play_state(Zombie.ANIM_ARMRAISE, false, true, 0.0f, 0.0f);
+		Node parent = _zombie.GetParent();
+		if (parent != null)
+		{
+			ZombieParticles.dancer_rise(parent, _zombie.Position + RISE_PARTICLE_OFFSET,
+				_zombie.ZIndex);
+		}
 	}
 
 	public bool is_rising()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_backup_dancer_component.gd:46");
+		return _zombie != null && _zombie.is_alive() && _zombie.is_rising();
 	}
 
 	/// <summary>
@@ -69,12 +83,37 @@ public partial class ZombieBackupDancerComponent : Node
 	/// </summary>
 	public bool get_is_walking()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_backup_dancer_component.gd:51");
+		return !is_rising() && _walking;
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_backup_dancer_component.gd:55");
+		if (_zombie == null || !_zombie.is_alive())
+		{
+			return;
+		}
+		if (_zombie.state == Zombie.State.MOWERED || _zombie.state == Zombie.State.DIE)
+		{
+			return;
+		}
+		// 还在升：`Zombie._process()` 推高度，这里等
+		if (_zombie.is_rising())
+		{
+			return;
+		}
+		// 正在啃植物：动作交给 EAT，吃完再跟舞王
+		if (_zombie.is_eating())
+		{
+			return;
+		}
+		if (_leader != null && GodotObject.IsInstanceValid(_leader) && _leader.is_alive())
+		{
+			_follow_leader();
+		}
+		else
+		{
+			_advance_own_dance((float)delta);
+		}
 	}
 
 	/// <summary>
@@ -82,12 +121,31 @@ public partial class ZombieBackupDancerComponent : Node
 	/// </summary>
 	public void _follow_leader()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_backup_dancer_component.gd:73");
+		bool walking = _leader.dancer != null && _leader.dancer.get_is_walking();
+		_walking = walking;
+		_sync_animation(walking);
+		_zombie.set_motion_hold(!walking);
 	}
 
 	public void _sync_animation(bool walking)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_backup_dancer_component.gd:80");
+		if (_zombie.anim_state == null)
+		{
+			return;
+		}
+		StringName wanted = walking ? Zombie.ANIM_WALK : Zombie.ANIM_ARMRAISE;
+		if (_zombie.anim_state.get_current_state() == wanted)
+		{
+			return;
+		}
+		if (walking)
+		{
+			_zombie.play_dance_walk();
+		}
+		else
+		{
+			_zombie.play_dance_raise();
+		}
 	}
 
 	/// <summary>
@@ -95,6 +153,11 @@ public partial class ZombieBackupDancerComponent : Node
 	/// </summary>
 	public void _advance_own_dance(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_backup_dancer_component.gd:93");
+		_dance_time += delta;
+		int frame = (int)Mathf.Floor(Mathf.PosMod(_dance_time, DANCE_CYCLE_SECONDS) / DANCE_FRAME_SECONDS);
+		bool walking = frame <= WALK_LAST_FRAME || frame > RAISE_LAST_FRAME;
+		_walking = walking;
+		_sync_animation(walking);
+		_zombie.set_motion_hold(!walking);
 	}
 }

@@ -123,7 +123,7 @@ public partial class ZombieBungeeComponent : Node
 
 	public void setup(Zombie host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bungee_component.gd:69");
+		_zombie = host;
 	}
 
 	/// <summary>
@@ -134,7 +134,9 @@ public partial class ZombieBungeeComponent : Node
 	/// </summary>
 	public void setup_drop(Zombie carry, Vector2I cell)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bungee_component.gd:77");
+		drop_carry = carry;
+		target_cell = cell;
+		_drop_mode = true;
 	}
 
 	/// <summary>
@@ -142,7 +144,16 @@ public partial class ZombieBungeeComponent : Node
 	/// </summary>
 	public void start()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bungee_component.gd:85");
+		if (_started)
+		{
+			return;
+		}
+		_started = true;
+		if (_zombie != null)
+		{
+			_zombie.Visible = false;
+		}
+		Callable.From(_begin).CallDeferred();
 	}
 
 	/// <summary>
@@ -150,12 +161,12 @@ public partial class ZombieBungeeComponent : Node
 	/// </summary>
 	public bool has_target()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bungee_component.gd:95");
+		return target_cell.X >= 0 && _phase != Phase.DONE;
 	}
 
 	public int get_phase()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bungee_component.gd:99");
+		return (int)_phase;
 	}
 
 	/// <summary>
@@ -164,12 +175,62 @@ public partial class ZombieBungeeComponent : Node
 	/// </summary>
 	public bool is_hittable()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bungee_component.gd:105");
+		return _phase == Phase.AT_BOTTOM || _phase == Phase.GRABBING;
 	}
 
 	public void _begin()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bungee_component.gd:109");
+		if (_zombie == null || !GodotObject.IsInstanceValid(_zombie) || !_zombie.is_alive())
+		{
+			return;
+		}
+		Vector2I cell = target_cell;
+		if (cell.X < 0)
+		{
+			Callable service = _zombie.bungee_target_service;
+			if (service.Target == null && service.Delegate == null)
+			{
+				Log.Warn("蹦极僵尸：没有注入选目标服务，直接退场");
+				_zombie.disappear("bungee_no_service");
+				return;
+			}
+			cell = service.Call().AsVector2I();
+			target_cell = cell;
+		}
+		if (cell.X < 0)
+		{
+			Log.Info("蹦极僵尸：找不到可落的目标格，直接退场");
+			_zombie.disappear("bungee_no_target");
+			return;
+		}
+		Variant map = _find_map();
+		int lane = cell.Y;
+		_zombie.set_cell(lane);
+		float x = 0.0f;
+		float y = _zombie.Position.Y;
+		if (map.VariantType != Variant.Type.Nil)
+		{
+			GodotObject map_obj = map.AsGodotObject();
+			x = map_obj.Call("grid_to_pixel", cell.X, lane).AsVector2().X;
+			y = map_obj.Call("get_zombie_y", x, lane).AsSingle();
+		}
+		_zombie.Position = new Vector2(x, y);
+		_zombie.set_motion_hold(true);
+		_zombie.set_eat_blocked(true);
+		_zombie.set_visual_offset(-start_height);
+		if (_zombie.shadow != null)
+		{
+			_zombie.shadow.Visible = false;
+		}
+		_zombie.play_bungee_drop();
+		if (_drop_mode)
+		{
+			_stage_carry(x, lane);
+		}
+		_zombie.Visible = true;
+		_phase = Phase.DIVING;
+		_timer = dive_seconds;
+		_play(SOUND_SCREAMS[(int)(GD.Randi() % (uint)SOUND_SCREAMS.Count)]);
 	}
 
 	/// <summary>
@@ -177,12 +238,82 @@ public partial class ZombieBungeeComponent : Node
 	/// </summary>
 	public void _stage_carry(float x, int lane)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bungee_component.gd:148");
+		Zombie carry = drop_carry;
+		if (carry == null || !GodotObject.IsInstanceValid(carry))
+		{
+			return;
+		}
+		carry.set_cell(lane);
+		Variant map = _find_map();
+		float y = carry.Position.Y;
+		if (map.VariantType != Variant.Type.Nil)
+		{
+			y = map.AsGodotObject().Call("get_zombie_y", x - DROP_X_OFFSET, lane).AsSingle();
+		}
+		carry.Position = new Vector2(x - DROP_X_OFFSET, y);
+		carry.set_motion_hold(true);
+		carry.set_eat_blocked(true);
+		// 跟着蹦极的高度一起抬上去：落地前既看不见也打不到（原版 mAltitude 抬受击框）
+		carry.set_visual_offset(-ENTRY_HEIGHT);
+		carry.Visible = false;
+		if (carry.shadow != null)
+		{
+			carry.shadow.Visible = false;
+		}
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bungee_component.gd:168");
+		if (_zombie == null || !GodotObject.IsInstanceValid(_zombie))
+		{
+			return;
+		}
+		if (!_zombie.is_alive())
+		{
+			// 吊着僵尸时被打死：先把被吊的那只放开，别让它永远藏着拖住清场
+			if (_drop_mode && _phase != Phase.DONE)
+			{
+				_release_carry();
+				_phase = Phase.DONE;
+			}
+			return;
+		}
+		switch (_phase)
+		{
+			case Phase.DIVING:
+				_timer -= (float)delta;
+				_height = start_height * Mathf.Clamp(_timer / Mathf.Max(dive_seconds, 0.001f), 0.0f, 1.0f);
+				_zombie.set_visual_offset(-_height);
+				if (_timer <= 0.0f)
+				{
+					_land();
+				}
+				break;
+			case Phase.AT_BOTTOM:
+				_timer -= (float)delta;
+				if (_timer <= 0.0f)
+				{
+					_grab();
+				}
+				break;
+			case Phase.GRABBING:
+				_timer -= (float)delta;
+				if (_timer <= 0.0f)
+				{
+					_lift();
+				}
+				break;
+			case Phase.RAISING:
+				_timer -= (float)delta;
+				_height = ENTRY_HEIGHT * (1.0f - Mathf.Clamp(_timer / RAISE_SECONDS, 0.0f, 1.0f));
+				_zombie.set_visual_offset(-_height);
+				if (_timer <= 0.0f)
+				{
+					_phase = Phase.DONE;
+					_zombie.disappear("bungee_leave");
+				}
+				break;
+		}
 	}
 
 	/// <summary>
@@ -193,7 +324,37 @@ public partial class ZombieBungeeComponent : Node
 	/// </summary>
 	public void _land()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bungee_component.gd:205");
+		if (_drop_mode)
+		{
+			_release_carry();
+			_height = 0.0f;
+			_zombie.set_visual_offset(0.0f);
+			if (_zombie.shadow != null)
+			{
+				_zombie.shadow.Visible = false;
+			}
+			_zombie.play_bungee_raise();
+			_phase = Phase.RAISING;
+			_timer = RAISE_SECONDS;
+			_play(SOUND_GRASSSTEP);
+			return;
+		}
+		Plant umbrella = _find_umbrella();
+		if (umbrella != null)
+		{
+			_bounce_off_umbrella(umbrella);
+			return;
+		}
+		_height = 0.0f;
+		_zombie.set_visual_offset(0.0f);
+		if (_zombie.shadow != null)
+		{
+			_zombie.shadow.Visible = true;
+		}
+		_zombie.play_bungee_idle();
+		_phase = Phase.AT_BOTTOM;
+		_timer = IDLE_SECONDS;
+		_play(SOUND_GRASSSTEP);
 	}
 
 	/// <summary>
@@ -201,7 +362,25 @@ public partial class ZombieBungeeComponent : Node
 	/// </summary>
 	public void _release_carry()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bungee_component.gd:232");
+		Zombie carry = drop_carry;
+		drop_carry = null;
+		if (carry == null || !GodotObject.IsInstanceValid(carry))
+		{
+			return;
+		}
+		if (!carry.is_alive() || !carry.IsInsideTree())
+		{
+			return;
+		}
+		carry.set_visual_offset(0.0f);
+		carry.Visible = true;
+		carry.set_motion_hold(false);
+		carry.set_eat_blocked(false);
+		if (carry.shadow != null)
+		{
+			carry.shadow.Visible = true;
+		}
+		carry.play_walk(0.0f);
 	}
 
 	/// <summary>
@@ -209,7 +388,21 @@ public partial class ZombieBungeeComponent : Node
 	/// </summary>
 	public void _bounce_off_umbrella(Plant umbrella)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bungee_component.gd:249");
+		if (umbrella.behavior is PlantUmbrellaComponent component)
+		{
+			component.block();
+		}
+		_play(PlantUmbrellaComponent.BOUNCE_SOUND);
+		_height = 0.0f;
+		_zombie.set_visual_offset(0.0f);
+		if (_zombie.shadow != null)
+		{
+			_zombie.shadow.Visible = false;
+		}
+		_zombie.play_bungee_raise();
+		_phase = Phase.RAISING;
+		_timer = RAISE_SECONDS;
+		Log.Info("蹦极僵尸：目标格被萝卜伞挡住，弹回升空");
 	}
 
 	/// <summary>
@@ -217,7 +410,10 @@ public partial class ZombieBungeeComponent : Node
 	/// </summary>
 	public override void _ExitTree()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bungee_component.gd:265");
+		if (_drop_mode)
+		{
+			_release_carry();
+		}
 	}
 
 	/// <summary>
@@ -225,7 +421,24 @@ public partial class ZombieBungeeComponent : Node
 	/// </summary>
 	public Plant _find_umbrella()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bungee_component.gd:271");
+		Node parent = _zombie.GetParent();
+		if (parent == null)
+		{
+			return null;
+		}
+		foreach (Node child in parent.GetChildren())
+		{
+			if (child is not Plant plant || !plant.is_alive())
+			{
+				continue;
+			}
+			if (plant.behavior is PlantUmbrellaComponent component
+				&& component.protects_cell(target_cell.Y, target_cell.X))
+			{
+				return plant;
+			}
+		}
+		return null;
 	}
 
 	/// <summary>
@@ -233,7 +446,9 @@ public partial class ZombieBungeeComponent : Node
 	/// </summary>
 	public void _grab()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bungee_component.gd:286");
+		float seconds = _zombie.play_bungee_grab();
+		_phase = Phase.GRABBING;
+		_timer = Mathf.Max(seconds, GRAB_FALLBACK_SECONDS) + GRAB_HOLD_SECONDS;
 	}
 
 	/// <summary>
@@ -241,17 +456,48 @@ public partial class ZombieBungeeComponent : Node
 	/// </summary>
 	public void _lift()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bungee_component.gd:293");
+		Callable steal = _zombie.bungee_steal_service;
+		if (steal.Target != null || steal.Delegate != null)
+		{
+			steal.Call(target_cell.Y, target_cell.X);
+		}
+		if (_zombie.shadow != null)
+		{
+			_zombie.shadow.Visible = false;
+		}
+		_zombie.play_bungee_raise();
+		_phase = Phase.RAISING;
+		_timer = RAISE_SECONDS;
+		_play(SOUND_FLOOP);
 	}
 
 	// 待核对：返回类型拿不准，暂用 Variant
 	public Variant _find_map()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bungee_component.gd:304");
+		Node node = _zombie.GetParent();
+		while (node != null)
+		{
+			if (node.GetType().Name == "BattleMap")
+			{
+				return node;
+			}
+			node = node.GetParent();
+		}
+		return default;
 	}
 
 	public void _play(string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bungee_component.gd:313");
+		if (_zombie == null || !_zombie.IsInsideTree())
+		{
+			return;
+		}
+		var stream = AssetRegistry.get_audio(path);
+		if (stream == null)
+		{
+			Log.Warn($"蹦极僵尸：缺少音效 {path}");
+			return;
+		}
+		SoundManager.Instance.play_foley(stream);
 	}
 }

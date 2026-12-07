@@ -79,7 +79,13 @@ public partial class ZombieWalkComponent : Node
 	/// </summary>
 	public void setup(Zombie host, ZombieDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_walk_component.gd:43");
+		_zombie = host;
+		if (def == null)
+		{
+			speed = ZombieDef.DEFAULT_WALK_SPEED_MIN;
+			return;
+		}
+		speed = (float)GD.RandRange(def.walk_speed_min, def.walk_speed_max);
 	}
 
 	/// <summary>
@@ -90,7 +96,7 @@ public partial class ZombieWalkComponent : Node
 	/// </summary>
 	public void roll_default_speed()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_walk_component.gd:55");
+		speed = (float)GD.RandRange(ZombieDef.DEFAULT_WALK_SPEED_MIN, ZombieDef.DEFAULT_WALK_SPEED_MAX);
 	}
 
 	/// <summary>
@@ -98,7 +104,7 @@ public partial class ZombieWalkComponent : Node
 	/// </summary>
 	public void set_speed(float value)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_walk_component.gd:60");
+		speed = Mathf.Max(value, 0.01f);
 	}
 
 	/// <summary>
@@ -110,7 +116,14 @@ public partial class ZombieWalkComponent : Node
 	/// </summary>
 	public float get_speed_per_tick()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_walk_component.gd:69");
+		GodotDictionary metrics = _ground_metrics();
+		float frames = metrics.ContainsKey("frames") ? (float)metrics["frames"].AsInt32() : 0.0f;
+		if (frames > 1.0f)
+		{
+			return speed * GROUND_RATE_CONSTANT * SECONDS_PER_TICK * frames / (frames - 1.0f)
+				* _body_scale();
+		}
+		return speed;
 	}
 
 	/// <summary>
@@ -118,7 +131,7 @@ public partial class ZombieWalkComponent : Node
 	/// </summary>
 	public float get_speed_per_second()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_walk_component.gd:78");
+		return get_speed_per_tick() * TICKS_PER_SECOND * get_chill_factor();
 	}
 
 	/// <summary>
@@ -130,7 +143,14 @@ public partial class ZombieWalkComponent : Node
 	/// </summary>
 	public float get_anim_rate()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_walk_component.gd:87");
+		GodotDictionary metrics = _ground_metrics();
+		float frames = metrics.ContainsKey("frames") ? (float)metrics["frames"].AsInt32() : 0.0f;
+		float distance = metrics.ContainsKey("distance") ? Mathf.Abs(metrics["distance"].AsSingle()) : 0.0f;
+		if (frames <= 0.0f || distance < 0.001f)
+		{
+			return 0.0f;
+		}
+		return speed * frames / distance * GROUND_RATE_CONSTANT / _body_scale();
 	}
 
 	/// <summary>
@@ -138,12 +158,68 @@ public partial class ZombieWalkComponent : Node
 	/// </summary>
 	public float get_chill_factor()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_walk_component.gd:97");
+		return _zombie != null ? _zombie.get_chill_speed_factor() : 1.0f;
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_walk_component.gd:101");
+		if (passive || _zombie == null || !_zombie.can_walk())
+		{
+			// 站住 / 换动作：丢基准，下次起步不把这一段的位移算进来
+			_last_ground_x = float.NaN;
+			return;
+		}
+		_zombie.Position = new Vector2(
+			_zombie.Position.X + _take_step((float)delta) * _forward_sign(),
+			_zombie.Position.Y);
+		_follow_row_y((float)delta);
+		// 倒着走（矿工出土 / 雪人逃跑）：朝右走出棋盘就消失（原版 `CheckForBoardEdge()`
+		// 的 `if (IsWalkingBackwards() && mPosX > 850) DieNoLoot()`）
+		if (_zombie.is_walking_backwards())
+		{
+			if (_zombie.Position.X >= Zombie.MIND_CONTROL_EXIT_X)
+			{
+				passive = true;
+				_zombie.disappear("walk_backwards_exit");
+			}
+			return;
+		}
+		// 被迷糊菇策反：朝右走出棋盘就消失（原版 `mMindControlled` 的右沿处理）
+		if (_zombie.is_mind_controlled())
+		{
+			if (_zombie.Position.X >= Zombie.MIND_CONTROL_EXIT_X)
+			{
+				passive = true;
+				_zombie.leave_field();
+			}
+			return;
+		}
+		// 原版 `CheckForBoardEdge()` 的 `aEdgeX` 按类型取（普通 -100 / 撑杆 -150 / 冰车 -175 …）
+		float edge = BOARD_EDGE;
+		if (_zombie.definition != null)
+		{
+			edge = _zombie.definition.get_board_edge();
+		}
+		// 无头僵尸不吃「进屋判负」，到 edge+70 直接吃 1800
+		if (_zombie.Position.X <= edge + HEADLESS_EDGE_MARGIN && !_zombie.has_head())
+		{
+			_zombie.take_body_damage(HEADLESS_EDGE_DAMAGE);
+			if (!_zombie.is_alive())
+			{
+				passive = true;
+				return;
+			}
+		}
+		if (_zombie.Position.X <= edge)
+		{
+			// 无头僵尸继续往左（上面每帧补 1800，正常一发就死），不会触发 `ZombiesWon()`
+			if (!_zombie.has_head())
+			{
+				return;
+			}
+			passive = true;
+			_zombie.on_reached_house();
+		}
 	}
 
 	/// <summary>
@@ -154,7 +230,26 @@ public partial class ZombieWalkComponent : Node
 	/// </summary>
 	public float _take_step(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_walk_component.gd:143");
+		if (_ground_metrics().Count == 0)
+		{
+			_last_ground_x = float.NaN;
+			return speed * get_chill_factor() * TICKS_PER_SECOND * delta;
+		}
+		float current = _zombie.animator.get_ground_offset_x();
+		float previous = _last_ground_x;
+		_last_ground_x = current;
+		if (float.IsNaN(current) || float.IsNaN(previous))
+		{
+			return 0.0f;
+		}
+		float step = current - previous;
+		// 太空步的 `_ground` 是往负方向走的（角色相对地面向后），循环回卷那一下是正跳；
+		// 普通走路反过来：正走、回卷是负跳。两种都取「真正迈出去的那一段」。
+		if (_zombie.get_walk_role() == ZombieDef.ROLE_MOONWALK)
+		{
+			return step < 0.0f ? -step * _body_scale() : 0.0f;
+		}
+		return step > 0.0f ? step * _body_scale() : 0.0f;
 	}
 
 	/// <summary>
@@ -162,7 +257,7 @@ public partial class ZombieWalkComponent : Node
 	/// </summary>
 	public float _body_scale()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_walk_component.gd:161");
+		return _zombie != null ? _zombie.get_body_scale() : 1.0f;
 	}
 
 	/// <summary>
@@ -170,7 +265,7 @@ public partial class ZombieWalkComponent : Node
 	/// </summary>
 	public float _forward_sign()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_walk_component.gd:166");
+		return _zombie.facing < 0 ? -1.0f : 1.0f;
 	}
 
 	/// <summary>
@@ -178,7 +273,11 @@ public partial class ZombieWalkComponent : Node
 	/// </summary>
 	public GodotDictionary _ground_metrics()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_walk_component.gd:171");
+		if (_zombie == null)
+		{
+			return new GodotDictionary();
+		}
+		return _zombie.get_ground_metrics(_zombie.get_walk_role());
 	}
 
 	/// <summary>
@@ -187,6 +286,15 @@ public partial class ZombieWalkComponent : Node
 	/// </summary>
 	public void _follow_row_y(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_walk_component.gd:179");
+		Node lawn = _zombie.GetParent();
+		Node map = lawn?.GetParent();
+		if (map == null || map.GetType().Name != "BattleMap")
+		{
+			return;
+		}
+		float desired = map.Call("get_zombie_y", _zombie.Position.X, _zombie.lane).AsSingle();
+		float step = MAX_Y_STEP_PER_TICK * TICKS_PER_SECOND * delta;
+		_zombie.Position = new Vector2(_zombie.Position.X,
+			Mathf.MoveToward(_zombie.Position.Y, desired, step));
 	}
 }

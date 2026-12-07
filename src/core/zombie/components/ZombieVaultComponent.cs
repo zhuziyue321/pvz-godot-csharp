@@ -126,24 +126,97 @@ public partial class ZombieVaultComponent : Node
 
 	public void setup(Zombie host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_vault_component.gd:67");
+		_zombie = host;
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_vault_component.gd:71");
+		if (_zombie == null || !_zombie.is_alive() || _zombie.has_vaulted())
+		{
+			return;
+		}
+		if (_jumping)
+		{
+			_advance_jump((float)delta);
+			return;
+		}
+		if (!_zombie.can_walk())
+		{
+			_last_run_phase = -1.0f;
+			return;
+		}
+		// 我是僵尸：脑子就在正前方时把杆一扔（原版 `IZombieGetBrainTarget()` 命中就跳 POST_VAULT），
+		// 不然撑杆会越过脑子直接走出场
+		if (_zombie.is_izombie_mode && _zombie.is_brain_in_attack_range())
+		{
+			_zombie.finish_vault();
+			return;
+		}
+		// 原版 `UpdateZombiePolevaulter()` 的 PRE_VAULT 要求 `mHasHead`：掉头的撑杆跳既不跳也不啃，
+		// 只是一路以 0.66~0.68 走进屋
+		if (!_zombie.has_head())
+		{
+			return;
+		}
+		_advance_run_dust();
+		Plant plant = _find_target();
+		if (plant != null)
+		{
+			_start_jump(plant);
+		}
 	}
 
 	#region 起跳 / 落地
 
 	public void _start_jump(Plant plant)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_vault_component.gd:96");
+		_start_x = _zombie.Position.X;
+		_elapsed = 0.0f;
+		_played_grassstep = false;
+		_played_polevault = false;
+		_block_checked = false;
+		_last_run_phase = -1.0f;
+		// 原版 `aJumpDistance = mX - aPlant->mX - 80`：腾空期间按这个量匀速挪（通常几像素）
+		_jump_distance = _start_x - (plant.Position.X + CELL_WIDTH);
+		_zombie.start_vault();
+		_duration = _jump_duration();
+		_jumping = true;
 	}
 
 	public void _advance_jump(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_vault_component.gd:110");
+		_elapsed += delta;
+		float progress = Mathf.Clamp(_elapsed / _duration, 0.0f, 1.0f);
+		_zombie.Position = new Vector2(_start_x - _jump_distance * progress, _zombie.Position.Y);
+		if (!_played_grassstep && progress >= 0.2f)
+		{
+			_played_grassstep = true;
+			_play_foley(GRASSSTEP_FOLEY);
+		}
+		if (!_played_polevault && progress >= 0.4f)
+		{
+			_played_polevault = true;
+			_play_foley(POLEVAULT_FOLEY);
+		}
+		if (!_block_checked && progress >= BLOCK_WINDOW_MIN)
+		{
+			_block_checked = true;
+			Plant blocker = _find_target();
+			if (blocker != null && BLOCKER_IDS.Contains(blocker.id))
+			{
+				_land_on_blocker(blocker);
+				return;
+			}
+		}
+		if (progress >= 1.0f)
+		{
+			// 原版动画放完的那一记 `mPosX -= 150`：不补它，切回 walk 时整只会往后弹 150px，
+			// 而且逻辑上还站在植物右边，落地就会把刚跳过去的那株啃掉
+			_zombie.Position = new Vector2(
+				_start_x - _jump_distance - LANDING_SNAP, _zombie.Position.Y);
+			_jumping = false;
+			_zombie.finish_vault();
+		}
 	}
 
 	/// <summary>
@@ -154,7 +227,11 @@ public partial class ZombieVaultComponent : Node
 	/// </summary>
 	public void _land_on_blocker(Plant plant)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_vault_component.gd:138");
+		_zombie.Position = new Vector2(plant.Position.X, _zombie.Position.Y - BLOCK_DROP_Y);
+		_play_foley(BONK_FOLEY);
+		ZombieParticles.tall_nut_block(_zombie, plant.Position + BLOCK_PARTICLE_OFFSET);
+		_jumping = false;
+		_zombie.finish_vault();
 	}
 
 	/// <summary>
@@ -162,7 +239,13 @@ public partial class ZombieVaultComponent : Node
 	/// </summary>
 	public float _jump_duration()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_vault_component.gd:149");
+		var animator = _zombie.animator as ZombieAnimator;
+		float length = animator != null ? animator.get_current_animation_length() : 0.0f;
+		if (length <= 0.0f)
+		{
+			return JUMP_DURATION_FALLBACK;
+		}
+		return Mathf.Max(length / Zombie.JUMP_ANIM_SPEED, 0.1f);
 	}
 
 	#endregion
@@ -176,7 +259,50 @@ public partial class ZombieVaultComponent : Node
 	/// </summary>
 	public void _advance_run_dust()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_vault_component.gd:162");
+		ReanimAnimator animator = _zombie.animator;
+		if (animator == null)
+		{
+			return;
+		}
+		StringName anim_name = animator.get_current_animation();
+		if (anim_name == "")
+		{
+			return;
+		}
+		float length = animator.get_animation_length(anim_name);
+		float playback = animator.get_playback_position(anim_name);
+		if (length <= 0.0f || playback < 0.0f)
+		{
+			return;
+		}
+		float phase = Mathf.PosMod(playback, length) / length;
+		float previous = _last_run_phase;
+		_last_run_phase = phase;
+		if (previous < 0.0f)
+		{
+			return;
+		}
+		float advance = phase - previous;
+		if (advance < 0.0f)
+		{
+			advance += 1.0f;
+		}
+		if (advance <= 0.0f || advance > PHASE_MAX_STEP)
+		{
+			return;
+		}
+		foreach (float threshold in DUST_PHASES)
+		{
+			float distance = threshold - previous;
+			if (distance < 0.0f)
+			{
+				distance += 1.0f;
+			}
+			if (distance < advance)
+			{
+				ZombieParticles.dust_foot(_zombie);
+			}
+		}
 	}
 
 	/// <summary>
@@ -187,7 +313,30 @@ public partial class ZombieVaultComponent : Node
 	/// </summary>
 	public Plant _find_target()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_vault_component.gd:195");
+		Node parent = _zombie.GetParent();
+		if (parent == null)
+		{
+			return null;
+		}
+		Rect2 zombie_rect = _zombie.get_attack_rect();
+		var rect = new Rect2(_zombie.Position + zombie_rect.Position, zombie_rect.Size);
+		foreach (Node child in parent.GetChildren())
+		{
+			if (child is not Plant plant || !plant.is_alive() || plant.lane != _zombie.lane)
+			{
+				continue;
+			}
+			// 地刺 / 缠绕水草不挡路（原版 `Zombie::CanTargetPlant()` 直接排除，撑杆跳直接跑过去）
+			if (!plant.can_be_eaten())
+			{
+				continue;
+			}
+			if (_rect_overlap(rect, plant.get_collision_rect()) >= MIN_OVERLAP)
+			{
+				return plant;
+			}
+		}
+		return null;
 	}
 
 	/// <summary>
@@ -195,12 +344,13 @@ public partial class ZombieVaultComponent : Node
 	/// </summary>
 	public float _rect_overlap(Rect2 a, Rect2 b)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_vault_component.gd:214");
+		return Mathf.Min(a.Position.X + a.Size.X, b.Position.X + b.Size.X)
+			- Mathf.Max(a.Position.X, b.Position.X);
 	}
 
 	public void _play_foley(string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_vault_component.gd:219");
+		SoundManager.Instance.play_sfx_with_pool(AssetRegistry.get_audio(path));
 	}
 
 	#endregion

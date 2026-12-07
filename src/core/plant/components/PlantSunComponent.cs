@@ -135,17 +135,79 @@ public partial class PlantSunComponent : PlantBehaviorComponent
 
 	public override void setup(Plant host, PlantDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_sun_component.gd:70");
+		base.setup(host, def);
+		_sun_value = Mathf.Max(param("sun_value", 25).AsInt32(), 1);
+		_sun_count = Mathf.Max(param("sun_count", 1).AsInt32(), 1);
+		_big_sun_value = Mathf.Max(param("big_sun_value", _sun_value).AsInt32(), 1);
+		_grow_left = param("grow_time", 0.0f).AsSingle();
+		_grown = _grow_left <= 0.0f;
+		if (_rng == null)
+		{
+			_rng = new RandomNumberGenerator();
+		}
+		_rng.Randomize();
 	}
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_sun_component.gd:80");
+		if (_rng == null)
+		{
+			_rng = new RandomNumberGenerator();
+		}
+		int rate = definition != null ? definition.launch_rate : 2500;
+		int first = _rng.RandiRange(FIRST_PRODUCE_MIN_TICKS,
+				Mathf.Min(FIRST_PRODUCE_MAX_TICKS, Mathf.Max(rate, FIRST_PRODUCE_MIN_TICKS)));
+		_countdown = ticks_to_seconds(first);
+		if (plant != null && plant.animator != null)
+		{
+			plant.animator.Connect("animation_finished", Callable.From<StringName>(_on_animation_finished));
+		}
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_sun_component.gd:89");
+		if (!is_active())
+		{
+			return;
+		}
+		_update_shadow();
+		// 我是僵尸：纸板向日葵不产阳光，改成被啃掉血时掉（`Plant._on_damaged()`）
+		// 待核对：`Plant.is_izombie_paper()` 不在 C0 冻结签名里（我是僵尸模式还没移植），
+		// 这里按方法存在性调用，缺了等于 false
+		if (plant != null && plant.HasMethod("is_izombie_paper") && plant.Call("is_izombie_paper").AsBool())
+		{
+			return;
+		}
+		// 原版 `UpdateProductionPlant()` 开头：`if (mBoard->HasLevelAwardDropped()) return;`
+		if (plant != null && plant.is_level_award_dropped())
+		{
+			plant.set_flash(0.0f);
+			return;
+		}
+		var dt = (float)delta;
+		if (_growing)
+		{
+			_advance_grow_anim(dt);
+			return;
+		}
+		if (!_grown)
+		{
+			_grow_left -= dt;
+			if (_grow_left <= 0.0f)
+			{
+				_start_grow();
+				return;
+			}
+		}
+		_countdown -= dt;
+		_update_flash(dt);
+		if (_countdown > 0.0f)
+		{
+			return;
+		}
+		_produce();
+		int rate = definition != null ? definition.launch_rate : 2500;
+		_countdown = ticks_to_seconds(rate - _rng.RandiRange(0, PRODUCE_JITTER_TICKS));
 	}
 
 	/// <summary>
@@ -153,7 +215,16 @@ public partial class PlantSunComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _update_flash(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_sun_component.gd:119");
+		float window = ticks_to_seconds(FLASH_WINDOW_TICKS);
+		if (_countdown <= window)
+		{
+			// TodAnimateCurve(100, 0, mLaunchCounter, 0, 100, LINEAR)：越接近 0 越亮
+			float ramp = Mathf.Clamp(1.0f - _countdown / window, 0.0f, 1.0f);
+			_flash_ticks = Mathf.Max(_flash_ticks, ramp * FLASH_PEAK_TICKS);
+		}
+		_flash_ticks = Mathf.Max(_flash_ticks - delta * TICKS_PER_SECOND, 0.0f);
+		plant.set_flash(Mathf.Clamp(_flash_ticks * FLASH_GRAYNESS_PER_TICK / FLASH_FULL_GRAYNESS,
+				0.0f, 1.0f));
 	}
 
 	#region 内部
@@ -165,7 +236,27 @@ public partial class PlantSunComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _update_shadow()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_sun_component.gd:134");
+		if (plant == null || plant.shadow == null)
+		{
+			return;
+		}
+		float shadow_scale = 1.0f;
+		if (!_grown)
+		{
+			shadow_scale = SMALL_SHADOW_SCALE;
+		}
+		else if (_growing && definition != null && plant.animator != null)
+		{
+			var grow_name = definition.get_animation_name("grow");
+			var length = plant.animator.get_animation_length(grow_name);
+			var playhead = plant.animator.get_playback_position(grow_name);
+			if (length > 0.0f && playhead >= 0.0f)
+			{
+				shadow_scale = SMALL_SHADOW_SCALE + (1.0f - SMALL_SHADOW_SCALE)
+						* Mathf.Clamp(playhead / length, 0.0f, 1.0f);
+			}
+		}
+		plant.shadow.set_scale_factor(shadow_scale);
 	}
 
 	/// <summary>
@@ -173,7 +264,15 @@ public partial class PlantSunComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _start_grow()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_sun_component.gd:151");
+		_growing = true;
+		_grow_anim_left = 1.0f;
+		plant.set_flash(0.0f);
+		SoundManager.Instance.play_foley(AssetRegistry.get_audio(GROW_SOUND));
+		if (!play_action("grow", false, GROW_ANIM_FPS / REANIM_FPS,
+				Plant.SHORT_BLEND_SECONDS))
+		{
+			_finish_grow();
+		}
 	}
 
 	/// <summary>
@@ -181,7 +280,11 @@ public partial class PlantSunComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _advance_grow_anim(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_sun_component.gd:162");
+		_grow_anim_left -= delta;
+		if (_grow_anim_left <= 0.0f)
+		{
+			_finish_grow();
+		}
 	}
 
 	/// <summary>
@@ -189,12 +292,29 @@ public partial class PlantSunComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _finish_grow()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_sun_component.gd:169");
+		if (!_growing)
+		{
+			return;
+		}
+		_growing = false;
+		_grown = true;
+		_sun_value = _big_sun_value;
+		// 之后 `play_idle()`（含眨眼回待机）都站大形态
+		plant.idle_role = "bigidle";
+		play_action("bigidle", true, _rng.RandfRange(BIG_IDLE_RATE_MIN, BIG_IDLE_RATE_MAX) / REANIM_FPS,
+				Plant.SHORT_BLEND_SECONDS);
 	}
 
 	public void _on_animation_finished(StringName anim_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_sun_component.gd:181");
+		if (!_growing || definition == null)
+		{
+			return;
+		}
+		if (anim_name == definition.get_animation_name("grow"))
+		{
+			_finish_grow();
+		}
 	}
 
 	/// <summary>
@@ -204,7 +324,16 @@ public partial class PlantSunComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool play_action(StringName role, bool loop, float speed = 1.0f, float blend_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_sun_component.gd:191");
+		if (definition == null || plant == null)
+		{
+			return false;
+		}
+		var anim_name = definition.get_animation_name(role);
+		if (anim_name == "")
+		{
+			return false;
+		}
+		return plant.play_animation(anim_name, loop, speed, blend_seconds);
 	}
 
 	/// <summary>
@@ -215,7 +344,18 @@ public partial class PlantSunComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _produce()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_sun_component.gd:205");
+		// 原版 `UpdateProductionPlant()`：先 `PlayFoley(FOLEY_SPAWN_SUN)` 再生成
+		SoundManager.Instance.play_foley(AssetRegistry.get_audio(SPAWN_SUN_SOUND), 0.0f, "foley_spawn_sun");
+		for (int index = 0; index < _sun_count; index++)
+		{
+			CoreEvents.emit(CoreEvents.BATTLE_SUN_SPAWN_REQUESTED, new GodotDictionary
+			{
+				{ (Variant)"position", (Variant)(plant.Position + SUN_OFFSET) },
+				{ (Variant)"value", (Variant)_sun_value },
+				{ (Variant)"scale", (Variant)(_grown ? 1.0f : 0.5f) },
+				{ (Variant)"plant", (Variant)plant },
+			});
+		}
 	}
 
 	#endregion

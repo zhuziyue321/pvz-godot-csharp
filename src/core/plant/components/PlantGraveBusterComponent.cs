@@ -115,12 +115,24 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_grave_buster_component.gd:84");
+		if (plant != null && plant.animator != null)
+		{
+			plant.animator.Connect("animation_finished", Callable.From<StringName>(_on_animation_finished));
+		}
+		Callable.From(_start_landing).CallDeferred();
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_grave_buster_component.gd:90");
+		if (!is_active() || _state != GraveState.EATING)
+		{
+			return;
+		}
+		_countdown -= (float)delta;
+		if (_countdown <= 0.0f)
+		{
+			_finish();
+		}
 	}
 
 	#region 内部
@@ -130,12 +142,27 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _start_landing()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_grave_buster_component.gd:100");
+		if (!is_active())
+		{
+			return;
+		}
+		_state = GraveState.LANDING;
+		if (!play_action("land", false, 1.0f))
+		{
+			_start_eating();
+		}
 	}
 
 	public void _on_animation_finished(StringName anim_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_grave_buster_component.gd:108");
+		if (!is_active() || definition == null || _state != GraveState.LANDING)
+		{
+			return;
+		}
+		if (anim_name == definition.get_animation_name("land"))
+		{
+			_start_eating();
+		}
 	}
 
 	/// <summary>
@@ -143,7 +170,16 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _start_eating()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_grave_buster_component.gd:116");
+		if (_state == GraveState.EATING || !is_active())
+		{
+			return;
+		}
+		_state = GraveState.EATING;
+		_countdown = EAT_SECONDS;
+		_chomping = true;
+		// 原版 `PlayBodyReanim("anim_idle", LOOP, 10, 12.0f)`：落地姿势 → 低头啃，混 10 tick
+		play_action("idle", true, IDLE_FPS / REANIM_FPS, Plant.SHORT_BLEND_SECONDS);
+		_spawn_particle(GRAVE_BUSTER_PARTICLE);
 	}
 
 	/// <summary>
@@ -151,7 +187,22 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _finish()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_grave_buster_component.gd:128");
+		if (!is_active() || !_chomping)
+		{
+			return;
+		}
+		_chomping = false;
+		_eat_gravestone();
+		_spawn_particle(GRAVE_BUSTER_DIE);
+		// 原版 `mBoard->DropLootPiece(mX + 40, mY, 12)`：咬完在顶上掉一颗 12 阳光
+		CoreEvents.emit(CoreEvents.BATTLE_SUN_SPAWN_REQUESTED, new GodotDictionary
+		{
+			{ (Variant)"position", (Variant)(plant.Position + new Vector2(40.0f, 0.0f)) },
+			{ (Variant)"value", (Variant)12 },
+			{ (Variant)"scale", (Variant)0.5f },
+			{ (Variant)"plant", (Variant)plant },
+		});
+		plant.die();
 	}
 
 	/// <summary>
@@ -159,7 +210,31 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _eat_gravestone()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_grave_buster_component.gd:145");
+		var parent = plant.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		foreach (Node node in GetTree().GetNodesInGroup(GRAVESTONE_GROUP))
+		{
+			var item = node as Node2D;
+			if (item == null || item.GetParent() != parent)
+			{
+				continue;
+			}
+			if (!_same_cell(item))
+			{
+				continue;
+			}
+			if (item.HasMethod("remove_grave"))
+			{
+				item.Call("remove_grave");
+			}
+			else
+			{
+				item.QueueFree();
+			}
+		}
 	}
 
 	/// <summary>
@@ -167,12 +242,17 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool _same_cell(Node2D item)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_grave_buster_component.gd:162");
+		var cell = new Rect2(plant.Position, new Vector2(Plant.COLLISION_SIZE.X, 100.0f));
+		return cell.HasPoint(item.Position) || cell.Grow(20.0f).HasPoint(item.Position);
 	}
 
 	public void _spawn_particle(GodotDictionary definition)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_grave_buster_component.gd:167");
+		var parent = plant.GetParent();
+		if (parent != null)
+		{
+			TodParticle.spawn(parent, plant.Position + new Vector2(40.0f, 40.0f), definition);
+		}
 	}
 
 	/// <summary>
@@ -180,7 +260,16 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool play_action(StringName role, bool loop, float speed = 1.0f, float blend_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_grave_buster_component.gd:174");
+		if (definition == null || plant == null)
+		{
+			return false;
+		}
+		var anim_name = definition.get_animation_name(role);
+		if (anim_name == new StringName(""))
+		{
+			return false;
+		}
+		return plant.play_animation(anim_name, loop, speed, blend_seconds);
 	}
 
 	#endregion

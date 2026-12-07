@@ -46,12 +46,56 @@ public partial class PlantTorchwoodComponent : PlantBehaviorComponent
 
 	public override void setup(Plant host, PlantDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_torchwood_component.gd:26");
+		base.setup(host, def);
+		_attack_left = param("attack_left", ATTACK_LEFT).AsSingle();
+		_attack_width = param("attack_width", ATTACK_WIDTH).AsSingle();
 	}
 
 	public override void _Process(double _delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_torchwood_component.gd:32");
+		if (!is_active())
+		{
+			return;
+		}
+		// 原版 `UpdateTorchwood()` 同一处调 `ClearFogAroundPlant(this, 1)`：只清自己这一格
+		var map = plant.find_battle_map();
+		if (map.VariantType == Variant.Type.Object && map.AsGodotObject().HasMethod("clear_fog_area"))
+		{
+			map.AsGodotObject().Call("clear_fog_area", plant.col, plant.lane, 0, 0);
+		}
+		var parent = plant.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		var zone = new Rect2(plant.Position + new Vector2(_attack_left, 0.0f),
+				new Vector2(_attack_width, CELL_HEIGHT));
+		// 先收集再换：换弹会往同一层加新子弹、删旧子弹，边遍历边改子节点会漏弹
+		var pending = new Godot.Collections.Array<Bullet> {  };
+		foreach (Node child in parent.GetChildren())
+		{
+			if (child is not Bullet bullet || !bullet.is_alive() || bullet.definition == null)
+			{
+				continue;
+			}
+			if (bullet.lane != plant.lane)
+			{
+				continue;
+			}
+			if (bullet.definition.id != PEA && bullet.definition.id != SNOW_PEA)
+			{
+				continue;
+			}
+			if (rect_overlap(zone, bullet.get_collision_rect()) < MIN_OVERLAP)
+			{
+				continue;
+			}
+			pending.Add(bullet);
+		}
+		foreach (Bullet bullet in pending)
+		{
+			_convert(bullet);
+		}
 	}
 
 	/// <summary>
@@ -59,6 +103,27 @@ public partial class PlantTorchwoodComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _convert(Bullet bullet)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_torchwood_component.gd:62");
+		if (bullet == null || !IsInstanceValid(bullet) || !bullet.is_alive())
+		{
+			return;
+		}
+		var parent = plant.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		var target_id = bullet.definition.id == PEA ? FIREBALL : PEA;
+		var converted = BulletRegistry.create(ModLoader.Instance.registries, target_id,
+				Entity.Faction.PLANT, plant);
+		if (converted == null)
+		{
+			Log.Warn($"火炬树桩：{bullet.definition.id} 换不成 {target_id}");
+			return;
+		}
+		converted.set_cell(bullet.lane);
+		parent.AddChild(converted);
+		converted.launch(bullet.Position, 0, null, bullet.shadow_y);
+		converted.age = bullet.age;
+		bullet.die();
 	}
 }

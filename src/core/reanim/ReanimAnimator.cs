@@ -63,14 +63,15 @@ uniform float hit_flash : hint_range(0.0, 1.0) = 0.0;
 uniform float clip_bottom = 1e9;
 varying vec2 world_pos;
 void vertex()
-	{
-		world_pos = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy;,
-	} void fragment() {
-if (world_pos.y > clip_bottom) {
-discard;
+{
+	world_pos = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy;
 }
-vec4 tex = texture(TEXTURE, UV);
-COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
+void fragment() {
+	if (world_pos.y > clip_bottom) {
+		discard;
+	}
+	vec4 tex = texture(TEXTURE, UV);
+	COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 }
 ";
 
@@ -229,7 +230,56 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public bool _setup_scene(string scene_path, string label, bool manual_advance = false)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:134");
+		_log_name = label;
+		if (_body != null)
+		{
+			Log.Warn($"{_log_name}：已经绑定过场景（{scene_path}），本次 setup 被忽略");
+			return true;
+		}
+		if (scene_path == "")
+		{
+			Log.Error($"{_log_name}：动画场景路径为空");
+			return false;
+		}
+		Node instance = AssetRegistry.instantiate(scene_path);
+		if (instance == null)
+		{
+			Log.Error($"{_log_name}：动画场景实例化失败（{scene_path}）");
+			return false;
+		}
+		_body = instance as Node2D;
+		if (_body == null)
+		{
+			Log.Error($"{_log_name}：动画场景根不是 Node2D（{scene_path}）");
+			instance.Free();
+			return false;
+		}
+		_body.Name = "Body";
+		AddChild(_body);
+		_body_base_position = _body.Position;
+		_apply_body_transform();
+		_manual_advance = manual_advance;
+		_collect_nodes(_body);
+		if (_players.Count == 0)
+		{
+			Log.Error($"{_log_name}：动画场景里没有 AnimationPlayer（{scene_path}）");
+			return false;
+		}
+		foreach (AnimationPlayer player in _players)
+		{
+			/* 换成实例独占的库：条目仍指向共享的 `Animation`（不复制数据），
+			   只为「改某一条的循环口径」时能只动自己这一份，见 `_apply_loop_variant()` */
+			GodotDictionary instance_libraries = new GodotDictionary();
+			instance_libraries[new StringName("")] = _make_instance_library(player);
+			/* C# 绑定没暴露 `Libraries` 属性，走通用属性写入（等价 GDScript 的 `libraries = {...}`） */
+			player.Set("libraries", instance_libraries);
+			player.AnimationFinished += _on_player_animation_finished;
+			if (_manual_advance)
+			{
+				player.CallbackModeProcess = AnimationMixer.AnimationCallbackModeProcess.Manual;
+			}
+		}
+		return true;
 	}
 
 	/// <summary>
@@ -237,7 +287,7 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public bool setup_scene(string scene_path, string label, bool manual_advance = false)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:171");
+		return _setup_scene(scene_path, label, manual_advance);
 	}
 
 	/// <summary>
@@ -253,7 +303,12 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public void set_visibility_mask(string[] hidden, string[] shown)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:184");
+		/* **必须复制**：传入的往往是注册表里 `ZombieDef.hidden_prefixes` 那一份（全类型共享），
+		   直接赋值会让 `add_hidden_prefixes()`（掉头 / 掉胳膊）写回共享数组 ——
+		   结果是一只僵尸掉头、全场同类僵尸的头一起消失。 */
+		_hidden_prefixes = (string[])hidden.Clone();
+		_shown_prefixes = (string[])shown.Clone();
+		_apply_mask();
 	}
 
 	/// <summary>
@@ -266,7 +321,12 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public void set_visible_union(Godot.Collections.Array<StringName> anim_names, bool all_keys = false)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:196");
+		_force_visible.Clear();
+		foreach (StringName anim_name in anim_names)
+		{
+			_collect_visible(anim_name, all_keys);
+		}
+		_apply_mask();
 	}
 
 	/// <summary>
@@ -274,7 +334,12 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public void clear_visible_union()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:204");
+		if (_force_visible.Count == 0)
+		{
+			return;
+		}
+		_force_visible.Clear();
+		_apply_mask();
 	}
 
 	/// <summary>
@@ -288,7 +353,49 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public virtual bool play(StringName anim_name, bool loop = true, float speed = 1.0f, float start_time = 0.0f, float blend_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:218");
+		if (anim_name == "")
+		{
+			return false;
+		}
+		if (_players.Count == 0)
+		{
+			Log.Warn($"{_log_name}：还没 setup，播放 {anim_name} 被忽略");
+			return false;
+		}
+		foreach (AnimationPlayer player in _players)
+		{
+			if (!player.HasAnimation(anim_name))
+			{
+				continue;
+			}
+			/* 混合起点只能取「切换前的画面」，必须在停掉旧动画之前抓 */
+			_begin_blend(blend_seconds);
+			_stop_all();
+			Animation animation = player.GetAnimation(anim_name);
+			if (animation != null)
+			{
+				/* 循环口径按实例换副本，不写共享资源（否则卡面一播静态就把全场待机停住） */
+				_apply_loop_variant(player, anim_name, animation, loop);
+			}
+			/* 定格期间换动作也保持静止（原版 `mAnimRate = 0` 是挂在 reanim 上的，换层也不解除） */
+			player.Play(anim_name, -1.0f, _frozen ? 0.0f : speed);
+			_current_name = anim_name;
+			_speed = speed;
+			if (start_time > 0.0f && animation != null && animation.Length > 0.0)
+			{
+				player.Seek(Mathf.PosMod(start_time, (float)animation.Length), true);
+			}
+			if (_manual_advance)
+			{
+				player.Advance(0.0f);
+				_apply_mask();
+				/* 混合第一帧停在起点的姿势上，别让首帧先闪一下新动画的第 0 帧 */
+				_apply_blend(0.0f);
+			}
+			return true;
+		}
+		Log.Warn($"{_log_name}：场景里没有动画 {anim_name}");
+		return false;
 	}
 
 	/// <summary>
@@ -297,7 +404,24 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public virtual void set_frozen(bool frozen)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:253");
+		if (_frozen == frozen)
+		{
+			return;
+		}
+		_frozen = frozen;
+		foreach (AnimationPlayer player in _players)
+		{
+			player.SpeedScale = frozen ? 0.0f : _speed;
+		}
+	}
+
+	/// <summary>
+	/// `set_frozen()` 的 PascalCase 别名：C2 波次的 `Zombie.cs` 按 C# 命名习惯调这个名字
+	/// （冻结签名只冻结了本类的 snake_case 入口，这里加一层同义转发，不改任何既有签名）
+	/// </summary>
+	public void SetFrozen(bool frozen)
+	{
+		set_frozen(frozen);
 	}
 
 	/// <summary>
@@ -309,7 +433,11 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public void set_play_rate(float rate)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:266");
+		_speed = Mathf.Max(rate, 0.0f);
+		foreach (AnimationPlayer player in _players)
+		{
+			player.SpeedScale = _speed;
+		}
 	}
 
 	/// <summary>
@@ -317,7 +445,7 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public bool is_frozen()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:273");
+		return _frozen;
 	}
 
 	/// <summary>
@@ -329,7 +457,20 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public virtual bool play_static(StringName anim_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:282");
+		if (!play(anim_name, false))
+		{
+			return false;
+		}
+		foreach (AnimationPlayer player in _players)
+		{
+			if (player.CurrentAnimation != anim_name)
+			{
+				continue;
+			}
+			player.Seek(0.0f, true);
+			player.Pause();
+		}
+		return true;
 	}
 
 	/// <summary>
@@ -337,7 +478,13 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public virtual bool play_role(StringName role, bool loop = true, float speed = 1.0f, float blend_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:294");
+		StringName anim_name = resolve_role_name(role);
+		if (anim_name == "")
+		{
+			Log.Warn($"{_log_name}：没有角色 {role} 对应的动画");
+			return false;
+		}
+		return play(anim_name, loop, speed, 0.0f, blend_seconds);
 	}
 
 	/// <summary>
@@ -345,17 +492,25 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public StringName resolve_role_name(StringName role)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:304");
+		return _resolve_role(role);
 	}
 
 	public virtual void stop()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:308");
+		_stop_all();
+		_current_name = "";
 	}
 
 	public virtual bool is_playing()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:313");
+		foreach (AnimationPlayer player in _players)
+		{
+			if (player.IsPlaying())
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/// <summary>
@@ -363,7 +518,7 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public virtual StringName get_current_animation()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:321");
+		return _current_name;
 	}
 
 	/// <summary>
@@ -371,7 +526,16 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public virtual Godot.Collections.Array<StringName> get_animation_names()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:326");
+		Godot.Collections.Array<StringName> names = new();
+		foreach (AnimationPlayer player in _players)
+		{
+			/* C# 的 `GetAnimationList()` 返回 `string[]`（GDScript 是 `PackedStringArray`） */
+			foreach (string anim_name in player.GetAnimationList())
+			{
+				names.Add(new StringName(anim_name));
+			}
+		}
+		return names;
 	}
 
 	/// <summary>
@@ -382,7 +546,15 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public Sprite2D get_sprite(StringName node_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:338");
+		string wanted = node_name.ToString();
+		foreach (Sprite2D sprite in _sprites)
+		{
+			if (sprite.Name.ToString() == wanted)
+			{
+				return sprite;
+			}
+		}
+		return null;
 	}
 
 	/// <summary>
@@ -393,7 +565,10 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public void hide_sprites()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:349");
+		foreach (Sprite2D sprite in _sprites)
+		{
+			sprite.Visible = false;
+		}
 	}
 
 	/// <summary>
@@ -401,7 +576,14 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public float get_playback_position(StringName anim_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:355");
+		foreach (AnimationPlayer player in _players)
+		{
+			if (player.CurrentAnimation == anim_name)
+			{
+				return (float)player.CurrentAnimationPosition;
+			}
+		}
+		return -1.0f;
 	}
 
 	/// <summary>
@@ -409,7 +591,18 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public Animation get_animation(StringName anim_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:363");
+		if (anim_name == "")
+		{
+			return null;
+		}
+		foreach (AnimationPlayer player in _players)
+		{
+			if (player.HasAnimation(anim_name))
+			{
+				return player.GetAnimation(anim_name);
+			}
+		}
+		return null;
 	}
 
 	/// <summary>
@@ -419,7 +612,23 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public float get_animation_length(StringName anim_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:375");
+		if (anim_name == "")
+		{
+			return -1.0f;
+		}
+		foreach (AnimationPlayer player in _players)
+		{
+			if (!player.HasAnimation(anim_name))
+			{
+				continue;
+			}
+			Animation animation = player.GetAnimation(anim_name);
+			if (animation != null)
+			{
+				return (float)animation.Length;
+			}
+		}
+		return -1.0f;
 	}
 
 	/// <summary>
@@ -430,7 +639,14 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public void seek_animation(StringName anim_name, float seconds, bool update = true)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:391");
+		foreach (AnimationPlayer player in _players)
+		{
+			if (player.CurrentAnimation != anim_name)
+			{
+				continue;
+			}
+			player.Seek(seconds, update);
+		}
 	}
 
 	/// <summary>
@@ -443,7 +659,41 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public GodotDictionary get_ground_metrics(StringName anim_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:404");
+		if (anim_name == "")
+		{
+			return new GodotDictionary();
+		}
+		foreach (AnimationPlayer player in _players)
+		{
+			if (!player.HasAnimation(anim_name))
+			{
+				continue;
+			}
+			Animation animation = player.GetAnimation(anim_name);
+			if (animation == null)
+			{
+				continue;
+			}
+			int index = animation.FindTrack(GROUND_TRACK_PATH, Animation.TrackType.Value);
+			if (index < 0)
+			{
+				return new GodotDictionary();
+			}
+			int keys = animation.TrackGetKeyCount(index);
+			if (keys < 2)
+			{
+				return new GodotDictionary();
+			}
+			Vector2 first = animation.TrackGetKeyValue(index, 0).AsVector2();
+			Vector2 last = animation.TrackGetKeyValue(index, keys - 1).AsVector2();
+			float distance = last.X - first.X;
+			if (Mathf.Abs(distance) < 0.001f)
+			{
+				return new GodotDictionary();
+			}
+			return new GodotDictionary { { "distance", distance }, { "frames", keys } };
+		}
+		return new GodotDictionary();
 	}
 
 	/// <summary>
@@ -454,7 +704,11 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public float get_ground_offset_x()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:432");
+		if (_ground_sprite == null)
+		{
+			return float.NaN;
+		}
+		return _ground_sprite.Position.X;
 	}
 
 	/// <summary>
@@ -462,7 +716,8 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public virtual void set_facing_left(bool face_left)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:439");
+		_face_left = face_left;
+		_apply_body_transform();
 	}
 
 	/// <summary>
@@ -474,7 +729,8 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public void set_draw_scale(float value)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:449");
+		_draw_scale = Mathf.Max(value, 0.01f);
+		_apply_body_transform();
 	}
 
 	/// <summary>
@@ -482,7 +738,7 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public float get_draw_scale()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:455");
+		return _draw_scale;
 	}
 
 	/// <summary>
@@ -493,7 +749,8 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public void set_draw_pivot(Vector2 value)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:463");
+		_draw_pivot = value;
+		_apply_body_transform();
 	}
 
 	/// <summary>
@@ -501,7 +758,16 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public void _apply_body_transform()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:469");
+		if (_body == null)
+		{
+			return;
+		}
+		float direction = _face_left ? -1.0f : 1.0f;
+		_body.Scale = new Vector2(_draw_scale * direction, _draw_scale);
+		float shift = _face_left ? mirror_shift_x * _draw_scale : 0.0f;
+		_body.Position = _body_base_position + new Vector2(
+				(1.0f - _draw_scale) * _draw_pivot.X * direction + shift,
+				(1.0f - _draw_scale) * _draw_pivot.Y);
 	}
 
 	/// <summary>
@@ -510,7 +776,12 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public void set_body_alpha(float alpha)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:482");
+		if (_body != null)
+		{
+			Color color = _body.Modulate;
+			color.A = Mathf.Clamp(alpha, 0.0f, 1.0f);
+			_body.Modulate = color;
+		}
 	}
 
 	/// <summary>
@@ -519,7 +790,18 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public void set_body_tint(Color color)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:489");
+		if (_body != null)
+		{
+			_body.Modulate = new Color(color.R, color.G, color.B, _body.Modulate.A);
+		}
+	}
+
+	/// <summary>
+	/// `set_body_tint()` 的 PascalCase 别名（同上：`Zombie.cs` 侧调用口径）
+	/// </summary>
+	public void SetBodyTint(Color color)
+	{
+		set_body_tint(color);
 	}
 
 	/// <summary>
@@ -530,7 +812,21 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public virtual void set_flash(float amount)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:498");
+		_flash = Mathf.Clamp(amount, 0.0f, 1.0f);
+		if (_flash_layer_material == null)
+		{
+			if (_sprites.Count == 0)
+			{
+				return;
+			}
+			_flash_layer_material = new ShaderMaterial();
+			_flash_layer_material.Shader = _make_flash_shader();
+			foreach (Sprite2D sprite in _sprites)
+			{
+				sprite.Material = _flash_layer_material;
+			}
+		}
+		_flash_layer_material.SetShaderParameter(FLASH_PARAM, _flash);
 	}
 
 	#region 子类扩展
@@ -540,7 +836,7 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public virtual StringName _resolve_role(StringName _role)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:512");
+		return "";
 	}
 
 	/// <summary>
@@ -548,7 +844,7 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public virtual void _after_advance()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:517");
+		// 默认什么都不做
 	}
 
 	#endregion
@@ -557,7 +853,21 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:523");
+		if (!_manual_advance)
+		{
+			return;
+		}
+		foreach (AnimationPlayer player in _players)
+		{
+			if (player.IsPlaying())
+			{
+				player.Advance(delta);
+			}
+		}
+		_apply_mask();
+		_after_advance();
+		/* 混合放在最后：先让动画 / 遮罩 / 覆盖都写完，再把姿势往起点拉回去 */
+		_apply_blend((float)delta);
 	}
 
 	/// <summary>
@@ -568,7 +878,17 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public void _apply_loop_variant(AnimationPlayer player, StringName anim_name, Animation source, bool loop)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:539");
+		AnimationLibrary library = player.GetAnimationLibrary(new StringName(""));
+		if (library == null)
+		{
+			return;
+		}
+		Animation wanted = _loop_variant(source, loop);
+		Animation current = library.HasAnimation(anim_name) ? library.GetAnimation(anim_name) : null;
+		if (current != wanted)
+		{
+			library.AddAnimation(anim_name, wanted);
+		}
 	}
 
 	/// <summary>
@@ -579,7 +899,38 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public Animation _loop_variant(Animation source, bool loop)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:553");
+		/* 传进来的可能是上一次换进去的副本，先归一回**场景里那份原始资源**再查缓存 */
+		if (_loop_origins.TryGetValue(source, out Variant origin))
+		{
+			source = origin.AsGodotObject() as Animation;
+		}
+		Animation.LoopModeEnum loop_mode = loop ? Animation.LoopModeEnum.Linear : Animation.LoopModeEnum.None;
+		int mode = (int)loop_mode;
+		GodotDictionary by_mode = _loop_variants.TryGetValue(source, out Variant stored)
+				? (GodotDictionary)stored
+				: new GodotDictionary();
+		if (by_mode.TryGetValue(mode, out Variant cached))
+		{
+			return cached.AsGodotObject() as Animation;
+		}
+		/* 源本来就是这口径（且全场没人写过它）时直接共用源，不再复制 */
+		if (source.LoopMode == loop_mode)
+		{
+			by_mode[mode] = source;
+			_loop_variants[source] = by_mode;
+			return source;
+		}
+		Animation variant = _copy_animation(source);
+		if (variant == null)
+		{
+			Log.Warn($"{_log_name}：动画 {source.ResourceName} 复制不出副本，循环口径按原始资源走");
+			return source;
+		}
+		variant.LoopMode = loop_mode;
+		_loop_origins[variant] = source;
+		by_mode[mode] = variant;
+		_loop_variants[source] = by_mode;
+		return variant;
 	}
 
 	/// <summary>
@@ -592,7 +943,23 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public Animation _copy_animation(Animation source)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:581");
+		/* 内嵌子资源的 `resource_path` 是 `<场景路径>::<子资源 id>` 这种伪路径，
+		   `ResourceLoader.load()` 取不回来（报 Resource file not found），只能走 `duplicate()`。 */
+		string path = source.ResourcePath;
+		if (path != "" && !path.Contains("::"))
+		{
+			Resource loaded = ResourceLoader.Load(path, "Animation", ResourceLoader.CacheMode.Ignore);
+			if (loaded is Animation loaded_animation)
+			{
+				return loaded_animation;
+			}
+		}
+		Animation copy = source.Duplicate() as Animation;
+		if (copy == null || copy.GetTrackCount() != source.GetTrackCount())
+		{
+			return null;
+		}
+		return copy;
 	}
 
 	/// <summary>
@@ -600,7 +967,16 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public AnimationLibrary _make_instance_library(AnimationPlayer player)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:596");
+		AnimationLibrary library = new AnimationLibrary();
+		foreach (string anim_name in player.GetAnimationList())
+		{
+			Animation animation = player.GetAnimation(anim_name);
+			if (animation != null)
+			{
+				library.AddAnimation(new StringName(anim_name), animation);
+			}
+		}
+		return library;
 	}
 
 	/// <summary>
@@ -608,7 +984,12 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public Shader _make_flash_shader()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:606");
+		if (_flash_shader == null)
+		{
+			_flash_shader = new Shader();
+			_flash_shader.Code = HIT_FLASH_SHADER;
+		}
+		return _flash_shader;
 	}
 
 	/// <summary>
@@ -616,7 +997,40 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public void _begin_blend(float seconds)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:614");
+		_blend_pose.Clear();
+		_blend_total = 0.0f;
+		_blend_left = 0.0f;
+		if (seconds <= 0.0f || !_manual_advance || _current_name == "")
+		{
+			return;
+		}
+		foreach (Sprite2D sprite in _sprites)
+		{
+			/* `_ground` 不参与混合：它是行走用的空轨道，位移由行走组件读它的逐帧位置算出来。
+			   原版 `GetTrackVelocity("_ground")` 读的是**原始轨道**（不经 `BlendTransform`），
+			   混进来会让起步 / 换动作的那几帧多滑一段（吃 → 走的第一帧尤其明显）。 */
+			if (sprite == _ground_sprite)
+			{
+				continue;
+			}
+			/* 原版 `Reanimation::StartBlend()` 只给「当前不是空白帧」的轨道记混合起点：
+			   这一帧不显示的部件坐标是没有意义的（例如戴夫 `talk_handing` 里藏起来的外手
+			   烘在屏幕外 -575），拿它去插值会让手从屏幕外滑进来。只在两边都亮着时混合。 */
+			if (!sprite.Visible)
+			{
+				continue;
+			}
+			_blend_pose[sprite] = new GodotDictionary
+			{
+				{ "position", sprite.Position },
+				{ "rotation", sprite.Rotation },
+				{ "scale", sprite.Scale },
+				{ "skew", sprite.Skew },
+				{ "self_modulate", sprite.SelfModulate },
+			};
+		}
+		_blend_total = seconds;
+		_blend_left = seconds;
 	}
 
 	/// <summary>
@@ -624,22 +1038,81 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public void _apply_blend(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:643");
+		if (_blend_pose.Count == 0 || _blend_total <= 0.0f)
+		{
+			return;
+		}
+		if (delta > 0.0f)
+		{
+			_blend_left = Mathf.Max(_blend_left - delta, 0.0f);
+		}
+		float weight = 1.0f - _blend_left / _blend_total;
+		foreach (Variant key in _blend_pose.Keys)
+		{
+			Sprite2D sprite = key.AsGodotObject() as Sprite2D;
+			if (sprite == null || !IsInstanceValid(sprite))
+			{
+				continue;
+			}
+			GodotDictionary from = (GodotDictionary)_blend_pose[key];
+			sprite.Position = from["position"].AsVector2().Lerp(sprite.Position, weight);
+			sprite.Rotation = Mathf.Lerp(from["rotation"].AsSingle(), sprite.Rotation, weight);
+			sprite.Scale = from["scale"].AsVector2().Lerp(sprite.Scale, weight);
+			sprite.Skew = Mathf.Lerp(from["skew"].AsSingle(), sprite.Skew, weight);
+			sprite.SelfModulate = from["self_modulate"].AsColor().Lerp(sprite.SelfModulate, weight);
+		}
+		if (_blend_left <= 0.0f)
+		{
+			_blend_pose.Clear();
+			_blend_total = 0.0f;
+		}
 	}
 
 	public void _collect_nodes(Node root)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:665");
+		foreach (Node child in root.GetChildren())
+		{
+			if (child is AnimationPlayer player)
+			{
+				_players.Add(player);
+			}
+			else if (child is Sprite2D sprite)
+			{
+				_sprites.Add(sprite);
+				if (sprite.Name.ToString() == GROUND_NODE_NAME)
+				{
+					_ground_sprite = sprite;
+				}
+			}
+			_collect_nodes(child);
+		}
 	}
 
 	public void _stop_all()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:676");
+		foreach (AnimationPlayer player in _players)
+		{
+			player.Stop();
+		}
 	}
 
 	public void _apply_mask()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:681");
+		if (_hidden_prefixes.Length == 0 && _shown_prefixes.Length == 0 && _force_visible.Count == 0)
+		{
+			return;
+		}
+		bool union_only = _force_visible.Count > 0;
+		foreach (Sprite2D sprite in _sprites)
+		{
+			string node_name = sprite.Name.ToString();
+			if (union_only)
+			{
+				sprite.Visible = _force_visible.ContainsKey(node_name) || _is_forced_shown(node_name);
+				continue;
+			}
+			sprite.Visible = _is_visible_by_mask(node_name);
+		}
 	}
 
 	/// <summary>
@@ -652,7 +1125,40 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public void _collect_visible(StringName anim_name, bool all_keys = false)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:699");
+		if (anim_name == "")
+		{
+			return;
+		}
+		foreach (AnimationPlayer player in _players)
+		{
+			if (!player.HasAnimation(anim_name))
+			{
+				continue;
+			}
+			Animation animation = player.GetAnimation(anim_name);
+			if (animation == null)
+			{
+				continue;
+			}
+			int track_count = animation.GetTrackCount();
+			for (int index = 0; index < track_count; index++)
+			{
+				if (animation.TrackGetType(index) != Animation.TrackType.Value)
+				{
+					continue;
+				}
+				string path_text = animation.TrackGetPath(index).ToString();
+				if (!path_text.EndsWith(":visible") || animation.TrackGetKeyCount(index) <= 0)
+				{
+					continue;
+				}
+				if (_track_lights_up(animation, index, all_keys))
+				{
+					/* GDScript 的 `trim_suffix(":visible")`：去掉末尾属性名，只剩节点路径 */
+					_force_visible[path_text.Substring(0, path_text.Length - ":visible".Length)] = true;
+				}
+			}
+		}
 	}
 
 	/// <summary>
@@ -660,7 +1166,19 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public bool _track_lights_up(Animation animation, int index, bool all_keys)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:719");
+		if (!all_keys)
+		{
+			return animation.TrackGetKeyValue(index, 0).AsBool();
+		}
+		int keys = animation.TrackGetKeyCount(index);
+		for (int key = 0; key < keys; key++)
+		{
+			if (animation.TrackGetKeyValue(index, key).AsBool())
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/// <summary>
@@ -668,17 +1186,42 @@ COLOR.rgb = min(COLOR.rgb + tex.rgb * hit_flash * COLOR.a, vec3(1.0));
 	/// </summary>
 	public bool _is_forced_shown(string node_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:729");
+		foreach (string prefix in _shown_prefixes)
+		{
+			if (node_name.StartsWith(prefix))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	public bool _is_visible_by_mask(string node_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:736");
+		foreach (string prefix in _shown_prefixes)
+		{
+			if (node_name.StartsWith(prefix))
+			{
+				return true;
+			}
+		}
+		foreach (string prefix in _hidden_prefixes)
+		{
+			if (node_name.StartsWith(prefix))
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	public void _on_player_animation_finished(StringName anim_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/reanim/reanim_animator.gd:746");
+		if (anim_name == _current_name)
+		{
+			_current_name = "";
+		}
+		EmitSignal(SignalName.animation_finished, anim_name);
 	}
 
 	#endregion

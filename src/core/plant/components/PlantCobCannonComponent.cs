@@ -86,12 +86,41 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_cob_cannon_component.gd:44");
+		_state = STATE_ARMING;
+		_phase_left = ticks_to_seconds(param("arm_ticks", 500).AsSingle());
+		// 宿主 `Plant._ready()` 还要 `play_idle()`，空膛姿势得等它播完再盖
+		Callable.From(_play_arming_visual).CallDeferred();
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_cob_cannon_component.gd:51");
+		if (!is_active())
+		{
+			return;
+		}
+		float dt = (float)delta;
+		_advance_sounds(dt);
+		if (_state == STATE_READY)
+		{
+			_advance_cob_flash(dt);
+		}
+		_phase_left -= dt;
+		if (_phase_left > 0.0f)
+		{
+			return;
+		}
+		if (_state == STATE_ARMING)
+		{
+			_begin_charge();
+		}
+		else if (_state == STATE_CHARGING)
+		{
+			_become_ready();
+		}
+		else if (_state == STATE_FIRING)
+		{
+			_begin_reload();
+		}
 	}
 
 	/// <summary>
@@ -99,7 +128,7 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool is_ready_to_fire()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_cob_cannon_component.gd:70");
+		return _state == STATE_READY && is_active();
 	}
 
 	/// <summary>
@@ -107,7 +136,14 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool try_begin_aim()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_cob_cannon_component.gd:75");
+		if (!is_ready_to_fire())
+		{
+			return false;
+		}
+		// 原版点炮身那拍给整株加一层「可以点了」的提亮
+		plant.set_flash(1.0f);
+		plant.play_idle(Plant.SHORT_BLEND_SECONDS);
+		return true;
 	}
 
 	/// <summary>
@@ -115,7 +151,10 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 	/// </summary>
 	public void cancel_aim()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_cob_cannon_component.gd:85");
+		if (plant != null && IsInstanceValid(plant))
+		{
+			plant.set_flash(0.0f);
+		}
 	}
 
 	/// <summary>
@@ -123,7 +162,37 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool fire_at(Vector2 target_center, int row)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_cob_cannon_component.gd:91");
+		if (!is_ready_to_fire())
+		{
+			return false;
+		}
+		_state = STATE_FIRING;
+		_phase_left = SHOOT_SECONDS;
+		_launch_sound_left = SHOOT_SOUND_SECONDS;
+		if (_cob_track != null)
+		{
+			_cob_track.Modulate = Colors.White;
+		}
+		plant.set_flash(0.0f);
+		_play_role("shooting", false);
+		var parent = plant.GetParent();
+		if (parent == null)
+		{
+			return false;
+		}
+		var muzzle = plant.Position + param("muzzle", new Vector2(-44.0f, -184.0f)).AsVector2();
+		StringName bullet_id = new StringName(param("bullet", new StringName("pvz:cobbig")).AsString());
+		var bullet = BulletRegistry.create(ModLoader.Instance.registries, bullet_id,
+				plant.faction, plant);
+		if (bullet == null)
+		{
+			return false;
+		}
+		bullet.set_cell(row);
+		parent.AddChild(bullet);
+		bullet.launch_cob(muzzle, target_center, COB_FLIGHT_SECONDS);
+		Log.Info($"玉米加农炮：开炮（行 {row}，落点 {target_center}）");
+		return true;
 	}
 
 	/// <summary>
@@ -131,7 +200,22 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _advance_sounds(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_cob_cannon_component.gd:118");
+		if (_shoop_left >= 0.0f)
+		{
+			_shoop_left -= delta;
+			if (_shoop_left < 0.0f)
+			{
+				SoundManager.Instance.play_foley(AssetRegistry.get_audio(SHOOP_SOUND));
+			}
+		}
+		if (_launch_sound_left >= 0.0f)
+		{
+			_launch_sound_left -= delta;
+			if (_launch_sound_left < 0.0f)
+			{
+				SoundManager.Instance.play_foley(AssetRegistry.get_audio(LAUNCH_SOUND));
+			}
+		}
 	}
 
 	/// <summary>
@@ -139,7 +223,19 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _advance_cob_flash(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_cob_cannon_component.gd:130");
+		if (_cob_track == null && plant != null && plant.animator != null)
+		{
+			_cob_track = plant.animator.FindChild("CobCannon_cob", true, false) as Sprite2D;
+		}
+		if (_cob_track == null)
+		{
+			return;
+		}
+		_flash_clock += delta;
+		float pulse = (Mathf.Sin(_flash_clock / 0.75f * Mathf.Tau) + 1.0f) * 0.5f;
+		// 0.75 周期里从原色亮到 1.6 倍再回来（大于 1 的 modulate 在 HDR 管线里就是提亮）
+		float gain = Mathf.Lerp(1.0f, 1.6f, pulse);
+		_cob_track.Modulate = new Color(gain, gain, gain, 1.0f);
 	}
 
 	/// <summary>
@@ -147,7 +243,17 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 	/// </summary>
 	public float _role_seconds(StringName role, float fallback)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_cob_cannon_component.gd:143");
+		if (definition == null || plant == null || plant.animator == null)
+		{
+			return fallback;
+		}
+		var anim_name = definition.get_animation_name(role);
+		if (anim_name == new StringName(""))
+		{
+			return fallback;
+		}
+		float length = plant.animator.get_animation_length(anim_name);
+		return length > 0.0f ? length : fallback;
 	}
 
 	/// <summary>
@@ -155,7 +261,10 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _begin_charge()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_cob_cannon_component.gd:154");
+		_state = STATE_CHARGING;
+		_phase_left = _role_seconds("charge", CHARGE_SECONDS);
+		_shoop_left = CHARGE_SHOOP_SECONDS;
+		_play_role("charge", false);
 	}
 
 	/// <summary>
@@ -163,7 +272,13 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _become_ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_cob_cannon_component.gd:162");
+		_state = STATE_READY;
+		_phase_left = 0.0f;
+		_flash_clock = 0.0f;
+		// 就绪后的待机 / 眨眼都站「玉米已上膛」那条
+		plant.idle_role = "idle";
+		plant.play_idle(Plant.SHORT_BLEND_SECONDS);
+		Log.Info($"玉米加农炮：就绪（行 {plant.lane} 列 {plant.col}）");
 	}
 
 	/// <summary>
@@ -171,12 +286,23 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _begin_reload()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_cob_cannon_component.gd:173");
+		_state = STATE_ARMING;
+		_phase_left = ticks_to_seconds(param("reload_ticks", 3000).AsSingle());
+		_play_arming_visual();
 	}
 
 	public void _play_arming_visual()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_cob_cannon_component.gd:179");
+		if (plant == null || !IsInstanceValid(plant) || !plant.is_alive())
+		{
+			return;
+		}
+		// 空膛待机也是「待机」：眨眼 / 回待机都得站这一条
+		plant.idle_role = "unarmed_idle";
+		if (!_play_role("unarmed_idle", true))
+		{
+			plant.play_idle(Plant.SHORT_BLEND_SECONDS);
+		}
 	}
 
 	/// <summary>
@@ -185,6 +311,15 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool _play_role(StringName role, bool loop)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_cob_cannon_component.gd:190");
+		if (definition == null || plant == null)
+		{
+			return false;
+		}
+		var anim_name = definition.get_animation_name(role);
+		if (anim_name == new StringName(""))
+		{
+			return false;
+		}
+		return plant.play_animation(anim_name, loop, 1.0f, Plant.SHORT_BLEND_SECONDS);
 	}
 }

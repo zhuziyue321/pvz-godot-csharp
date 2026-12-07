@@ -83,7 +83,17 @@ public partial class PlantSpikeComponent : PlantBehaviorComponent
 
 	public override void setup(Plant host, PlantDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_spike_component.gd:44");
+		base.setup(host, def);
+		_damage = param("damage", 20).AsInt32();
+		_damage_flags = param("damage_flags", DamageRangeFlags.GROUND).AsInt32();
+		int attack_ticks = param("attack_ticks", ATTACK_TICKS).AsInt32();
+		_attack_seconds = attack_ticks / TICKS_PER_SECOND;
+		_attack_left = param("attack_left", ATTACK_LEFT).AsSingle();
+		_attack_width = param("attack_width", ATTACK_WIDTH).AsSingle();
+		_foley = param("foley", "").AsString();
+		_vehicle_damage = param("vehicle_damage", 0).AsInt32();
+		_vehicle_self_damage = param("vehicle_self_damage", 0).AsInt32();
+		_build_hit_times(attack_ticks, param("hit_ticks", HIT_TICKS));
 	}
 
 	/// <summary>
@@ -91,7 +101,24 @@ public partial class PlantSpikeComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _build_hit_times(int attack_ticks, Variant raw)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_spike_component.gd:59");
+		var ticks = new System.Collections.Generic.List<int>();
+		if (raw.VariantType == Variant.Type.Array)
+		{
+			foreach (Variant value in raw.AsGodotArray())
+			{
+				ticks.Add(value.AsInt32());
+			}
+		}
+		else
+		{
+			ticks.Add(raw.AsInt32());
+		}
+		_hit_times.Clear();
+		foreach (int tick in ticks)
+		{
+			_hit_times.Add((attack_ticks - tick) / TICKS_PER_SECOND);
+		}
+		_hit_times.Sort();
 	}
 
 	/// <summary>
@@ -99,12 +126,44 @@ public partial class PlantSpikeComponent : PlantBehaviorComponent
 	/// </summary>
 	public override bool handles_own_blink()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_spike_component.gd:73");
+		return true;
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_spike_component.gd:77");
+		if (!is_active())
+		{
+			return;
+		}
+		float dt = (float)delta;
+		if (_elapsed >= 0.0f)
+		{
+			_elapsed += dt;
+			while (_next_hit < _hit_times.Count && _elapsed >= _hit_times[_next_hit])
+			{
+				_next_hit++;
+				_damage_row();
+			}
+			if (_elapsed >= _attack_seconds)
+			{
+				_elapsed = -1.0f;
+				plant.play_idle(Plant.TRANSITION_BLEND_SECONDS);
+			}
+			return;
+		}
+		if (_find_target() == null)
+		{
+			return;
+		}
+		_elapsed = 0.0f;
+		_next_hit = 0;
+		// 原版 `SpikeweedAttack()`：`SOUND_THROW` + `anim_attack`（18 fps）
+		if (_foley != "")
+		{
+			SoundManager.Instance.play_foley(AssetRegistry.get_audio(_foley));
+		}
+		play_action("attack", false, ATTACK_ANIM_FPS / REANIM_FPS,
+				Plant.SHORT_BLEND_SECONDS);
 	}
 
 	/// <summary>
@@ -112,7 +171,8 @@ public partial class PlantSpikeComponent : PlantBehaviorComponent
 	/// </summary>
 	public Rect2 get_attack_rect()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_spike_component.gd:101");
+		return new Rect2(plant.Position + new Vector2(_attack_left, 0.0f),
+				new Vector2(_attack_width, CELL_HEIGHT));
 	}
 
 	/// <summary>
@@ -120,7 +180,24 @@ public partial class PlantSpikeComponent : PlantBehaviorComponent
 	/// </summary>
 	public Zombie _find_target()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_spike_component.gd:107");
+		var rect = get_attack_rect();
+		foreach (Zombie zombie in get_zombies())
+		{
+			if (zombie.lane != plant.lane && !zombie.is_boss())
+			{
+				continue;
+			}
+			if (!zombie.effected_by_damage(_damage_flags))
+			{
+				continue;
+			}
+			if (rect_overlap(rect, zombie.get_zombie_rect()) < 0.0f)
+			{
+				continue;
+			}
+			return zombie;
+		}
+		return null;
 	}
 
 	/// <summary>
@@ -131,7 +208,35 @@ public partial class PlantSpikeComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _damage_row()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_spike_component.gd:124");
+		var rect = get_attack_rect();
+		foreach (Zombie zombie in get_zombies())
+		{
+			if (zombie.lane != plant.lane && !zombie.is_boss())
+			{
+				continue;
+			}
+			if (!zombie.effected_by_damage(_damage_flags))
+			{
+				continue;
+			}
+			if (rect_overlap(rect, zombie.get_zombie_rect()) < 0.0f)
+			{
+				continue;
+			}
+			// 原版 `TakeDamage(..., DAMAGE_SPIKE)`：冰车第一次被地刺扎到就爆胎（普通地刺也能扎破）
+			if (zombie.definition != null && zombie.definition.is_zamboni())
+			{
+				zombie.notify_spike_hit();
+			}
+			if (_vehicle_damage > 0 && _is_vehicle(zombie))
+			{
+				zombie.take_damage(DamageKeys.create(_vehicle_damage, plant, 0,
+						DamageKeys.TYPE_NORMAL));
+				_hurt_self_by_vehicle(zombie);
+				return;
+			}
+			zombie.take_damage(DamageKeys.create(_damage, plant, 0, DamageKeys.TYPE_NORMAL));
+		}
 	}
 
 	/// <summary>
@@ -139,7 +244,11 @@ public partial class PlantSpikeComponent : PlantBehaviorComponent
 	/// </summary>
 	public static bool _is_vehicle(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_spike_component.gd:145");
+		if (zombie.definition == null)
+		{
+			return false;
+		}
+		return zombie.definition.is_zamboni() || zombie.definition.id == new StringName("pvz:catapult");
 	}
 
 	/// <summary>
@@ -147,7 +256,12 @@ public partial class PlantSpikeComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _hurt_self_by_vehicle(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_spike_component.gd:152");
+		if (_vehicle_self_damage <= 0)
+		{
+			return;
+		}
+		plant.take_damage(DamageKeys.create(_vehicle_self_damage, zombie, 0,
+				DamageKeys.TYPE_NORMAL));
 	}
 
 	/// <summary>
@@ -155,6 +269,15 @@ public partial class PlantSpikeComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool play_action(StringName role, bool loop, float speed = 1.0f, float blend_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_spike_component.gd:160");
+		if (definition == null || plant == null)
+		{
+			return false;
+		}
+		var anim_name = definition.get_animation_name(role);
+		if (anim_name == new StringName(""))
+		{
+			return false;
+		}
+		return plant.play_animation(anim_name, loop, speed, blend_seconds);
 	}
 }

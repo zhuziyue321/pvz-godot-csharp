@@ -292,7 +292,24 @@ public partial class Plant : Entity
 	/// </summary>
 	public bool setup(PlantDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:145");
+		if (def == null)
+		{
+			Log.Error("Plant：植物定义为空，无法装配实体");
+			return false;
+		}
+		if (def.id == "")
+		{
+			Log.Error($"Plant：植物定义缺 id（{def.display_name}），装配被拒绝");
+			return false;
+		}
+		definition = def;
+		var ok = _setup_entity(def.id, def.display_name, def.health);
+		if (ok)
+		{
+			set_faction(Entity.Faction.PLANT);
+			_setup_behavior();
+		}
+		return ok;
 	}
 
 	/// <summary>
@@ -302,7 +319,114 @@ public partial class Plant : Entity
 	/// </summary>
 	public void _setup_behavior()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:163");
+		if (definition == null || !definition.has_behavior())
+		{
+			return;
+		}
+		PlantBehaviorComponent component = null;
+		var behavior_key = definition.behavior;
+		if (behavior_key == PlantDef.BEHAVIOR_SHOOTER)
+		{
+			component = new PlantShooterComponent();
+		}
+		else if (behavior_key == PlantDef.BEHAVIOR_SUN_PRODUCER)
+		{
+			component = new PlantSunComponent();
+		}
+		else if (behavior_key == PlantDef.BEHAVIOR_BOMB || behavior_key == PlantDef.BEHAVIOR_MINE)
+		{
+			component = new PlantBombComponent();
+		}
+		else if (behavior_key == PlantDef.BEHAVIOR_CHOMPER)
+		{
+			component = new PlantChomperComponent();
+		}
+		else if (behavior_key == PlantDef.BEHAVIOR_NUT)
+		{
+			component = new PlantNutComponent();
+		}
+		else if (behavior_key == PlantDef.BEHAVIOR_SQUASH)
+		{
+			component = new PlantSquashComponent();
+		}
+		else if (behavior_key == PlantDef.BEHAVIOR_FREEZE_BOMB || behavior_key == PlantDef.BEHAVIOR_DOOM)
+		{
+			component = new PlantInstantComponent();
+		}
+		else if (behavior_key == PlantDef.BEHAVIOR_GRAVE_BUSTER)
+		{
+			component = new PlantGraveBusterComponent();
+		}
+		else if (behavior_key == PlantDef.BEHAVIOR_WAKE)
+		{
+			component = new PlantWakeComponent();
+		}
+		else if (behavior_key == PlantDef.BEHAVIOR_SPIKE)
+		{
+			component = new PlantSpikeComponent();
+		}
+		else if (behavior_key == PlantDef.BEHAVIOR_TORCHWOOD)
+		{
+			component = new PlantTorchwoodComponent();
+		}
+		else if (behavior_key == PlantDef.BEHAVIOR_TANGLE_KELP)
+		{
+			component = new PlantTangleKelpComponent();
+		}
+		else if (behavior_key == PlantDef.BEHAVIOR_ROW_FIRE)
+		{
+			component = new PlantJalapenoComponent();
+		}
+		else if (behavior_key == PlantDef.BEHAVIOR_LIGHT)
+		{
+			component = new PlantPlanternComponent();
+		}
+		else if (behavior_key == PlantDef.BEHAVIOR_BLOVER)
+		{
+			component = new PlantBloverComponent();
+		}
+		else if (behavior_key == PlantDef.BEHAVIOR_CACTUS)
+		{
+			component = new PlantCactusComponent();
+		}
+		else if (behavior_key == PlantDef.BEHAVIOR_MAGNET)
+		{
+			component = new PlantMagnetComponent();
+		}
+		else if (behavior_key == PlantDef.BEHAVIOR_UMBRELLA)
+		{
+			component = new PlantUmbrellaComponent();
+		}
+		else if (behavior_key == PlantDef.BEHAVIOR_MARIGOLD)
+		{
+			component = new PlantMarigoldComponent();
+		}
+		else if (behavior_key == PlantDef.BEHAVIOR_COIN_MAGNET)
+		{
+			component = new PlantCoinMagnetComponent();
+		}
+		else if (behavior_key == PlantDef.BEHAVIOR_COB_CANNON)
+		{
+			component = new PlantCobCannonComponent();
+		}
+		else if (behavior_key == PlantDef.BEHAVIOR_IMITATER)
+		{
+			component = new PlantImitaterComponent();
+		}
+		else if (behavior_key == PlantDef.BEHAVIOR_HYPNOSIS || behavior_key == PlantDef.BEHAVIOR_LILY_PAD || behavior_key == PlantDef.BEHAVIOR_PUMPKIN)
+		{
+			// 没有每帧行为：迷糊菇等被吃、莲叶 / 南瓜头等别人叠上来
+			component = new PlantBehaviorComponent();
+		}
+		else
+		{
+			Log.Warn($"Plant：{definition.id} 的行为 {definition.behavior} 还没实现，按「只站着」处理");
+			return;
+		}
+		component.setup(this, definition);
+		component.Name = "BehaviorComponent";
+		AddChild(component);
+		behavior = component;
 	}
 
 	/// <summary>
@@ -314,7 +438,13 @@ public partial class Plant : Entity
 	/// </summary>
 	public override ReanimAnimator _create_animator()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:230");
+		var plant_animator = new PlantAnimator();
+		if (plant_animator.setup_layered(definition))
+		{
+			return plant_animator;
+		}
+		plant_animator.Free();
+		return null;
 	}
 
 	/// <summary>
@@ -322,7 +452,7 @@ public partial class Plant : Entity
 	/// </summary>
 	public override ShadowProfile _shadow_profile()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:239");
+		return ShadowProfile.for_plant(id);
 	}
 
 	/// <summary>
@@ -332,7 +462,7 @@ public partial class Plant : Entity
 	/// </summary>
 	public override int _z_index_offset()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:246");
+		return 10 + stack_level * 2;
 	}
 
 	/// <summary>
@@ -340,12 +470,37 @@ public partial class Plant : Entity
 	/// </summary>
 	public override void _apply_facing()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:251");
+		base._apply_facing();
+		if (_blink_layer != null && IsInstanceValid(_blink_layer))
+		{
+			_blink_layer.set_facing_left(facing != _native_facing());
+		}
 	}
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:257");
+		base._Ready();
+		if (definition != null)
+		{
+			play_idle();
+		}
+		_blink_countdown = _roll_blink_delay();
+		var layers_cb = Callable.From<StringName>(_on_blink_finished);
+		if (animator != null && !animator.IsConnected("animation_finished", layers_cb))
+		{
+			animator.Connect("animation_finished", layers_cb);
+		}
+		// 白天蘑菇要睡：延后一拍，别被 `play_idle()` 覆盖
+		if (is_mushroom() && !_stage_is_night)
+		{
+			Callable.From(_apply_day_sleep).CallDeferred();
+		}
+		// 花盆 / 莲叶落地 100 tick 不可被啃（原版 `STATE_*_INVULNERABLE`；只在实际战场里给）
+		if (definition != null && find_battle_map().VariantType == Variant.Type.Object
+				&& (definition.id == FLOWER_POT_ID || definition.behavior == PlantDef.BEHAVIOR_LILY_PAD))
+		{
+			_invul_left = 100.0f / TICKS_PER_SECOND;
+		}
 	}
 
 	#region 动画
@@ -360,7 +515,17 @@ public partial class Plant : Entity
 	/// </summary>
 	public override void _setup_animation_states()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:280");
+		if (anim_state == null)
+		{
+			return;
+		}
+		// 待机倍率按实例随机（原版非豌豆系 `RandRangeFloat(10, 15)`；见 `PlantAnimator.get_idle_speed()`）
+		anim_state.register(PlantDef.ROLE_IDLE, PlantDef.ROLE_IDLE, true,
+				Callable.From(_idle_anim_speed));
+		anim_state.register(PlantDef.ROLE_SHOOT, PlantDef.ROLE_SHOOT, false, 1.0f,
+				PlantDef.ROLE_IDLE, false,
+				new GodotArray { (Variant)PlantDef.ROLE_SHOOT, (Variant)PlantDef.ROLE_IDLE });
+		anim_state.register(PlantDef.ROLE_SLEEP, PlantDef.ROLE_SLEEP, true);
 	}
 
 	/// <summary>
@@ -371,7 +536,8 @@ public partial class Plant : Entity
 	/// </summary>
 	public override bool play_animation(StringName anim_name, bool loop = true, float speed = 1.0f, float blend_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:296");
+		_clear_blink_union();
+		return base.play_animation(anim_name, loop, speed, blend_seconds);
 	}
 
 	/// <summary>
@@ -382,7 +548,20 @@ public partial class Plant : Entity
 	/// </summary>
 	public bool play_idle(float blend_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:306");
+		var ok = false;
+		if (idle_role == PlantDef.ROLE_IDLE)
+		{
+			ok = play_state(idle_role, false, false,
+					AnimationStateMachine.NO_SPEED, blend_seconds);
+		}
+		else
+		{
+			// 大小形态切换（阳光菇 `bigidle`）：状态机只登记了 `idle`，这里直接播
+			ok = play_animation(definition.get_animation_name(idle_role), true, 1.0f, blend_seconds);
+		}
+		// 待机自己会写全部件的 `visible`，按住的那套并集这时候才撤
+		_clear_blink_union();
+		return ok;
 	}
 
 	/// <summary>
@@ -396,7 +575,9 @@ public partial class Plant : Entity
 	/// </summary>
 	public bool play_shoot(float speed = 1.0f, float blend_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:326");
+		// 原版 `FindTargetAndFire()` 起手先 `EndBlink()`：闭眼层不能叠在开火上
+		end_blink();
+		return play_state(PlantDef.ROLE_SHOOT, false, true, speed, blend_seconds);
 	}
 
 	/// <summary>
@@ -407,7 +588,13 @@ public partial class Plant : Entity
 	/// </summary>
 	public bool play_back_shoot(float speed = 1.0f, float blend_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:336");
+		end_blink();
+		var plant_animator = animator as PlantAnimator;
+		if (plant_animator == null)
+		{
+			return false;
+		}
+		return plant_animator.play_back_shoot(speed, blend_seconds);
 	}
 
 	/// <summary>
@@ -419,7 +606,8 @@ public partial class Plant : Entity
 	/// </summary>
 	public void end_blink()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:349");
+		_blink_anim = "";
+		_clear_blink_union();
 	}
 
 	/// <summary>
@@ -430,7 +618,10 @@ public partial class Plant : Entity
 	/// </summary>
 	public bool play_sleep(float blend_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:358");
+		var ok = play_state(PlantDef.ROLE_SLEEP, false, false,
+				AnimationStateMachine.NO_SPEED, blend_seconds);
+		_clear_blink_union();
+		return ok;
 	}
 
 	/// <summary>
@@ -438,7 +629,7 @@ public partial class Plant : Entity
 	/// </summary>
 	public bool play_blink()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:366");
+		return _start_blink_animation(_pick_blink_animation());
 	}
 
 	/// <summary>
@@ -449,7 +640,12 @@ public partial class Plant : Entity
 	/// </summary>
 	public Vector2 get_attachment_offset(Vector2 point)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:374");
+		var plant_animator = animator as PlantAnimator;
+		if (plant_animator == null)
+		{
+			return point;
+		}
+		return plant_animator.map_through_stem(point);
 	}
 
 	/// <summary>
@@ -460,7 +656,8 @@ public partial class Plant : Entity
 	/// </summary>
 	public void set_flash(float amount)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:385");
+		_flash_amount = Mathf.Clamp(amount, 0.0f, 1.0f);
+		_apply_flash();
 	}
 
 	/// <summary>
@@ -468,7 +665,7 @@ public partial class Plant : Entity
 	/// </summary>
 	public void set_imitater_target(StringName target)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:391");
+		imitater_target = target;
 	}
 
 	/// <summary>
@@ -482,7 +679,16 @@ public partial class Plant : Entity
 	/// </summary>
 	public void set_imitater_copy(bool value, bool less_washed = false)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:402");
+		is_imitater_copy = value;
+		var tint = Colors.White;
+		if (value)
+		{
+			tint = less_washed ? IMITATER_LESS_WASHED_TINT : IMITATER_WASHED_TINT;
+		}
+		if (animator != null)
+		{
+			animator.Modulate = tint;
+		}
 	}
 
 	/// <summary>
@@ -493,7 +699,48 @@ public partial class Plant : Entity
 	/// </summary>
 	public override int _modify_damage(GodotDictionary damage)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:415");
+		var damage_type = damage.ContainsKey(DamageKeys.TYPE) ? damage[DamageKeys.TYPE].AsString() : "";
+		if (new StringName(damage_type) != DamageKeys.TYPE_SQUISH)
+		{
+			return base._modify_damage(damage);
+		}
+		if (_squished)
+		{
+			return 0;
+		}
+		// 睡着 / 窝瓜已起身：免疫（原版 `if (!mIsAsleep)` 与 `SEED_SQUASH && mState != NOTREADY` 直接 return）
+		if (_asleep)
+		{
+			return 0;
+		}
+		if (definition != null && SQUISH_EXPLOSIVE_IDS.Contains(definition.id))
+		{
+			// 灰烬植物被压先炸（原版 `DoSpecial()`）；冰菇 / 末日菇走 `PlantInstantComponent`
+			if (behavior is PlantBombComponent bomb)
+			{
+				bomb.detonate();
+			}
+			else if (behavior is PlantInstantComponent instant)
+			{
+				instant.detonate();
+			}
+			return 0;
+		}
+		if (definition != null && definition.id == "pvz:potato_mine" && behavior is PlantBombComponent mine)
+		{
+			// 原版：已起身的土豆雷被压先炸；还埋着的走普通压扁
+			if (mine.is_armed_mine())
+			{
+				mine.detonate();
+				return 0;
+			}
+		}
+		else if (behavior is PlantSquashComponent squash && !squash.is_ready())
+		{
+			return 0;
+		}
+		_squish();
+		return 0;
 	}
 
 	/// <summary>
@@ -501,7 +748,34 @@ public partial class Plant : Entity
 	/// </summary>
 	public void _squish()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:442");
+		_squished = true;
+		_squish_left = (float)SQUISH_TICKS / TICKS_PER_SECOND;
+		_asleep = false;
+		_hide_sleep_z();
+		_blink_anim = "";
+		_clear_blink_union();
+		if (behavior != null)
+		{
+			behavior.SetProcess(false);
+			behavior.SetPhysicsProcess(false);
+		}
+		if (animator != null)
+		{
+			animator.set_frozen(true);
+		}
+		// 原版把渲染层压到墓碑层（南瓜头 +1、花盆 -1）；这里用 z_index 近似「压在其它植物之后」
+		if (definition != null)
+		{
+			if (definition.id == "pvz:pumpkin")
+			{
+				ZIndex += 1;
+			}
+			else if (definition.id == FLOWER_POT_ID)
+			{
+				ZIndex -= 1;
+			}
+		}
+		SoundManager.Instance.play_foley(AssetRegistry.get_audio(SQUISH_SOUND));
 	}
 
 	/// <summary>
@@ -509,7 +783,7 @@ public partial class Plant : Entity
 	/// </summary>
 	public bool is_squished()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:464");
+		return _squished;
 	}
 
 	/// <summary>
@@ -523,7 +797,9 @@ public partial class Plant : Entity
 	/// </summary>
 	public void note_eaten()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:475");
+		_eaten_flash_ticks = EATEN_FLASH_TICKS;
+		keep_eaten_freeze();
+		_apply_flash();
 	}
 
 	/// <summary>
@@ -533,12 +809,33 @@ public partial class Plant : Entity
 	/// </summary>
 	public void keep_eaten_freeze()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:484");
+		_eaten_freeze_left = EATEN_FREEZE_SECONDS;
+		if (animator != null && !animator.is_frozen())
+		{
+			animator.set_frozen(true);
+		}
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:490");
+		var dt = (float)delta;
+		if (_squished)
+		{
+			_squish_left -= dt;
+			if (_squish_left <= 0.0f)
+			{
+				die();
+			}
+			return;
+		}
+		if (_invul_left > 0.0f)
+		{
+			_invul_left = Mathf.Max(_invul_left - dt, 0.0f);
+		}
+		_advance_wake(dt);
+		_advance_sleep_z(dt);
+		_advance_eaten(dt);
+		_advance_blink(dt);
 	}
 
 	/// <summary>
@@ -546,7 +843,19 @@ public partial class Plant : Entity
 	/// </summary>
 	public void _advance_eaten(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:505");
+		if (_eaten_freeze_left > 0.0f)
+		{
+			_eaten_freeze_left = Mathf.Max(_eaten_freeze_left - delta, 0.0f);
+			if (_eaten_freeze_left <= 0.0f && animator != null)
+			{
+				animator.set_frozen(false);
+			}
+		}
+		if (_eaten_flash_ticks > 0.0f)
+		{
+			_eaten_flash_ticks = Mathf.Max(_eaten_flash_ticks - delta * TICKS_PER_SECOND, 0.0f);
+			_apply_flash();
+		}
 	}
 
 	/// <summary>
@@ -557,7 +866,30 @@ public partial class Plant : Entity
 	/// </summary>
 	public void _advance_wake(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:519");
+		if (_wake_left <= 0.0f)
+		{
+			return;
+		}
+		_wake_left = Mathf.Max(_wake_left - delta, 0.0f);
+		_wake_sound_left -= delta;
+		if (_wake_sound_left <= 0.0f && _wake_sound_left > -1.0f)
+		{
+			_wake_sound_left = -1.0f;
+			SoundManager.Instance.play_foley(AssetRegistry.get_audio("res://pak/sounds/wakeup.ogg"));
+		}
+		float counter = _wake_left * TICKS_PER_SECOND;
+		float factor = 1.0f;
+		if (counter <= 70.0f)
+		{
+			// `TodAnimateCurveFloat(70, 0, counter, 1.0, 0.8, EASE_SIN_WAVE)`
+			float progress = 1.0f - counter / 70.0f;
+			factor = 1.0f - 0.2f * Mathf.Sin(progress * Mathf.Pi * 0.5f);
+		}
+		if (animator != null)
+		{
+			animator.Scale = new Vector2(animator.Scale.X, factor);
+			animator.Position = new Vector2(animator.Position.X, 80.0f - 80.0f * factor);
+		}
 	}
 
 	/// <summary>
@@ -565,7 +897,26 @@ public partial class Plant : Entity
 	/// </summary>
 	public void _advance_sleep_z(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:539");
+		if (_sleep_z_sprites.Count == 0)
+		{
+			return;
+		}
+		_sleep_z_phase = Mathf.PosMod(_sleep_z_phase + delta, 3.0f);
+		for (int index = 0; index < _sleep_z_sprites.Count; index++)
+		{
+			var sprite = _sleep_z_sprites[index];
+			if (!IsInstanceValid(sprite))
+			{
+				continue;
+			}
+			float phase = Mathf.PosMod(_sleep_z_phase / 3.0f + (float)index * 0.33f, 1.0f);
+			float alpha = Mathf.Sin(phase * Mathf.Pi);
+			var tint = sprite.Modulate;
+			tint.A = Mathf.Clamp(alpha, 0.0f, 1.0f);
+			sprite.Modulate = tint;
+			sprite.Scale = Vector2.One * SLEEP_Z_SCALE * (0.8f + 0.2f * phase);
+			sprite.Position = SLEEP_Z_OFFSETS[index] + new Vector2(0.0f, -8.0f * phase);
+		}
 	}
 
 	/// <summary>
@@ -573,7 +924,30 @@ public partial class Plant : Entity
 	/// </summary>
 	public void _show_sleep_z()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:555");
+		if (_sleep_z_sprites.Count != 0)
+		{
+			return;
+		}
+		var texture = AssetRegistry.get_texture(SLEEP_Z_TEXTURE);
+		if (texture == null)
+		{
+			return;
+		}
+		_sleep_z_root = new Node2D();
+		_sleep_z_root.Name = "SleepZ";
+		AddChild(_sleep_z_root);
+		for (int index = 0; index < SLEEP_Z_OFFSETS.Count; index++)
+		{
+			var sprite = new Sprite2D();
+			sprite.Texture = texture;
+			sprite.Centered = true;
+			sprite.Scale = Vector2.One * SLEEP_Z_SCALE;
+			sprite.Position = SLEEP_Z_OFFSETS[index];
+			sprite.ZIndex = 1;
+			_sleep_z_root.AddChild(sprite);
+			_sleep_z_sprites.Add(sprite);
+		}
+		_sleep_z_phase = 0.0f;
 	}
 
 	/// <summary>
@@ -581,7 +955,12 @@ public partial class Plant : Entity
 	/// </summary>
 	public void _hide_sleep_z()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:577");
+		if (_sleep_z_root != null && IsInstanceValid(_sleep_z_root))
+		{
+			_sleep_z_root.QueueFree();
+		}
+		_sleep_z_root = null;
+		_sleep_z_sprites.Clear();
 	}
 
 	/// <summary>
@@ -593,7 +972,44 @@ public partial class Plant : Entity
 	/// </summary>
 	public void _advance_blink(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:589");
+		if (animator == null || !is_alive() || _asleep)
+		{
+			return;
+		}
+		if (_blink_anim != "")
+		{
+			// 兜底：眨眼叠层被停掉 / 播不动时补一次收尾（主层不参与眨眼，比对动画名已无意义）
+			if (_blink_layer == null || !_blink_layer.is_playing())
+			{
+				_blink_anim = "";
+				_clear_blink_union();
+			}
+			return;
+		}
+		var plant_animator = animator as PlantAnimator;
+		if (plant_animator == null || plant_animator.is_layered())
+		{
+			return;
+		}
+		if (behavior != null && behavior.handles_own_blink())
+		{
+			return;
+		}
+		if (anim_state != null && !anim_state.is_in_state(PlantDef.ROLE_IDLE))
+		{
+			return;
+		}
+		if (_eaten_freeze_left > 0.0f)
+		{
+			return;
+		}
+		_blink_countdown -= delta;
+		if (_blink_countdown > 0.0f)
+		{
+			return;
+		}
+		_blink_countdown = _roll_blink_delay();
+		_start_blink_animation(_pick_blink_animation());
 	}
 
 	/// <summary>
@@ -601,7 +1017,17 @@ public partial class Plant : Entity
 	/// </summary>
 	public bool _start_blink_animation(StringName anim_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:615");
+		if (anim_name == "")
+		{
+			return false;
+		}
+		_blink_anim = anim_name;
+		if (_play_blink_animation(anim_name, BLINK_FPS * _blink_step(anim_name)))
+		{
+			return true;
+		}
+		_blink_anim = "";
+		return false;
 	}
 
 	/// <summary>
@@ -614,7 +1040,21 @@ public partial class Plant : Entity
 	/// </summary>
 	public bool _play_blink_animation(StringName anim_name, float speed)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:631");
+		var layer = _ensure_blink_layer();
+		if (layer == null)
+		{
+			return false;
+		}
+		if (!layer.play(anim_name, false, speed))
+		{
+			return false;
+		}
+		// 全帧并集：多数植物的闭眼帧在 blink 中段才亮（`Plantern_blink` / `Cactus_blink` …），
+		// 只按第 0 帧收会把闭眼帧本身压掉，等于不眨眼
+		layer.set_visible_union(new Godot.Collections.Array<StringName> { anim_name }, true);
+		layer.Show();
+		_blink_union_held = true;
+		return true;
 	}
 
 	/// <summary>
@@ -622,7 +1062,28 @@ public partial class Plant : Entity
 	/// </summary>
 	public ReanimAnimator _ensure_blink_layer()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:646");
+		if (_blink_layer != null && IsInstanceValid(_blink_layer))
+		{
+			return _blink_layer;
+		}
+		if (animator == null || definition == null || definition.scene_path == "")
+		{
+			return null;
+		}
+		var layer = new ReanimAnimator();
+		layer.Name = "BlinkLayer";
+		if (!layer.setup_scene(definition.scene_path, "Plant/BlinkLayer", true))
+		{
+			layer.Free();
+			return null;
+		}
+		layer.set_draw_scale(definition.draw_scale);
+		layer.set_facing_left(facing != _native_facing());
+		layer.Connect("animation_finished", Callable.From<StringName>(_on_blink_finished));
+		AddChild(layer);
+		layer.Hide();
+		_blink_layer = layer;
+		return layer;
 	}
 
 	/// <summary>
@@ -630,7 +1091,20 @@ public partial class Plant : Entity
 	/// </summary>
 	public void _clear_blink_union()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:666");
+		if (!_blink_union_held)
+		{
+			return;
+		}
+		_blink_union_held = false;
+		if (animator != null)
+		{
+			animator.clear_visible_union();
+		}
+		if (_blink_layer != null)
+		{
+			_blink_layer.clear_visible_union();
+			_blink_layer.Hide();
+		}
 	}
 
 	/// <summary>
@@ -638,7 +1112,12 @@ public partial class Plant : Entity
 	/// </summary>
 	public void _on_blink_finished(StringName anim_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:678");
+		if (anim_name != _blink_anim)
+		{
+			return;
+		}
+		_blink_anim = "";
+		_clear_blink_union();
 	}
 
 	/// <summary>
@@ -646,7 +1125,7 @@ public partial class Plant : Entity
 	/// </summary>
 	public float _roll_blink_delay()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:686");
+		return (float)GD.RandRange(BLINK_TICKS_MIN, BLINK_TICKS_MAX) / TICKS_PER_SECOND;
 	}
 
 	/// <summary>
@@ -654,7 +1133,35 @@ public partial class Plant : Entity
 	/// </summary>
 	public StringName _pick_blink_animation()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:691");
+		if (definition == null)
+		{
+			return "";
+		}
+		if (id == "pvz:wall_nut")
+		{
+			int hit = (int)(GD.Randi() % 10u);
+			if (hit < 1)
+			{
+				return _animation_name("blink_twitch");
+			}
+			if (hit < 7)
+			{
+				return _animation_name("blink_twice");
+			}
+			return _animation_name("blink_thrice");
+		}
+		// 高坚果没有 `anim_blink_twitch`（原版 `AttachBlinkAnim()` 的同一套权重，
+		// 只是 twitch 分支在 `TrackExists()` 上就过不去），只剩 twice / thrice 两档
+		if (id == "pvz:tall_nut")
+		{
+			int hit = (int)(GD.Randi() % 10u);
+			if (hit < 7)
+			{
+				return _animation_name("blink_twice");
+			}
+			return _animation_name("blink_thrice");
+		}
+		return _animation_name("blink");
 	}
 
 	/// <summary>
@@ -662,7 +1169,16 @@ public partial class Plant : Entity
 	/// </summary>
 	public StringName _animation_name(StringName suffix)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:712");
+		if (definition == null || animator == null)
+		{
+			return "";
+		}
+		var anim_name = new StringName(definition.reanim_name + "_" + suffix.ToString());
+		if (animator.get_animation(anim_name) == null)
+		{
+			return "";
+		}
+		return anim_name;
 	}
 
 	/// <summary>
@@ -670,7 +1186,12 @@ public partial class Plant : Entity
 	/// </summary>
 	public float _blink_step(StringName anim_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:722");
+		var animation = animator != null ? animator.get_animation(anim_name) : null;
+		if (animation == null || animation.Step <= 0.0)
+		{
+			return 1.0f / REANIM_FPS;
+		}
+		return (float)animation.Step;
 	}
 
 	/// <summary>
@@ -678,7 +1199,12 @@ public partial class Plant : Entity
 	/// </summary>
 	public float _idle_anim_speed()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:730");
+		var plant_animator = animator as PlantAnimator;
+		if (plant_animator == null)
+		{
+			return 1.0f;
+		}
+		return plant_animator.get_idle_speed();
 	}
 
 	/// <summary>
@@ -686,7 +1212,13 @@ public partial class Plant : Entity
 	/// </summary>
 	public void _apply_flash()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:738");
+		if (animator == null)
+		{
+			return;
+		}
+		var eaten = Mathf.Clamp(_eaten_flash_ticks * EATEN_FLASH_GRAYNESS_PER_TICK / FLASH_FULL_GRAYNESS,
+				0.0f, 1.0f);
+		animator.set_flash(Mathf.Max(_flash_amount, eaten));
 	}
 
 	#endregion
@@ -702,7 +1234,20 @@ public partial class Plant : Entity
 	/// </summary>
 	public Rect2 get_collision_rect()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:753");
+		if (id == "pvz:tall_nut")
+		{
+			return new Rect2(Position + new Vector2(10.0f, 0.0f), COLLISION_SIZE);
+		}
+		if (id == "pvz:pumpkin")
+		{
+			return new Rect2(Position, new Vector2(COLLISION_SIZE.X - 20.0f, COLLISION_SIZE.Y));
+		}
+		if (id == "pvz:cob_cannon")
+		{
+			return new Rect2(Position, new Vector2(140.0f, COLLISION_SIZE.Y));
+		}
+		return new Rect2(Position + new Vector2(10.0f, 0.0f),
+				new Vector2(COLLISION_SIZE.X - 20.0f, COLLISION_SIZE.Y));
 	}
 
 	/// <summary>
@@ -710,7 +1255,7 @@ public partial class Plant : Entity
 	/// </summary>
 	public int get_sun_cost()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:765");
+		return definition != null ? definition.sun_cost : 0;
 	}
 
 	/// <summary>
@@ -718,7 +1263,7 @@ public partial class Plant : Entity
 	/// </summary>
 	public float get_refresh_seconds()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:770");
+		return definition != null ? definition.refresh_seconds : 0.0f;
 	}
 
 	/// <summary>
@@ -726,7 +1271,7 @@ public partial class Plant : Entity
 	/// </summary>
 	public bool is_mushroom()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:775");
+		return definition != null && definition.is_mushroom();
 	}
 
 	/// <summary>
@@ -734,7 +1279,7 @@ public partial class Plant : Entity
 	/// </summary>
 	public bool is_aquatic()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:780");
+		return definition != null && definition.is_aquatic();
 	}
 
 	/// <summary>
@@ -745,7 +1290,15 @@ public partial class Plant : Entity
 	/// </summary>
 	public float get_bullet_shadow_y(int row = -1)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:788");
+		var map = find_battle_map();
+		int target_row = row < 0 ? lane : row;
+		if (map.VariantType != Variant.Type.Object || target_row < 0)
+		{
+			return float.NaN;
+		}
+		// 屋顶的影子要跟格子一起倾斜，所以列也要给真列
+		return map.AsGodotObject().Call("grid_to_pixel", Mathf.Max(col, 0), target_row).AsVector2().Y
+				+ Bullet.SHADOW_GROUND_OFFSET;
 	}
 
 	/// <summary>
@@ -754,7 +1307,17 @@ public partial class Plant : Entity
 	// 待核对：返回类型拿不准，暂用 Variant
 	public Variant find_battle_map()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:798");
+		Node node = GetParent();
+		while (node != null)
+		{
+			// 待核对：`BattleMap` 类归 D 波次，这里按它独有的入口 `get_lawn()` 认
+			if (node.HasMethod("get_lawn"))
+			{
+				return node;
+			}
+			node = node.GetParent();
+		}
+		return default;
 	}
 
 	/// <summary>
@@ -763,7 +1326,22 @@ public partial class Plant : Entity
 	// 待核对：返回类型拿不准，暂用 Variant
 	public Variant find_battle_flow()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:808");
+		Node node = GetParent();
+		while (node != null)
+		{
+			if (node.HasMethod("get_flow"))
+			{
+				var flow = node.Call("get_flow");
+				// 待核对：`BattleFlow` 类归 D 波次，这里按 `phase` 字段认
+				if (flow.VariantType == Variant.Type.Object
+						&& flow.AsGodotObject().Get("phase").VariantType != Variant.Type.Nil)
+				{
+					return flow;
+				}
+			}
+			node = node.GetParent();
+		}
+		return default;
 	}
 
 	/// <summary>
@@ -772,7 +1350,13 @@ public partial class Plant : Entity
 	/// </summary>
 	public bool is_level_award_dropped()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:821");
+		var flow = find_battle_flow();
+		if (flow.VariantType != Variant.Type.Object)
+		{
+			return false;
+		}
+		// `BattleFlow.Phase.WIN` = 2（IDLE / BATTLE / WIN / LOSE）
+		return flow.AsGodotObject().Get("phase").AsInt32() == 2;
 	}
 
 	/// <summary>
@@ -780,7 +1364,14 @@ public partial class Plant : Entity
 	/// </summary>
 	public bool can_shoot_lane(int lane)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:827");
+		var map = find_battle_map();
+		if (map.VariantType != Variant.Type.Object)
+		{
+			return lane >= 0;
+		}
+		var map_node = map.AsGodotObject();
+		return lane >= 0 && lane < map_node.Get("rows").AsInt32()
+				&& map_node.Call("can_use_row", lane).AsBool();
 	}
 
 	/// <summary>
@@ -791,7 +1382,11 @@ public partial class Plant : Entity
 
 	public bool is_carrier()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:837");
+		if (definition == null)
+		{
+			return false;
+		}
+		return definition.behavior == PlantDef.BEHAVIOR_LILY_PAD || definition.id == FLOWER_POT_ID;
 	}
 
 	/// <summary>
@@ -799,7 +1394,7 @@ public partial class Plant : Entity
 	/// </summary>
 	public bool is_spiky()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:844");
+		return definition != null && definition.behavior == PlantDef.BEHAVIOR_SPIKE;
 	}
 
 	/// <summary>
@@ -807,7 +1402,7 @@ public partial class Plant : Entity
 	/// </summary>
 	public bool is_garlic()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:849");
+		return definition != null && definition.id == "pvz:garlic";
 	}
 
 	/// <summary>
@@ -818,7 +1413,11 @@ public partial class Plant : Entity
 	/// </summary>
 	public bool can_be_eaten()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:857");
+		if (definition == null || _squished || _invul_left > 0.0f)
+		{
+			return false;
+		}
+		return !is_spiky() && definition.behavior != PlantDef.BEHAVIOR_TANGLE_KELP;
 	}
 
 	/// <summary>
@@ -832,7 +1431,19 @@ public partial class Plant : Entity
 	/// </summary>
 	public bool accepts_zombie_bite(Zombie _zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:870");
+		if (behavior is PlantBombComponent bomb)
+		{
+			if (bomb.is_mine())
+			{
+				return !bomb.is_armed_mine();
+			}
+			return false;
+		}
+		if (behavior is PlantSquashComponent squash)
+		{
+			return squash.is_ready();
+		}
+		return true;
 	}
 
 	/// <summary>
@@ -840,7 +1451,7 @@ public partial class Plant : Entity
 	/// </summary>
 	public bool is_asleep()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:882");
+		return _asleep;
 	}
 
 	/// <summary>
@@ -848,7 +1459,22 @@ public partial class Plant : Entity
 	/// </summary>
 	public void set_stage_night(bool night)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:887");
+		_stage_is_night = night;
+		if (!IsInsideTree() || !is_mushroom())
+		{
+			return;
+		}
+		if (night)
+		{
+			if (_asleep)
+			{
+				wake_up();
+			}
+		}
+		else if (is_alive())
+		{
+			_apply_day_sleep();
+		}
 	}
 
 	/// <summary>
@@ -856,7 +1482,10 @@ public partial class Plant : Entity
 	/// </summary>
 	public void _apply_day_sleep()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:899");
+		if (is_mushroom() && !_stage_is_night && is_alive())
+		{
+			set_asleep(true);
+		}
 	}
 
 	/// <summary>
@@ -864,7 +1493,30 @@ public partial class Plant : Entity
 	/// </summary>
 	public void set_asleep(bool value)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:905");
+		if (_asleep == value || !is_alive())
+		{
+			return;
+		}
+		_asleep = value;
+		_blink_anim = "";
+		_clear_blink_union();
+		if (animator != null)
+		{
+			animator.set_frozen(false);
+		}
+		if (_asleep)
+		{
+			if (!play_sleep(TRANSITION_BLEND_SECONDS))
+			{
+				play_idle(TRANSITION_BLEND_SECONDS);
+			}
+			_show_sleep_z();
+		}
+		else
+		{
+			play_idle(TRANSITION_BLEND_SECONDS);
+			_hide_sleep_z();
+		}
 	}
 
 	/// <summary>
@@ -872,7 +1524,13 @@ public partial class Plant : Entity
 	/// </summary>
 	public void wake_up()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:923");
+		if (!_asleep)
+		{
+			return;
+		}
+		set_asleep(false);
+		_wake_left = 1.0f;
+		_wake_sound_left = 0.4f;
 	}
 
 	/// <summary>
@@ -884,7 +1542,27 @@ public partial class Plant : Entity
 	/// </summary>
 	public bool try_hypnotize(Zombie eater)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:936");
+		if (definition == null || definition.behavior != PlantDef.BEHAVIOR_HYPNOSIS)
+		{
+			return false;
+		}
+		if (eater == null || !eater.is_alive() || eater.is_mind_controlled())
+		{
+			return false;
+		}
+		if (_asleep || !is_alive())
+		{
+			return false;
+		}
+		eater.start_mind_controlled();
+		var parent = GetParent();
+		if (parent != null)
+		{
+			TodParticle.spawn(parent, Position + new Vector2(40.0f, 40.0f), MIND_CONTROL_PARTICLE);
+		}
+		SoundManager.Instance.play_foley(AssetRegistry.get_audio(HYPNOSIS_SOUND));
+		die();
+		return true;
 	}
 
 	#endregion
@@ -899,12 +1577,14 @@ public partial class Plant : Entity
 	/// </summary>
 	public override void _play_default_death()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:958");
+		stop_animation();
+		_hide_sleep_z();
+		_dispose();
 	}
 
 	public override string _log_tag()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant.gd:964");
+		return "Plant";
 	}
 
 	#endregion

@@ -121,12 +121,27 @@ public partial class ZombieGargantuarComponent : Node
 
 	public void setup(Zombie host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_gargantuar_component.gd:62");
+		_zombie = host;
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_gargantuar_component.gd:66");
+		if (_zombie == null || !_zombie.is_alive() || _zombie.is_frozen())
+		{
+			return;
+		}
+		switch (_phase)
+		{
+			case Phase.SMASHING:
+				_advance_smash((float)delta);
+				break;
+			case Phase.THROWING:
+				_advance_throw((float)delta);
+				break;
+			case Phase.NORMAL:
+				_check_actions();
+				break;
+		}
 	}
 
 	/// <summary>
@@ -136,24 +151,71 @@ public partial class ZombieGargantuarComponent : Node
 	/// </summary>
 	public void _check_actions()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_gargantuar_component.gd:81");
+		if (!_zombie.can_walk())
+		{
+			return;
+		}
+		if (_zombie.is_mind_controlled())
+		{
+			if (_find_zombie_target() != null)
+			{
+				_begin_smash(null);
+			}
+			return;
+		}
+		if (_can_throw())
+		{
+			_begin_throw();
+			return;
+		}
+		Plant plant = _find_plant();
+		if (plant != null)
+		{
+			_begin_smash(plant);
+		}
 	}
 
 	public bool _can_throw()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_gargantuar_component.gd:96");
+		if (!_has_object)
+		{
+			return false;
+		}
+		if (_zombie.get_health() >= _zombie.get_max_health() / 2)
+		{
+			return false;
+		}
+		return _zombie.Position.X - THROW_DISTANCE_BASE > THROW_MIN_DISTANCE;
 	}
 
 	#region 砸击
 
 	public void _begin_smash(Plant plant)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_gargantuar_component.gd:105");
+		_target = plant;
+		_phase = Phase.SMASHING;
+		_fired = false;
+		_elapsed = 0.0f;
+		_length = _zombie.play_gargantuar_smash();
+		if (_length <= 0.0f)
+		{
+			_length = 1.0f;
+		}
+		_zombie.set_motion_hold(true);
 	}
 
 	public void _advance_smash(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_gargantuar_component.gd:116");
+		_elapsed += delta;
+		if (!_fired && _elapsed >= _length * SMASH_PHASE)
+		{
+			_fired = true;
+			_smash_current_cell();
+		}
+		if (_elapsed >= _length)
+		{
+			_finish_action();
+		}
 	}
 
 	/// <summary>
@@ -165,7 +227,44 @@ public partial class ZombieGargantuarComponent : Node
 	/// </summary>
 	public void _smash_current_cell()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_gargantuar_component.gd:130");
+		if (_zombie.is_mind_controlled())
+		{
+			_smash_zombie_target();
+			return;
+		}
+		Plant plant = _find_plant();
+		if (plant == null)
+		{
+			return;
+		}
+		int lane = plant.lane;
+		int col = plant.col;
+		Node parent = _zombie.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		foreach (Node child in parent.GetChildren())
+		{
+			if (child is not Plant other || !other.is_alive())
+			{
+				continue;
+			}
+			if (other.lane != lane || other.col != col)
+			{
+				continue;
+			}
+			if (other.id == "pvz:spike_rock")
+			{
+				_zombie.take_body_damage(SPIKEROCK_SELF_DAMAGE);
+				other.take_damage(DamageKeys.create(SPIKEROCK_DAMAGE, _zombie, 0,
+					DamageKeys.TYPE_NORMAL));
+				continue;
+			}
+			other.set_death_cause("gargantuar");
+			other.die(DeathMethods.SMASH);
+		}
+		_play_sound(SOUND_SMASH);
 	}
 
 	/// <summary>
@@ -173,7 +272,17 @@ public partial class ZombieGargantuarComponent : Node
 	/// </summary>
 	public void _smash_zombie_target()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_gargantuar_component.gd:159");
+		Zombie target = _find_zombie_target();
+		if (target == null)
+		{
+			return;
+		}
+		int damage = _zombie.definition != null
+			&& _zombie.definition.id == "pvz:redeye_gargantuar"
+			? RED_EYE_DAMAGE
+			: NORMAL_TARGET_DAMAGE;
+		target.take_damage(DamageKeys.create(damage, _zombie, 0, DamageKeys.TYPE_NORMAL));
+		_play_sound(SOUND_SMASH);
 	}
 
 	/// <summary>
@@ -181,7 +290,34 @@ public partial class ZombieGargantuarComponent : Node
 	/// </summary>
 	public Zombie _find_zombie_target()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_gargantuar_component.gd:170");
+		Node parent = _zombie.GetParent();
+		if (parent == null)
+		{
+			return null;
+		}
+		Rect2 zombie_rect = _zombie.get_attack_rect();
+		var attack = new Rect2(_zombie.Position + zombie_rect.Position, zombie_rect.Size);
+		Zombie best = null;
+		foreach (Node child in parent.GetChildren())
+		{
+			if (child is not Zombie other || other == _zombie || !other.is_alive())
+			{
+				continue;
+			}
+			if (other.lane != _zombie.lane || other.is_mind_controlled())
+			{
+				continue;
+			}
+			if (_rect_overlap(attack, other.get_zombie_rect()) < MIN_OVERLAP)
+			{
+				continue;
+			}
+			if (best == null || other.Position.X < best.Position.X)
+			{
+				best = other;
+			}
+		}
+		return best;
 	}
 
 	/// <summary>
@@ -189,7 +325,34 @@ public partial class ZombieGargantuarComponent : Node
 	/// </summary>
 	public Plant _find_plant()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_gargantuar_component.gd:191");
+		Node parent = _zombie.GetParent();
+		if (parent == null)
+		{
+			return null;
+		}
+		Rect2 zombie_rect = _zombie.get_attack_rect();
+		var attack = new Rect2(_zombie.Position + zombie_rect.Position, zombie_rect.Size);
+		Plant best = null;
+		foreach (Node child in parent.GetChildren())
+		{
+			if (child is not Plant plant || !plant.is_alive())
+			{
+				continue;
+			}
+			if (plant.lane != _zombie.lane)
+			{
+				continue;
+			}
+			if (_rect_overlap(attack, plant.get_collision_rect()) < MIN_OVERLAP)
+			{
+				continue;
+			}
+			if (best == null || plant.stack_level > best.stack_level)
+			{
+				best = plant;
+			}
+		}
+		return best;
 	}
 
 	#endregion
@@ -198,12 +361,29 @@ public partial class ZombieGargantuarComponent : Node
 
 	public void _begin_throw()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_gargantuar_component.gd:213");
+		_phase = Phase.THROWING;
+		_fired = false;
+		_elapsed = 0.0f;
+		_length = _zombie.play_gargantuar_throw();
+		if (_length <= 0.0f)
+		{
+			_length = 1.0f;
+		}
+		_zombie.set_motion_hold(true);
 	}
 
 	public void _advance_throw(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_gargantuar_component.gd:223");
+		_elapsed += delta;
+		if (!_fired && _elapsed >= _length * THROW_PHASE)
+		{
+			_fired = true;
+			_throw_imp();
+		}
+		if (_elapsed >= _length)
+		{
+			_finish_action();
+		}
 	}
 
 	/// <summary>
@@ -211,7 +391,26 @@ public partial class ZombieGargantuarComponent : Node
 	/// </summary>
 	public void _throw_imp()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_gargantuar_component.gd:233");
+		_has_object = false;
+		var zombie_animator = _zombie.animator as ZombieAnimator;
+		if (zombie_animator != null)
+		{
+			zombie_animator.add_hidden_prefixes(THROWN_HIDDEN_PREFIXES);
+		}
+		float distance = _throw_distance();
+		float vel_z = 0.5f * (distance / 3.0f) * 0.05f * Zombie.LOGIC_TICKS_PER_SECOND;
+		Callable summon = _zombie.summon_service;
+		if (summon.Target != null || summon.Delegate != null)
+		{
+			Variant summoned = summon.Call("pvz:imp", _zombie.lane,
+				new Vector2(_zombie.Position.X + IMP_OFFSET_X, 0.0f), _zombie.from_wave);
+			Zombie imp = summoned.AsGodotObject() as Zombie;
+			if (imp != null && imp.imp != null)
+			{
+				imp.imp.start_thrown(IMP_THROW_SPEED, vel_z, IMP_START_ALTITUDE);
+			}
+		}
+		_play_sound(SOUND_THROW);
 	}
 
 	/// <summary>
@@ -219,19 +418,46 @@ public partial class ZombieGargantuarComponent : Node
 	/// </summary>
 	public float _throw_distance()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_gargantuar_component.gd:249");
+		float distance = _zombie.Position.X - THROW_DISTANCE_BASE;
+		float min_distance = THROW_MIN_DISTANCE;
+		if (_zombie.stage_has_roof)
+		{
+			distance -= 180.0f;
+			min_distance = -140.0f;
+		}
+		if (distance < min_distance)
+		{
+			distance = min_distance;
+		}
+		else if (distance > 140.0f)
+		{
+			distance -= (float)GD.RandRange(0.0, 100.0);
+		}
+		return distance;
 	}
 
 	#endregion
 
 	public void _finish_action()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_gargantuar_component.gd:263");
+		_phase = Phase.NORMAL;
+		_zombie.set_motion_hold(false);
+		_zombie.play_walk(0.2f);
 	}
 
 	public void _play_sound(string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_gargantuar_component.gd:269");
+		if (!_zombie.IsInsideTree())
+		{
+			return;
+		}
+		var stream = AssetRegistry.get_audio(path);
+		if (stream == null)
+		{
+			Log.Warn($"巨人僵尸：缺少音效 {path}");
+			return;
+		}
+		SoundManager.Instance.play_foley(stream);
 	}
 
 	/// <summary>
@@ -239,6 +465,7 @@ public partial class ZombieGargantuarComponent : Node
 	/// </summary>
 	public float _rect_overlap(Rect2 a, Rect2 b)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_gargantuar_component.gd:280");
+		return Mathf.Min(a.Position.X + a.Size.X, b.Position.X + b.Size.X)
+			- Mathf.Max(a.Position.X, b.Position.X);
 	}
 }

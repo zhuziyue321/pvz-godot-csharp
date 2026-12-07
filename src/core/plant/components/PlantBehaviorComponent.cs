@@ -53,7 +53,8 @@ public partial class PlantBehaviorComponent : Node
 	/// </summary>
 	public virtual void setup(Plant host, PlantDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_behavior_component.gd:29");
+		plant = host;
+		definition = def;
 	}
 
 	/// <summary>
@@ -61,7 +62,11 @@ public partial class PlantBehaviorComponent : Node
 	/// </summary>
 	public Variant param(StringName key, Variant fallback = default)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_behavior_component.gd:35");
+		if (definition == null)
+		{
+			return fallback;
+		}
+		return definition.get_param(key, fallback);
 	}
 
 	/// <summary>
@@ -69,7 +74,7 @@ public partial class PlantBehaviorComponent : Node
 	/// </summary>
 	public static float ticks_to_seconds(float ticks)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_behavior_component.gd:42");
+		return ticks / TICKS_PER_SECOND;
 	}
 
 	/// <summary>
@@ -77,7 +82,8 @@ public partial class PlantBehaviorComponent : Node
 	/// </summary>
 	public bool is_active()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_behavior_component.gd:47");
+		return plant != null && IsInstanceValid(plant) && plant.is_alive()
+				&& !plant.is_asleep();
 	}
 
 	#region 场上查询
@@ -89,7 +95,24 @@ public partial class PlantBehaviorComponent : Node
 	/// </summary>
 	public Godot.Collections.Array<Zombie> get_zombies()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_behavior_component.gd:56");
+		var zombies = new Godot.Collections.Array<Zombie> {  };
+		if (plant == null || !IsInstanceValid(plant))
+		{
+			return zombies;
+		}
+		var parent = plant.GetParent();
+		if (parent == null)
+		{
+			return zombies;
+		}
+		foreach (Node child in parent.GetChildren())
+		{
+			if (child is Zombie zombie && zombie.is_alive() && zombie.is_zombie_side())
+			{
+				zombies.Add(zombie);
+			}
+		}
+		return zombies;
 	}
 
 	/// <summary>
@@ -97,7 +120,25 @@ public partial class PlantBehaviorComponent : Node
 	/// </summary>
 	public Plant get_plant_under()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_behavior_component.gd:71");
+		if (plant == null || !IsInstanceValid(plant))
+		{
+			return null;
+		}
+		var parent = plant.GetParent();
+		if (parent == null)
+		{
+			return null;
+		}
+		foreach (Node child in parent.GetChildren())
+		{
+			if (child is Plant other && other != plant && other.is_alive()
+					&& other.lane == plant.lane && other.col == plant.col
+					&& other.stack_level == plant.stack_level - 1)
+			{
+				return other;
+			}
+		}
+		return null;
 	}
 
 	/// <summary>
@@ -108,7 +149,27 @@ public partial class PlantBehaviorComponent : Node
 	/// </summary>
 	public Zombie find_zombie_in_rect(Rect2 rect, int damage_flags = DamageRangeFlags.ALL)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_behavior_component.gd:90");
+		Zombie best = null;
+		foreach (Zombie zombie in get_zombies())
+		{
+			if (zombie.lane != plant.lane && !zombie.is_boss())
+			{
+				continue;
+			}
+			if (!zombie.effected_by_damage(damage_flags))
+			{
+				continue;
+			}
+			if (rect_overlap(rect, zombie.get_zombie_rect()) < 0.0f)
+			{
+				continue;
+			}
+			if (best == null || zombie.get_zombie_rect().Position.X < best.get_zombie_rect().Position.X)
+			{
+				best = zombie;
+			}
+		}
+		return best;
 	}
 
 	/// <summary>
@@ -119,7 +180,25 @@ public partial class PlantBehaviorComponent : Node
 	/// </summary>
 	public Godot.Collections.Array<Zombie> get_zombies_in_radius(Vector2 center, float radius, int row_range, int damage_flags = DamageRangeFlags.ALL)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_behavior_component.gd:108");
+		var out_zombies = new Godot.Collections.Array<Zombie> {  };
+		foreach (Zombie zombie in get_zombies())
+		{
+			if (!zombie.effected_by_damage(damage_flags))
+			{
+				continue;
+			}
+			int row_dist = zombie.is_boss() ? 0 : Mathf.Abs(zombie.lane - plant.lane);
+			if (row_dist > row_range)
+			{
+				continue;
+			}
+			if (distance_to_rect(center, zombie.get_zombie_rect()) > radius)
+			{
+				continue;
+			}
+			out_zombies.Add(zombie);
+		}
+		return out_zombies;
 	}
 
 	/// <summary>
@@ -127,7 +206,7 @@ public partial class PlantBehaviorComponent : Node
 	/// </summary>
 	public virtual bool handles_own_blink()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_behavior_component.gd:124");
+		return false;
 	}
 
 	/// <summary>
@@ -139,7 +218,8 @@ public partial class PlantBehaviorComponent : Node
 	/// </summary>
 	public static float rect_overlap(Rect2 a, Rect2 b)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_behavior_component.gd:133");
+		return Mathf.Min(a.Position.X + a.Size.X, b.Position.X + b.Size.X)
+				- Mathf.Max(a.Position.X, b.Position.X);
 	}
 
 	/// <summary>
@@ -147,7 +227,8 @@ public partial class PlantBehaviorComponent : Node
 	/// </summary>
 	public static float distance_to_rect(Vector2 point, Rect2 rect)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_behavior_component.gd:139");
+		var nearest = point.Clamp(rect.Position, rect.Position + rect.Size);
+		return point.DistanceTo(nearest);
 	}
 
 	#endregion

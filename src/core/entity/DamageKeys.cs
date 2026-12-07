@@ -164,7 +164,19 @@ public partial class DamageKeys : RefCounted
 	/// </summary>
 	public static GodotDictionary create(int amount, Node source = null, int flags = 0, StringName damage_type = default, GodotDictionary effects = null)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/damage_keys.gd:99");
+		var damage = effects != null ? effects.Duplicate() : new GodotDictionary();
+		// C0 冻结签名把源版默认值 TYPE_NORMAL 折成了 default（空 StringName），这里补回源版口径：
+		// 空类型等于「普通平伤」，否则 create() 出来的字典会带一个查不到的空类型。
+		if (damage_type.ToString().Length == 0)
+		{
+			damage_type = TYPE_NORMAL;
+		}
+		damage[AMOUNT] = amount;
+		damage[REQUESTED] = amount;
+		damage[SOURCE] = source;
+		damage[FLAGS] = flags;
+		damage[TYPE] = damage_type;
+		return damage;
 	}
 
 	/// <summary>
@@ -175,7 +187,25 @@ public partial class DamageKeys : RefCounted
 	/// </summary>
 	public static void normalize(GodotDictionary damage, Entity host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/damage_keys.gd:115");
+		damage[ENTITY] = host;
+		damage[REQUESTED] = amount(damage);
+		damage.Remove(ABSORBED);
+		damage.Remove(APPLIED);
+		damage.Remove(HEALTH);
+		damage.Remove(MAXIMUM);
+		damage.Remove(HIT_LAYERS);
+		if (!damage.ContainsKey(SOURCE))
+		{
+			damage[SOURCE] = default;
+		}
+		if (!damage.ContainsKey(FLAGS))
+		{
+			damage[FLAGS] = 0;
+		}
+		if (!damage.ContainsKey(TYPE))
+		{
+			damage[TYPE] = TYPE_NORMAL;
+		}
 	}
 
 	/// <summary>
@@ -183,7 +213,7 @@ public partial class DamageKeys : RefCounted
 	/// </summary>
 	public static int amount(GodotDictionary damage)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/damage_keys.gd:132");
+		return damage.ContainsKey(AMOUNT) ? damage[AMOUNT].AsInt32() : 0;
 	}
 
 	/// <summary>
@@ -191,7 +221,8 @@ public partial class DamageKeys : RefCounted
 	/// </summary>
 	public static bool has_flag(GodotDictionary damage, int flag)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/damage_keys.gd:137");
+		var flags = damage.ContainsKey(FLAGS) ? damage[FLAGS].AsInt32() : 0;
+		return (flags & flag) != 0;
 	}
 
 	/// <summary>
@@ -199,7 +230,7 @@ public partial class DamageKeys : RefCounted
 	/// </summary>
 	public static bool is_known_type(StringName damage_type)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/damage_keys.gd:142");
+		return TYPES.ContainsKey(damage_type);
 	}
 
 	/// <summary>
@@ -207,7 +238,7 @@ public partial class DamageKeys : RefCounted
 	/// </summary>
 	public static string type_name(StringName damage_type)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/damage_keys.gd:147");
+		return TYPES.ContainsKey(damage_type) ? TYPES[damage_type].AsString() : damage_type.ToString();
 	}
 
 	/// <summary>
@@ -215,7 +246,12 @@ public partial class DamageKeys : RefCounted
 	/// </summary>
 	public static float effect_seconds(GodotDictionary damage, StringName key, float fallback = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/damage_keys.gd:152");
+		var value = damage.ContainsKey(key) ? damage[key] : default;
+		if (value.VariantType == Variant.Type.Float || value.VariantType == Variant.Type.Int)
+		{
+			return value.AsSingle();
+		}
+		return fallback;
 	}
 
 	/// <summary>
@@ -223,7 +259,14 @@ public partial class DamageKeys : RefCounted
 	/// </summary>
 	public static void add_hit_layer(GodotDictionary damage, StringName layer)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/damage_keys.gd:160");
+		var layers = damage.ContainsKey(HIT_LAYERS) ? damage[HIT_LAYERS] : default;
+		if (layers.VariantType != Variant.Type.Array)
+		{
+			layers = new GodotArray();
+			damage[HIT_LAYERS] = layers;
+		}
+		// Godot 的 Array 是引用类型：这里改的就是字典里那一份
+		layers.AsGodotArray().Add(layer);
 	}
 
 	/// <summary>
@@ -231,6 +274,7 @@ public partial class DamageKeys : RefCounted
 	/// </summary>
 	public static bool has_hit_layer(GodotDictionary damage, StringName layer)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/damage_keys.gd:169");
+		var layers = damage.ContainsKey(HIT_LAYERS) ? damage[HIT_LAYERS] : default;
+		return layers.VariantType == Variant.Type.Array && layers.AsGodotArray().Contains(layer);
 	}
 }

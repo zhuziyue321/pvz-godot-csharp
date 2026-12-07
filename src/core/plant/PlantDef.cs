@@ -287,7 +287,48 @@ public partial class PlantDef : RefCounted
 
 	public static PlantDef from_dict(GodotDictionary data)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_def.gd:141");
+		var def = new PlantDef();
+		def.id = new StringName(data.ContainsKey("id") ? data["id"].AsString() : "");
+		def.display_name = data.ContainsKey("name") ? data["name"].AsString() : "";
+		def.desc = data.ContainsKey("desc") ? data["desc"].AsString() : "";
+		def.sun_cost = data.ContainsKey("sun") ? data["sun"].AsInt32() : 0;
+		def.refresh_seconds = data.ContainsKey("refresh") ? data["refresh"].AsSingle() : 0.0f;
+		def.subclass = new StringName(data.ContainsKey("subclass") ? data["subclass"].AsString() : "normal");
+		def.behavior = new StringName(data.ContainsKey("behavior") ? data["behavior"].AsString() : "");
+		def.launch_rate = data.ContainsKey("launch_rate") ? data["launch_rate"].AsInt32() : 0;
+		def.health = data.ContainsKey("health") ? data["health"].AsInt32() : DEFAULT_HEALTH;
+		def.reanim_name = data.ContainsKey("reanim") ? data["reanim"].AsString() : "";
+		def.scene_path = data.ContainsKey("scene") ? data["scene"].AsString() : "";
+		if (data.ContainsKey("animations"))
+		{
+			var raw_animations = data["animations"];
+			if (raw_animations.VariantType == Variant.Type.Array)
+			{
+				foreach (Variant suffix in raw_animations.AsGodotArray())
+				{
+					def.animations.Add(new StringName(suffix.AsString()));
+				}
+			}
+		}
+		def.card_pose = new StringName(data.ContainsKey("card_pose") ? data["card_pose"].AsString() : "");
+		def.draw_scale = Mathf.Max(data.ContainsKey("draw_scale") ? data["draw_scale"].AsSingle() : 1.0f, 0.01f);
+		if (data.ContainsKey("flags"))
+		{
+			Variant raw_flags = data["flags"];
+			if (raw_flags.VariantType == Variant.Type.Dictionary)
+			{
+				def.flags = (GodotDictionary)raw_flags.AsGodotDictionary().Duplicate();
+			}
+		}
+		if (data.ContainsKey("params"))
+		{
+			Variant raw_params = data["params"];
+			if (raw_params.VariantType == Variant.Type.Dictionary)
+			{
+				def.@params = (GodotDictionary)raw_params.AsGodotDictionary().Duplicate();
+			}
+		}
+		return def;
 	}
 
 	/// <summary>
@@ -295,7 +336,7 @@ public partial class PlantDef : RefCounted
 	/// </summary>
 	public bool has_behavior()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_def.gd:167");
+		return behavior != BEHAVIOR_NONE;
 	}
 
 	/// <summary>
@@ -303,7 +344,7 @@ public partial class PlantDef : RefCounted
 	/// </summary>
 	public Variant get_param(StringName key, Variant fallback = default)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_def.gd:172");
+		return @params.ContainsKey(key) ? @params[key] : fallback;
 	}
 
 	/// <summary>
@@ -311,7 +352,7 @@ public partial class PlantDef : RefCounted
 	/// </summary>
 	public int get_column_span()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_def.gd:177");
+		return Mathf.Max(get_param("columns", 1).AsInt32(), 1);
 	}
 
 	/// <summary>
@@ -319,7 +360,7 @@ public partial class PlantDef : RefCounted
 	/// </summary>
 	public bool has_animation(StringName role)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_def.gd:182");
+		return get_animation_name(role) != "";
 	}
 
 	/// <summary>
@@ -330,7 +371,22 @@ public partial class PlantDef : RefCounted
 	/// </summary>
 	public StringName get_animation_name(StringName role)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_def.gd:190");
+		if (animations.Count == 0)
+		{
+			return "";
+		}
+		Variant candidates = ANIM_ALIASES.ContainsKey(role)
+				? ANIM_ALIASES[role]
+				: new GodotArray { (Variant)role };
+		foreach (Variant suffix_variant in candidates.AsGodotArray())
+		{
+			var suffix = new StringName(suffix_variant.AsString());
+			if (animations.Contains(suffix))
+			{
+				return new StringName(reanim_name + "_" + suffix.ToString());
+			}
+		}
+		return "";
 	}
 
 	/// <summary>
@@ -338,17 +394,22 @@ public partial class PlantDef : RefCounted
 	/// </summary>
 	public Godot.Collections.Array<StringName> get_animation_full_names()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_def.gd:201");
+		var names = new Godot.Collections.Array<StringName> {  };
+		foreach (StringName suffix in animations)
+		{
+			names.Add(new StringName(reanim_name + "_" + suffix.ToString()));
+		}
+		return names;
 	}
 
 	public bool is_mushroom()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_def.gd:208");
+		return flags.ContainsKey("is_mushroom") && flags["is_mushroom"].AsBool();
 	}
 
 	public bool is_aquatic()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_def.gd:212");
+		return flags.ContainsKey("is_aquatic") && flags["is_aquatic"].AsBool();
 	}
 
 	/// <summary>
@@ -357,11 +418,19 @@ public partial class PlantDef : RefCounted
 	/// </summary>
 	public bool is_bowling_only()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_def.gd:218");
+		return flags.ContainsKey("bowling_only") && flags["bowling_only"].AsBool();
 	}
 
 	public GodotDictionary get_stats()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_def.gd:222");
+		return new GodotDictionary
+		{
+			{ (Variant)"id", (Variant)id.ToString() },
+			{ (Variant)"name", (Variant)display_name },
+			{ (Variant)"sun", (Variant)sun_cost },
+			{ (Variant)"refresh", (Variant)refresh_seconds },
+			{ (Variant)"subclass", (Variant)subclass.ToString() },
+			{ (Variant)"animations", (Variant)animations.Count },
+		};
 	}
 }

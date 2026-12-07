@@ -53,6 +53,40 @@ public partial class ZombiePoolSplash : Node2D
 	}
 
 	/// <summary>
+	/// `particles/PlantingPool.xml` 的水滴表（源版是 `PlantingEffect.WATER`）
+	///
+	/// `PlantingEffect`（`src/battle/plant/`）还没移植到本仓库，这里按源版那张表**原样抄一份**
+	/// 只给水花用；等 D 波次落地后应改成直接引用 `PlantingEffect.WATER`（见交付的 CONTRACT-REQUEST）。
+	/// </summary>
+	public static readonly GodotDictionary WATER_DROPS = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/images/waterparticle.png" },
+		{ (Variant)"cols", (Variant)6 },
+		{ (Variant)"rows", (Variant)1 },
+		{ (Variant)"row", (Variant)0 },
+		{ (Variant)"frames", (Variant)6 },
+		{ (Variant)"count", (Variant)16 },
+		{ (Variant)"duration", (Variant)40 },
+		{ (Variant)"system_duration", (Variant)40 },
+		{ (Variant)"scale_min", (Variant)0.7f },
+		{ (Variant)"scale_max", (Variant)1.0f },
+		{ (Variant)"radius_min", (Variant)0.0f },
+		{ (Variant)"radius_max", (Variant)10.0f },
+		{ (Variant)"speed_min", (Variant)200.0f },
+		{ (Variant)"speed_max", (Variant)300.0f },
+		{ (Variant)"angle_min", (Variant)110.0f },
+		{ (Variant)"angle_max", (Variant)250.0f },
+		{ (Variant)"friction_x", (Variant)0.03f },
+		{ (Variant)"friction_y", (Variant)0.01f },
+		{ (Variant)"accel_x", (Variant)0.0f },
+		{ (Variant)"accel_y", (Variant)8.0f },
+		{ (Variant)"spin_min", (Variant)(-100.0f) },
+		{ (Variant)"spin_max", (Variant)100.0f },
+		{ (Variant)"random_launch_spin", (Variant)false },
+		{ (Variant)"alpha_fade_from", (Variant)0.85f },
+	};
+
+	/// <summary>
 	/// `particles/PoolSplash.xml` 逐字段翻译（原版 tick 100 次/秒）
 	/// </summary>
 	public static readonly GodotDictionary POOL_SPLASH = new GodotDictionary
@@ -93,7 +127,11 @@ public partial class ZombiePoolSplash : Node2D
 	/// </summary>
 	public static ZombiePoolSplash spawn(Zombie host, Vector2 offset, Vector2 scale, Burst burst = Burst.FULL)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_pool_splash.gd:71");
+		if (host == null || !host.IsInsideTree())
+		{
+			return null;
+		}
+		return spawn_at(host.GetParent(), host.Position + offset, host.ZIndex + 1, scale, burst);
 	}
 
 	/// <summary>
@@ -104,11 +142,50 @@ public partial class ZombiePoolSplash : Node2D
 	/// </summary>
 	public static ZombiePoolSplash spawn_at(Node parent, Vector2 at, int z, Vector2 scale, Burst burst = Burst.FULL)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_pool_splash.gd:82");
+		if (parent == null)
+		{
+			return null;
+		}
+		var effect = new ZombiePoolSplash();
+		effect.Name = "ZombiePoolSplash";
+		effect.Position = at;
+		effect.ZIndex = z;
+		parent.AddChild(effect);
+		effect._setup(scale, burst);
+		return effect;
 	}
 
 	public void _setup(Vector2 scale, Burst burst)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_pool_splash.gd:95");
+		var splash = AssetRegistry.instantiate(SPLASH_SCENE) as Node2D;
+		if (splash != null)
+		{
+			splash.Scale = scale;
+			AddChild(splash);
+			var player = splash.GetNodeOrNull<AnimationPlayer>("AnimLib");
+			if (player != null)
+			{
+				player.Play("ALL_ANIMS");
+			}
+		}
+		else
+		{
+			Log.Warn($"泳池水花：取不到 {SPLASH_SCENE}");
+		}
+		GodotDictionary drops = (GodotDictionary)WATER_DROPS.Duplicate();
+		drops["z_index"] = 0;
+		TodParticle.spawn(this, DROPS_OFFSET, drops);
+		if (burst == Burst.FULL)
+		{
+			GodotDictionary mist = (GodotDictionary)POOL_SPLASH.Duplicate();
+			mist["z_index"] = 0;
+			TodParticle.spawn(this, DROPS_OFFSET, mist);
+		}
+		SceneTree tree = GetTree();
+		if (tree != null)
+		{
+			SceneTreeTimer timer = tree.CreateTimer(EFFECT_LIFETIME, false);
+			timer.Timeout += QueueFree;
+		}
 	}
 }

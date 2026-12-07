@@ -1,6 +1,6 @@
 [gd_scene load_steps=3 format=3]
 
-[ext_resource type="Script" path="res://src/core/bullet/bullet.gd" id="1_root"]
+[ext_resource type="Script" path="res://src/core/bullet/Bullet.cs" id="1_root"]
 [ext_resource type="Texture2D" path="res://pak/reanim/Zombie_catapult_basketball.png" id="2_texture"]
 
 [node name="Basketball" type="Node2D"]

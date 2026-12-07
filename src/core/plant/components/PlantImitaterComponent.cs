@@ -130,12 +130,36 @@ public partial class PlantImitaterComponent : PlantBehaviorComponent
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_imitater_component.gd:87");
+		if (plant != null && plant.animator != null)
+		{
+			plant.animator.Connect("animation_finished", Callable.From<StringName>(_on_animation_finished));
+		}
+		_countdown = ticks_to_seconds(param("morph_ticks", MORPH_TICKS).AsSingle());
+		if (plant != null && plant.imitater_target == new StringName(""))
+		{
+			Log.Warn($"模仿者：种下时没有模仿对象，本体将一直站着（{_log_tag()}）");
+			SetProcess(false);
+		}
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_imitater_component.gd:96");
+		if (!is_active())
+		{
+			return;
+		}
+		if (_phase == Phase.WAITING)
+		{
+			_countdown -= (float)delta;
+			if (_countdown <= 0.0f)
+			{
+				_begin_morph();
+			}
+		}
+		else if (_phase == Phase.MORPHING)
+		{
+			_play_puff_when_due();
+		}
 	}
 
 	#region 内部
@@ -145,7 +169,26 @@ public partial class PlantImitaterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _begin_morph()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_imitater_component.gd:110");
+		_phase = Phase.MORPHING;
+		if (definition == null || plant == null || plant.animator == null)
+		{
+			_morph();
+			return;
+		}
+		_explode_name = definition.get_animation_name("explode");
+		if (_explode_name == new StringName(""))
+		{
+			_morph();
+			return;
+		}
+		var animation = plant.animator.get_animation(_explode_name);
+		float step = animation != null ? (float)animation.Step : 1.0f / REANIM_FPS;
+		// 原版 `PLAY_ONCE_AND_HOLD`：播完停在最后一帧，等 `mLoopCount > 0` 再收场
+		if (!plant.play_animation(_explode_name, false, EXPLODE_FPS * step))
+		{
+			_explode_name = new StringName("");
+			_morph();
+		}
 	}
 
 	/// <summary>
@@ -153,7 +196,26 @@ public partial class PlantImitaterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _play_puff_when_due()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_imitater_component.gd:128");
+		if (_puff_played || _explode_name == new StringName("")
+				|| plant == null || plant.animator == null)
+		{
+			return;
+		}
+		float length = plant.animator.get_animation_length(_explode_name);
+		float playhead = plant.animator.get_playback_position(_explode_name);
+		if (length <= 0.0f || playhead < length * PARTICLE_AT)
+		{
+			return;
+		}
+		_puff_played = true;
+		var parent = plant.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		var at = plant.Position + PARTICLE_OFFSET;
+		TodParticle.spawn(parent, at, MORPH_CLOUDS);
+		TodParticle.spawn(parent, at, MORPH_PUFFS);
 	}
 
 	/// <summary>
@@ -161,7 +223,14 @@ public partial class PlantImitaterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _on_animation_finished(StringName anim_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_imitater_component.gd:145");
+		if (_phase != Phase.MORPHING || !is_active())
+		{
+			return;
+		}
+		if (anim_name == _explode_name)
+		{
+			_morph();
+		}
 	}
 
 	/// <summary>
@@ -169,7 +238,27 @@ public partial class PlantImitaterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _morph()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_imitater_component.gd:153");
+		if (_phase == Phase.DONE)
+		{
+			return;
+		}
+		_phase = Phase.DONE;
+		if (plant == null || !IsInstanceValid(plant))
+		{
+			return;
+		}
+		var target = plant.imitater_target;
+		if (target == new StringName(""))
+		{
+			return;
+		}
+		CoreEvents.emit(CoreEvents.BATTLE_PLANT_MORPH_REQUESTED, new GodotDictionary
+		{
+			{ (Variant)"plant", (Variant)plant },
+			{ (Variant)"target_id", (Variant)target },
+			{ (Variant)"lane", (Variant)plant.lane },
+			{ (Variant)"col", (Variant)plant.col },
+		});
 	}
 
 	/// <summary>
@@ -177,7 +266,11 @@ public partial class PlantImitaterComponent : PlantBehaviorComponent
 	/// </summary>
 	public string _log_tag()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_imitater_component.gd:171");
+		if (plant == null)
+		{
+			return "模仿者";
+		}
+		return $"模仿者 @ ({plant.lane}, {plant.col})";
 	}
 
 	#endregion

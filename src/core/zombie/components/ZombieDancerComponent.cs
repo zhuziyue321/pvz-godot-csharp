@@ -124,7 +124,11 @@ public partial class ZombieDancerComponent : Node
 
 	public void setup(Zombie host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dancer_component.gd:67");
+		_zombie = host;
+		if (_zombie.anim_state != null)
+		{
+			_zombie.anim_state.state_finished += _on_state_finished;
+		}
 	}
 
 	/// <summary>
@@ -132,12 +136,65 @@ public partial class ZombieDancerComponent : Node
 	/// </summary>
 	public void begin()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dancer_component.gd:74");
+		if (_zombie == null)
+		{
+			return;
+		}
+		_phase = Phase.ENTERING;
+		_timer = ENTER_SECONDS + (float)GD.Randf() * ENTER_RANDOM_SECONDS;
+		if (_zombie.walk != null)
+		{
+			_zombie.walk.speed = ENTER_SPEED;
+		}
+		_zombie.set_motion_hold(false);
+		_walking = true;
+		_zombie.play_moonwalk();
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dancer_component.gd:86");
+		if (_zombie == null || !_zombie.is_alive())
+		{
+			return;
+		}
+		if (_zombie.state == Zombie.State.MOWERED || _zombie.state == Zombie.State.DIE)
+		{
+			return;
+		}
+		// 原版 `UpdateZombieDancer()` 开头：正在啃植物就整段暂停（吃完接着跳）
+		if (_zombie.is_eating())
+		{
+			return;
+		}
+		switch (_phase)
+		{
+			case Phase.ENTERING:
+				_timer -= (float)delta;
+				if (_timer <= 0.0f)
+				{
+					if (_zombie.has_head())
+					{
+						_enter_point(false);
+					}
+					else
+					{
+						_start_dance();
+					}
+				}
+				break;
+			case Phase.HOLDING:
+				_timer -= (float)delta;
+				if (_timer <= 0.0f)
+				{
+					_start_dance();
+				}
+				break;
+			case Phase.DANCING:
+				_advance_dance((float)delta);
+				break;
+			case Phase.POINTING:
+				break;
+		}
 	}
 
 	/// <summary>
@@ -145,7 +202,7 @@ public partial class ZombieDancerComponent : Node
 	/// </summary>
 	public bool get_is_walking()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dancer_component.gd:113");
+		return _phase == Phase.DANCING && _walking;
 	}
 
 	/// <summary>
@@ -153,17 +210,33 @@ public partial class ZombieDancerComponent : Node
 	/// </summary>
 	public Zombie get_backup_slot(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dancer_component.gd:118");
+		if (index < 0 || index >= _backups.Count)
+		{
+			return null;
+		}
+		return _backups[index];
 	}
 
 	public void _enter_point(bool with_light)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dancer_component.gd:124");
+		_phase = Phase.POINTING;
+		_point_with_light = with_light;
+		_walking = false;
+		if (!_zombie.play_point())
+		{
+			_on_point_finished();
+			return;
+		}
+		// 原版定格时整组都不走：伴舞也跟着站住等召唤
+		_hold_group(false);
 	}
 
 	public void _on_state_finished(StringName finished_state)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dancer_component.gd:135");
+		if (finished_state == Zombie.ANIM_POINT && _phase == Phase.POINTING)
+		{
+			_on_point_finished();
+		}
 	}
 
 	/// <summary>
@@ -171,7 +244,21 @@ public partial class ZombieDancerComponent : Node
 	/// </summary>
 	public void _on_point_finished()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dancer_component.gd:141");
+		if (_zombie == null || !_zombie.is_alive())
+		{
+			return;
+		}
+		_summon_backups();
+		if (!_point_with_light && _count_zombies_on_screen() <= DANCER_MUSIC_MAX_ZOMBIES)
+		{
+			SoundManager.Instance.play_foley(AssetRegistry.get_audio(DANCER_FOLEY));
+		}
+		_zombie.state = Zombie.State.WALK;
+		_zombie.set_motion_hold(true);
+		_walking = false;
+		_hold_group(false);
+		_phase = Phase.HOLDING;
+		_timer = HOLD_SECONDS;
 	}
 
 	/// <summary>
@@ -179,7 +266,38 @@ public partial class ZombieDancerComponent : Node
 	/// </summary>
 	public void _advance_dance(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dancer_component.gd:156");
+		_dance_time += delta;
+		int frame = _dance_frame();
+		bool walking = frame <= WALK_LAST_FRAME || frame > RAISE_LAST_FRAME;
+
+		if (_zombie.has_head() && _needs_backups())
+		{
+			if (_summon_timer < 0.0f)
+			{
+				_summon_timer = SUMMON_RETRY_SECONDS;
+			}
+			_summon_timer -= delta;
+			if (_summon_timer <= 0.0f)
+			{
+				if (frame == 12 && _zombie.Position.X < SUMMON_MAX_X)
+				{
+					_enter_point(true);
+					return;
+				}
+				_summon_timer = SUMMON_TICK_SECONDS;
+			}
+		}
+		else
+		{
+			_summon_timer = -1.0f;
+		}
+
+		if (walking != _walking)
+		{
+			_walking = walking;
+		}
+		_sync_animation(walking);
+		_hold_group(!walking);
 	}
 
 	/// <summary>
@@ -187,12 +305,26 @@ public partial class ZombieDancerComponent : Node
 	/// </summary>
 	public void _start_dance()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dancer_component.gd:180");
+		_phase = Phase.DANCING;
+		_dance_time = 0.0f;
+		_walking = true;
+		_summon_timer = !_needs_backups() ? -1.0f : 0.0f;
+		// 原版 `SNAPPING_FINGERS` 起手时 `PickRandomSpeed()`：从入场的 0.5 切回数据表 0.45
+		if (_zombie.walk != null && _zombie.definition != null)
+		{
+			_zombie.walk.speed = (float)GD.RandRange(_zombie.definition.walk_speed_min,
+				_zombie.definition.walk_speed_max);
+		}
+		_zombie.state = Zombie.State.WALK;
+		_zombie.set_motion_hold(false);
+		_zombie.play_dance_walk();
+		_hold_group(true);
 	}
 
 	public int _dance_frame()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dancer_component.gd:195");
+		float t = Mathf.PosMod(_dance_time, DANCE_CYCLE_SECONDS);
+		return (int)Mathf.Floor(t / DANCE_FRAME_SECONDS);
 	}
 
 	/// <summary>
@@ -200,7 +332,23 @@ public partial class ZombieDancerComponent : Node
 	/// </summary>
 	public void _sync_animation(bool walking)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dancer_component.gd:201");
+		if (_zombie.anim_state == null)
+		{
+			return;
+		}
+		StringName wanted = walking ? Zombie.ANIM_WALK : Zombie.ANIM_ARMRAISE;
+		if (_zombie.anim_state.get_current_state() == wanted)
+		{
+			return;
+		}
+		if (walking)
+		{
+			_zombie.play_dance_walk();
+		}
+		else
+		{
+			_zombie.play_dance_raise();
+		}
 	}
 
 	/// <summary>
@@ -208,17 +356,52 @@ public partial class ZombieDancerComponent : Node
 	/// </summary>
 	public bool _group_can_move()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dancer_component.gd:214");
+		foreach (Zombie backup in _backups)
+		{
+			if (backup == null || !GodotObject.IsInstanceValid(backup) || !backup.is_alive())
+			{
+				continue;
+			}
+			if (backup.backup_dancer != null && backup.backup_dancer.is_rising())
+			{
+				return false;
+			}
+			if (backup.is_eating())
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	public void _hold_group(bool walking)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dancer_component.gd:225");
+		bool move = walking && _group_can_move();
+		_zombie.set_motion_hold(!move);
+		foreach (Zombie backup in _backups)
+		{
+			if (backup == null || !GodotObject.IsInstanceValid(backup) || !backup.is_alive())
+			{
+				continue;
+			}
+			if (backup.backup_dancer != null && backup.backup_dancer.is_rising())
+			{
+				continue;
+			}
+			backup.set_motion_hold(!move);
+		}
 	}
 
 	public bool _needs_backups()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dancer_component.gd:236");
+		foreach (Zombie backup in _backups)
+		{
+			if (backup == null || !GodotObject.IsInstanceValid(backup) || !backup.is_alive())
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/// <summary>
@@ -226,11 +409,53 @@ public partial class ZombieDancerComponent : Node
 	/// </summary>
 	public void _summon_backups()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dancer_component.gd:244");
+		for (int i = 0; i < _backups.Count; i++)
+		{
+			Zombie existing = _backups[i];
+			if (existing != null && GodotObject.IsInstanceValid(existing) && existing.is_alive())
+			{
+				continue;
+			}
+			int row = _zombie.lane + BACKUP_ROW_OFFSETS[i];
+			if (row < 0)
+			{
+				continue;
+			}
+			float x = _zombie.Position.X + BACKUP_X_OFFSETS[i];
+			if (i == 2 && _zombie.Position.X < 100.0f)
+			{
+				continue;
+			}
+			Zombie summoned = _zombie.request_summon("pvz:backup_dancer", row,
+				new Vector2(x, _zombie.Position.Y));
+			if (summoned == null)
+			{
+				continue;
+			}
+			_backups[i] = summoned;
+			if (summoned.backup_dancer != null)
+			{
+				summoned.backup_dancer.attach_leader(_zombie);
+			}
+		}
+		_summon_timer = -1.0f;
 	}
 
 	public int _count_zombies_on_screen()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dancer_component.gd:265");
+		Node parent = _zombie.GetParent();
+		if (parent == null)
+		{
+			return 0;
+		}
+		int count = 0;
+		foreach (Node child in parent.GetChildren())
+		{
+			if (child is Zombie zombie && zombie.is_alive())
+			{
+				count += 1;
+			}
+		}
+		return count;
 	}
 }

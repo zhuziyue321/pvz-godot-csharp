@@ -95,12 +95,59 @@ public partial class PlantNutComponent : PlantBehaviorComponent
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_nut_component.gd:64");
+		// 排在 `PlantAnimator` 之后：每帧先让动画写自己的贴图，再顶掉这一帧的
+		ProcessPriority = 20;
+		if (plant == null || plant.animator == null)
+		{
+			return;
+		}
+		_crack_track = new StringName(param("crack_track", FACE_TRACK).AsString());
+		var paths = param("crack_textures", NUT_TEXTURES);
+		foreach (Variant path in paths.AsGodotArray())
+		{
+			_textures.Add(AssetRegistry.get_texture(path.AsString()));
+		}
+		var offset = param("particle_offset", CRACK_PARTICLE_OFFSET);
+		if (offset.VariantType == Variant.Type.Vector2)
+		{
+			_particle_offset = offset.AsVector2();
+		}
+		var particle = param("particles", default);
+		if (particle.VariantType == Variant.Type.Dictionary)
+		{
+			_particle_definition = particle.AsGodotDictionary();
+		}
+		_face = plant.animator.get_sprite(_crack_track);
+		if (_face == null)
+		{
+			Log.Warn($"坚果：场景里没有 {_crack_track} 轨道，裂纹不生效");
+			return;
+		}
+		_stage = _crack_stage();
+		_apply_texture(_stage);
 	}
 
 	public override void _Process(double _delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_nut_component.gd:87");
+		if (!is_active() || _face == null)
+		{
+			return;
+		}
+		int stage = _crack_stage();
+		if (stage > 0)
+		{
+			// 动画播放器每帧都会把轨道贴图写回来，这里必须每帧重顶
+			_face.Texture = _textures[stage];
+		}
+		if (stage == _stage)
+		{
+			return;
+		}
+		_stage = stage;
+		if (stage > 0)
+		{
+			_spawn_crack_particles();
+		}
 	}
 
 	/// <summary>
@@ -108,7 +155,27 @@ public partial class PlantNutComponent : PlantBehaviorComponent
 	/// </summary>
 	public int _crack_stage()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_nut_component.gd:102");
+		if (plant == null || plant.health == null)
+		{
+			return 0;
+		}
+		int maximum = plant.health.maximum;
+		int current = plant.health.current;
+		if (maximum <= 0)
+		{
+			return 0;
+		}
+		int second = maximum / 3;
+		int first = maximum * 2 / 3;
+		if (current < second)
+		{
+			return 2;
+		}
+		if (current < first)
+		{
+			return 1;
+		}
+		return 0;
 	}
 
 	/// <summary>
@@ -116,11 +183,25 @@ public partial class PlantNutComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _apply_texture(int stage)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_nut_component.gd:121");
+		if (_face != null && stage >= 0 && stage < _textures.Count)
+		{
+			_face.Texture = _textures[stage];
+		}
 	}
 
 	public void _spawn_crack_particles()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_nut_component.gd:126");
+		if (plant == null || !plant.IsInsideTree())
+		{
+			return;
+		}
+		var parent = plant.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		var definition = (GodotDictionary)_particle_definition.Duplicate();
+		definition["z_index"] = plant.ZIndex + CRACK_PARTICLE_Z_OFFSET;
+		TodParticle.spawn(parent, plant.Position + _particle_offset, definition);
 	}
 }

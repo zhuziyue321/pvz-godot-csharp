@@ -110,12 +110,62 @@ public partial class PlantChomperComponent : PlantBehaviorComponent
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_chomper_component.gd:55");
+		_state = State.READY;
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_chomper_component.gd:59");
+		if (!is_active())
+		{
+			return;
+		}
+		float dt = (float)delta;
+		if (_state == State.READY)
+		{
+			if (find_target() != null)
+			{
+				_start_bite();
+			}
+		}
+		else if (_state == State.BITING)
+		{
+			_countdown -= dt;
+			if (_countdown <= 0.0f)
+			{
+				_resolve_bite();
+			}
+		}
+		else if (_state == State.BITE_SETTLED)
+		{
+			_countdown -= dt;
+			if (_countdown <= 0.0f)
+			{
+				if (_bite_hit)
+				{
+					_start_digest();
+				}
+				else
+				{
+					_finish_ready();
+				}
+			}
+		}
+		else if (_state == State.DIGESTING)
+		{
+			_countdown -= dt;
+			if (_countdown <= 0.0f)
+			{
+				_start_swallow();
+			}
+		}
+		else if (_state == State.SWALLOWING)
+		{
+			_countdown -= dt;
+			if (_countdown <= 0.0f)
+			{
+				_finish_ready();
+			}
+		}
 	}
 
 	#region 状态机
@@ -125,7 +175,10 @@ public partial class PlantChomperComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _start_bite()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_chomper_component.gd:89");
+		_state = State.BITING;
+		_countdown = ticks_to_seconds(BITE_TICKS);
+		_bite_hit = false;
+		play_action("bite", BITE_ANIM_FPS, false, TRANSITION_BLEND_SECONDS);
 	}
 
 	/// <summary>
@@ -133,7 +186,28 @@ public partial class PlantChomperComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _resolve_bite()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_chomper_component.gd:97");
+		_play_big_chomp();
+		// 原版这里再调一次 `FindTargetZombie()`：用**此刻**在攻击框里的那一只，
+		// 不沿用起手时锁定的目标（0.7 秒够僵尸走出去，也够别的植物把它打死）
+		var target = find_target(BITE_EXTRA_RANGE);
+		if (target != null && !_is_hard_target(target))
+		{
+			target.die(DeathMethods.DEVOUR);
+			_bite_hit = true;
+		}
+		else if (target != null)
+		{
+			// 原版对巨人 / 冰车 / 投石车 / 雪橇队只咬 40 点（`FOLEY_SPLAT`），然后同样走「咬空」的收场
+			SoundManager.Instance.play_foley(AssetRegistry.get_audio(SPLAT_SOUND));
+			target.take_damage(DamageKeys.create(HARD_TARGET_DAMAGE, plant, 0, DamageKeys.TYPE_EAT));
+			_bite_hit = false;
+		}
+		else
+		{
+			_bite_hit = false;
+		}
+		_state = State.BITE_SETTLED;
+		_countdown = Mathf.Max(_action_seconds("bite") - ticks_to_seconds(BITE_TICKS), 0.0f);
 	}
 
 	/// <summary>
@@ -141,7 +215,9 @@ public partial class PlantChomperComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _start_digest()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_chomper_component.gd:117");
+		_state = State.DIGESTING;
+		_countdown = ticks_to_seconds(DIGEST_TICKS);
+		play_action("chew", CHEW_ANIM_FPS, true);
 	}
 
 	/// <summary>
@@ -149,7 +225,9 @@ public partial class PlantChomperComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _start_swallow()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_chomper_component.gd:124");
+		_state = State.SWALLOWING;
+		_countdown = _action_seconds("swallow");
+		play_action("swallow", SWALLOW_ANIM_FPS, false, TRANSITION_BLEND_SECONDS);
 	}
 
 	/// <summary>
@@ -157,7 +235,8 @@ public partial class PlantChomperComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _finish_ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_chomper_component.gd:131");
+		_state = State.READY;
+		plant.play_idle(TRANSITION_BLEND_SECONDS);
 	}
 
 	#endregion
@@ -171,7 +250,39 @@ public partial class PlantChomperComponent : PlantBehaviorComponent
 	/// </summary>
 	public Zombie find_target(float extra_range = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_chomper_component.gd:141");
+		// 攻击框是**板坐标**：`BITE_RECT` 记的是相对植物原点的偏移
+		var rect = new Rect2(plant.Position + BITE_RECT.Position, BITE_RECT.Size);
+		if (extra_range > 0.0f)
+		{
+			rect.Position = new Vector2(rect.Position.X - extra_range, rect.Position.Y);
+			rect.Size = new Vector2(rect.Size.X + extra_range, rect.Size.Y);
+		}
+		Zombie best = null;
+		foreach (Zombie zombie in get_zombies())
+		{
+			if (zombie.lane != plant.lane && !zombie.is_boss())
+			{
+				continue;
+			}
+			if (!zombie.has_head())
+			{
+				continue;
+			}
+			if (!zombie.effected_by_damage(BITE_DAMAGE_FLAGS))
+			{
+				continue;
+			}
+			if (rect_overlap(rect, zombie.get_zombie_rect()) < 0.0f)
+			{
+				continue;
+			}
+			if (best == null
+					|| zombie.get_zombie_rect().Position.X < best.get_zombie_rect().Position.X)
+			{
+				best = zombie;
+			}
+		}
+		return best;
 	}
 
 	/// <summary>
@@ -179,7 +290,16 @@ public partial class PlantChomperComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool _is_hard_target(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_chomper_component.gd:163");
+		if (zombie.is_boss())
+		{
+			return true;
+		}
+		if (zombie.definition == null)
+		{
+			return false;
+		}
+		return zombie.definition.is_gargantuar() || zombie.definition.is_zamboni()
+				|| zombie.definition.is_catapult() || zombie.definition.is_bobsled();
 	}
 
 	#endregion
@@ -193,7 +313,18 @@ public partial class PlantChomperComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool play_action(StringName role, float fps, bool loop = false, float blend_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_chomper_component.gd:177");
+		if (definition == null || plant == null || plant.animator == null)
+		{
+			return false;
+		}
+		var anim_name = definition.get_animation_name(role);
+		if (anim_name == new StringName(""))
+		{
+			return false;
+		}
+		// 起手动作前收掉眨眼（原版 `EndBlink()`），否则眨眼会被待机兜底拉回去
+		plant.end_blink();
+		return plant.play_animation(anim_name, loop, fps * _animation_step(anim_name), blend_seconds);
 	}
 
 	/// <summary>
@@ -201,12 +332,43 @@ public partial class PlantChomperComponent : PlantBehaviorComponent
 	/// </summary>
 	public float _action_seconds(StringName role)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_chomper_component.gd:190");
+		if (definition == null || plant == null || plant.animator == null)
+		{
+			return 0.0f;
+		}
+		var anim_name = definition.get_animation_name(role);
+		if (anim_name == new StringName(""))
+		{
+			return 0.0f;
+		}
+		float length = plant.animator.get_animation_length(anim_name);
+		if (length <= 0.0f)
+		{
+			return 0.0f;
+		}
+		float speed = _animation_step(anim_name) * _fps_for(role);
+		if (speed <= 0.0f)
+		{
+			return 0.0f;
+		}
+		return length / speed;
 	}
 
 	public float _fps_for(StringName role)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_chomper_component.gd:205");
+		if (role == new StringName("bite"))
+		{
+			return BITE_ANIM_FPS;
+		}
+		if (role == new StringName("chew"))
+		{
+			return CHEW_ANIM_FPS;
+		}
+		if (role == new StringName("swallow"))
+		{
+			return SWALLOW_ANIM_FPS;
+		}
+		return REANIM_FPS;
 	}
 
 	/// <summary>
@@ -214,7 +376,12 @@ public partial class PlantChomperComponent : PlantBehaviorComponent
 	/// </summary>
 	public float _animation_step(StringName anim_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_chomper_component.gd:217");
+		var animation = plant.animator != null ? plant.animator.get_animation(anim_name) : null;
+		if (animation == null || animation.Step <= 0.0)
+		{
+			return 1.0f / REANIM_FPS;
+		}
+		return (float)animation.Step;
 	}
 
 	/// <summary>
@@ -222,7 +389,7 @@ public partial class PlantChomperComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _play_big_chomp()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_chomper_component.gd:225");
+		SoundManager.Instance.play_foley(AssetRegistry.get_audio(BIG_CHOMP_SOUND));
 	}
 
 	#endregion

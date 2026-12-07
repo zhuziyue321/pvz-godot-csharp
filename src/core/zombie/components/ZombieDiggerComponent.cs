@@ -79,7 +79,7 @@ public partial class ZombieDiggerComponent : Node
 
 	public void setup(Zombie host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_digger_component.gd:43");
+		_zombie = host;
 	}
 
 	/// <summary>
@@ -87,22 +87,64 @@ public partial class ZombieDiggerComponent : Node
 	/// </summary>
 	public void start()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_digger_component.gd:48");
+		if (_started)
+		{
+			return;
+		}
+		_started = true;
+		_zombie.set_animator_hidden(true);
+		if (_zombie.shadow != null)
+		{
+			_zombie.shadow.Visible = false;
+		}
+		_zombie.set_eat_blocked(true);
+		if (_zombie.eat != null)
+		{
+			_zombie.eat.target = null;
+		}
+		if (_zombie.walk != null)
+		{
+			_zombie.walk.passive = true;
+		}
+		_zombie.play_digger_dig();
+		_play(SOUND_DIG);
 	}
 
 	public bool is_underground()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_digger_component.gd:64");
+		return _phase == Phase.TUNNELING;
 	}
 
 	public bool is_rising_phase()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_digger_component.gd:68");
+		return _phase == Phase.RISING;
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_digger_component.gd:72");
+		if (_zombie == null || !_zombie.is_alive())
+		{
+			return;
+		}
+		float dt = (float)delta;
+		switch (_phase)
+		{
+			case Phase.TUNNELING:
+				_advance_tunnel(dt);
+				break;
+			case Phase.RISING:
+				_advance_rise(dt);
+				break;
+			case Phase.STUNNED:
+				_stun_left -= dt;
+				if (_stun_left <= 0.0f)
+				{
+					_begin_walking();
+				}
+				break;
+			default:
+				break;
+		}
 	}
 
 	/// <summary>
@@ -110,7 +152,20 @@ public partial class ZombieDiggerComponent : Node
 	/// </summary>
 	public void _advance_tunnel(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_digger_component.gd:89");
+		float speed = _zombie.walk != null ? _zombie.walk.speed : 0.66f;
+		_zombie.Position = new Vector2(
+			_zombie.Position.X - speed * TICKS_PER_SECOND * _zombie.get_chill_speed_factor() * delta,
+			_zombie.Position.Y);
+		_dirt_left -= delta;
+		if (_dirt_left <= 0.0f)
+		{
+			_dirt_left = DIRT_INTERVAL;
+			ZombieParticles.digger_tunnel(_zombie);
+		}
+		if (_zombie.Position.X < 10.0f)
+		{
+			_begin_rise();
+		}
 	}
 
 	/// <summary>
@@ -118,7 +173,14 @@ public partial class ZombieDiggerComponent : Node
 	/// </summary>
 	public void _begin_rise()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_digger_component.gd:102");
+		_phase = Phase.RISING;
+		_rise_left = RISE_TICKS;
+		_landing_played = false;
+		_zombie.set_animator_hidden(false);
+		_zombie.set_visual_offset(TUNNEL_DEPTH);
+		_zombie.play_digger_drill();
+		ZombieParticles.digger_rise(_zombie);
+		_play(SOUND_RISE);
 	}
 
 	/// <summary>
@@ -126,12 +188,31 @@ public partial class ZombieDiggerComponent : Node
 	/// </summary>
 	public void _advance_rise(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_digger_component.gd:114");
+		_rise_left = Mathf.Max(_rise_left - delta * TICKS_PER_SECOND, 0.0f);
+		float altitude = _rise_altitude();
+		_zombie.set_visual_offset(-altitude);
+		_zombie.set_ground_clip(Mathf.Min(_rise_left, RISE_CLIP_EXTRA));
+		if (!_landing_played && _rise_left <= 30.0f)
+		{
+			_landing_played = true;
+			_zombie.play_digger_landing();
+		}
+		if (_rise_left <= 0.0f)
+		{
+			_begin_stun();
+		}
 	}
 
 	public float _rise_altitude()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_digger_component.gd:126");
+		if (_rise_left > 40.0f)
+		{
+			float t = Mathf.Clamp((RISE_TICKS - _rise_left) / (RISE_TICKS - 40.0f), 0.0f, 1.0f);
+			float eased = 1.0f - (1.0f - t) * (1.0f - t);
+			return Mathf.Lerp(-TUNNEL_DEPTH, 20.0f, eased);
+		}
+		float drop = Mathf.Clamp((30.0f - _rise_left) / 30.0f, 0.0f, 1.0f);
+		return Mathf.Lerp(20.0f, 0.0f, drop * drop);
 	}
 
 	/// <summary>
@@ -139,7 +220,15 @@ public partial class ZombieDiggerComponent : Node
 	/// </summary>
 	public void _begin_stun()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_digger_component.gd:136");
+		_phase = Phase.STUNNED;
+		_zombie.set_visual_offset(0.0f);
+		_zombie.clear_ground_clip();
+		_zombie.set_motion_hold(true);
+		_stun_left = _zombie.play_digger_dizzy() * 2.0f;
+		if (_stun_left <= 0.0f)
+		{
+			_stun_left = 2.0f;
+		}
 	}
 
 	/// <summary>
@@ -147,11 +236,36 @@ public partial class ZombieDiggerComponent : Node
 	/// </summary>
 	public void _begin_walking()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_digger_component.gd:147");
+		_phase = Phase.WALKING;
+		_zombie.clear_ground_clip();
+		_zombie.set_visual_offset(0.0f);
+		_zombie.set_motion_hold(false);
+		_zombie.set_eat_blocked(false);
+		_zombie.set_walking_backwards(true);
+		if (_zombie.walk != null)
+		{
+			_zombie.walk.set_speed(WALK_SPEED);
+			_zombie.walk.passive = false;
+		}
+		if (_zombie.shadow != null)
+		{
+			_zombie.shadow.Visible = true;
+		}
+		_zombie.play_walk(0.0f);
 	}
 
 	public void _play(string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_digger_component.gd:162");
+		if (!_zombie.IsInsideTree())
+		{
+			return;
+		}
+		var stream = AssetRegistry.get_audio(path);
+		if (stream == null)
+		{
+			Log.Warn($"矿工僵尸：缺少音效 {path}");
+			return;
+		}
+		SoundManager.Instance.play_foley(stream);
 	}
 }

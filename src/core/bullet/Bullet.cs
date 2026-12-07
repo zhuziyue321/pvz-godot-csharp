@@ -307,7 +307,30 @@ public partial class Bullet : Entity
 	/// </summary>
 	public bool setup(BulletDef def, Entity.Faction faction_ = Entity.Faction.NONE, Entity source_ = null)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:155");
+		if (def == null)
+		{
+			Log.Error("Bullet：子弹定义为空，无法装配");
+			return false;
+		}
+		if (def.id == "")
+		{
+			Log.Error($"Bullet：子弹定义缺 id（{def.display_name}），装配被拒绝");
+			return false;
+		}
+		definition = def;
+		source = source_;
+		damage = def.damage;
+		if (faction_ == Entity.Faction.NONE && source_ != null)
+		{
+			faction_ = source_.faction;
+		}
+		if (!_setup_entity(def.id, def.display_name, 1))
+		{
+			return false;
+		}
+		set_faction(faction_);
+		pierce_left = def.pierces() ? -1 : 0;
+		return _setup_visual();
 	}
 
 	/// <summary>
@@ -315,7 +338,41 @@ public partial class Bullet : Entity
 	/// </summary>
 	public bool _setup_visual()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:176");
+		if (definition.texture_path != "")
+		{
+			Texture2D texture = AssetRegistry.get_texture(definition.texture_path);
+			if (texture == null)
+			{
+				Log.Error($"Bullet：取不到贴图 {definition.texture_path}（{definition.id}）");
+				return false;
+			}
+			_sprite = GetNodeOrNull<Sprite2D>("Sprite");
+			if (_sprite == null)
+			{
+				_sprite = new Sprite2D();
+				_sprite.Name = "Sprite";
+				AddChild(_sprite);
+			}
+			_sprite.Texture = texture;
+			_sprite.Centered = true;
+			_sprite.Scale = new Vector2(definition.scale_factor, definition.scale_factor);
+			_cel_size = texture.GetSize();
+			_base_size = _cel_size * definition.scale_factor;
+			_setup_bullet_shadow();
+			return true;
+		}
+		if (definition.reanim_path != "")
+		{
+			if (animator == null)
+			{
+				Log.Error($"Bullet：动画建立失败（{definition.id}）");
+				return false;
+			}
+			_setup_bullet_shadow();
+			return true;
+		}
+		Log.Error($"Bullet：{definition.id} 既没有贴图也没有动画场景");
+		return false;
 	}
 
 	/// <summary>
@@ -323,12 +380,33 @@ public partial class Bullet : Entity
 	/// </summary>
 	public override ReanimAnimator _create_animator()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:206");
+		if (definition == null || definition.reanim_path == "")
+		{
+			return null;
+		}
+		ReanimAnimator animator_node = GetNodeOrNull<ReanimAnimator>("Animator");
+		if (animator_node == null)
+		{
+			animator_node = new ReanimAnimator();
+		}
+		if (!animator_node.setup_scene(definition.reanim_path, "Bullet"))
+		{
+			if (animator_node.GetParent() == null)
+			{
+				animator_node.Free();
+			}
+			return null;
+		}
+		if (!animator_node.play(definition.animation, true))
+		{
+			Log.Warn($"Bullet：动画场景里没有 {definition.animation}（{definition.id}）");
+		}
+		return animator_node;
 	}
 
 	public override bool _requires_animator()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:222");
+		return false;
 	}
 
 	/// <summary>
@@ -336,12 +414,12 @@ public partial class Bullet : Entity
 	/// </summary>
 	public override int _native_facing()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:227");
+		return 1;
 	}
 
 	public override string _log_tag()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:231");
+		return "Bullet";
 	}
 
 	#endregion
@@ -351,7 +429,7 @@ public partial class Bullet : Entity
 	/// </summary>
 	public override int _z_index_offset()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:237");
+		return 45;
 	}
 
 	#region 发射 / 运动
@@ -361,7 +439,7 @@ public partial class Bullet : Entity
 	/// </summary>
 	public void set_motion_override(StringName motion)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:243");
+		_motion_override = motion;
 	}
 
 	/// <summary>
@@ -369,7 +447,11 @@ public partial class Bullet : Entity
 	/// </summary>
 	public StringName get_motion()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:248");
+		if (_motion_override != "")
+		{
+			return _motion_override;
+		}
+		return definition != null ? definition.motion : BulletDef.MOTION_STRAIGHT;
 	}
 
 	/// <summary>
@@ -377,7 +459,9 @@ public partial class Bullet : Entity
 	/// </summary>
 	public void set_star_grid(float top, float row_height, int rows)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:255");
+		_star_grid_top = top;
+		_star_row_height = row_height;
+		_star_rows = rows;
 	}
 
 	/// <summary>
@@ -386,7 +470,69 @@ public partial class Bullet : Entity
 	/// </summary>
 	public void launch(Vector2 from, int direction_index = 0, Node2D target = null, float shadow_y_arg = float.NaN)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:263");
+		if (definition == null)
+		{
+			Log.Warn("Bullet：还没 setup，launch 被忽略");
+			return;
+		}
+		Position = from;
+		age = 0.0f;
+		_hit_targets.Clear();
+		_target = target;
+		shadow_y = shadow_y_arg;
+		float speed = definition.speed_per_tick * TICKS_PER_SECOND;
+		_accel_y = definition.lob_acc * TICKS_PER_SECOND * TICKS_PER_SECOND;
+		_spin_deg = definition.rotation_deg;
+		_spin_rate_deg = definition.spin_per_tick() * TICKS_PER_SECOND;
+		bool backwards = false;
+		StringName motion = get_motion();
+		if (motion == BulletDef.MOTION_STRAIGHT || motion == BulletDef.MOTION_PUFF)
+		{
+			velocity = new Vector2(speed, 0.0f);
+		}
+		else if (motion == BulletDef.MOTION_BACKWARDS)
+		{
+			velocity = new Vector2(-speed, 0.0f);
+			backwards = true;
+		}
+		else if (motion == BulletDef.MOTION_STAR)
+		{
+			/* 原版 `Star`：`mAngle = randi() % 5 * PI / 3`，`mVelX/Y` 各带 3.33 */
+			float angle = 0.0f;
+			if (definition.star_angles.Length > 0)
+			{
+				angle = definition.star_angles[direction_index % definition.star_angles.Length];
+			}
+			velocity = Vector2.Right.Rotated(Mathf.DegToRad(angle)) * speed;
+		}
+		else if (motion == BulletDef.MOTION_LOBBED)
+		{
+			velocity = new Vector2(speed, definition.lob_vz * TICKS_PER_SECOND);
+		}
+		else if (motion == BulletDef.MOTION_THREEPEATER)
+		{
+			float side = direction_index % 2 == 0 ? -1.0f : 1.0f;
+			velocity = new Vector2(speed, side * 3.0f * TICKS_PER_SECOND);
+		}
+		else if (motion == BulletDef.MOTION_HOMING)
+		{
+			velocity = new Vector2(speed, 0.0f);
+		}
+		else if (motion == BulletDef.MOTION_COB)
+		{
+			/* 玉米炮不走 `mVelX`：`_drive_cob()` 按飞行进度插值 */
+			velocity = Vector2.Zero;
+		}
+		else
+		{
+			velocity = new Vector2(speed, 0.0f);
+		}
+		set_facing(backwards ? -1 : 1);
+		if (_sprite != null)
+		{
+			_sprite.FlipH = backwards;
+		}
+		_update_visual();
 	}
 
 	/// <summary>
@@ -401,7 +547,58 @@ public partial class Bullet : Entity
 	/// </summary>
 	public void launch_lobbed(Vector2 from, Rect2 target_rect, Callable ground_delta = default, float shadow_y_arg = float.NaN)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:315");
+		if (definition == null)
+		{
+			Log.Warn("Bullet：还没 setup，launch_lobbed 被忽略");
+			return;
+		}
+		Position = from;
+		age = 0.0f;
+		_hit_targets.Clear();
+		_lob_aimed = true;
+		_lob_origin_y = from.Y;
+		_lob_ground_delta = ground_delta;
+		/* 出膛点的「行顶 → 地面」高度差（屋顶斜坡用；平地是 0） */
+		_lob_ground_origin = _callable_valid(ground_delta) ? ground_delta.Call(from.X).AsSingle() : 0.0f;
+		shadow_y = shadow_y_arg;
+		_lob_pos_z = 0.0f;
+		_lob_hittable = false;
+		_lob_min_z = definition.lob_min_z;
+		_lob_ground_z = definition.lob_ground_z;
+		_accel_y = definition.lob_acc * TICKS_PER_SECOND * TICKS_PER_SECOND;
+		Vector2 target_center = target_rect.GetCenter();
+		/* 目标处的地面高度（相对出膛点那一行）：z_target 是「还得往下掉多少才贴地」 */
+		float ground_at_target = 0.0f;
+		if (_callable_valid(ground_delta))
+		{
+			ground_at_target = ground_delta.Call(target_center.X).AsSingle();
+		}
+		float z_target = target_center.Y - from.Y - ground_at_target;
+		_lob_vel_z = z_target / LOB_FLIGHT_SECONDS - LOB_VZ_BIAS * TICKS_PER_SECOND;
+		/* 原版固定 120 tick；这里按同一组抛物线方程解出真实落地时刻（保证一定砸中目标高度） */
+		float flight = LOB_FLIGHT_SECONDS;
+		if (_accel_y > 0.0f)
+		{
+			float discriminant = _lob_vel_z * _lob_vel_z + 2.0f * _accel_y * z_target;
+			if (discriminant >= 0.0f)
+			{
+				flight = (-_lob_vel_z + Mathf.Sqrt(discriminant)) / _accel_y;
+			}
+		}
+		flight = Mathf.Clamp(flight, 0.5f, 2.5f);
+		float dx = target_center.X - from.X;
+		float direction = dx >= 0.0f ? 1.0f : -1.0f;
+		velocity = new Vector2(direction * Mathf.Max(Mathf.Abs(dx), LOB_MIN_RANGE_X) / flight, 0.0f);
+		_spin_deg = definition.rotation_deg;
+		_spin_rate_deg = 0.0f;
+		/* 原版投手弹「向右飞不镜像」：抛射物素材朝右，往左飞才翻 */
+		set_facing(direction > 0.0f ? 1 : -1);
+		if (_sprite != null)
+		{
+			_sprite.FlipH = direction < 0.0f;
+		}
+		_update_lob_rotation();
+		_update_visual();
 	}
 
 	/// <summary>
@@ -412,7 +609,18 @@ public partial class Bullet : Entity
 	/// </summary>
 	public void launch_cob(Vector2 from, Vector2 target_center, float flight_seconds = 1.2f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:369");
+		Position = from;
+		age = 0.0f;
+		_hit_targets.Clear();
+		_cob_from = from;
+		_cob_to = target_center;
+		_cob_flight = Mathf.Max(flight_seconds, 0.1f);
+		_cob_arrived = false;
+		_lob_aimed = false;
+		_spin_deg = 0.0f;
+		_spin_rate_deg = 0.0f;
+		set_facing(1);
+		_update_visual();
 	}
 
 	/// <summary>
@@ -420,7 +628,23 @@ public partial class Bullet : Entity
 	/// </summary>
 	public void advance(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:388");
+		if (definition == null || !is_alive())
+		{
+			return;
+		}
+		age += delta;
+		/* 原版按 60Hz 逐 tick 走，这里按秒积分一次 */
+		_drive(delta);
+		if (!_lob_aimed)
+		{
+			_spin_deg += _spin_rate_deg * delta;
+		}
+		if (definition.lifetime > 0.0f && age >= definition.lifetime)
+		{
+			die();
+			return;
+		}
+		_update_visual();
 	}
 
 	/// <summary>
@@ -428,7 +652,47 @@ public partial class Bullet : Entity
 	/// </summary>
 	public void _drive(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:402");
+		float ticks = delta * TICKS_PER_SECOND;
+		StringName motion = get_motion();
+		if (motion == BulletDef.MOTION_LOBBED)
+		{
+			if (_lob_aimed)
+			{
+				/* 原版 `UpdateLobMotion()`：带 mPosZ 的投手弹走抛物线 + 地面跟随 */
+				_drive_lobbed(delta);
+			}
+			else
+			{
+				/* 没有瞄准点的投手弹（关卡直接丢的）只按重力落，不做地面跟随 */
+				velocity.Y += _accel_y * delta;
+				Position += velocity * delta;
+			}
+		}
+		else if (motion == BulletDef.MOTION_THREEPEATER)
+		{
+			/* 原版三重射手：上下两颗 y 方向每 tick 乘 0.97 收敛（`pow(0.97, ticks)`） */
+			Position += velocity * delta;
+			velocity = new Vector2(velocity.X, velocity.Y * Mathf.Pow(0.97f, ticks));
+		}
+		else if (motion == BulletDef.MOTION_HOMING)
+		{
+			_steer(delta);
+			Position += velocity * delta;
+			_spin_deg = Mathf.RadToDeg(velocity.Angle());
+		}
+		else if (motion == BulletDef.MOTION_STAR)
+		{
+			Position += velocity * delta;
+			_sync_star_lane();
+		}
+		else if (motion == BulletDef.MOTION_COB)
+		{
+			_drive_cob(delta);
+		}
+		else
+		{
+			Position += velocity * delta;
+		}
 	}
 
 	/// <summary>
@@ -436,7 +700,15 @@ public partial class Bullet : Entity
 	/// </summary>
 	public void _drive_cob(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:428");
+		float t = Mathf.Clamp(age / _cob_flight, 0.0f, 1.0f);
+		Vector2 from_center = _cob_from + _base_size * 0.5f;
+		Vector2 center = from_center.Lerp(_cob_to, t) - new Vector2(0.0f, Mathf.Sin(Mathf.Pi * t) * COB_ARC_HEIGHT);
+		Position = center - _base_size * 0.5f;
+		_spin_deg += 540.0f * delta;
+		if (t >= 1.0f && !_cob_arrived)
+		{
+			_explode_cob();
+		}
 	}
 
 	/// <summary>
@@ -444,7 +716,35 @@ public partial class Bullet : Entity
 	/// </summary>
 	public void _explode_cob()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:439");
+		_cob_arrived = true;
+		Node parent = GetParent();
+		Vector2 center = _cob_to;
+		if (parent != null)
+		{
+			foreach (Node child in parent.GetChildren())
+			{
+				Zombie zombie = child as Zombie;
+				if (zombie == null || !zombie.is_alive())
+				{
+					continue;
+				}
+				/* 原版 `KillAllZombiesInRadius(..., 1)`：上下各扩一行，boss 不受行限制 */
+				if (!zombie.is_boss() && Mathf.Abs(zombie.lane - lane) > COB_ROW_RANGE)
+				{
+					continue;
+				}
+				if (!zombie.effected_by_damage(get_damage_flags()))
+				{
+					continue;
+				}
+				if (_distance_to_rect(center, zombie.get_zombie_rect()) > COB_RADIUS)
+				{
+					continue;
+				}
+				zombie.take_damage(DamageKeys.create(COB_DAMAGE, this, 0, DamageKeys.TYPE_EXPLOSION, new GodotDictionary()));
+			}
+		}
+		die();
 	}
 
 	/// <summary>
@@ -452,7 +752,10 @@ public partial class Bullet : Entity
 	/// </summary>
 	public static float _distance_to_rect(Vector2 point, Rect2 rect)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:460");
+		Vector2 closest = new Vector2(
+			Mathf.Clamp(point.X, rect.Position.X, rect.Position.X + rect.Size.X),
+			Mathf.Clamp(point.Y, rect.Position.Y, rect.Position.Y + rect.Size.Y));
+		return point.DistanceTo(closest);
 	}
 
 	/// <summary>
@@ -466,7 +769,25 @@ public partial class Bullet : Entity
 	/// </summary>
 	public void _drive_lobbed(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:474");
+		_lob_vel_z += _accel_y * delta;
+		_lob_pos_z += _lob_vel_z * delta;
+		Position = new Vector2(Position.X + velocity.X * delta, Position.Y);
+		float ground_delta_value = 0.0f;
+		if (_callable_valid(_lob_ground_delta))
+		{
+			ground_delta_value = _lob_ground_delta.Call(Position.X).AsSingle();
+		}
+		Position = new Vector2(Position.X, _lob_origin_y + _lob_pos_z + ground_delta_value);
+		_update_lob_rotation();
+		/* 原版 `mMinCollisionZ`：落到这条高度线以下才允许结算命中 */
+		if (age >= LOB_HIT_MIN_AGE && _lob_vel_z > 0.0f)
+		{
+			_lob_hittable = true;
+		}
+		if (_lob_pos_z > _lob_ground_z)
+		{
+			die();
+		}
 	}
 
 	/// <summary>
@@ -474,7 +795,8 @@ public partial class Bullet : Entity
 	/// </summary>
 	public void _update_lob_rotation()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:491");
+		float vel_z_per_tick = _lob_vel_z / TICKS_PER_SECOND;
+		_spin_deg = Mathf.RadToDeg(0.3f - 0.7f * vel_z_per_tick * Mathf.Pi * 0.25f);
 	}
 
 	/// <summary>
@@ -482,12 +804,26 @@ public partial class Bullet : Entity
 	/// </summary>
 	public void _sync_star_lane()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:497");
+		if (_star_rows <= 0 || _star_row_height <= 0.0f)
+		{
+			return;
+		}
+		/* 原版 `PixelToGridYKeepOnBoard()`：飞出上下边就消失 */
+		if (Position.Y < -40.0f || Position.Y > _star_grid_top + _star_rows * _star_row_height)
+		{
+			die();
+			return;
+		}
+		int new_lane = Mathf.Clamp((int)Mathf.Floor((Position.Y - _star_grid_top) / _star_row_height), 0, _star_rows - 1);
+		if (new_lane != lane)
+		{
+			set_cell(new_lane);
+		}
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:509");
+		advance((float)delta);
 	}
 
 	/// <summary>
@@ -495,12 +831,40 @@ public partial class Bullet : Entity
 	/// </summary>
 	public void _steer(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:514");
+		if (_target == null || !GodotObject.IsInstanceValid(_target))
+		{
+			return;
+		}
+		Vector2 to_target = _target.GlobalPosition - Position;
+		if (to_target.LengthSquared() < 1.0f)
+		{
+			return;
+		}
+		Vector2 desired = to_target.Normalized() * definition.speed_per_tick * TICKS_PER_SECOND;
+		velocity = velocity.Lerp(desired, Mathf.Clamp(delta * 3.0f, 0.0f, 1.0f));
 	}
 
 	public void _update_visual()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:524");
+		if (_sprite != null)
+		{
+			/* 原版贴图按左上角画在 (mPosX, mPosY)，这里把子节点补到中心 */
+			_sprite.Position = _cel_size * 0.5f;
+			_sprite.Rotation = Mathf.DegToRad(_spin_deg);
+			/* 出场缩放：原版孢子 `TodAnimateCurveFloat(0, 30, age, 0.3, 1.0, LINEAR)` */
+			float factor = definition.scale_factor;
+			if (definition.scale_from > 0.0f && definition.scale_ramp > 0.0f)
+			{
+				factor = Mathf.Lerp(definition.scale_from, definition.scale_factor,
+					Mathf.Clamp(age / definition.scale_ramp, 0.0f, 1.0f));
+			}
+			_sprite.Scale = new Vector2(factor, factor);
+		}
+		if (animator != null)
+		{
+			animator.Position = definition.reanim_offset;
+		}
+		_update_bullet_shadow();
 	}
 
 	/// <summary>
@@ -508,7 +872,25 @@ public partial class Bullet : Entity
 	/// </summary>
 	public void _setup_bullet_shadow()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:541");
+		if (definition == null || SHADOW_EXCLUDED.Contains(definition.id) || _bullet_shadow != null)
+		{
+			return;
+		}
+		Texture2D texture = AssetRegistry.get_texture(SHADOW_TEXTURE);
+		if (texture == null)
+		{
+			Log.Warn($"Bullet：影子贴图取不到（{SHADOW_TEXTURE}）");
+			return;
+		}
+		_bullet_shadow = new Sprite2D();
+		_bullet_shadow.Name = "BulletShadow";
+		_bullet_shadow.Texture = texture;
+		_bullet_shadow.Hframes = SHADOW_COLUMNS;
+		_bullet_shadow.Centered = false;
+		_bullet_shadow.ZIndex = -1;
+		_bullet_shadow.Visible = false;
+		AddChild(_bullet_shadow);
+		MoveChild(_bullet_shadow, 0);
 	}
 
 	/// <summary>
@@ -516,12 +898,58 @@ public partial class Bullet : Entity
 	/// </summary>
 	public void _sync_bullet_shadow_frame()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:560");
+		if (_bullet_shadow == null)
+		{
+			return;
+		}
+		Variant map = _find_battle_map();
+		bool night = false;
+		if (map.VariantType != Variant.Type.Nil)
+		{
+			GodotObject map_node = map.AsGodotObject();
+			if (map_node != null)
+			{
+				night = map_node.Call("is_night").AsBool();
+			}
+		}
+		_bullet_shadow.Frame = night ? 1 : 0;
 	}
 
 	public void _update_bullet_shadow()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:567");
+		if (_bullet_shadow == null || definition == null)
+		{
+			return;
+		}
+		if (float.IsNaN(shadow_y))
+		{
+			shadow_y = _compute_shadow_y();
+		}
+		if (float.IsNaN(shadow_y))
+		{
+			_bullet_shadow.Visible = false;
+			return;
+		}
+		GodotDictionary style = SHADOW_STYLES.TryGetValue(definition.id, out Variant style_v)
+			? (GodotDictionary)style_v
+			: new GodotDictionary();
+		float factor = style.TryGetValue("scale", out Variant scale_v) ? scale_v.AsSingle() : 1.0f;
+		if (_lob_aimed)
+		{
+			/* 抛物线按「离地高度」缩小（原版 200 / (clamp(-mPosZ, 0, 200) + 200)） */
+			factor *= 200.0f / (Mathf.Clamp(-_lob_pos_z, 0.0f, 200.0f) + 200.0f);
+		}
+		Vector2 offset = new Vector2(
+			style.TryGetValue("x", out Variant x_v) ? x_v.AsSingle() : 0.0f,
+			style.TryGetValue("y", out Variant y_v) ? y_v.AsSingle() : 0.0f);
+		float ground = shadow_y;
+		if (_callable_valid(_lob_ground_delta))
+		{
+			ground += _lob_ground_delta.Call(Position.X).AsSingle() - _lob_ground_origin;
+		}
+		_bullet_shadow.Position = new Vector2(offset.X, ground - Position.Y + offset.Y);
+		_bullet_shadow.Scale = new Vector2(factor, factor);
+		_bullet_shadow.Visible = true;
 	}
 
 	/// <summary>
@@ -529,13 +957,35 @@ public partial class Bullet : Entity
 	/// </summary>
 	public float _compute_shadow_y()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:590");
+		Variant map = _find_battle_map();
+		if (map.VariantType == Variant.Type.Nil || lane < 0)
+		{
+			return float.NaN;
+		}
+		GodotObject map_node = map.AsGodotObject();
+		if (map_node == null)
+		{
+			return float.NaN;
+		}
+		Vector2 row_top = map_node.Call("grid_to_pixel", 0, lane).AsVector2();
+		return row_top.Y + SHADOW_GROUND_OFFSET;
 	}
 
 	// 待核对：返回类型拿不准，暂用 Variant
 	public Variant _find_battle_map()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:597");
+		/* 契约波次还没冻结 `BattleMap` 类型（战斗波次 D 交付），这里按「能找到 is_night / grid_to_pixel
+		   的祖先生」鸭子类型取，接口形状与 `BattleMap` 一致，D 波次到货后无需改这里。 */
+		Node node = GetParent();
+		while (node != null)
+		{
+			if (node.HasMethod("is_night") && node.HasMethod("grid_to_pixel"))
+			{
+				return node;
+			}
+			node = node.GetParent();
+		}
+		return default;
 	}
 
 	#endregion
@@ -544,7 +994,9 @@ public partial class Bullet : Entity
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:608");
+		base._Ready();
+		_spawn_trail();
+		_sync_bullet_shadow_frame();
 	}
 
 	/// <summary>
@@ -553,7 +1005,31 @@ public partial class Bullet : Entity
 	/// </summary>
 	public void _spawn_trail()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:616");
+		if (definition == null || definition.trail.Count == 0 || _trail != null)
+		{
+			return;
+		}
+		Node parent = GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		Vector2 offset = definition.trail_offset;
+		/* 原版 `Projectile::Projectile()` 的 `AttachParticle(mAttachmentID, ..., 13, 13)`：
+		   别直接让拖尾拿住弹体（弹体先收场、拖尾还活的那几帧会拿到已释放节点），
+		   所以捕获一个「最后位置」数组，弹体有效就刷新它，失效就停在最后位置。 */
+		var anchor = new Godot.Collections.Array<Vector2> { Position };
+		Bullet self_ref = this;
+		GodotDictionary trail_def = (GodotDictionary)definition.trail.Duplicate();
+		trail_def["follow"] = Callable.From(() =>
+		{
+			if (self_ref != null && GodotObject.IsInstanceValid(self_ref) && !self_ref.IsQueuedForDeletion())
+			{
+				anchor[0] = self_ref.Position;
+			}
+			return anchor[0] + offset;
+		});
+		_trail = TodParticle.spawn(parent, Position + offset, trail_def);
 	}
 
 	#endregion
@@ -572,7 +1048,31 @@ public partial class Bullet : Entity
 	/// </summary>
 	public Rect2 get_collision_rect()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:648");
+		if (definition == null)
+		{
+			return new Rect2(Position, new Vector2(40.0f, 40.0f));
+		}
+		if (definition.id == "pvz:pea" || definition.id == "pvz:snowpea" || definition.id == "pvz:zombie_pea")
+		{
+			return new Rect2(Position + new Vector2(-15.0f, 0.0f), new Vector2(55.0f, 40.0f));
+		}
+		if (definition.id == "pvz:melon" || definition.id == "pvz:wintermelon")
+		{
+			return new Rect2(Position + new Vector2(20.0f, 0.0f), new Vector2(60.0f, 40.0f));
+		}
+		if (definition.id == "pvz:spike")
+		{
+			return new Rect2(Position + new Vector2(-25.0f, 0.0f), new Vector2(65.0f, 40.0f));
+		}
+		if (definition.id == "pvz:fireball")
+		{
+			return new Rect2(Position, new Vector2(30.0f, 40.0f));
+		}
+		if (definition.id == "pvz:cobbig")
+		{
+			return new Rect2(Position + _base_size * 0.5f - new Vector2(115.0f, 115.0f), new Vector2(230.0f, 230.0f));
+		}
+		return new Rect2(Position, new Vector2(40.0f, 40.0f));
 	}
 
 	/// <summary>
@@ -580,7 +1080,11 @@ public partial class Bullet : Entity
 	/// </summary>
 	public int get_damage_flags()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:667");
+		if (damage_flags_override >= 0)
+		{
+			return damage_flags_override;
+		}
+		return definition != null ? definition.damage_flags : 0;
 	}
 
 	/// <summary>
@@ -588,7 +1092,7 @@ public partial class Bullet : Entity
 	/// </summary>
 	public bool is_lob_aimed()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:674");
+		return _lob_aimed;
 	}
 
 	/// <summary>
@@ -596,7 +1100,38 @@ public partial class Bullet : Entity
 	/// </summary>
 	public bool can_hit(Entity target)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:679");
+		if (target == null || !is_alive())
+		{
+			return false;
+		}
+		/* 投手弹要等过了最高点、开始下落才允许打（否则会在上升段擦到前面的僵尸） */
+		if (_lob_aimed && !_lob_hittable)
+		{
+			return false;
+		}
+		/* 玉米炮飞行途中不碰任何僵尸，落点才结算 */
+		if (get_motion() == BulletDef.MOTION_COB && !_cob_arrived)
+		{
+			return false;
+		}
+		if (!target.is_alive())
+		{
+			return false;
+		}
+		if (!is_hostile_to(target))
+		{
+			return false;
+		}
+		if (_hit_targets.Contains((int)target.GetInstanceId()))
+		{
+			return false;
+		}
+		Zombie zombie = target as Zombie;
+		if (zombie != null && !zombie.effected_by_damage(get_damage_flags()))
+		{
+			return false;
+		}
+		return true;
 	}
 
 	/// <summary>
@@ -606,7 +1141,37 @@ public partial class Bullet : Entity
 	/// </summary>
 	public bool hit(Entity target)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:703");
+		if (!can_hit(target))
+		{
+			return false;
+		}
+		/* 带穿透的子弹不能对同一个目标打两次（原版 `mHitTargets`） */
+		_hit_targets.Add((int)target.GetInstanceId());
+		StringName damage_type = _damage_type();
+		GodotDictionary damage_effects = _damage_effects();
+		target.take_damage(DamageKeys.create(damage, this, 0, damage_type, damage_effects));
+		EmitSignal(SignalName.hit_target, target);
+		CoreEvents.emit(CoreEvents.BULLET_HIT, new GodotDictionary
+		{
+			{ "bullet", this },
+			{ "target", target },
+			{ "damage", damage },
+			{ "source", source },
+			{ "type", damage_type },
+			{ "effects", damage_effects },
+		});
+		_after_hit(target);
+		if (pierce_left < 0)
+		{
+			return true;
+		}
+		if (pierce_left > 0)
+		{
+			pierce_left -= 1;
+			return true;
+		}
+		die();
+		return true;
 	}
 
 	/// <summary>
@@ -614,7 +1179,23 @@ public partial class Bullet : Entity
 	/// </summary>
 	public StringName _damage_type()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:730");
+		if (definition == null)
+		{
+			return DamageKeys.TYPE_NORMAL;
+		}
+		if (definition.chills())
+		{
+			return DamageKeys.TYPE_CHILL;
+		}
+		if (definition.burns())
+		{
+			return DamageKeys.TYPE_FIRE;
+		}
+		if (definition.id == "pvz:cobbig" || definition.is_splash())
+		{
+			return DamageKeys.TYPE_EXPLOSION;
+		}
+		return DamageKeys.TYPE_NORMAL;
 	}
 
 	/// <summary>
@@ -624,7 +1205,20 @@ public partial class Bullet : Entity
 	/// </summary>
 	public GodotDictionary _damage_effects()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:745");
+		var effects = new GodotDictionary();
+		if (definition == null)
+		{
+			return effects;
+		}
+		if (definition.chills())
+		{
+			effects[DamageKeys.CHILL] = Zombie.CHILL_SECONDS;
+		}
+		if (definition.butters())
+		{
+			effects[DamageKeys.BUTTER] = Zombie.BUTTER_SECONDS;
+		}
+		return effects;
 	}
 
 	/// <summary>
@@ -634,7 +1228,15 @@ public partial class Bullet : Entity
 	/// </summary>
 	public void _after_hit(Entity target)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:759");
+		Zombie zombie = target as Zombie;
+		if (zombie != null)
+		{
+			ZombieParticles.hit(zombie, this);
+		}
+		if (definition != null && definition.is_splash())
+		{
+			_apply_splash(target);
+		}
 	}
 
 	/// <summary>
@@ -647,7 +1249,60 @@ public partial class Bullet : Entity
 	/// </summary>
 	public void _apply_splash(Entity primary)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:773");
+		Node parent = GetParent();
+		if (parent == null || definition == null)
+		{
+			return;
+		}
+		Rect2 rect = get_collision_rect();
+		if (definition.burns())
+		{
+			rect.Size = new Vector2(100.0f, rect.Size.Y);
+		}
+		int splash_damage = damage / 3;
+		if (definition.burns() && splash_damage > FIREBALL_SPLASH_CAP)
+		{
+			splash_damage = FIREBALL_SPLASH_CAP;
+		}
+		if (splash_damage <= 0)
+		{
+			return;
+		}
+		int row_span = definition.burns() ? 0 : 1;
+		var splash_targets = new Godot.Collections.Array<Zombie>();
+		foreach (Node child in parent.GetChildren())
+		{
+			Zombie zombie = child as Zombie;
+			if (zombie == null || zombie == primary || !zombie.is_alive())
+			{
+				continue;
+			}
+			if (!zombie.is_boss() && Mathf.Abs(zombie.lane - lane) > row_span)
+			{
+				continue;
+			}
+			if (!zombie.effected_by_damage(get_damage_flags()))
+			{
+				continue;
+			}
+			if (rect_overlap_x(rect, zombie.get_zombie_rect()) < 0.0f)
+			{
+				continue;
+			}
+			splash_targets.Add(zombie);
+		}
+		/* 原版：同时在溅射里的目标超过 7 个时，把单发伤害压回「7 份 × 1/3」 */
+		int max_total = splash_damage * 7;
+		if (splash_damage * splash_targets.Count > max_total)
+		{
+			splash_damage = Mathf.Max(damage * max_total / (splash_targets.Count * 3), 1);
+		}
+		StringName damage_type = definition.burns() ? DamageKeys.TYPE_FIRE : DamageKeys.TYPE_EXPLOSION;
+		GodotDictionary effects = _damage_effects();
+		foreach (Zombie zombie in splash_targets)
+		{
+			zombie.take_damage(DamageKeys.create(splash_damage, this, 0, damage_type, effects));
+		}
 	}
 
 	/// <summary>
@@ -655,7 +1310,8 @@ public partial class Bullet : Entity
 	/// </summary>
 	public static float rect_overlap_x(Rect2 a, Rect2 b)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:809");
+		return Mathf.Min(a.Position.X + a.Size.X, b.Position.X + b.Size.X)
+			- Mathf.Max(a.Position.X, b.Position.X);
 	}
 
 	#endregion
@@ -669,7 +1325,18 @@ public partial class Bullet : Entity
 	/// </summary>
 	public override void _play_default_death()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet.gd:819");
+		Visible = false;
+		stop_animation();
+		_dispose();
+	}
+
+	/// <summary>
+	/// 对应 GDScript 的 `callable.is_valid()`：4.7 的 C# `Callable` 没有 `IsValid()`，
+	/// 只有 `Target` / `Method` / `Delegate`，绑对象方法的有 `Target`、`Callable.From(...)` 的有 `Delegate`
+	/// </summary>
+	private static bool _callable_valid(Callable callable)
+	{
+		return callable.Delegate != null || callable.Target != null;
 	}
 
 	#endregion

@@ -48,12 +48,14 @@ public partial class HealthComponent : Node
 	/// </summary>
 	public void setup(int max_health)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/health_component.gd:26");
+		maximum = Math.Max(max_health, 1);
+		current = maximum;
+		EmitSignal(SignalName.health_changed, current, maximum);
 	}
 
 	public bool is_alive()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/health_component.gd:32");
+		return current > 0;
 	}
 
 	/// <summary>
@@ -63,7 +65,11 @@ public partial class HealthComponent : Node
 	/// </summary>
 	public int apply_damage(int amount)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/health_component.gd:39");
+		if (amount <= 0 || current <= 0)
+		{
+			return current;
+		}
+		return _apply_delta(-amount);
 	}
 
 	/// <summary>
@@ -71,7 +77,23 @@ public partial class HealthComponent : Node
 	/// </summary>
 	public int heal(int amount)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/health_component.gd:46");
+		if (amount <= 0 || current <= 0)
+		{
+			return current;
+		}
+		var before = current;
+		var left = _apply_delta(amount);
+		if (left > before)
+		{
+			CoreEvents.emit(CoreEvents.ENTITY_HEALED, new GodotDictionary
+			{
+				{ (Variant)"entity", (Variant)GetParent() },
+				{ (Variant)"amount", (Variant)(left - before) },
+				{ (Variant)"health", (Variant)left },
+				{ (Variant)"maximum", (Variant)maximum },
+			});
+		}
+		return left;
 	}
 
 	/// <summary>
@@ -79,7 +101,13 @@ public partial class HealthComponent : Node
 	/// </summary>
 	public void kill()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/health_component.gd:62");
+		if (current <= 0)
+		{
+			return;
+		}
+		current = 0;
+		EmitSignal(SignalName.health_changed, current, maximum);
+		EmitSignal(SignalName.died);
 	}
 
 	/// <summary>
@@ -87,7 +115,11 @@ public partial class HealthComponent : Node
 	/// </summary>
 	public float get_ratio()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/health_component.gd:71");
+		if (maximum <= 0)
+		{
+			return 0.0f;
+		}
+		return (float)current / (float)maximum;
 	}
 
 	/// <summary>
@@ -95,6 +127,12 @@ public partial class HealthComponent : Node
 	/// </summary>
 	public int _apply_delta(int delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/health_component.gd:78");
+		current = Math.Clamp(current + delta, 0, maximum);
+		EmitSignal(SignalName.health_changed, current, maximum);
+		if (current == 0)
+		{
+			EmitSignal(SignalName.died);
+		}
+		return current;
 	}
 }

@@ -60,7 +60,7 @@ public partial class ZombieClimbComponent : Node
 
 	public void setup(Zombie host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_climb_component.gd:35");
+		_zombie = host;
 	}
 
 	/// <summary>
@@ -68,7 +68,33 @@ public partial class ZombieClimbComponent : Node
 	/// </summary>
 	public bool try_start(Plant plant)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_climb_component.gd:40");
+		if (_active || _zombie == null || plant == null)
+		{
+			return false;
+		}
+		if (!_zombie.is_alive() || _zombie.state == Zombie.State.DIE)
+		{
+			return false;
+		}
+		if (!_zombie.has_ladder_at(plant))
+		{
+			return false;
+		}
+		Rect2 plant_rect = plant.get_collision_rect();
+		_start_x = _zombie.Position.X;
+		_end_x = plant_rect.Position.X - LAND_MARGIN;
+		if (_end_x >= _start_x - 10.0f)
+		{
+			return false;
+		}
+		_duration = Mathf.Clamp((_start_x - _end_x) / CLIMB_SPEED, MIN_SECONDS, MAX_SECONDS);
+		_elapsed = 0.0f;
+		_active = true;
+		_zombie.stop_eating();
+		_zombie.set_eat_blocked(true);
+		_zombie.set_motion_hold(true);
+		_zombie.play_walk(0.0f);
+		return true;
 	}
 
 	/// <summary>
@@ -76,17 +102,43 @@ public partial class ZombieClimbComponent : Node
 	/// </summary>
 	public bool is_active()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_climb_component.gd:64");
+		return _active;
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_climb_component.gd:68");
+		if (!_active)
+		{
+			return;
+		}
+		if (_zombie == null || !_zombie.is_alive())
+		{
+			_abort();
+			return;
+		}
+		if (_zombie.is_frozen())
+		{
+			return;
+		}
+		_elapsed += (float)delta;
+		float t = Mathf.Clamp(_elapsed / _duration, 0.0f, 1.0f);
+		_zombie.Position = new Vector2(Mathf.Lerp(_start_x, _end_x, t), _zombie.Position.Y);
+		// 0 → 90 → 0：上梯、翻顶、落地
+		_zombie.set_visual_offset(-CLIMB_ALTITUDE * Mathf.Sin(Mathf.Pi * t));
+		if (t >= 1.0f)
+		{
+			_finish();
+		}
 	}
 
 	public void _finish()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_climb_component.gd:85");
+		_zombie.Position = new Vector2(_end_x, _zombie.Position.Y);
+		_zombie.set_visual_offset(0.0f);
+		_zombie.set_motion_hold(false);
+		_zombie.set_eat_blocked(false);
+		_zombie.play_walk(0.0f);
+		_active = false;
 	}
 
 	/// <summary>
@@ -94,6 +146,12 @@ public partial class ZombieClimbComponent : Node
 	/// </summary>
 	public void _abort()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_climb_component.gd:95");
+		if (_zombie != null)
+		{
+			_zombie.set_visual_offset(0.0f);
+			_zombie.set_motion_hold(false);
+			_zombie.set_eat_blocked(false);
+		}
+		_active = false;
 	}
 }

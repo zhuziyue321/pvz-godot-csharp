@@ -73,12 +73,44 @@ public partial class PlantMarigoldComponent : PlantBehaviorComponent
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_marigold_component.gd:40");
+		if (_rng == null)
+		{
+			_rng = new RandomNumberGenerator();
+		}
+		_rng.Randomize();
+		int rate = definition != null ? definition.launch_rate : 2500;
+		int first = _rng.RandiRange(FIRST_PRODUCE_MIN_TICKS,
+				Mathf.Min(FIRST_PRODUCE_MAX_TICKS, Mathf.Max(rate, FIRST_PRODUCE_MIN_TICKS)));
+		_countdown = ticks_to_seconds(first);
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_marigold_component.gd:48");
+		if (!is_active())
+		{
+			return;
+		}
+		// 原版 `UpdateProductionPlant()`：`HasLevelAwardDropped()` 之后停手；
+		// 金盏花另有 `STATE_MARIGOLD_ENDING` —— 最后一波出完再产 6000 tick（60 秒）就收
+		if (plant != null && plant.is_level_award_dropped())
+		{
+			plant.set_flash(0.0f);
+			return;
+		}
+		var dt = (float)delta;
+		if (_advance_ending(dt))
+		{
+			return;
+		}
+		_countdown -= dt;
+		_update_flash(dt);
+		if (_countdown > 0.0f)
+		{
+			return;
+		}
+		_produce();
+		int rate = definition != null ? definition.launch_rate : 2500;
+		_countdown = ticks_to_seconds(rate - _rng.RandiRange(0, PRODUCE_JITTER_TICKS));
 	}
 
 	/// <summary>
@@ -88,7 +120,27 @@ public partial class PlantMarigoldComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool _advance_ending(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_marigold_component.gd:70");
+		if (plant == null)
+		{
+			return false;
+		}
+		var flow = plant.find_battle_flow();
+		if (flow.VariantType != Variant.Type.Object
+				|| !flow.AsGodotObject().Get("all_waves_are_spawned").AsBool())
+		{
+			return false;
+		}
+		if (_ending_left < 0.0f)
+		{
+			_ending_left = 60.0f;
+		}
+		_ending_left -= delta;
+		if (_ending_left > 0.0f)
+		{
+			return false;
+		}
+		plant.set_flash(0.0f);
+		return true;
 	}
 
 	/// <summary>
@@ -96,7 +148,15 @@ public partial class PlantMarigoldComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _update_flash(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_marigold_component.gd:86");
+		float window = ticks_to_seconds(FLASH_WINDOW_TICKS);
+		if (_countdown <= window)
+		{
+			float ramp = Mathf.Clamp(1.0f - _countdown / window, 0.0f, 1.0f);
+			_flash_ticks = Mathf.Max(_flash_ticks, ramp * FLASH_PEAK_TICKS);
+		}
+		_flash_ticks = Mathf.Max(_flash_ticks - delta * TICKS_PER_SECOND, 0.0f);
+		plant.set_flash(Mathf.Clamp(_flash_ticks * FLASH_GRAYNESS_PER_TICK / FLASH_FULL_GRAYNESS,
+				0.0f, 1.0f));
 	}
 
 	/// <summary>
@@ -104,6 +164,16 @@ public partial class PlantMarigoldComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _produce()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_marigold_component.gd:97");
+		if (plant == null)
+		{
+			return;
+		}
+		var kind = _rng.RandiRange(0, 99) < GOLD_CHANCE ? new StringName("gold") : new StringName("silver");
+		CoreEvents.emit(CoreEvents.BATTLE_COIN_SPAWN_REQUESTED, new GodotDictionary
+		{
+			{ (Variant)"position", (Variant)(plant.Position + COIN_OFFSET) },
+			{ (Variant)"kind", (Variant)kind },
+			{ (Variant)"plant", (Variant)plant },
+		});
 	}
 }

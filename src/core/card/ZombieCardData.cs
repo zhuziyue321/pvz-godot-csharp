@@ -47,6 +47,33 @@ public partial class ZombieCardData : RefCounted
 	/// </summary>
 	public static int register_into(ModRegistries registries)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/zombie_card_data.gd:34");
+		if (registries == null)
+		{
+			Log.Error("ZombieCardData：注册表集合不可用，僵尸卡登记被跳过");
+			return 0;
+		}
+		int registered = 0;
+		foreach (Variant key in CARDS.Keys)
+		{
+			StringName zombie_id = key.AsStringName();
+			ZombieDef def = ZombieRegistry.find(registries, zombie_id);
+			if (def == null)
+			{
+				Log.Error($"ZombieCardData：僵尸 {zombie_id} 没登记，对应僵尸卡被跳过");
+				continue;
+			}
+			GodotArray row = ((Variant)CARDS[key]).AsGodotArray();
+			CardDef card = CardDef.from_zombie_def(def, row[0].AsInt32(), row[1].AsSingle(), row[2].AsVector2());
+			if (!card.is_valid())
+			{
+				Log.Error($"ZombieCardData：僵尸卡数据不完整（{zombie_id}），登记被跳过");
+				continue;
+			}
+			if (registries.register(CardRegistry.TABLE, card.id, card))
+			{
+				registered += 1;
+			}
+		}
+		return registered;
 	}
 }

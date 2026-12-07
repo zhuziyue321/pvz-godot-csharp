@@ -81,17 +81,50 @@ public partial class PlantMagnetComponent : PlantBehaviorComponent
 
 	public override void setup(Plant host, PlantDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_magnet_component.gd:43");
+		base.setup(host, def);
+		_suck_seconds = param("suck_seconds", 1.5f).AsSingle();
+		_hold_seconds = param("hold_seconds", 15.0f).AsSingle();
+		_radius_x = param("radius_x", 230.0f).AsSingle();
+		_radius_y = param("radius_y", 270.0f).AsSingle();
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_magnet_component.gd:51");
+		if (!is_active())
+		{
+			return;
+		}
+		float dt = (float)delta;
+		if (_state == State.READY)
+		{
+			_scan -= dt;
+			if (_scan <= 0.0f)
+			{
+				_scan = SCAN_INTERVAL;
+				_try_suck();
+			}
+		}
+		else if (_state == State.SUCKING)
+		{
+			_left -= dt;
+			if (_left <= 0.0f)
+			{
+				_enter_charging();
+			}
+		}
+		else if (_state == State.CHARGING)
+		{
+			_left -= dt;
+			if (_left <= 0.0f)
+			{
+				_finish();
+			}
+		}
 	}
 
 	public override void _ExitTree()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_magnet_component.gd:70");
+		_clear_item();
 	}
 
 	#region 内部
@@ -101,7 +134,22 @@ public partial class PlantMagnetComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _try_suck()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_magnet_component.gd:76");
+		var target = _find_metal_zombie();
+		if (target == null)
+		{
+			return;
+		}
+		var info = target.strip_metal_item();
+		if (info.Count == 0)
+		{
+			return;
+		}
+		_state = State.SUCKING;
+		_left = _suck_seconds;
+		plant.play_animation(_anim("shooting"), false, 12.0f / REANIM_FPS,
+				Plant.TRANSITION_BLEND_SECONDS);
+		SoundManager.Instance.play_foley(AssetRegistry.get_audio(MAGNET_SOUND));
+		_pull_item(info);
 	}
 
 	/// <summary>
@@ -109,7 +157,41 @@ public partial class PlantMagnetComponent : PlantBehaviorComponent
 	/// </summary>
 	public Zombie _find_metal_zombie()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_magnet_component.gd:92");
+		var center = plant.Position + new Vector2(40.0f, 40.0f);
+		Zombie best = null;
+		float best_distance = Mathf.Inf;
+		foreach (Zombie zombie in get_zombies())
+		{
+			if (!zombie.has_head() || !zombie.has_metal_item())
+			{
+				continue;
+			}
+			int row_diff = Mathf.Abs(zombie.lane - plant.lane);
+			if (row_diff > 2)
+			{
+				continue;
+			}
+			var rect = zombie.get_zombie_rect();
+			// 原版判定椭圆 230x270；僵尸正在吃时放大到 280x320（`GetOvalRectOverlap(...）`）
+			float rx = _radius_x;
+			float ry = _radius_y;
+			if (zombie.is_eating())
+			{
+				rx = EATING_RADIUS_X;
+				ry = EATING_RADIUS_Y;
+			}
+			if (!_in_oval(center, rect.GetCenter(), rx, ry))
+			{
+				continue;
+			}
+			float distance = center.DistanceTo(rect.GetCenter()) + row_diff * 80.0f;
+			if (distance < best_distance)
+			{
+				best_distance = distance;
+				best = zombie;
+			}
+		}
+		return best;
 	}
 
 	/// <summary>
@@ -117,7 +199,11 @@ public partial class PlantMagnetComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool _in_oval(Vector2 center, Vector2 point, float width, float height)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_magnet_component.gd:119");
+		float rx = Mathf.Max(width * 0.5f, 1.0f);
+		float ry = Mathf.Max(height * 0.5f, 1.0f);
+		float dx = (point.X - center.X) / rx;
+		float dy = (point.Y - center.Y) / ry;
+		return dx * dx + dy * dy <= 1.0f;
 	}
 
 	/// <summary>
@@ -125,7 +211,36 @@ public partial class PlantMagnetComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _pull_item(GodotDictionary info)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_magnet_component.gd:128");
+		var parent = plant.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		var kind = info["kind"].AsStringName();
+		int index = info["damage_index"].AsInt32();
+		string path = ZombieParticles.get_gear_texture(kind, index);
+		var texture = path != "" ? AssetRegistry.get_texture(path) : null;
+		if (texture == null)
+		{
+			return;
+		}
+		_clear_item();
+		var sprite = new Sprite2D
+		{
+			Name = "MagnetItem",
+			Texture = texture,
+			Centered = true,
+			ZIndex = plant.ZIndex + 1,
+		};
+		var from = info["position"].AsVector2();
+		sprite.GlobalPosition = from;
+		parent.AddChild(sprite);
+		sprite.GlobalPosition = from;
+		_item = sprite;
+		var target = plant.Position + HOLD_OFFSET;
+		var tween = CreateTween();
+		tween.TweenProperty(sprite, "position", target, PULL_SECONDS)
+				.SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.Out);
 	}
 
 	/// <summary>
@@ -133,7 +248,13 @@ public partial class PlantMagnetComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _enter_charging()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_magnet_component.gd:156");
+		_state = State.CHARGING;
+		_left = Mathf.Max(_hold_seconds - _suck_seconds, 0.1f);
+		var anim_name = _anim("nonactive_idle2");
+		if (anim_name != new StringName(""))
+		{
+			plant.play_animation(anim_name, true, 2.0f / REANIM_FPS);
+		}
 	}
 
 	/// <summary>
@@ -141,17 +262,23 @@ public partial class PlantMagnetComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _finish()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_magnet_component.gd:165");
+		_state = State.READY;
+		_clear_item();
+		plant.play_idle(Plant.TRANSITION_BLEND_SECONDS);
 	}
 
 	public void _clear_item()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_magnet_component.gd:171");
+		if (_item != null && IsInstanceValid(_item))
+		{
+			_item.QueueFree();
+		}
+		_item = null;
 	}
 
 	public StringName _anim(StringName role)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_magnet_component.gd:177");
+		return definition != null ? definition.get_animation_name(role) : new StringName("");
 	}
 
 	#endregion

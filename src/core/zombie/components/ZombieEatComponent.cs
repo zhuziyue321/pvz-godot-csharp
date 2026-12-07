@@ -105,7 +105,9 @@ public partial class ZombieEatComponent : Node
 	/// </summary>
 	public void setup(Zombie host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_eat_component.gd:59");
+		_zombie = host;
+		// 预存一个间隔：第一帧就落到一次判定，对齐原版「age 0 先咬一口」
+		_countdown = EAT_INTERVAL;
 	}
 
 	/// <summary>
@@ -113,7 +115,63 @@ public partial class ZombieEatComponent : Node
 	/// </summary>
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_eat_component.gd:66");
+		if (_zombie == null || !_zombie.is_alive())
+		{
+			return;
+		}
+		if (_zombie.is_frozen())
+		{
+			return;
+		}
+		// 刚从墓碑里往上爬：这一整段不找目标、不咬（原版 `ZombieNotWalking()` 的 RISING 分支）
+		if (_zombie.is_rising())
+		{
+			_reset_chew_phase();
+			return;
+		}
+		if (_zombie.is_mind_controlled())
+		{
+			_process_mind_control((float)delta);
+			return;
+		}
+		// 原版 `CheckIfPreyCaught()` 的 `!mHasHead` 分支：掉头后不再找目标 / 咬植物。
+		// 原版这时 `mIsEating` 不会复位（会卡在啃食动画直到残血流失死亡），本作让它回走路，
+		// 差异记在 `docs/模块/僵尸.md` §6。
+		if (!_zombie.has_head())
+		{
+			_zombie.stop_eating();
+			_reset_chew_phase();
+			return;
+		}
+		// 定格（读报看傻 / 舞王指天 / 伴舞升起）：这一拍不找目标也不咬
+		if (!_zombie.can_eat())
+		{
+			_reset_chew_phase();
+			return;
+		}
+		// 撑杆跳起跳前不啃植物：那一整段由 `ZombieVaultComponent` 接管
+		if (_zombie.definition != null && _zombie.definition.is_pole_vaulter()
+			&& !_zombie.has_vaulted())
+		{
+			_reset_chew_phase();
+			return;
+		}
+		// 冰冻：两口之间拉长一倍（原版 `mChilledCounter` 让啃食节拍变慢）
+		float interval = EAT_INTERVAL / _zombie.get_chill_speed_factor();
+		_countdown += (float)delta;
+		int bites = 0;
+		while (_countdown >= interval && bites < MAX_BITES_PER_FRAME)
+		{
+			_countdown -= interval;
+			bites += 1;
+			// 这一口改成了爬梯：同帧剩下的补结算全部作废，不能再咬
+			if (_bite())
+			{
+				break;
+			}
+		}
+		// 咬合演出跟动画相位走（伤害与音效是两套时钟，见 `ZombieChewEffect`）
+		_advance_chew_events();
 	}
 
 	#region 内部
@@ -125,7 +183,61 @@ public partial class ZombieEatComponent : Node
 	/// </summary>
 	public bool _bite()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_eat_component.gd:112");
+		if (_zombie.is_climbing())
+		{
+			return true;
+		}
+		// 我是僵尸：攻击框压到脑子上就改啃脑子（原版 `CheckIfPreyCaught()` 的
+		// `IZombieGetBrainTarget()` 分支），没压到才继续找植物
+		if (_zombie.is_izombie_mode && _zombie.is_brain_in_attack_range())
+		{
+			return _bite_brain();
+		}
+		target = _find_prey();
+		if (target == null)
+		{
+			_zombie.stop_eating();
+			return false;
+		}
+		// 这一格架了梯子：不啃，改从梯子上翻过去（原版 `CanTargetPlant()` 的 `HEIGHT_UP_LADDER`）
+		if (_zombie.try_climb_ladder(target))
+		{
+			target = null;
+			return true;
+		}
+		// 原版 `EatPlant()` 的白名单：醒着的樱桃 / 辣椒、已起身的土豆雷、起跳中的窝瓜都咬不动，
+		// 这一口直接 return（不扣血），植物自己的引信 / 起跳照走
+		if (!target.accepts_zombie_bite(_zombie))
+		{
+			_zombie.start_eating();
+			return false;
+		}
+		_zombie.start_eating();
+		// 迷糊菇：第一口咬下去先把这只僵尸策反（原版 `AnimateChewSound()`），植物直接没
+		if (target.try_hypnotize(_zombie))
+		{
+			target = null;
+			return false;
+		}
+		target.take_damage(DamageKeys.create(DAMAGE_PER_EAT, _zombie, 0, DamageKeys.TYPE_EAT));
+		// 大蒜：咬到的第一口就恶心（原版 `AnimateChewSound()` 的 `SEED_GARLIC` 分支），
+		// 0.7 秒定格、1.7 秒换行；期间不再继续咬
+		if (target.is_alive() && target.is_garlic())
+		{
+			_zombie.start_garlic_yuck();
+			return false;
+		}
+		if (!target.is_alive())
+		{
+			// 这一口咬死了：原版 `EatPlant()` 会 `PlaySample(SOUND_GULP)`，之后再切回走路
+			ZombieChewEffect.gulp();
+			target = null;
+			return false;
+		}
+		// 原版 `EatPlant()` 每口都把 `mRecentlyEatenCountdown` 顶回 50：被啃期间植物**全程**定住，
+		// 不能只在咬合音效那两拍续（中间会漏出晃动）。白闪仍归 `ZombieChewEffect`。
+		target.keep_eaten_freeze();
+		return false;
 	}
 
 	/// <summary>
@@ -135,7 +247,21 @@ public partial class ZombieEatComponent : Node
 	/// </summary>
 	public bool _bite_brain()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_eat_component.gd:157");
+		Variant brain = _zombie.get_brain_target();
+		if (brain.VariantType == Variant.Type.Nil)
+		{
+			_zombie.stop_eating();
+			return false;
+		}
+		_zombie.start_eating();
+		// `take_bite()` 返回 true = 这一口把脑子吃完了
+		if (brain.AsGodotObject().Call("take_bite", DAMAGE_PER_EAT).AsBool())
+		{
+			ZombieChewEffect.gulp();
+			_zombie.brain_target = default;
+			_zombie.stop_eating();
+		}
+		return false;
 	}
 
 	/// <summary>
@@ -146,7 +272,62 @@ public partial class ZombieEatComponent : Node
 	/// </summary>
 	public void _advance_chew_events()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_eat_component.gd:175");
+		if (!_zombie.is_eating())
+		{
+			_reset_chew_phase();
+			return;
+		}
+		// 行为上已经在啃、画面还在过渡（潜水僵尸 `uptoeat` 上浮）：这一段不响咬合音
+		AnimationStateMachine state_machine = _zombie.anim_state;
+		if (state_machine != null && !state_machine.is_in_state(Zombie.ANIM_EAT))
+		{
+			_reset_chew_phase();
+			return;
+		}
+		ReanimAnimator animator = _zombie.animator;
+		if (animator == null)
+		{
+			return;
+		}
+		StringName anim_name = animator.get_current_animation();
+		if (anim_name == "")
+		{
+			return;
+		}
+		float length = animator.get_animation_length(anim_name);
+		float playback = animator.get_playback_position(anim_name);
+		if (length <= 0.0f || playback < 0.0f)
+		{
+			return;
+		}
+		float phase = Mathf.PosMod(playback, length) / length;
+		float previous = _last_chew_phase;
+		_last_chew_phase = phase;
+		if (previous < 0.0f)
+		{
+			return;
+		}
+		float advance = phase - previous;
+		if (advance < 0.0f)
+		{
+			advance += 1.0f;
+		}
+		if (advance <= 0.0f || advance > CHEW_PHASE_MAX_STEP)
+		{
+			return;
+		}
+		foreach (float threshold in _zombie.get_chew_phases())
+		{
+			float distance = threshold - previous;
+			if (distance < 0.0f)
+			{
+				distance += 1.0f;
+			}
+			if (distance < advance)
+			{
+				ZombieChewEffect.play(_zombie, _find_prey());
+			}
+		}
 	}
 
 	/// <summary>
@@ -154,7 +335,7 @@ public partial class ZombieEatComponent : Node
 	/// </summary>
 	public void _reset_chew_phase()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_eat_component.gd:213");
+		_last_chew_phase = -1.0f;
 	}
 
 	/// <summary>
@@ -164,7 +345,39 @@ public partial class ZombieEatComponent : Node
 	/// </summary>
 	public Plant _find_prey()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_eat_component.gd:220");
+		Node parent = _zombie.GetParent();
+		if (parent == null)
+		{
+			return null;
+		}
+		Rect2 zombie_rect = _zombie.get_attack_rect();
+		var attack = new Rect2(_zombie.Position + zombie_rect.Position, zombie_rect.Size);
+		Plant best = null;
+		foreach (Node child in parent.GetChildren())
+		{
+			if (child is not Plant plant || !plant.is_alive())
+			{
+				continue;
+			}
+			// 地刺 / 缠绕水草不在原版 `FindPlantTarget()` 的目标里（僵尸直接踩过去 / 踩进来）
+			if (!plant.can_be_eaten())
+			{
+				continue;
+			}
+			if (plant.lane != _zombie.lane)
+			{
+				continue;
+			}
+			if (_rect_overlap(attack, plant.get_collision_rect()) < MIN_OVERLAP)
+			{
+				continue;
+			}
+			if (best == null || plant.stack_level > best.stack_level)
+			{
+				best = plant;
+			}
+		}
+		return best;
 	}
 
 	/// <summary>
@@ -172,7 +385,16 @@ public partial class ZombieEatComponent : Node
 	/// </summary>
 	public void _process_mind_control(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_eat_component.gd:244");
+		float interval = EAT_INTERVAL;
+		_countdown += delta;
+		int bites = 0;
+		while (_countdown >= interval && bites < MAX_BITES_PER_FRAME)
+		{
+			_countdown -= interval;
+			bites += 1;
+			_bite_zombie();
+		}
+		_advance_chew_events();
 	}
 
 	/// <summary>
@@ -180,7 +402,21 @@ public partial class ZombieEatComponent : Node
 	/// </summary>
 	public void _bite_zombie()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_eat_component.gd:256");
+		Zombie prey = _find_zombie_prey();
+		if (prey == null)
+		{
+			_zombie.stop_eating();
+			_mind_target = null;
+			return;
+		}
+		_zombie.start_eating();
+		_mind_target = prey;
+		prey.take_damage(DamageKeys.create(DAMAGE_PER_EAT, _zombie, 0, DamageKeys.TYPE_EAT));
+		if (!prey.is_alive())
+		{
+			ZombieChewEffect.gulp();
+			_mind_target = null;
+		}
 	}
 
 	/// <summary>
@@ -188,7 +424,37 @@ public partial class ZombieEatComponent : Node
 	/// </summary>
 	public Zombie _find_zombie_prey()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_eat_component.gd:271");
+		Node parent = _zombie.GetParent();
+		if (parent == null)
+		{
+			return null;
+		}
+		Rect2 zombie_rect = _zombie.get_attack_rect();
+		var attack = new Rect2(_zombie.Position + zombie_rect.Position, zombie_rect.Size);
+		Zombie best = null;
+		float best_distance = float.PositiveInfinity;
+		foreach (Node child in parent.GetChildren())
+		{
+			if (child is not Zombie other || other == _zombie || !other.is_alive())
+			{
+				continue;
+			}
+			if (!other.is_zombie_side() || other.lane != _zombie.lane)
+			{
+				continue;
+			}
+			if (_rect_overlap(attack, other.get_zombie_rect()) < MIN_OVERLAP)
+			{
+				continue;
+			}
+			float distance = Mathf.Abs(other.Position.X - _zombie.Position.X);
+			if (distance < best_distance)
+			{
+				best_distance = distance;
+				best = other;
+			}
+		}
+		return best;
 	}
 
 	/// <summary>
@@ -196,7 +462,9 @@ public partial class ZombieEatComponent : Node
 	/// </summary>
 	public void forget_target()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_eat_component.gd:295");
+		target = null;
+		_mind_target = null;
+		_reset_chew_phase();
 	}
 
 	/// <summary>
@@ -204,7 +472,8 @@ public partial class ZombieEatComponent : Node
 	/// </summary>
 	public float _rect_overlap(Rect2 a, Rect2 b)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_eat_component.gd:302");
+		return Mathf.Min(a.Position.X + a.Size.X, b.Position.X + b.Size.X)
+			- Mathf.Max(a.Position.X, b.Position.X);
 	}
 
 	#endregion

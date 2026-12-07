@@ -136,7 +136,26 @@ public partial class ZombieChewEffect : RefCounted
 	/// </summary>
 	public static void play(Zombie zombie, Plant plant)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_chew_effect.gd:91");
+		if (zombie == null || !GodotObject.IsInstanceValid(zombie))
+		{
+			return;
+		}
+		bool chewable = plant != null && GodotObject.IsInstanceValid(plant);
+		if (chewable && SOFT_PLANTS.Contains(plant.id))
+		{
+			SoundManager.Instance.play_foley(AssetRegistry.get_audio(CHOMP_SOFT_FOLEY),
+				CHOMP_SOFT_VOLUME_DB, CHOMP_SOFT_GATE_KEY);
+		}
+		else
+		{
+			string path = CHOMP_FOLEY[(int)(GD.Randi() % (uint)CHOMP_FOLEY.Count)];
+			SoundManager.Instance.play_foley(AssetRegistry.get_audio(path), 0.0f, CHOMP_GATE_KEY);
+		}
+		if (chewable)
+		{
+			_spawn_crumbs(zombie, plant);
+			note_eaten(plant);
+		}
 	}
 
 	/// <summary>
@@ -144,7 +163,7 @@ public partial class ZombieChewEffect : RefCounted
 	/// </summary>
 	public static void gulp()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_chew_effect.gd:107");
+		SoundManager.Instance.play_sfx_with_pool(AssetRegistry.get_audio(GULP_FOLEY));
 	}
 
 	/// <summary>
@@ -152,7 +171,11 @@ public partial class ZombieChewEffect : RefCounted
 	/// </summary>
 	public static void note_eaten(Plant plant)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_chew_effect.gd:112");
+		if (plant == null || !GodotObject.IsInstanceValid(plant) || !plant.is_alive())
+		{
+			return;
+		}
+		plant.note_eaten();
 	}
 
 	#region 内部
@@ -162,7 +185,26 @@ public partial class ZombieChewEffect : RefCounted
 	/// </summary>
 	public static void _spawn_crumbs(Zombie zombie, Plant plant)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_chew_effect.gd:120");
+		if (!CRUMB_PLANTS.Contains(plant.id))
+		{
+			return;
+		}
+		if (!zombie.IsInsideTree())
+		{
+			return;
+		}
+		Node parent = zombie.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		GodotDictionary definition = (GodotDictionary)WALLNUT_CRUMBS.Duplicate();
+		definition["z_index"] = zombie.ZIndex + CRUMB_Z_OFFSET;
+		if (plant.id == "pvz:explode_o_nut")
+		{
+			definition["tint"] = CRUMB_EXPLODE_TINT;
+		}
+		TodParticle.spawn(parent, zombie.Position + CRUMB_OFFSET, definition);
 	}
 
 	#endregion

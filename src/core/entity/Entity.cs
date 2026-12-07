@@ -147,7 +147,11 @@ public partial class Entity : Node2D
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:85");
+		if (entity_id == 0)
+		{
+			entity_id = take_next_entity_id();
+		}
+		update_z_index();
 	}
 
 	#region 编号
@@ -157,7 +161,9 @@ public partial class Entity : Node2D
 	/// </summary>
 	public static int take_next_entity_id()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:93");
+		var value = _next_entity_id;
+		_next_entity_id += 1;
+		return value;
 	}
 
 	/// <summary>
@@ -165,7 +171,7 @@ public partial class Entity : Node2D
 	/// </summary>
 	public static void reset_entity_id_allocator(int start_id = 1)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:100");
+		_next_entity_id = Math.Max(start_id, 1);
 	}
 
 	#endregion
@@ -177,7 +183,9 @@ public partial class Entity : Node2D
 	/// </summary>
 	public void set_cell(int lane_, int col_ = -1)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:107");
+		lane = lane_;
+		col = col_;
+		update_z_index();
 	}
 
 	/// <summary>
@@ -185,7 +193,7 @@ public partial class Entity : Node2D
 	/// </summary>
 	public bool has_cell()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:114");
+		return lane >= 0;
 	}
 
 	/// <summary>
@@ -195,7 +203,7 @@ public partial class Entity : Node2D
 	/// </summary>
 	public virtual int _z_index_offset()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:121");
+		return 0;
 	}
 
 	/// <summary>
@@ -203,7 +211,7 @@ public partial class Entity : Node2D
 	/// </summary>
 	public void update_z_index()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:126");
+		ZIndex = lane < 0 ? _z_index_offset() : lane * Z_INDEX_STEP + _z_index_offset();
 	}
 
 	#endregion
@@ -215,7 +223,8 @@ public partial class Entity : Node2D
 	/// </summary>
 	public void set_facing(int direction)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:133");
+		facing = direction < 0 ? -1 : 1;
+		_apply_facing();
 	}
 
 	/// <summary>
@@ -223,7 +232,7 @@ public partial class Entity : Node2D
 	/// </summary>
 	public virtual int _native_facing()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:139");
+		return 1;
 	}
 
 	/// <summary>
@@ -231,7 +240,16 @@ public partial class Entity : Node2D
 	/// </summary>
 	public virtual void _apply_facing()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:144");
+		var mirrored = facing != _native_facing();
+		if (animator != null)
+		{
+			animator.set_facing_left(mirrored);
+		}
+		if (shadow != null)
+		{
+			// 影子不挂在 Body 下，镜像得跟着走一遍（植物被魅惑 / 僵尸掉头）
+			shadow.set_mirrored(mirrored);
+		}
 	}
 
 	#endregion
@@ -243,7 +261,7 @@ public partial class Entity : Node2D
 	/// </summary>
 	public virtual ShadowProfile _shadow_profile()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:156");
+		return null;
 	}
 
 	/// <summary>
@@ -251,7 +269,11 @@ public partial class Entity : Node2D
 	/// </summary>
 	public void set_shadow_night(bool night)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:161");
+		_shadow_night = night;
+		if (shadow != null)
+		{
+			shadow.set_night(night);
+		}
 	}
 
 	/// <summary>
@@ -259,7 +281,16 @@ public partial class Entity : Node2D
 	/// </summary>
 	public void _setup_shadow()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:168");
+		var profile = _shadow_profile();
+		if (profile == null || !profile.visible)
+		{
+			return;
+		}
+		shadow = new ShadowSprite();
+		shadow.Name = "Shadow";
+		AddChild(shadow);
+		shadow.apply(profile);
+		shadow.set_night(_shadow_night);
 	}
 
 	#endregion
@@ -285,7 +316,7 @@ public partial class Entity : Node2D
 	/// </summary>
 	public void set_faction(Faction value)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:194");
+		faction = value;
 	}
 
 	/// <summary>
@@ -293,7 +324,8 @@ public partial class Entity : Node2D
 	/// </summary>
 	public bool is_hostile_to(Entity other)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:199");
+		return other != null && faction != Faction.NONE
+			&& other.faction != Faction.NONE && faction != other.faction;
 	}
 
 	/// <summary>
@@ -301,17 +333,17 @@ public partial class Entity : Node2D
 	/// </summary>
 	public bool is_friend_of(Entity other)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:205");
+		return other != null && faction != Faction.NONE && faction == other.faction;
 	}
 
 	public bool is_plant_side()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:209");
+		return faction == Faction.PLANT;
 	}
 
 	public bool is_zombie_side()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:213");
+		return faction == Faction.ZOMBIE;
 	}
 
 	#endregion
@@ -328,7 +360,16 @@ public partial class Entity : Node2D
 	/// </summary>
 	public virtual bool play_animation(StringName anim_name, bool loop = true, float speed = 1.0f, float blend_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:225");
+		if (animator == null)
+		{
+			Log.Warn($"{_log_tag()}：还没有动画宿主，播放 {anim_name} 被忽略");
+			return false;
+		}
+		if (anim_state != null)
+		{
+			anim_state.mark_external();
+		}
+		return animator.play(anim_name, loop, speed, 0.0f, blend_seconds);
 	}
 
 	/// <summary>
@@ -336,7 +377,12 @@ public partial class Entity : Node2D
 	/// </summary>
 	public bool play_role(StringName role, bool loop = true, float speed = 1.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:236");
+		if (animator == null)
+		{
+			Log.Warn($"{_log_tag()}：还没有动画宿主，角色 {role} 被忽略");
+			return false;
+		}
+		return animator.play_role(role, loop, speed);
 	}
 
 	/// <summary>
@@ -347,12 +393,24 @@ public partial class Entity : Node2D
 	/// </summary>
 	public bool play_state(StringName state, bool force = false, bool restart = false, float speed = AnimationStateMachine.NO_SPEED, float blend_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:247");
+		if (anim_state == null)
+		{
+			Log.Warn($"{_log_tag()}：还没有动画状态机，状态 {state} 被忽略");
+			return false;
+		}
+		return anim_state.play(state, force, restart, speed, blend_seconds);
 	}
 
 	public void stop_animation()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:256");
+		if (anim_state != null)
+		{
+			anim_state.reset();
+		}
+		if (animator != null)
+		{
+			animator.stop();
+		}
 	}
 
 	/// <summary>
@@ -360,7 +418,7 @@ public partial class Entity : Node2D
 	/// </summary>
 	public StringName get_current_animation()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:264");
+		return animator != null ? animator.get_current_animation() : "";
 	}
 
 	/// <summary>
@@ -368,7 +426,7 @@ public partial class Entity : Node2D
 	/// </summary>
 	public StringName get_current_state()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:269");
+		return anim_state != null ? anim_state.get_current_state() : "";
 	}
 
 	#endregion
@@ -390,17 +448,17 @@ public partial class Entity : Node2D
 
 	public bool is_alive()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:286");
+		return health != null && health.is_alive() && !_death_started;
 	}
 
 	public int get_health()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:290");
+		return health != null ? health.current : 0;
 	}
 
 	public int get_max_health()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:294");
+		return health != null ? health.maximum : 0;
 	}
 
 	/// <summary>
@@ -419,7 +477,39 @@ public partial class Entity : Node2D
 	/// </summary>
 	public int take_damage(GodotDictionary damage)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:310");
+		if (health == null)
+		{
+			Log.Warn($"{_log_tag()}：还没有血量组件，扣血被忽略");
+			return 0;
+		}
+		DamageKeys.normalize(damage, this);
+		if (DamageKeys.amount(damage) <= 0 || !is_alive())
+		{
+			return get_health();
+		}
+		// ① 模组：事件总线。payload 就是这本字典，监听可在原地增删改
+		CoreEvents.emit(CoreEvents.ENTITY_DAMAGE, damage);
+		if (CoreEvents.is_cancelled(damage))
+		{
+			return get_health();
+		}
+		if (DamageKeys.amount(damage) <= 0)
+		{
+			return get_health();
+		}
+		// ② 宿主：继承钩子。护甲 / 无敌在这里扣，剩下的才落到血量
+		var body_damage = Math.Max(_modify_damage(damage), 0);
+		damage[DamageKeys.ABSORBED] = Math.Max(DamageKeys.amount(damage) - body_damage, 0);
+		// ③ 扣血（纯血量，不发事件）
+		var before = health.current;
+		var left = body_damage > 0 ? health.apply_damage(body_damage) : before;
+		damage[DamageKeys.APPLIED] = before - left;
+		damage[DamageKeys.HEALTH] = left;
+		damage[DamageKeys.MAXIMUM] = health.maximum;
+		// ④ 扣血之后：事件 + 宿主反应。死亡流程可能已在 apply 里跑完，两个回调都允许碰到已死实体
+		CoreEvents.emit(CoreEvents.ENTITY_DAMAGED, damage);
+		_on_damaged(damage);
+		return left;
 	}
 
 	/// <summary>
@@ -430,7 +520,7 @@ public partial class Entity : Node2D
 	/// </summary>
 	public virtual int _modify_damage(GodotDictionary damage)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:342");
+		return DamageKeys.amount(damage);
 	}
 
 	/// <summary>
@@ -440,12 +530,15 @@ public partial class Entity : Node2D
 	/// </summary>
 	public virtual void _on_damaged(GodotDictionary damage)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:349");
 	}
 
 	public int heal(int amount)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:353");
+		if (health == null)
+		{
+			return 0;
+		}
+		return health.heal(amount);
 	}
 
 	/// <summary>
@@ -453,7 +546,7 @@ public partial class Entity : Node2D
 	/// </summary>
 	public void set_death_cause(StringName cause)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:360");
+		death_cause = cause;
 	}
 
 	/// <summary>
@@ -461,7 +554,10 @@ public partial class Entity : Node2D
 	/// </summary>
 	public void set_death_method(StringName method)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:365");
+		if (method.ToString().Length != 0)
+		{
+			death_method = method;
+		}
 	}
 
 	/// <summary>
@@ -472,7 +568,27 @@ public partial class Entity : Node2D
 	/// </summary>
 	public void die(StringName method = default)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:374");
+		if (_death_started)
+		{
+			return;
+		}
+		if (method.ToString().Length != 0)
+		{
+			death_method = method;
+		}
+		_death_started = true;
+		if (health != null && health.is_alive())
+		{
+			health.kill();
+		}
+		EmitSignal(SignalName.died);
+		CoreEvents.emit(CoreEvents.ENTITY_DIED, new GodotDictionary
+		{
+			{ (Variant)"entity", (Variant)this },
+			{ (Variant)"cause", (Variant)death_cause },
+			{ (Variant)"death_method", (Variant)death_method },
+		});
+		_on_died();
 	}
 
 	/// <summary>
@@ -482,7 +598,20 @@ public partial class Entity : Node2D
 	/// </summary>
 	public void _on_died()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:394");
+		var method = DeathMethods.find(ModLoader.Instance?.registries, death_method);
+		if (method == null)
+		{
+			Log.Warn($"{_log_tag()}：死亡方法 {death_method} 没有登记，按默认收场");
+		}
+		else if (method.apply(this))
+		{
+			return;
+		}
+		else
+		{
+			Log.Warn($"{_log_tag()}：死亡方法 {death_method} 的钩子 {method.hook} 没有实现，按默认收场");
+		}
+		_play_default_death();
 	}
 
 	/// <summary>
@@ -490,7 +619,7 @@ public partial class Entity : Node2D
 	/// </summary>
 	public virtual void _play_default_death()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:407");
+		_dispose();
 	}
 
 	/// <summary>
@@ -498,7 +627,7 @@ public partial class Entity : Node2D
 	/// </summary>
 	public virtual void _play_ash_death()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:412");
+		_play_default_death();
 	}
 
 	/// <summary>
@@ -506,7 +635,7 @@ public partial class Entity : Node2D
 	/// </summary>
 	public void _play_devour_death()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:417");
+		_dispose();
 	}
 
 	/// <summary>
@@ -514,7 +643,7 @@ public partial class Entity : Node2D
 	/// </summary>
 	public void _play_burst_death()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:422");
+		_play_default_death();
 	}
 
 	/// <summary>
@@ -522,7 +651,7 @@ public partial class Entity : Node2D
 	/// </summary>
 	public void _play_smash_death()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:427");
+		_play_default_death();
 	}
 
 	/// <summary>
@@ -530,7 +659,7 @@ public partial class Entity : Node2D
 	/// </summary>
 	public virtual void _play_crush_death()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:432");
+		_play_default_death();
 	}
 
 	/// <summary>
@@ -538,12 +667,23 @@ public partial class Entity : Node2D
 	/// </summary>
 	public void _dispose()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:437");
+		if (_disposed)
+		{
+			return;
+		}
+		_disposed = true;
+		EmitSignal(SignalName.removed);
+		CoreEvents.emit(CoreEvents.ENTITY_REMOVED, new GodotDictionary
+		{
+			{ (Variant)"entity", (Variant)this },
+			{ (Variant)"cause", (Variant)death_cause },
+		});
+		QueueFree();
 	}
 
 	public void _on_health_died()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:446");
+		die();
 	}
 
 	#endregion
@@ -559,7 +699,55 @@ public partial class Entity : Node2D
 	/// </summary>
 	public bool _setup_entity(StringName entity_key, string name_text, int max_health)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:457");
+		if (entity_key.ToString().Length == 0)
+		{
+			Log.Error($"{_log_tag()}：注册表 id 为空，装配被拒绝");
+			return false;
+		}
+		if (health != null || animator != null)
+		{
+			Log.Warn($"{_log_tag()}：已经装配过（{id}），重复 setup 被忽略");
+			return true;
+		}
+		id = entity_key;
+		display_name = name_text;
+		health = new HealthComponent();
+		health.Name = "HealthComponent";
+		AddChild(health);
+		health.setup(max_health);
+		// 信号事件名沿用源版 snake_case（C0 契约：`diedEventHandler died` → 事件 `died`）
+		health.died += _on_health_died;
+		// 影子先建：它要排在 Animator 之前，才会画在身体下面
+		_setup_shadow();
+		var created = _create_animator();
+		if (created == null)
+		{
+			if (_requires_animator())
+			{
+				Log.Error($"{_log_tag()}：动画建立失败（{entity_key}）");
+				return false;
+			}
+		}
+		else
+		{
+			animator = created;
+			if (created.GetParent() == null)
+			{
+				created.Name = "Animator";
+				AddChild(created);
+			}
+		}
+		// 状态机排在 Animator 之后：它只转发布尔值 / 信号，不画东西，顺序只为读代码时顺
+		if (animator != null)
+		{
+			anim_state = new AnimationStateMachine();
+			anim_state.Name = "AnimationStateMachine";
+			AddChild(anim_state);
+			anim_state.setup(this);
+		}
+		_setup_animation_states();
+		_apply_facing();
+		return true;
 	}
 
 	/// <summary>
@@ -567,7 +755,7 @@ public partial class Entity : Node2D
 	/// </summary>
 	public virtual ReanimAnimator _create_animator()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:495");
+		return null;
 	}
 
 	/// <summary>
@@ -575,7 +763,6 @@ public partial class Entity : Node2D
 	/// </summary>
 	public virtual void _setup_animation_states()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:500");
 	}
 
 	/// <summary>
@@ -583,7 +770,7 @@ public partial class Entity : Node2D
 	/// </summary>
 	public virtual bool _requires_animator()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:505");
+		return true;
 	}
 
 	/// <summary>
@@ -591,7 +778,7 @@ public partial class Entity : Node2D
 	/// </summary>
 	public virtual string _log_tag()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/entity.gd:510");
+		return "Entity";
 	}
 
 	#endregion

@@ -46,7 +46,9 @@ public partial class DeathMethod : RefCounted
 
 	public DeathMethod(StringName method_id = default, string name_text = "", StringName hook_name = default)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/death_method.gd:30");
+		id = method_id;
+		display_name = name_text;
+		hook = hook_name;
 	}
 
 	/// <summary>
@@ -54,7 +56,7 @@ public partial class DeathMethod : RefCounted
 	/// </summary>
 	public bool is_valid()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/death_method.gd:38");
+		return id.ToString().Length != 0 && !string.IsNullOrEmpty(display_name) && hook.ToString().Length != 0;
 	}
 
 	/// <summary>
@@ -62,6 +64,16 @@ public partial class DeathMethod : RefCounted
 	/// </summary>
 	public bool apply(Node target)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/death_method.gd:43");
+		if (target == null || hook.ToString().Length == 0)
+		{
+			return false;
+		}
+		// 钩子按名调：Entity 各子类只覆盖自己关心的 `_play_*_death()`，不要求都实现
+		if (!target.HasMethod(hook))
+		{
+			return false;
+		}
+		target.Call(hook);
+		return true;
 	}
 }

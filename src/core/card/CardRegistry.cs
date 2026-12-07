@@ -37,7 +37,33 @@ public partial class CardRegistry : RefCounted
 	/// </summary>
 	public static int register_into(ModRegistries registries)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/card_registry.gd:24");
+		if (registries == null)
+		{
+			Log.Error("CardRegistry：注册表集合不可用，卡片登记被跳过");
+			return 0;
+		}
+		int registered = 0;
+		foreach (GodotDictionary data in PlantData.PLANTS)
+		{
+			StringName plant_id = new StringName(data.TryGetValue("id", out Variant id_v) ? id_v.AsString() : "");
+			PlantDef plant = PlantRegistry.find(registries, plant_id);
+			if (plant == null)
+			{
+				Log.Error($"CardRegistry：植物 {plant_id} 没登记，对应卡片被跳过");
+				continue;
+			}
+			CardDef card = CardDef.from_plant_def(plant);
+			if (!card.is_valid())
+			{
+				Log.Error($"CardRegistry：卡片数据不完整（{plant_id}），登记被跳过");
+				continue;
+			}
+			if (registries.register(TABLE, card.id, card))
+			{
+				registered += 1;
+			}
+		}
+		return registered;
 	}
 
 	#endregion
@@ -49,7 +75,17 @@ public partial class CardRegistry : RefCounted
 	/// </summary>
 	public static CardDef find(ModRegistries registries, Variant card_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/card_registry.gd:47");
+		if (registries == null)
+		{
+			return null;
+		}
+		ModRegistry table = registries.get_registry(TABLE);
+		if (table == null)
+		{
+			Log.Warn($"CardRegistry：`{TABLE}` 表还不存在（核心内容没登记？）");
+			return null;
+		}
+		return table.get_entry(card_id).AsGodotObject() as CardDef;
 	}
 
 	/// <summary>
@@ -57,7 +93,21 @@ public partial class CardRegistry : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<StringName> get_ids(ModRegistries registries)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/card_registry.gd:58");
+		var ids = new Godot.Collections.Array<StringName>();
+		if (registries == null)
+		{
+			return ids;
+		}
+		ModRegistry table = registries.get_registry(TABLE);
+		if (table == null)
+		{
+			return ids;
+		}
+		foreach (StringName id in table.get_ids())
+		{
+			ids.Add(id);
+		}
+		return ids;
 	}
 
 	/// <summary>
@@ -71,7 +121,33 @@ public partial class CardRegistry : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<CardDef> get_available(ModRegistries registries, int unlocked_count, int max_slots)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/card_registry.gd:76");
+		var cards = new Godot.Collections.Array<CardDef>();
+		if (registries == null)
+		{
+			return cards;
+		}
+		ModRegistry table = registries.get_registry(TABLE);
+		if (table == null)
+		{
+			Log.Warn($"CardRegistry：`{TABLE}` 表还不存在，可用卡片为空");
+			return cards;
+		}
+		Godot.Collections.Array<StringName> ids = table.get_ids();
+		int limit = Mathf.Min(Mathf.Min(unlocked_count, max_slots), ids.Count);
+		foreach (StringName id in ids)
+		{
+			if (cards.Count >= limit)
+			{
+				break;
+			}
+			CardDef card = table.get_entry(id).AsGodotObject() as CardDef;
+			/* 保龄球专用卡（坚果 / 爆炸坚果 / 巨型坚果）只走关卡传送带，不进选卡池 / 卡槽 */
+			if (card != null && !card.is_upgrade() && !card.is_zombie() && !card.bowling_only)
+			{
+				cards.Add(card);
+			}
+		}
+		return cards;
 	}
 
 	/// <summary>
@@ -79,7 +155,7 @@ public partial class CardRegistry : RefCounted
 	/// </summary>
 	public static int get_data_count()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/card_registry.gd:99");
+		return PlantData.PLANTS.Count;
 	}
 
 	#endregion

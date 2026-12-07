@@ -357,7 +357,9 @@ public partial class ZombieBossComponent : Node
 
 	public void setup(Zombie host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:192");
+		_zombie = host;
+		_rng = new RandomNumberGenerator();
+		_rng.Randomize();
 	}
 
 	/// <summary>
@@ -369,7 +371,16 @@ public partial class ZombieBossComponent : Node
 	/// </summary>
 	public void configure(GodotDictionary services, Godot.Collections.Array<StringName> pool)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:202");
+		_services = (GodotDictionary)services.Duplicate();
+		_pool = new Godot.Collections.Array<StringName>();
+		foreach (StringName item in pool)
+		{
+			_pool.Add(item);
+		}
+		// 原版构造：`mBossBungeeCounter = mBossStompCounter = -1`（没解锁），召唤 500 tick
+		_bungee_left = -1.0f;
+		_stomp_left = -1.0f;
+		_summon_left = SUMMON_FIRST;
 	}
 
 	/// <summary>
@@ -377,7 +388,32 @@ public partial class ZombieBossComponent : Node
 	/// </summary>
 	public void begin()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:212");
+		if (_zombie == null)
+		{
+			return;
+		}
+		_animator = _zombie.animator as ZombieAnimator;
+		if (_animator == null)
+		{
+			Log.Error("僵王：没有 ZombieAnimator，行为组件停摆");
+			return;
+		}
+		_zombie.state = Zombie.State.STUN;
+		_zombie.set_eat_blocked(true);
+		if (_zombie.walk != null)
+		{
+			_zombie.walk.SetProcess(false);
+			_zombie.walk.SetPhysicsProcess(false);
+		}
+		if (_zombie.eat != null)
+		{
+			_zombie.eat.SetProcess(false);
+		}
+		_zombie.ZIndex = TOP_Z_INDEX;
+		_play("enter");
+		_phase = Phase.ENTER;
+		_install_driver();
+		_play_driver("idle", true, DRIVER_IDLE_SPEED);
 	}
 
 	/// <summary>
@@ -386,7 +422,19 @@ public partial class ZombieBossComponent : Node
 	/// </summary>
 	public void _install_driver()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:235");
+		if (_animator == null)
+		{
+			return;
+		}
+		var driver = new ReanimAnimator();
+		driver.Name = "Driver";
+		if (!driver.setup_scene(DRIVER_SCENE, "BossDriver", false))
+		{
+			driver.Free();
+			return;
+		}
+		_animator.attach_to_track(driver, DRIVER_TRACK, DRIVER_OFFSET, DRIVER_SCALE, false);
+		_driver = driver;
 	}
 
 	/// <summary>
@@ -394,7 +442,11 @@ public partial class ZombieBossComponent : Node
 	/// </summary>
 	public void _play_driver(StringName anim, bool loop, float speed)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:248");
+		if (_driver == null)
+		{
+			return;
+		}
+		_driver.play($"Zombie_boss_driver_{anim}", loop, speed);
 	}
 
 	/// <summary>
@@ -402,7 +454,7 @@ public partial class ZombieBossComponent : Node
 	/// </summary>
 	public bool is_vulnerable()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:255");
+		return _vulnerable && !_dead;
 	}
 
 	/// <summary>
@@ -410,27 +462,231 @@ public partial class ZombieBossComponent : Node
 	/// </summary>
 	public int modify_damage(int amount)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:260");
+		if (!is_vulnerable() || amount <= 0 || _zombie == null)
+		{
+			return 0;
+		}
+		int left = _zombie.get_health();
+		if (left <= 1)
+		{
+			return 0;
+		}
+		return Mathf.Min(amount, left - 1);
 	}
 
 	public bool is_defeated()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:269");
+		return _dead;
 	}
 
 	public int get_phase()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:273");
+		return (int)_phase;
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:277");
+		if (_zombie == null || !GodotObject.IsInstanceValid(_zombie))
+		{
+			return;
+		}
+		if (!_dead && _zombie.state == Zombie.State.DIE)
+		{
+			return;
+		}
+		float dt = (float)delta;
+		_age += dt;
+		if (!_dead)
+		{
+			// 原版 `EffectedByDamage()` 挨完打当场重算破损指数，贴图当帧就换，不等下一次待机
+			_refresh_stage();
+			if (_phase != Phase.ENTER)
+			{
+				_tick_timers(dt);
+			}
+			_apply_stage_look();
+		}
+		_phase_time += dt;
+		switch (_phase)
+		{
+			case Phase.ENTER:
+				// 原版 `PHASE_BOSS_ENTER`：0.24 / 0.79 两下 thump（入场跺两脚）
+				if (_thump_done < 2 && _phase_time >= _phase_length * (_thump_done == 0 ? 0.24f : 0.79f))
+				{
+					_thump_done += 1;
+					_play_sound(SOUND_THUMP);
+					_call("boss_shake", new GodotArray {  });
+				}
+				if (_phase_time >= _phase_length)
+				{
+					_start_idle();
+				}
+				break;
+			case Phase.IDLE:
+				if (_phase_time >= _idle_length)
+				{
+					_choose_attack();
+				}
+				break;
+			case Phase.SPAWN:
+				if (!_done && _phase_time >= _phase_length * 0.6f)
+				{
+					_done = true;
+					_spawn_contact();
+				}
+				if (_phase_time >= _phase_length)
+				{
+					_start_idle();
+				}
+				break;
+			case Phase.STOMP:
+				if (!_done && _phase_time >= _phase_length * _stomp_trigger())
+				{
+					_done = true;
+					_stomp_contact();
+				}
+				if (_phase_time >= _phase_length)
+				{
+					_start_idle();
+				}
+				break;
+			case Phase.BUNGEE_ENTER:
+				if (!_done && _phase_time >= _phase_length * 0.4f)
+				{
+					_done = true;
+					_bungee_spawn();
+				}
+				if (_phase_time >= _phase_length)
+				{
+					_phase = Phase.BUNGEE_WAIT;
+					_phase_time = 0.0f;
+					_bungee_wait = 0.0f;
+				}
+				break;
+			case Phase.BUNGEE_WAIT:
+				_bungee_wait += dt;
+				if (_bungee_wait >= BUNGEE_WAIT_MAX || _bungees_done())
+				{
+					// 原版 `BossBungeeLeave()`：被黄油定住的那几只当场 `DieWithLoot()`
+					_kill_buttered_bungees();
+					_play("bungee_1_leave", false, 18.0f / 12.0f);
+					_phase = Phase.BUNGEE_LEAVE;
+				}
+				break;
+			case Phase.BUNGEE_LEAVE:
+				if (_phase_time >= _phase_length)
+				{
+					_start_idle();
+				}
+				break;
+			case Phase.RV:
+				if (!_done && _phase_time >= _phase_length * 0.65f)
+				{
+					_done = true;
+					_rv_landing();
+				}
+				if (_phase_time >= _phase_length)
+				{
+					_start_idle();
+				}
+				break;
+			case Phase.HEAD_ENTER:
+				// 原版 `PHASE_BOSS_HEAD_ENTER`：0.55 播液压声
+				if (!_hydraulic_done && _phase_time >= _phase_length * HEAD_ENTER_HYDRAULIC_POINT)
+				{
+					_hydraulic_done = true;
+					_play_sound(SOUND_HYDRAULIC);
+				}
+				if (_phase_time >= _phase_length)
+				{
+					_start_head_idle_before();
+				}
+				break;
+			case Phase.HEAD_IDLE_BEFORE:
+				if (_zombie.get_health() <= 1)
+				{
+					_start_death();
+				}
+				else if (_phase_time >= HEAD_IDLE_BEFORE_SECONDS)
+				{
+					_start_spit();
+				}
+				break;
+			case Phase.HEAD_SPIT:
+				if (!_done && _phase_time >= _phase_length * 0.42f)
+				{
+					_done = true;
+					_spawn_ball();
+				}
+				if (_phase_time >= _phase_length)
+				{
+					_start_head_idle_after();
+				}
+				break;
+			case Phase.HEAD_IDLE_AFTER:
+				if (_zombie.get_health() <= 1)
+				{
+					_start_death();
+				}
+				else if (_phase_time >= HEAD_IDLE_AFTER_SECONDS)
+				{
+					// 原版 `EffectedByDamage()`：头一收就整段免疫（`mZombiePhase` 不在三个低头相位）
+					_vulnerable = false;
+					_play("head_leave");
+					_phase = Phase.HEAD_LEAVE;
+					_thump_done = 0;
+				}
+				break;
+			case Phase.HEAD_LEAVE:
+				// 原版 `PHASE_BOSS_HEAD_LEAVE`：0.48 / 0.8 各一下 thump + 抖屏
+				if (_thump_done < 2 && _phase_time >= _phase_length * HEAD_LEAVE_THUMPS[_thump_done])
+				{
+					_thump_done += 1;
+					_play_sound(SOUND_THUMP);
+					_call("boss_shake", new GodotArray {  });
+				}
+				if (_phase_time >= _phase_length)
+				{
+					_start_idle();
+				}
+				break;
+			case Phase.DEAD_HEAD:
+				if (_phase_time >= _phase_length)
+				{
+					_start_dead_body();
+				}
+				break;
+			case Phase.DEAD_BODY:
+				_tick_dead_body();
+				break;
+			case Phase.DEAD:
+				break;
+		}
 	}
 
 	public void _tick_timers(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:382");
+		// 原版 `UpdateBoss()`：`mIceTrapCounter != 0` 时四个计数器全停（被冰川菇冻住就整只停摆）
+		if (_zombie.is_frozen())
+		{
+			return;
+		}
+		if (_summon_left > 0.0f)
+		{
+			_summon_left = Mathf.Max(_summon_left - delta, 0.0f);
+		}
+		if (_head_left > 0.0f)
+		{
+			_head_left = Mathf.Max(_head_left - delta, 0.0f);
+		}
+		if (_bungee_left > 0.0f)
+		{
+			_bungee_left = Mathf.Max(_bungee_left - delta, 0.0f);
+		}
+		if (_stomp_left > 0.0f)
+		{
+			_stomp_left = Mathf.Max(_stomp_left - delta, 0.0f);
+		}
 	}
 
 	/// <summary>
@@ -438,12 +694,27 @@ public partial class ZombieBossComponent : Node
 	/// </summary>
 	public void _refresh_stage()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:397");
+		int health = _zombie.get_health();
+		int maximum = Mathf.Max(_zombie.get_max_health(), 1);
+		int next = 0;
+		if (health < maximum * STAGE_TWO_FRACTION)
+		{
+			next = 2;
+		}
+		else if (health < maximum * STAGE_ONE_FRACTION)
+		{
+			next = 1;
+		}
+		_stage = next;
 	}
 
 	public void _start_idle()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:408");
+		_phase = Phase.IDLE;
+		_phase_time = 0.0f;
+		_refresh_stage();
+		_play("idle", true, IDLE_SPEED);
+		_idle_length = _rng.RandfRange(1.0f, 2.0f);
 	}
 
 	/// <summary>
@@ -452,27 +723,132 @@ public partial class ZombieBossComponent : Node
 	/// </summary>
 	public void _choose_attack()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:418");
+		if (_zombie.get_health() <= 1)
+		{
+			_start_death();
+			return;
+		}
+		if (_stage != _applied_stage)
+		{
+			// 原版：破损指数一变，1 阶段立刻放蹦极（`BossBungeeAttack()`）、
+			// 2 阶段立刻放砸车（`BossRVAttack()`）。踩踏不在这里解锁，只在砸车落地时开
+			_applied_stage = _stage;
+			if (_stage >= 2)
+			{
+				_start_rv();
+			}
+			else
+			{
+				_start_bungee();
+			}
+			return;
+		}
+		if (_stomp_left == 0.0f && _find_stomp_row() >= 0)
+		{
+			_start_stomp();
+			return;
+		}
+		if (_head_left == 0.0f)
+		{
+			_start_head_attack();
+			return;
+		}
+		if (_bungee_left == 0.0f)
+		{
+			// 原版 `Rand(mApp->IsAdventureMode() ? 4 : 2)`：冒险模式 1/4 砸车
+			if (_rng.RandiRange(0, 3) == 0)
+			{
+				_start_rv();
+			}
+			else
+			{
+				_start_bungee();
+			}
+			return;
+		}
+		if (_summon_left == 0.0f)
+		{
+			_start_spawn();
+			return;
+		}
+		_start_idle();
 	}
 
 	public void _start_spawn()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:450");
+		_target_row = _pick_row();
+		_play($"spawn_{_target_row + 1}");
+		_phase = Phase.SPAWN;
+		_done = false;
+		// 原版 `BossSpawnAttack()`：召唤间隔按阶段抽
+		_summon_left = _summon_interval();
 	}
 
 	public void _spawn_contact()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:459");
+		StringName zombie_id = "pvz:normal";
+		if (_age < 35.0f)
+		{
+			zombie_id = "pvz:normal";
+		}
+		else if (_age < 80.0f)
+		{
+			zombie_id = "pvz:cone";
+		}
+		else if (_age < 125.0f)
+		{
+			zombie_id = "pvz:bucket";
+		}
+		else if (_pool.Count > 0)
+		{
+			var candidates = new Godot.Collections.Array<StringName>();
+			foreach (StringName item in _pool)
+			{
+				candidates.Add(item);
+			}
+			if (_target_row == 0)
+			{
+				candidates.Remove("pvz:gargantuar");
+			}
+			if (candidates.Count > 0)
+			{
+				zombie_id = candidates[_rng.RandiRange(0, candidates.Count - 1)];
+			}
+		}
+		_call("spawn_zombie", new GodotArray { (Variant)zombie_id, _target_row, SPAWN_X });
 	}
 
 	public int _find_stomp_row()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:476");
+		var candidates = new Godot.Collections.Array<int>();
+		for (int row = 0; row < 4; row++)
+		{
+			if (_call("has_plants", new GodotArray { row, row + 1, 5, 8 }).AsBool())
+			{
+				candidates.Add(row);
+			}
+		}
+		if (candidates.Count == 0)
+		{
+			return -1;
+		}
+		return candidates[_rng.RandiRange(0, candidates.Count - 1)];
 	}
 
 	public void _start_stomp()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:486");
+		_target_row = _find_stomp_row();
+		if (_target_row < 0)
+		{
+			_start_idle();
+			return;
+		}
+		_play($"stomp_{_target_row + 1}");
+		_phase = Phase.STOMP;
+		_done = false;
+		_stomp_left = _rng.RandfRange(STOMP_MIN, STOMP_MAX);
+		// 原版 `BossStompAttack()`：抬脚那一下播 `FOLEY_HYDRAULIC_SHORT`
+		_play_sound(SOUND_HYDRAULIC_SHORT);
 	}
 
 	/// <summary>
@@ -480,22 +856,32 @@ public partial class ZombieBossComponent : Node
 	/// </summary>
 	public float _stomp_trigger()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:500");
+		return _target_row >= 2 ? 0.55f : 0.5f;
 	}
 
 	public void _stomp_contact()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:504");
+		_call("squish_plants", new GodotArray { _target_row, _target_row + 1, 5, 8 });
+		// 原版 `BossStompContact()`：`FOLEY_THUMP` + `ShakeBoard(1, 4)`
+		_play_sound(SOUND_THUMP);
+		_call("boss_shake", new GodotArray {  });
 	}
 
 	public void _start_bungee()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:511");
+		_target_col = _rng.RandiRange(0, 2);
+		_play("bungee_1_enter");
+		_phase = Phase.BUNGEE_ENTER;
+		_done = false;
+		_bungee_left = _rng.RandfRange(BUNGEE_MIN, BUNGEE_MAX);
 	}
 
 	public void _bungee_spawn()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:519");
+		for (int index = 0; index < 3; index++)
+		{
+			_call("spawn_bungee", new GodotArray { _target_col + index });
+		}
 	}
 
 	/// <summary>
@@ -503,7 +889,24 @@ public partial class ZombieBossComponent : Node
 	/// </summary>
 	public bool _bungees_done()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:525");
+		int alive = 0;
+		foreach (Node child in _zombie.GetParent().GetChildren())
+		{
+			if (child is not Zombie other || !GodotObject.IsInstanceValid(other) || !other.is_alive())
+			{
+				continue;
+			}
+			if (other.bungee != null && other.bungee.has_target()
+				&& other.bungee.get_phase() != (int)ZombieBungeeComponent.Phase.DONE)
+			{
+				if (other.bungee.get_phase() == (int)ZombieBungeeComponent.Phase.RAISING)
+				{
+					return true;
+				}
+				alive += 1;
+			}
+		}
+		return alive == 0;
 	}
 
 	/// <summary>
@@ -511,7 +914,14 @@ public partial class ZombieBossComponent : Node
 	/// </summary>
 	public void _start_rv()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:540");
+		_target_row = _rng.RandiRange(0, 3);
+		_target_col = _rng.RandiRange(0, 2);
+		_bungee_left = _rng.RandfRange(BUNGEE_MIN, BUNGEE_MAX);
+		_play("RV_1", false, 16.0f / 12.0f);
+		_phase = Phase.RV;
+		_done = false;
+		// 原版 `BossRVAttack()`：举车那一下播 `FOLEY_HYDRAULIC_SHORT`
+		_play_sound(SOUND_HYDRAULIC_SHORT);
 	}
 
 	/// <summary>
@@ -520,32 +930,70 @@ public partial class ZombieBossComponent : Node
 	/// </summary>
 	public void _rv_landing()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:553");
+		_call("squish_plants", new GodotArray { _target_row, _target_row + 1, _target_col, _target_col + 2 });
+		_summon_left = SUMMON_FIRST;
+		if (_stage >= 1 && _stomp_left < 0.0f)
+		{
+			_stomp_left = STOMP_UNLOCK;
+		}
+		if (_stage >= 2)
+		{
+			_bungee_left = BUNGEE_AFTER_RV;
+		}
+		// 原版 `BossRVLanding()`：`SOUND_RVTHROW` + `ShakeBoard(1, 2)`
+		_play_sound(SOUND_RV_THROW);
+		_call("boss_shake", new GodotArray {  });
 	}
 
 	public void _start_head_attack()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:565");
+		_head_left = _rng.RandfRange(HEAD_MIN, HEAD_MAX);
+		_vulnerable = false;
+		_hydraulic_done = false;
+		_play("head_enter");
+		_phase = Phase.HEAD_ENTER;
+		// 原版 `BossHeadAttack()`：低头时驾驶员进入 `anim_drive`（rate 36）
+		_play_driver("drive", true, DRIVER_DRIVE_SPEED);
 	}
 
 	public void _start_head_idle_before()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:575");
+		// 原版头层在冰封 / 减速时 rate 砍半（`UpdateBoss()` 里 `mChilledCounter > 0 → 6.0`）
+		_play("head_idle", true, _zombie.is_chilled() ? 0.5f : 1.0f);
+		_phase = Phase.HEAD_IDLE_BEFORE;
+		_phase_time = 0.0f;
+		_vulnerable = true;
 	}
 
 	public void _start_spit()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:583");
+		_target_row = _rng.RandiRange(0, 4);
+		bool fire = _rng.RandiRange(0, 1) == 0;
+		_play($"head_attack_{_target_row + 1}");
+		_phase = Phase.HEAD_SPIT;
+		_done = false;
+		_vulnerable = true;
+		// 火 / 冰只影响球的贴图；原版在 `BossHeadSpit()` 里定下来
+		SetMeta("boss_ball_fire", fire);
+		// 原版 `BossHeadAttack()`：冰球把眼 / 嘴发光换成蓝色，火球换回默认（红色）那层
+		_override_glow(fire);
 	}
 
 	public void _spawn_ball()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:596");
+		bool fire = GetMeta("boss_ball_fire", true).AsBool();
+		_call("spawn_ball", new GodotArray { fire, _target_row });
+		// 原版 `BossHeadSpitContact()`：吐出来那一下驾驶员 `anim_laugh`
+		_play_driver("laugh", true, DRIVER_REACT_SPEED);
 	}
 
 	public void _start_head_idle_after()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:603");
+		_play("head_idle", true, _zombie.is_chilled() ? 0.5f : 1.0f);
+		_phase = Phase.HEAD_IDLE_AFTER;
+		_phase_time = 0.0f;
+		// 原版 `PHASE_BOSS_HEAD_ATTACK` 收尾：驾驶员回到 `anim_idle`（rate 18）
+		_play_driver("idle", true, DRIVER_IDLE_SPEED);
 	}
 
 	/// <summary>
@@ -554,7 +1002,19 @@ public partial class ZombieBossComponent : Node
 	/// </summary>
 	public void _start_death()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:613");
+		_vulnerable = false;
+		_dead = true;
+		_call("kill_all", new GodotArray {  });
+		_call("kill_balls", new GodotArray {  });
+		// 原版 `BossStartDeath()` 第一件事：`AddTodParticle(700, 150, 400000, BOSS_EXPLOSION)`
+		// + `SOUND_BOSSEXPLOSION` + `FOLEY_GARGANTUDEATH`，再收头
+		_call("boss_explosion", new GodotArray {  });
+		_play("head_leave", false, DEATH_HEAD_SPEED);
+		_phase = Phase.DEAD_HEAD;
+		_thump_done = 0;
+		_blast_done = 0;
+		_finale_done = false;
+		_flag_done = false;
 	}
 
 	/// <summary>
@@ -563,7 +1023,11 @@ public partial class ZombieBossComponent : Node
 	/// </summary>
 	public void _start_dead_body()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:631");
+		_call("boss_defeated", new GodotArray {  });
+		_play("death", false, DEATH_BODY_SPEED);
+		_phase = Phase.DEAD_BODY;
+		_play_driver("death", false, DRIVER_REACT_SPEED);
+		Log.Info($"僵王：头收回完毕，播放死亡动画 {_phase_length:F2} 秒");
 	}
 
 	/// <summary>
@@ -573,7 +1037,37 @@ public partial class ZombieBossComponent : Node
 	/// </summary>
 	public void _tick_dead_body()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:642");
+		float length = Mathf.Max(_phase_length, 0.001f);
+		float progress = _phase_time / length;
+		while (_blast_done < DEATH_BLAST_POINTS.Count)
+		{
+			if (progress < DEATH_BLAST_POINTS[_blast_done])
+			{
+				break;
+			}
+			_blast_done += 1;
+			_call("boss_small_explosion", new GodotArray {  });
+		}
+		if (!_finale_done && progress >= DEATH_FINALE_POINT)
+		{
+			_finale_done = true;
+			_call("boss_small_explosion", new GodotArray {  });
+			_play_sound(SOUND_THUMP);
+			_call("boss_shake", new GodotArray {  });
+		}
+		if (!_flag_done && progress >= DEATH_FLAG_POINT)
+		{
+			_flag_done = true;
+			// 原版 `PlayReanim("anim_flag", PLAY_ONCE_AND_HOLD, 20, 30)`，播完（`mLoopCount > 0`）
+			// 立刻切 `anim_flag_loop`（rate 17）
+			_play_driver("flag", false, DRIVER_FLAG_SPEED);
+			_death_flag_timeout();
+		}
+		if (_phase_time >= length)
+		{
+			_phase = Phase.DEAD;
+			Log.Info("僵王：死亡动画播完，判胜");
+		}
 	}
 
 	/// <summary>
@@ -581,7 +1075,24 @@ public partial class ZombieBossComponent : Node
 	/// </summary>
 	public void _death_flag_timeout()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:667");
+		float wait = 0.3f;
+		if (_driver != null)
+		{
+			float length = _driver.get_animation_length("Zombie_boss_driver_flag");
+			if (length > 0.0f)
+			{
+				wait = length / Mathf.Max(DRIVER_FLAG_SPEED, 0.01f);
+			}
+		}
+		SceneTreeTimer timer = GetTree().CreateTimer(wait);
+		timer.Timeout += () =>
+		{
+			if (!GodotObject.IsInstanceValid(this))
+			{
+				return;
+			}
+			_play_driver("flag_loop", true, DRIVER_FLAG_LOOP_SPEED);
+		};
 	}
 
 	/// <summary>
@@ -589,7 +1100,18 @@ public partial class ZombieBossComponent : Node
 	/// </summary>
 	public void _apply_stage_look()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:680");
+		if (_stage <= _look_stage || _animator == null)
+		{
+			return;
+		}
+		_look_stage = _stage;
+		GodotDictionary table = _stage >= 2 ? DAMAGE_TRACKS_STAGE_2 : DAMAGE_TRACKS_STAGE_1;
+		foreach (Variant key in table.Keys)
+		{
+			StringName track = key.AsStringName();
+			_animator.set_texture_override(track,
+				AssetRegistry.get_texture(table[key].AsString()));
+		}
 	}
 
 	/// <summary>
@@ -600,7 +1122,34 @@ public partial class ZombieBossComponent : Node
 	/// </summary>
 	public void _override_glow(bool fire)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:693");
+		if (_animator == null)
+		{
+			return;
+		}
+		StringName[] tracks = { "Boss_eyeglow_red", "Boss_mouthglow_red" };
+		string[] blue_paths = { EYEGLOW_BLUE, MOUTHGLOW_BLUE };
+		string[] red_paths = { EYEGLOW_RED, MOUTHGLOW_RED };
+		for (int index = 0; index < tracks.Length; index++)
+		{
+			StringName track = tracks[index];
+			if (!_glow_backup.ContainsKey(track))
+			{
+				_glow_backup[(Variant)track] = _animator.get_track_texture(track);
+			}
+			if (fire)
+			{
+				var original = _glow_backup[(Variant)track].As<Texture2D>();
+				if (original == null)
+				{
+					original = AssetRegistry.get_texture(red_paths[index]);
+				}
+				_animator.set_texture_override(track, original);
+			}
+			else
+			{
+				_animator.set_texture_override(track, AssetRegistry.get_texture(blue_paths[index]));
+			}
+		}
 	}
 
 	/// <summary>
@@ -608,7 +1157,11 @@ public partial class ZombieBossComponent : Node
 	/// </summary>
 	public void _play_sound(string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:713");
+		var stream = AssetRegistry.get_audio(path);
+		if (stream != null)
+		{
+			SoundManager.Instance.play_sfx_with_pool(stream);
+		}
 	}
 
 	/// <summary>
@@ -616,7 +1169,23 @@ public partial class ZombieBossComponent : Node
 	/// </summary>
 	public void _kill_buttered_bungees()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:720");
+		if (_zombie == null || _zombie.GetParent() == null)
+		{
+			return;
+		}
+		foreach (Node child in _zombie.GetParent().GetChildren())
+		{
+			if (child is not Zombie other || !GodotObject.IsInstanceValid(other) || !other.is_alive())
+			{
+				continue;
+			}
+			if (other.bungee == null || !other.is_buttered())
+			{
+				continue;
+			}
+			other.request_loot("bungee_leave");
+			other.die();
+		}
 	}
 
 	/// <summary>
@@ -624,12 +1193,33 @@ public partial class ZombieBossComponent : Node
 	/// </summary>
 	public float _summon_interval()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:734");
+		switch (_stage)
+		{
+			case 1:
+				return _rng.RandfRange(SUMMON_STAGE1_MIN, SUMMON_STAGE1_MAX);
+			case 2:
+				return _rng.RandfRange(SUMMON_STAGE2_MIN, SUMMON_STAGE2_MAX);
+		}
+		return _rng.RandfRange(SUMMON_STAGE0_MIN, SUMMON_STAGE0_MAX);
 	}
 
 	public void _play(string suffix, bool loop = false, float speed = 1.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:743");
+		_phase_time = 0.0f;
+		_done = false;
+		if (_animator == null)
+		{
+			return;
+		}
+		StringName anim = ANIM_PREFIX + suffix;
+		if (!_animator.play(anim, loop, speed))
+		{
+			Log.Warn($"僵王：动画 {anim} 播不出来");
+			_phase_length = 0.1f;
+			return;
+		}
+		_phase_length = loop ? 0.0f : _animator.get_current_animation_length() / Mathf.Max(speed, 0.01f);
+		_phase = _phase_from_anim(suffix);
 	}
 
 	/// <summary>
@@ -637,16 +1227,39 @@ public partial class ZombieBossComponent : Node
 	/// </summary>
 	public Phase _phase_from_anim(string _suffix)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:758");
+		return _phase;
 	}
 
 	public int _pick_row()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:762");
+		int rows = 5;
+		if (_zombie != null)
+		{
+			Variant map = _zombie.find_battle_map();
+			if (map.VariantType != Variant.Type.Nil)
+			{
+				rows = Mathf.Max(map.AsGodotObject().Get("rows").AsInt32(), 1);
+			}
+		}
+		return _rng.RandiRange(0, rows - 1);
 	}
 
 	public Variant _call(string key, GodotArray args)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_boss_component.gd:771");
+		if (!_services.ContainsKey(key))
+		{
+			return default;
+		}
+		Callable callable = _services[key].AsCallable();
+		if (callable.Target == null && callable.Delegate == null)
+		{
+			return default;
+		}
+		var ordered = new Variant[args.Count];
+		for (int index = 0; index < args.Count; index++)
+		{
+			ordered[index] = args[index];
+		}
+		return callable.Call(ordered);
 	}
 }

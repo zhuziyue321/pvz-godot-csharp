@@ -995,6 +995,11 @@ public partial class Zombie : Entity
 	/// </summary>
 	private bool _death_fade_started = false;
 
+	/// <summary>
+	/// 倒地信号只连一次（`_play_default_death()` 可能被多次调用的路数兜底）
+	/// </summary>
+	private bool _death_signal_bound = false;
+
 	private float _mow_elapsed = 0.0f;
 
 	private Vector2 _mow_start_pos = Vector2.Zero;
@@ -1011,7 +1016,31 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool setup(ZombieDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:508");
+		if (def == null)
+		{
+			Log.Error("Zombie：僵尸定义为空，无法装配实体");
+			return false;
+		}
+		if (def.id == "")
+		{
+			Log.Error($"Zombie：僵尸定义缺 id（{def.display_name}），装配被拒绝");
+			return false;
+		}
+		definition = def;
+		// 护盾 / 头盔是本体之外的两条血条（原版 `TakeDamage()` 的扣除顺序：盾 → 盔 → 本体）
+		shield_health = def.shield_health;
+		shield_max_health = def.shield_health;
+		helmet_health = def.helmet_health;
+		helmet_max_health = def.helmet_health;
+		bool ok = _setup_entity(def.id, def.display_name, def.body_health);
+		if (ok)
+		{
+			set_faction(Faction.ZOMBIE);
+			_setup_behavior();
+			_apply_head_override(false);
+			_groan_left = (float)GD.RandRange((double)GROAN_SECONDS_MIN, (double)GROAN_SECONDS_MAX);
+		}
+		return ok;
 	}
 
 	/// <summary>
@@ -1021,7 +1050,11 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void override_body_health(int value)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:533");
+		if (health == null || value <= 0)
+		{
+			return;
+		}
+		health.setup(value);
 	}
 
 	/// <summary>
@@ -1030,7 +1063,21 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _apply_head_override(bool damaged)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:541");
+		if (definition == null)
+		{
+			return;
+		}
+		string path = damaged ? definition.head_override_damaged : definition.head_override;
+		if (path == "")
+		{
+			return;
+		}
+		var zombie_animator = animator as ZombieAnimator;
+		if (zombie_animator == null)
+		{
+			return;
+		}
+		zombie_animator.set_texture_override("anim_head1", AssetRegistry.get_texture(path));
 	}
 
 	/// <summary>
@@ -1046,7 +1093,43 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void set_body_scale(float value)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:562");
+		if (value <= 0.0f || Mathf.IsEqualApprox(value, body_scale))
+		{
+			return;
+		}
+		body_scale = value;
+		float factor = value * value;
+		if (health != null && definition != null)
+		{
+			health.setup(Mathf.Max((int)Mathf.Floor((float)definition.body_health * factor), 1));
+		}
+		if (helmet_max_health > 0)
+		{
+			helmet_max_health = Mathf.Max((int)Mathf.Floor((float)helmet_max_health * factor), 1);
+			helmet_health = helmet_max_health;
+		}
+		if (shield_max_health > 0)
+		{
+			shield_max_health = Mathf.Max((int)Mathf.Floor((float)shield_max_health * factor), 1);
+			shield_health = shield_max_health;
+		}
+		if (animator != null)
+		{
+			animator.set_draw_scale(value);
+		}
+		// 原版 `GetDrawPos()`：橄榄球的大头小身要往上收一点，脚才踩在原位
+		_scale_offset = Vector2.Zero;
+		if (definition != null && definition.id == "pvz:football")
+		{
+			_scale_offset.Y = 20.0f * (1.0f - value);
+		}
+		_apply_rise_offset(_body_offset_y);
+		ShadowProfile profile = _shadow_profile();
+		if (shadow != null && profile != null)
+		{
+			shadow.set_scale_factor(profile.scale_factor * value);
+			shadow.set_shadow_offset(profile.offset + new Vector2(20.0f * value - 20.0f, 0.0f));
+		}
 	}
 
 	/// <summary>
@@ -1054,7 +1137,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public float get_body_scale()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:589");
+		return body_scale;
 	}
 
 	/// <summary>
@@ -1065,7 +1148,202 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _setup_behavior()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:597");
+		walk = new ZombieWalkComponent();
+		walk.Name = "WalkComponent";
+		AddChild(walk);
+		walk.setup(this, definition);
+
+		eat = new ZombieEatComponent();
+		eat.Name = "EatComponent";
+		AddChild(eat);
+		eat.setup(this);
+
+		if (definition.is_pole_vaulter())
+		{
+			vault = new ZombieVaultComponent();
+			vault.Name = "VaultComponent";
+			AddChild(vault);
+			vault.setup(this);
+		}
+
+		if (definition.shield_kind == "newspaper")
+		{
+			newspaper = new ZombieNewspaperComponent();
+			newspaper.Name = "NewspaperComponent";
+			AddChild(newspaper);
+			newspaper.setup(this);
+		}
+
+		if (definition.is_dancer())
+		{
+			dancer = new ZombieDancerComponent();
+			dancer.Name = "DancerComponent";
+			AddChild(dancer);
+			dancer.setup(this);
+		}
+		else if (definition.is_backup_dancer())
+		{
+			backup_dancer = new ZombieBackupDancerComponent();
+			backup_dancer.Name = "BackupDancerComponent";
+			AddChild(backup_dancer);
+			backup_dancer.setup(this);
+		}
+
+		// 泳池进出：每只都挂，组件自己判「本场是不是泳池 / 这一行是不是水道」后直接退场，
+		// 这样前院 / 屋顶关没有额外分支，模组换地图也不用再改这里
+		pool = new ZombiePoolComponent();
+		pool.Name = "PoolComponent";
+		AddChild(pool);
+		pool.setup(this);
+
+		if (definition.is_zamboni())
+		{
+			zamboni = new ZombieZamboniComponent();
+			zamboni.Name = "ZamboniComponent";
+			AddChild(zamboni);
+			zamboni.setup(this);
+		}
+
+		if (definition.is_bobsled())
+		{
+			bobsled = new ZombieBobsledComponent();
+			bobsled.Name = "BobsledComponent";
+			AddChild(bobsled);
+			bobsled.setup(this);
+		}
+
+		if (definition.is_dolphin_rider())
+		{
+			dolphin = new ZombieDolphinComponent();
+			dolphin.Name = "DolphinComponent";
+			AddChild(dolphin);
+			dolphin.setup(this);
+		}
+
+		if (definition.is_jackbox())
+		{
+			jackbox = new ZombieJackboxComponent();
+			jackbox.Name = "JackboxComponent";
+			AddChild(jackbox);
+			jackbox.setup(this);
+		}
+
+		if (definition.is_balloon())
+		{
+			balloon = new ZombieBalloonComponent();
+			balloon.Name = "BalloonComponent";
+			AddChild(balloon);
+			balloon.setup(this);
+		}
+
+		if (definition.is_digger())
+		{
+			digger = new ZombieDiggerComponent();
+			digger.Name = "DiggerComponent";
+			AddChild(digger);
+			digger.setup(this);
+		}
+
+		if (definition.is_pogo())
+		{
+			pogo = new ZombiePogoComponent();
+			pogo.Name = "PogoComponent";
+			AddChild(pogo);
+			pogo.setup(this);
+		}
+
+		if (definition.is_yeti())
+		{
+			yeti = new ZombieYetiComponent();
+			yeti.Name = "YetiComponent";
+			AddChild(yeti);
+			yeti.setup(this);
+		}
+
+		if (definition.is_bungee())
+		{
+			bungee = new ZombieBungeeComponent();
+			bungee.Name = "BungeeComponent";
+			AddChild(bungee);
+			bungee.setup(this);
+		}
+
+		// 爬梯全类型都挂：场上只要有梯子，地面僵尸走到那一格就不啃、改从梯子上翻过去
+		climb = new ZombieClimbComponent();
+		climb.Name = "ClimbComponent";
+		AddChild(climb);
+		climb.setup(this);
+
+		// 梯子僵尸自己扛梯 / 架梯（只有这一种建；普通僵尸只走上面的爬梯）
+		if (definition.is_ladder())
+		{
+			ladder = new ZombieLadderComponent();
+			ladder.Name = "LadderComponent";
+			AddChild(ladder);
+			ladder.setup(this);
+		}
+
+		// 屋顶三种：投石车 / 巨人 / 小鬼
+		if (definition.is_catapult())
+		{
+			// 投石车不啃植物（原版 `CanTargetPlant()` 只认砸 / 吃两类），固定关掉啃食
+			set_eat_blocked(true);
+			catapult = new ZombieCatapultComponent();
+			catapult.Name = "CatapultComponent";
+			AddChild(catapult);
+			catapult.setup(this);
+		}
+
+		if (definition.is_gargantuar())
+		{
+			// 巨人不啃任何植物，只砸（原版 `CanTargetPlant()`）：把啃食固定关掉
+			set_eat_blocked(true);
+			gargantuar = new ZombieGargantuarComponent();
+			gargantuar.Name = "GargantuarComponent";
+			AddChild(gargantuar);
+			gargantuar.setup(this);
+		}
+
+		if (definition.is_imp())
+		{
+			imp = new ZombieImpComponent();
+			imp.Name = "ImpComponent";
+			AddChild(imp);
+			imp.setup(this);
+		}
+
+		// 僵王：本体不走路不啃食，全部招式都在组件状态机里（见 `ZombieBossComponent`）
+		if (definition.is_boss())
+		{
+			set_eat_blocked(true);
+			boss = new ZombieBossComponent();
+			boss.Name = "BossComponent";
+			AddChild(boss);
+			boss.setup(this);
+		}
+
+		// 植物僵尸：六种「头顶植物」按 `zombotany` 字段装配（原版 `mSpecialHeadReanim`）
+		if (definition.is_zombotany())
+		{
+			zombotany = new ZombieZombotanyComponent();
+			zombotany.Name = "ZombotanyComponent";
+			AddChild(zombotany);
+			zombotany.setup(this, definition.zombotany_head);
+		}
+
+		// 动画已经在 `_setup_entity()` 里挂好，这里只接计时器；它排在 Animator 之后，
+		// 每帧由它的 `_process()` 在播放器推进完再写闪白 / 回弹参数
+		hit_flash = new ZombieHitFlashComponent();
+		hit_flash.Name = "HitFlashComponent";
+		AddChild(hit_flash);
+		hit_flash.setup(this);
+
+		// 临界值与掉头同一刻开始：组件只按血量判阈并推进残血流失，
+		// 掉部件的贴图 / 粒子仍归 `_update_damage_states()`
+		critical = new ZombieCriticalValueComponent();
+		critical.Name = "CriticalValueComponent";
+		AddChild(critical);
+		critical.setup(this);
 	}
 
 	/// <summary>
@@ -1076,7 +1354,129 @@ public partial class Zombie : Entity
 	/// </summary>
 	public override void _setup_animation_states()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:762");
+		if (anim_state == null)
+		{
+			return;
+		}
+		// 原版 `GetDrawPos()` 的按类型绘制偏移（撑杆跳 -6/-11）：只挪画面，不动逻辑坐标，
+		// 影子是按 `mPos` 另算的，所以挪 Animator 这一个节点就够
+		if (animator != null)
+		{
+			animator.Position = ZombieDef.get_draw_offset(id) + _scale_offset;
+		}
+		anim_state.register(ANIM_WALK, Callable.From(() => _state_walk_role()), true,
+			Callable.From(() => _walk_anim_speed()));
+		anim_state.register(ANIM_EAT, Callable.From(() => _state_eat_role()), true,
+			Callable.From(() => _eat_anim_speed()));
+		anim_state.register(ANIM_VAULT, ZombieDef.ROLE_JUMP, false, JUMP_ANIM_SPEED);
+		anim_state.register(ANIM_DIE, ZombieDef.ROLE_DIE, false,
+			Callable.From(() => _die_anim_speed()), "", true);
+		// 倒地另两支：只给真的转了这两段动画的僵尸登记（普通僵尸有，冰车 / 蹦极没有）
+		if (definition != null && definition.has_animation(ZombieDef.ROLE_DIE_2))
+		{
+			anim_state.register(ANIM_DIE_2, ZombieDef.ROLE_DIE_2, false,
+				Callable.From(() => _die_anim_speed()), "", true);
+		}
+		if (definition != null && definition.has_animation(ZombieDef.ROLE_DIE_LONG))
+		{
+			anim_state.register(ANIM_DIE_LONG, ZombieDef.ROLE_DIE_LONG, false,
+				SUPERLONG_DEATH_RATE / REANIM_FPS, "", true);
+		}
+		// 读报：看傻是「播一次停住」（原版 `REANIM_PLAY_ONCE_AND_HOLD`, rate 8）
+		anim_state.register(ANIM_GASP, ZombieDef.ROLE_GASP, false, 8.0f / REANIM_FPS);
+		// 舞王 / 伴舞：这三段 reanim 是 24fps 导出的（关键帧步长 1/24），
+		// 按 `目标帧率 / 24` 播：太空步 24fps、指天 24fps、举手 18fps
+		anim_state.register(ANIM_MOONWALK, ZombieDef.ROLE_MOONWALK, true, 24.0f / 24.0f);
+		anim_state.register(ANIM_POINT, ZombieDef.ROLE_POINT, false, 24.0f / 24.0f);
+		anim_state.register(ANIM_ARMRAISE, ZombieDef.ROLE_ARMRAISE, true, 18.0f / 24.0f);
+		// 潜水僵尸出水面啃食（原版 `PHASE_SNORKEL_UP_TO_EAT` 的 `anim_uptoeat`，rate 24）：
+		// 播完在 `_on_animation_state_finished()` 里切 `eat`，所以这里不给 fallback
+		if (definition != null && definition.is_snorkel())
+		{
+			anim_state.register(ANIM_SURFACE, ZombieDef.ROLE_SURFACE, false, SURFACE_ANIM_SPEED);
+			// 跳水：原版 `PlayZombieReanim("anim_jumpinpool", PLAY_ONCE_AND_HOLD, 20, 16.0f)`
+			anim_state.register(ANIM_JUMP_IN, ZombieDef.ROLE_JUMP_IN_POOL, false, 16.0f / REANIM_FPS);
+			if (!anim_state.IsConnected(AnimationStateMachine.SignalName.state_finished,
+				Callable.From<StringName>(_on_animation_state_finished)))
+			{
+				anim_state.state_finished += _on_animation_state_finished;
+			}
+		}
+		// 海豚骑士：入水跳水与潜水同一段 `jumpinpool`；骑海豚（`ride` 循环）与
+		// 海豚跃一株（`dolphinjump` 播一次停住，落地由 `ZombieDolphinComponent` 接 `walk`）
+		if (definition != null && definition.is_dolphin_rider())
+		{
+			anim_state.register(ANIM_JUMP_IN, ZombieDef.ROLE_JUMP_IN_POOL, false, 16.0f / REANIM_FPS);
+			anim_state.register(ANIM_RIDE, ZombieDef.ROLE_RIDE, true,
+				Callable.From(() => _walk_anim_speed()));
+			anim_state.register(ANIM_DOLPHIN_JUMP, ZombieDef.ROLE_DOLPHIN_JUMP, false, 10.0f / REANIM_FPS);
+		}
+		// 迷雾世界五种：小丑 / 气球共用 `pop`；矿工四段；跳跳一段高跷
+		if (definition != null && definition.is_jackbox())
+		{
+			anim_state.register(ANIM_POP, ZombieDef.ROLE_POP, false, 28.0f / REANIM_FPS);
+		}
+		if (definition != null && definition.is_balloon())
+		{
+			anim_state.register(ANIM_POP, ZombieDef.ROLE_POP, false, 24.0f / REANIM_FPS);
+		}
+		if (definition != null && definition.is_digger())
+		{
+			anim_state.register(ANIM_DIG, ZombieDef.ROLE_DIG, true, 1.0f);
+			anim_state.register(ANIM_DRILL, ZombieDef.ROLE_DRILL, true, 20.0f / REANIM_FPS);
+			anim_state.register(ANIM_LANDING, ZombieDef.ROLE_LANDING, false, 1.0f);
+			anim_state.register(ANIM_DIZZY, ZombieDef.ROLE_DIZZY, true, 1.0f);
+		}
+		if (definition != null && definition.is_pogo())
+		{
+			anim_state.register(ANIM_POGO, ZombieDef.ROLE_POGO, true, 40.0f / REANIM_FPS);
+		}
+		// 蹦极：drop 循环（原版出场就是 `StartWalkAnim` → 退 `drop`）、落地 idle @24、
+		// 抓 / 升空各播一次停住（grab @24、raise @36）
+		if (definition != null && definition.is_bungee())
+		{
+			anim_state.register(ANIM_BUNGEE_DROP, "drop", true, 1.0f);
+			anim_state.register(ANIM_BUNGEE_IDLE, "idle", true, 24.0f / REANIM_FPS);
+			anim_state.register(ANIM_BUNGEE_GRAB, "grab", false, 24.0f / REANIM_FPS);
+			anim_state.register(ANIM_BUNGEE_RAISE, "raise", false, 36.0f / REANIM_FPS);
+		}
+		// 梯子僵尸架梯：`placeladder` 播一次停住，24fps（原版 `ApplyAnimRate(24.0)`）
+		if (definition != null && definition.is_ladder())
+		{
+			anim_state.register(ANIM_LADDER_PLACE, ZombieDef.ROLE_LADDER_PLACE, false,
+				24.0f / REANIM_FPS);
+		}
+		// 投石车：shoot 24fps 播一次停住、idle 12fps 循环（原版 `ZombieInitialize()` 的覆盖值）
+		if (definition != null && definition.is_catapult())
+		{
+			anim_state.register(ANIM_CATAPULT_SHOOT, ZombieDef.ROLE_CATAPULT_SHOOT, false,
+				24.0f / REANIM_FPS);
+			anim_state.register(ANIM_CATAPULT_IDLE, ZombieDef.ROLE_CATAPULT_IDLE, true,
+				12.0f / REANIM_FPS);
+		}
+		// 巨人 / 红眼：smash 16fps、throw 24fps，都是播一次停住（原版混 20 tick）
+		if (definition != null && definition.is_gargantuar())
+		{
+			anim_state.register(ANIM_GARG_SMASH, ZombieDef.ROLE_GARG_SMASH, false,
+				16.0f / REANIM_FPS);
+			anim_state.register(ANIM_GARG_THROW, ZombieDef.ROLE_GARG_THROW, false,
+				24.0f / REANIM_FPS);
+		}
+		// 小鬼：thrown 18fps、land 24fps（都是原版 PLAY_ONCE_AND_HOLD）
+		if (definition != null && definition.is_imp())
+		{
+			anim_state.register(ANIM_IMP_THROWN, ZombieDef.ROLE_IMP_THROWN, false,
+				18.0f / REANIM_FPS);
+			anim_state.register(ANIM_IMP_LAND, ZombieDef.ROLE_IMP_LAND, false,
+				24.0f / REANIM_FPS);
+		}
+		// 水里淹死：普通系播 `waterdeath`（潜水僵尸原版不播，仍是 `death`）
+		if (definition != null && !definition.is_snorkel()
+			&& definition.has_animation(ZombieDef.ROLE_WATER_DEATH))
+		{
+			anim_state.register(ANIM_DIE_WATER, ZombieDef.ROLE_WATER_DEATH, false,
+				Callable.From(() => _die_anim_speed()), "", true);
+		}
 	}
 
 	/// <summary>
@@ -1084,7 +1484,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public StringName _state_walk_role()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:854");
+		return get_walk_role();
 	}
 
 	/// <summary>
@@ -1093,7 +1493,15 @@ public partial class Zombie : Entity
 	/// </summary>
 	public StringName _state_eat_role()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:860");
+		if (_newspaper_mad)
+		{
+			return ZombieDef.ROLE_EAT_NOPAPER;
+		}
+		if (definition != null && definition.is_ladder() && !_ladder_detached)
+		{
+			return ZombieDef.ROLE_LADDER_EAT;
+		}
+		return ZombieDef.ROLE_EAT;
 	}
 
 	/// <summary>
@@ -1101,7 +1509,13 @@ public partial class Zombie : Entity
 	/// </summary>
 	public override ReanimAnimator _create_animator()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:869");
+		var zombie_animator = new ZombieAnimator();
+		if (!zombie_animator.setup(definition))
+		{
+			zombie_animator.Free();
+			return null;
+		}
+		return zombie_animator;
 	}
 
 	/// <summary>
@@ -1110,7 +1524,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public override ShadowProfile _shadow_profile()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:879");
+		return ShadowProfile.for_zombie(id);
 	}
 
 	/// <summary>
@@ -1118,7 +1532,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public override int _native_facing()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:884");
+		return -1;
 	}
 
 	/// <summary>
@@ -1126,12 +1540,31 @@ public partial class Zombie : Entity
 	/// </summary>
 	public override int _z_index_offset()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:889");
+		return 30;
 	}
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:893");
+		base._Ready();
+		set_facing(-1);
+		if (definition != null)
+		{
+			// 僵王没有 walk 段：由行为组件直接播入场，不先播走路（原版 `BossSpawn()`）
+			if (boss == null)
+			{
+				play_walk();
+			}
+			else
+			{
+				boss.begin();
+			}
+			_install_flag_pole();
+			if (dancer != null)
+			{
+				dancer.begin();
+			}
+			_start_special_components();
+		}
 	}
 
 	/// <summary>
@@ -1139,7 +1572,31 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _start_special_components()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:909");
+		if (jackbox != null)
+		{
+			jackbox.start();
+		}
+		if (balloon != null)
+		{
+			balloon.start();
+		}
+		if (digger != null)
+		{
+			digger.start();
+		}
+		if (pogo != null)
+		{
+			pogo.start();
+		}
+		if (bungee != null)
+		{
+			bungee.start();
+		}
+		// 植物头必须在 `play_walk()` 之后挂：`attach_to_track` 要拿走路首帧的头部姿势当基准
+		if (zombotany != null)
+		{
+			zombotany.start();
+		}
 	}
 
 	/// <summary>
@@ -1150,7 +1607,11 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _install_flag_pole()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:929");
+		if (!definition.has_flag_pole() || animator == null)
+		{
+			return;
+		}
+		(animator as ZombieAnimator).install_flag_pole();
 	}
 
 	/// <summary>
@@ -1158,7 +1619,65 @@ public partial class Zombie : Entity
 	/// </summary>
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:936");
+		float dt = (float)delta;
+		if (state == State.MOWERED)
+		{
+			_advance_mowed(dt);
+			return;
+		}
+		if (state == State.DIE)
+		{
+			_advance_death_fade(dt);
+			return;
+		}
+		_advance_groan(dt);
+		if (boss != null)
+		{
+			_advance_boss_flash(dt);
+		}
+		if (_blowing_away)
+		{
+			_advance_blown(dt);
+		}
+		if (state == State.RISE)
+		{
+			_advance_rise(dt);
+			return;
+		}
+		if (_yuck_left > 0.0f)
+		{
+			_advance_yuck(dt);
+		}
+		if (_butter_left > 0.0f)
+		{
+			_advance_butter(dt);
+		}
+		if (_freeze_left > 0.0f)
+		{
+			_freeze_left = Mathf.Max(_freeze_left - dt, 0.0f);
+			if (_freeze_left <= 0.0f)
+			{
+				if (animator != null)
+				{
+					animator.set_frozen(false);
+				}
+				_set_ice_tint(is_chilled());
+				_refresh_anim_speed();
+			}
+		}
+		if (_chill_left <= 0.0f)
+		{
+			return;
+		}
+		_chill_left = Mathf.Max(_chill_left - dt, 0.0f);
+		if (_chill_left <= 0.0f)
+		{
+			_set_ice_tint(is_frozen());
+			if (state != State.DIE)
+			{
+				_refresh_anim_speed();
+			}
+		}
 	}
 
 	/// <summary>
@@ -1169,7 +1688,28 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _advance_boss_flash(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:975");
+		if (animator == null || !is_alive())
+		{
+			return;
+		}
+		int maximum = Mathf.Max(get_max_health(), 1);
+		if (get_health() >= maximum / BOSS_FLASH_HEALTH_FRACTION)
+		{
+			return;
+		}
+		_boss_flash_time = Mathf.PosMod(_boss_flash_time + delta, BOSS_FLASH_PERIOD);
+		float phase = _boss_flash_time / BOSS_FLASH_PERIOD;
+		float bounce = 1.0f - Mathf.Abs(phase * 2.0f - 1.0f);
+		float gray = Mathf.Lerp(155.0f, 255.0f, bounce) / 255.0f;
+		if (is_chilled() || is_frozen())
+		{
+			float cold = Mathf.Lerp(65.0f, 75.0f, bounce) / 255.0f;
+			animator.set_body_tint(new Color(cold, cold, gray));
+		}
+		else
+		{
+			animator.set_body_tint(new Color(gray, gray, gray));
+		}
 	}
 
 	/// <summary>
@@ -1177,7 +1717,11 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _advance_blown(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:993");
+		Position = new Vector2(Position.X + BLOWN_SPEED * delta, Position.Y);
+		if (Position.X > BLOWN_EXIT_X)
+		{
+			die();
+		}
 	}
 
 	/// <summary>
@@ -1188,7 +1732,28 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _advance_groan(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1003");
+		if (_groan_left < 0.0f)
+		{
+			_groan_left = (float)GD.RandRange((double)GROAN_SECONDS_MIN, (double)GROAN_SECONDS_MAX);
+		}
+		_groan_left -= delta;
+		if (_groan_left > 0.0f)
+		{
+			return;
+		}
+		_groan_left = (float)GD.RandRange((double)GROAN_SECONDS_MIN, (double)GROAN_SECONDS_MAX);
+		if (!is_alive() || !has_head() || is_boss() || _dragged_under)
+		{
+			return;
+		}
+		int count = _count_zombies_on_screen() + 1;
+		if (count <= 0 || (int)(GD.Randi() % (uint)count) != 0)
+		{
+			return;
+		}
+		Godot.Collections.Array<string> sounds = gargantuar != null ? LOW_GROAN_SOUNDS : GROAN_SOUNDS;
+		SoundManager.Instance.play_foley(
+			AssetRegistry.get_audio(sounds[(int)(GD.Randi() % (uint)sounds.Count)]));
 	}
 
 	#region 动画 / 状态
@@ -1202,7 +1767,14 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool play_walk(float blend_seconds = TRANSITION_BLEND_SECONDS)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1025");
+		if (state == State.DIE)
+		{
+			return false;
+		}
+		state = State.WALK;
+		_walk_role_override = "";
+		return play_state(ANIM_WALK, false, false, AnimationStateMachine.NO_SPEED,
+			blend_seconds);
 	}
 
 	/// <summary>
@@ -1212,7 +1784,14 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool play_walk_as(StringName role, float blend_seconds = TRANSITION_BLEND_SECONDS)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1037");
+		if (state == State.DIE)
+		{
+			return false;
+		}
+		state = State.WALK;
+		_walk_role_override = role;
+		return play_state(ANIM_WALK, false, true, AnimationStateMachine.NO_SPEED,
+			blend_seconds);
 	}
 
 	/// <summary>
@@ -1221,7 +1800,38 @@ public partial class Zombie : Entity
 	/// </summary>
 	public StringName get_walk_role()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1048");
+		if (_walk_role_override != "")
+		{
+			return _walk_role_override;
+		}
+		// 梯子僵尸架梯前扛着梯子走（`ladderwalk`）；架出去后梯子已从身上摘掉，改回 `walk`
+		if (definition != null && definition.is_ladder() && !_ladder_detached)
+		{
+			return ZombieDef.ROLE_LADDER_WALK;
+		}
+		// 海豚骑士按相位换动作：草地 `walkdolphin`、骑海豚 `ride`、落水后 `walk`
+		if (dolphin != null)
+		{
+			StringName dolphin_role = dolphin.get_walk_role();
+			if (dolphin_role != "")
+			{
+				return dolphin_role;
+			}
+		}
+		// 潜水僵尸在水里只露呼吸管（原版 `PHASE_SNORKEL_WALKING_IN_POOL` 播 `anim_swim`）
+		if (is_swimming())
+		{
+			return ZombieDef.ROLE_SWIM;
+		}
+		if (definition != null && definition.is_pole_vaulter() && !_vaulted)
+		{
+			return ZombieDef.ROLE_RUN;
+		}
+		if (_newspaper_mad)
+		{
+			return ZombieDef.ROLE_WALK_NOPAPER;
+		}
+		return ZombieDef.ROLE_WALK;
 	}
 
 	/// <summary>
@@ -1233,7 +1843,17 @@ public partial class Zombie : Entity
 	/// </summary>
 	public GodotDictionary get_ground_metrics(StringName role)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1074");
+		if (_ground_metrics_cache.ContainsKey(role))
+		{
+			return _ground_metrics_cache[role].AsGodotDictionary();
+		}
+		var metrics = new GodotDictionary();
+		if (animator != null && definition != null)
+		{
+			metrics = animator.get_ground_metrics(definition.get_animation_name(role));
+		}
+		_ground_metrics_cache[role] = metrics;
+		return metrics;
 	}
 
 	/// <summary>
@@ -1245,7 +1865,23 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool play_eat()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1089");
+		if (state == State.DIE)
+		{
+			return false;
+		}
+		bool entering = state != State.EAT;
+		state = State.EAT;
+		if (entering && is_swimming())
+		{
+			if (play_state(ANIM_SURFACE, false, false, AnimationStateMachine.NO_SPEED,
+				TRANSITION_BLEND_SECONDS))
+			{
+				return true;
+			}
+			// 没有 `uptoeat` 的品种（模组）直接出水啃：宁可少一段过渡也别站着不动
+		}
+		return play_state(ANIM_EAT, false, false, AnimationStateMachine.NO_SPEED,
+			TRANSITION_BLEND_SECONDS);
 	}
 
 	/// <summary>
@@ -1253,7 +1889,10 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void start_eating()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1104");
+		if (state == State.WALK)
+		{
+			play_eat();
+		}
 	}
 
 	/// <summary>
@@ -1262,7 +1901,11 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void set_eat_blocked(bool value)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1111");
+		_eat_blocked = value;
+		if (value && state == State.EAT)
+		{
+			play_walk(0.0f);
+		}
 	}
 
 	/// <summary>
@@ -1272,7 +1915,21 @@ public partial class Zombie : Entity
 	/// </summary>
 	public float play_pool_jump()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1120");
+		if (state == State.DIE)
+		{
+			return 0.0f;
+		}
+		if (!play_state(ANIM_JUMP_IN, false, false, AnimationStateMachine.NO_SPEED, 0.0f))
+		{
+			return 0.0f;
+		}
+		if (animator == null || definition == null)
+		{
+			return 0.0f;
+		}
+		StringName anim_name = definition.get_animation_name(ZombieDef.ROLE_JUMP_IN_POOL);
+		float length = animator.get_animation_length(anim_name);
+		return length / (16.0f / REANIM_FPS);
 	}
 
 	/// <summary>
@@ -1282,7 +1939,21 @@ public partial class Zombie : Entity
 	/// </summary>
 	public float play_dolphin_jump()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1135");
+		if (state == State.DIE)
+		{
+			return 0.0f;
+		}
+		if (!play_state(ANIM_DOLPHIN_JUMP, false, false, AnimationStateMachine.NO_SPEED, 0.0f))
+		{
+			return 0.0f;
+		}
+		if (animator == null || definition == null)
+		{
+			return 0.0f;
+		}
+		StringName anim_name = definition.get_animation_name(ZombieDef.ROLE_DOLPHIN_JUMP);
+		float length = animator.get_animation_length(anim_name);
+		return length / (10.0f / REANIM_FPS);
 	}
 
 	#region 迷雾世界：小丑 / 气球 / 矿工 / 跳跳
@@ -1292,7 +1963,10 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool play_jackbox_pop()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1149");
+		state = State.STUN;
+		set_motion_hold(true);
+		return play_state(ANIM_POP, false, false, AnimationStateMachine.NO_SPEED,
+			TRANSITION_BLEND_SECONDS);
 	}
 
 	/// <summary>
@@ -1300,7 +1974,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool play_balloon_fly()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1157");
+		return play_walk_as(ZombieDef.ROLE_IDLE, 0.0f);
 	}
 
 	/// <summary>
@@ -1308,7 +1982,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool play_balloon_pop()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1162");
+		return play_state(ANIM_POP, false, false, AnimationStateMachine.NO_SPEED, 0.0f);
 	}
 
 	/// <summary>
@@ -1316,7 +1990,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool play_bungee_drop()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1167");
+		return play_state(ANIM_BUNGEE_DROP, false, false, AnimationStateMachine.NO_SPEED, 0.0f);
 	}
 
 	/// <summary>
@@ -1324,7 +1998,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool play_bungee_idle()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1172");
+		return play_state(ANIM_BUNGEE_IDLE, false, false, AnimationStateMachine.NO_SPEED, 0.0f);
 	}
 
 	/// <summary>
@@ -1332,7 +2006,9 @@ public partial class Zombie : Entity
 	/// </summary>
 	public float play_bungee_grab()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1177");
+		play_state(ANIM_BUNGEE_GRAB, false, false, AnimationStateMachine.NO_SPEED,
+			TRANSITION_BLEND_SECONDS);
+		return _role_length_seconds("grab", 24.0f);
 	}
 
 	/// <summary>
@@ -1340,7 +2016,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool play_bungee_raise()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1184");
+		return play_state(ANIM_BUNGEE_RAISE, false, false, AnimationStateMachine.NO_SPEED, 0.0f);
 	}
 
 	/// <summary>
@@ -1350,7 +2026,18 @@ public partial class Zombie : Entity
 	/// </summary>
 	public float play_ladder_place()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1191");
+		if (state == State.DIE)
+		{
+			return 0.0f;
+		}
+		set_motion_hold(true);
+		if (!play_state(ANIM_LADDER_PLACE, false, false, AnimationStateMachine.NO_SPEED,
+			TRANSITION_BLEND_SECONDS))
+		{
+			set_motion_hold(false);
+			return 0.0f;
+		}
+		return _role_length_seconds(ZombieDef.ROLE_LADDER_PLACE, 24.0f);
 	}
 
 	/// <summary>
@@ -1358,7 +2045,16 @@ public partial class Zombie : Entity
 	/// </summary>
 	public float play_catapult_shoot()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1203");
+		if (state == State.DIE)
+		{
+			return 0.0f;
+		}
+		if (!play_state(ANIM_CATAPULT_SHOOT, false, false, AnimationStateMachine.NO_SPEED,
+			TRANSITION_BLEND_SECONDS))
+		{
+			return 0.0f;
+		}
+		return _role_length_seconds(ZombieDef.ROLE_CATAPULT_SHOOT, 24.0f);
 	}
 
 	/// <summary>
@@ -1366,7 +2062,8 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool play_catapult_idle()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1213");
+		return play_state(ANIM_CATAPULT_IDLE, false, false, AnimationStateMachine.NO_SPEED,
+			TRANSITION_BLEND_SECONDS);
 	}
 
 	/// <summary>
@@ -1374,7 +2071,16 @@ public partial class Zombie : Entity
 	/// </summary>
 	public float play_gargantuar_smash()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1219");
+		if (state == State.DIE)
+		{
+			return 0.0f;
+		}
+		if (!play_state(ANIM_GARG_SMASH, false, false, AnimationStateMachine.NO_SPEED,
+			TRANSITION_BLEND_SECONDS))
+		{
+			return 0.0f;
+		}
+		return _role_length_seconds(ZombieDef.ROLE_GARG_SMASH, 16.0f);
 	}
 
 	/// <summary>
@@ -1382,7 +2088,16 @@ public partial class Zombie : Entity
 	/// </summary>
 	public float play_gargantuar_throw()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1229");
+		if (state == State.DIE)
+		{
+			return 0.0f;
+		}
+		if (!play_state(ANIM_GARG_THROW, false, false, AnimationStateMachine.NO_SPEED,
+			TRANSITION_BLEND_SECONDS))
+		{
+			return 0.0f;
+		}
+		return _role_length_seconds(ZombieDef.ROLE_GARG_THROW, 24.0f);
 	}
 
 	/// <summary>
@@ -1390,7 +2105,11 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool play_imp_thrown()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1239");
+		if (state == State.DIE)
+		{
+			return false;
+		}
+		return play_state(ANIM_IMP_THROWN, false, false, AnimationStateMachine.NO_SPEED, 0.0f);
 	}
 
 	/// <summary>
@@ -1398,7 +2117,15 @@ public partial class Zombie : Entity
 	/// </summary>
 	public float play_imp_land()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1246");
+		if (state == State.DIE)
+		{
+			return 0.0f;
+		}
+		if (!play_state(ANIM_IMP_LAND, false, false, AnimationStateMachine.NO_SPEED, 0.0f))
+		{
+			return 0.0f;
+		}
+		return _role_length_seconds(ZombieDef.ROLE_IMP_LAND, 24.0f);
 	}
 
 	/// <summary>
@@ -1406,7 +2133,11 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool has_ladder_at(Plant plant)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1255");
+		if (plant == null || !_callable_valid(ladder_service))
+		{
+			return false;
+		}
+		return ladder_service.Call(plant.lane, plant.col).AsBool();
 	}
 
 	/// <summary>
@@ -1414,7 +2145,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool try_climb_ladder(Plant plant)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1262");
+		return climb != null && climb.try_start(plant);
 	}
 
 	/// <summary>
@@ -1422,7 +2153,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool is_climbing()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1267");
+		return climb != null && climb.is_active();
 	}
 
 	/// <summary>
@@ -1431,7 +2162,11 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void detach_carried_ladder()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1273");
+		_ladder_detached = true;
+		shield_health = 0;
+		shield_max_health = 0;
+		_hide_carried_ladder();
+		play_walk(0.0f);
 	}
 
 	/// <summary>
@@ -1439,7 +2174,11 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _hide_carried_ladder()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1282");
+		var zombie_animator = animator as ZombieAnimator;
+		if (zombie_animator != null)
+		{
+			zombie_animator.add_hidden_prefixes(LADDER_VISUAL_PREFIXES);
+		}
 	}
 
 	/// <summary>
@@ -1447,7 +2186,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool play_digger_dig()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1289");
+		return play_state(ANIM_DIG, false, false, AnimationStateMachine.NO_SPEED, 0.0f);
 	}
 
 	/// <summary>
@@ -1455,7 +2194,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool play_digger_drill()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1294");
+		return play_state(ANIM_DRILL, false, false, AnimationStateMachine.NO_SPEED, 0.0f);
 	}
 
 	/// <summary>
@@ -1463,7 +2202,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool play_digger_landing()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1299");
+		return play_state(ANIM_LANDING, false, false, AnimationStateMachine.NO_SPEED, 0.0f);
 	}
 
 	/// <summary>
@@ -1471,7 +2210,9 @@ public partial class Zombie : Entity
 	/// </summary>
 	public float play_digger_dizzy()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1304");
+		state = State.STUN;
+		play_state(ANIM_DIZZY, false, false, AnimationStateMachine.NO_SPEED, 0.0f);
+		return _role_length_seconds(ZombieDef.ROLE_DIZZY, 12.0f);
 	}
 
 	/// <summary>
@@ -1479,7 +2220,16 @@ public partial class Zombie : Entity
 	/// </summary>
 	public float _role_length_seconds(StringName role, float fps)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1311");
+		if (animator == null || definition == null)
+		{
+			return 0.0f;
+		}
+		StringName anim_name = definition.get_animation_name(role);
+		if (anim_name == "")
+		{
+			return 0.0f;
+		}
+		return animator.get_animation_length(anim_name) * (REANIM_FPS / Mathf.Max(fps, 1.0f));
 	}
 
 	/// <summary>
@@ -1487,7 +2237,10 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void set_animator_hidden(bool hidden)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1321");
+		if (animator != null)
+		{
+			animator.Visible = !hidden;
+		}
 	}
 
 	/// <summary>
@@ -1495,12 +2248,21 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void set_ground_clip(float extra)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1327");
+		var zombie_animator = animator as ZombieAnimator;
+		if (zombie_animator == null)
+		{
+			return;
+		}
+		zombie_animator.set_rise_clip(GlobalPosition.Y + RISE_CLIP_BOTTOM - extra);
 	}
 
 	public void clear_ground_clip()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1334");
+		var zombie_animator = animator as ZombieAnimator;
+		if (zombie_animator != null)
+		{
+			zombie_animator.clear_rise_clip();
+		}
 	}
 
 	/// <summary>
@@ -1508,12 +2270,12 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void set_airborne(bool value)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1341");
+		_airborne = value;
 	}
 
 	public bool is_airborne()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1345");
+		return _airborne;
 	}
 
 	/// <summary>
@@ -1521,12 +2283,17 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void set_walking_backwards(bool value)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1350");
+		if (_walking_backwards == value)
+		{
+			return;
+		}
+		_walking_backwards = value;
+		set_facing(value ? 1 : -1);
 	}
 
 	public bool is_walking_backwards()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1357");
+		return _walking_backwards || mind_controlled;
 	}
 
 	/// <summary>
@@ -1534,7 +2301,12 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void disappear(StringName cause)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1362");
+		if (!is_alive())
+		{
+			return;
+		}
+		set_death_cause(cause);
+		_dispose();
 	}
 
 	/// <summary>
@@ -1542,12 +2314,25 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void blow_away()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1370");
+		if (_blowing_away || !is_alive())
+		{
+			return;
+		}
+		_blowing_away = true;
+		set_eat_blocked(true);
+		if (eat != null)
+		{
+			eat.target = null;
+		}
+		if (walk != null)
+		{
+			walk.passive = true;
+		}
 	}
 
 	public bool is_being_blown_away()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1381");
+		return _blowing_away;
 	}
 
 	#endregion
@@ -1559,7 +2344,15 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool has_metal_item()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1388");
+		if (!is_alive() || !has_head() || definition == null)
+		{
+			return false;
+		}
+		if (helmet_health > 0 && _is_metal_kind(definition.helmet_kind))
+		{
+			return true;
+		}
+		return shield_health > 0 && definition.shield_kind == "door";
 	}
 
 	/// <summary>
@@ -1568,7 +2361,36 @@ public partial class Zombie : Entity
 	/// </summary>
 	public GodotDictionary strip_metal_item()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1398");
+		if (!has_metal_item())
+		{
+			return new GodotDictionary();
+		}
+		StringName kind = "";
+		int index = 0;
+		StringName track = "";
+		if (helmet_health > 0 && _is_metal_kind(definition.helmet_kind))
+		{
+			kind = definition.helmet_kind;
+			index = _damage_index(helmet_health, helmet_max_health);
+			track = GEAR_TRACKS.ContainsKey(kind) ? GEAR_TRACKS[kind].AsStringName() : "";
+			helmet_health = 0;
+			_strip_helm_visual(track);
+		}
+		else
+		{
+			kind = "door";
+			index = _damage_index(shield_health, shield_max_health);
+			track = "Anim_screendoor";
+			shield_health = 0;
+			_strip_shield_visual();
+		}
+		Vector2 at = _gear_global_position(track);
+		return new GodotDictionary
+		{
+			{ "kind", (Variant)kind },
+			{ "damage_index", (Variant)index },
+			{ "position", (Variant)at },
+		};
 	}
 
 	/// <summary>
@@ -1576,7 +2398,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool _is_metal_kind(StringName kind)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1421");
+		return kind == "bucket" || kind == "football" || kind == "digger_hardhat";
 	}
 
 	/// <summary>
@@ -1584,7 +2406,19 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _strip_helm_visual(StringName track)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1426");
+		var zombie_animator = animator as ZombieAnimator;
+		if (zombie_animator == null)
+		{
+			return;
+		}
+		if (track != "")
+		{
+			zombie_animator.remove_shown_prefix(track);
+			var hidden = new Godot.Collections.Array<StringName> { track };
+			zombie_animator.add_hidden_prefixes(hidden);
+			zombie_animator.set_texture_override(track, null);
+		}
+		zombie_animator.remove_hidden_prefix("Anim_hair");
 	}
 
 	/// <summary>
@@ -1592,7 +2426,18 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _strip_shield_visual()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1439");
+		var zombie_animator = animator as ZombieAnimator;
+		if (zombie_animator == null)
+		{
+			return;
+		}
+		zombie_animator.remove_shown_prefix("Anim_screendoor");
+		zombie_animator.add_hidden_prefixes(DOOR_HIDDEN);
+		foreach (StringName prefix in DOOR_NORMAL_ARMS)
+		{
+			zombie_animator.remove_hidden_prefix(prefix);
+		}
+		zombie_animator.set_texture_override("Anim_screendoor", null);
 	}
 
 	/// <summary>
@@ -1600,7 +2445,16 @@ public partial class Zombie : Entity
 	/// </summary>
 	public Vector2 _gear_global_position(StringName track)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1451");
+		if (animator != null && track != "")
+		{
+			var sprite = animator.FindChild(track.ToString(), true, false) as Sprite2D;
+			if (sprite != null)
+			{
+				return sprite.GlobalPosition;
+			}
+		}
+		Rect2 hit_rect = get_zombie_rect();
+		return new Vector2(hit_rect.GetCenter().X, hit_rect.Position.Y + 20.0f);
 	}
 
 	#endregion
@@ -1610,12 +2464,15 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void stop_eating()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1462");
+		if (state == State.EAT)
+		{
+			play_walk();
+		}
 	}
 
 	public bool is_eating()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1466");
+		return state == State.EAT;
 	}
 
 	#region 水域：被缠绕水草抓住
@@ -1628,7 +2485,30 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void begin_pool_grab()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1475");
+		if (!is_alive() || _dragged_under)
+		{
+			return;
+		}
+		_dragged_under = true;
+		if (state == State.EAT)
+		{
+			state = State.WALK;
+			play_walk(0.0f);
+		}
+		state = State.STUN;
+		_motion_hold = true;
+		if (walk != null)
+		{
+			walk.passive = true;
+		}
+		if (eat != null)
+		{
+			eat.target = null;
+		}
+		if (vault != null)
+		{
+			vault.SetProcess(false);
+		}
 	}
 
 	/// <summary>
@@ -1636,7 +2516,20 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void drag_under()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1493");
+		if (!is_alive())
+		{
+			return;
+		}
+		begin_pool_grab();
+		if (animator != null)
+		{
+			animator.Position = new Vector2(animator.Position.X, animator.Position.Y + DRAG_UNDER_SINK);
+		}
+		if (shadow != null)
+		{
+			shadow.Visible = false;
+		}
+		pool_splash();
 	}
 
 	/// <summary>
@@ -1644,7 +2537,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool is_being_dragged()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1505");
+		return _dragged_under;
 	}
 
 	/// <summary>
@@ -1652,7 +2545,16 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void pool_splash()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1510");
+		if (!IsInsideTree())
+		{
+			return;
+		}
+		Node parent = GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		OneShotEffect.spawn_splash(parent, Position + new Vector2(0.0f, 10.0f), ZIndex + 1);
 	}
 
 	#endregion
@@ -1662,7 +2564,9 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool can_walk()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1521");
+		return is_alive() && state != State.EAT && state != State.VAULT
+			&& state != State.MOWERED && state != State.STUN
+			&& state != State.RISE && !_motion_hold;
 	}
 
 	/// <summary>
@@ -1670,7 +2574,9 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool can_eat()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1528");
+		return !_eat_blocked && is_alive() && has_head() && state != State.VAULT
+			&& state != State.MOWERED && state != State.STUN
+			&& state != State.RISE;
 	}
 
 	/// <summary>
@@ -1678,7 +2584,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void set_motion_hold(bool value)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1535");
+		_motion_hold = value;
 	}
 
 	/// <summary>
@@ -1686,12 +2592,12 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void set_walk_role_override(StringName role)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1540");
+		_walk_role_override = role;
 	}
 
 	public bool is_motion_held()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1544");
+		return _motion_hold;
 	}
 
 	#region 墓碑升起
@@ -1707,7 +2613,22 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void rise_from_grave(Vector2 at, float seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1556");
+		if (state == State.DIE || !is_alive())
+		{
+			return;
+		}
+		float duration = seconds > 0.0f ? seconds : RISE_SECONDS;
+		Position = at;
+		_rise_total = duration;
+		_rise_left = duration;
+		play_walk(0.0f);
+		state = State.RISE;
+		if (shadow != null)
+		{
+			shadow.Visible = false;
+		}
+		_apply_rise_offset(RISE_DEPTH);
+		_apply_rise_clip();
 	}
 
 	/// <summary>
@@ -1715,7 +2636,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool is_rising()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1572");
+		return state == State.RISE;
 	}
 
 	/// <summary>
@@ -1723,7 +2644,19 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _advance_rise(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1577");
+		_rise_left = Mathf.Max(_rise_left - delta, 0.0f);
+		float progress = _rise_left / Mathf.Max(_rise_total, 0.001f);
+		_apply_rise_offset(RISE_DEPTH * progress);
+		_apply_rise_clip();
+		if (_rise_left <= 0.0f)
+		{
+			state = State.WALK;
+			_apply_rise_offset(0.0f);
+			if (shadow != null && is_alive())
+			{
+				shadow.Visible = true;
+			}
+		}
 	}
 
 	/// <summary>
@@ -1736,7 +2669,18 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _apply_rise_clip()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1595");
+		var zombie_animator = animator as ZombieAnimator;
+		if (zombie_animator == null)
+		{
+			return;
+		}
+		if (_rise_left <= 0.0f || state != State.RISE)
+		{
+			zombie_animator.clear_rise_clip();
+			return;
+		}
+		float extra = Mathf.Min(_rise_left * LOGIC_TICKS_PER_SECOND, RISE_CLIP_EXTRA);
+		zombie_animator.set_rise_clip(GlobalPosition.Y + RISE_CLIP_BOTTOM - extra);
 	}
 
 	/// <summary>
@@ -1745,7 +2689,12 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _apply_rise_offset(float offset)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1608");
+		_body_offset_y = offset;
+		if (animator == null)
+		{
+			return;
+		}
+		animator.Position = ZombieDef.get_draw_offset(id) + _scale_offset + new Vector2(0.0f, offset);
 	}
 
 	/// <summary>
@@ -1754,7 +2703,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void set_visual_offset(float offset)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1617");
+		_apply_rise_offset(offset);
 	}
 
 	#endregion
@@ -1767,7 +2716,17 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void start_vault()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1626");
+		if (state == State.DIE || _vaulted)
+		{
+			return;
+		}
+		state = State.VAULT;
+		if (shadow != null)
+		{
+			shadow.Visible = false;
+		}
+		play_state(ANIM_VAULT, false, false, AnimationStateMachine.NO_SPEED,
+			TRANSITION_BLEND_SECONDS);
 	}
 
 	/// <summary>
@@ -1779,12 +2738,31 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void finish_vault()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1641");
+		if (_vaulted)
+		{
+			return;
+		}
+		_vaulted = true;
+		var zombie_animator = animator as ZombieAnimator;
+		if (zombie_animator != null)
+		{
+			zombie_animator.add_hidden_prefixes(VAULT_POLE_TRACKS);
+		}
+		ZombieParticles.drop_pole(this);
+		if (shadow != null)
+		{
+			shadow.Visible = true;
+		}
+		if (walk != null)
+		{
+			walk.roll_default_speed();
+		}
+		play_walk(0.0f);
 	}
 
 	public bool has_vaulted()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1656");
+		return _vaulted;
 	}
 
 	#region 夜晚特殊动作
@@ -1794,12 +2772,17 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void set_newspaper_mad()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1662");
+		_newspaper_mad = true;
+		if (animator is ZombieAnimator zombie_animator)
+		{
+			zombie_animator.set_texture_override("Anim_head1",
+				AssetRegistry.get_texture(MAD_HEAD_TEXTURE));
+		}
 	}
 
 	public bool is_newspaper_mad()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1669");
+		return _newspaper_mad;
 	}
 
 	/// <summary>
@@ -1807,7 +2790,10 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool play_gasp()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1674");
+		state = State.STUN;
+		_motion_hold = true;
+		return play_state(ANIM_GASP, false, false, AnimationStateMachine.NO_SPEED,
+			TRANSITION_BLEND_SECONDS);
 	}
 
 	/// <summary>
@@ -1815,7 +2801,10 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool play_moonwalk()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1682");
+		state = State.WALK;
+		_walk_role_override = ZombieDef.ROLE_MOONWALK;
+		return play_state(ANIM_MOONWALK, false, false, AnimationStateMachine.NO_SPEED,
+			TRANSITION_BLEND_SECONDS);
 	}
 
 	/// <summary>
@@ -1823,7 +2812,10 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool play_point()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1690");
+		state = State.STUN;
+		_motion_hold = true;
+		return play_state(ANIM_POINT, false, false, AnimationStateMachine.NO_SPEED,
+			TRANSITION_BLEND_SECONDS);
 	}
 
 	/// <summary>
@@ -1831,7 +2823,9 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool play_dance_walk()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1698");
+		state = State.WALK;
+		_walk_role_override = ZombieDef.ROLE_WALK;
+		return play_state(ANIM_WALK, false, false, AnimationStateMachine.NO_SPEED, 0.1f);
 	}
 
 	/// <summary>
@@ -1839,7 +2833,9 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool play_dance_raise()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1705");
+		state = State.WALK;
+		_walk_role_override = ZombieDef.ROLE_WALK;
+		return play_state(ANIM_ARMRAISE, false, false, AnimationStateMachine.NO_SPEED, 0.1f);
 	}
 
 	#endregion
@@ -1852,7 +2848,45 @@ public partial class Zombie : Entity
 	/// </summary>
 	public Rect2 get_attack_rect()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1716");
+		if (is_boss())
+		{
+			return new Rect2();
+		}
+		Rect2 rect;
+		if (state == State.VAULT)
+		{
+			rect = AIRBORNE_ATTACK_RECT;
+		}
+		else if (definition != null && definition.is_pole_vaulter() && !_vaulted)
+		{
+			rect = definition.vault_rect;
+		}
+		else if (pool != null && pool.is_swimming_phase())
+		{
+			rect = SNORKEL_POOL_ATTACK_RECT;
+		}
+		else if (dolphin != null)
+		{
+			rect = dolphin.is_jumping() ? AIRBORNE_ATTACK_RECT : dolphin.get_attack_rect();
+		}
+		else if (_airborne && definition != null && definition.air_attack_rect.Size != Vector2.Zero)
+		{
+			rect = definition.air_attack_rect;
+		}
+		else if (definition != null && definition.attack_rect.Size != Vector2.Zero)
+		{
+			rect = definition.attack_rect;
+		}
+		else
+		{
+			rect = ZombieEatComponent.ATTACK_RECT;
+		}
+		if (is_walking_backwards())
+		{
+			rect.Position = new Vector2(_body_width() - rect.Position.X - rect.Size.X, rect.Position.Y);
+		}
+		rect.Position = new Vector2(rect.Position.X, rect.Position.Y + _body_offset_y);
+		return rect;
 	}
 
 	/// <summary>
@@ -1860,7 +2894,11 @@ public partial class Zombie : Entity
 	/// </summary>
 	public float _body_width()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1748");
+		if (definition != null && definition.is_gargantuar())
+		{
+			return GARGANTUAR_BODY_WIDTH;
+		}
+		return ZOMBIE_BODY_WIDTH;
 	}
 
 	/// <summary>
@@ -1873,7 +2911,26 @@ public partial class Zombie : Entity
 	/// </summary>
 	public float _walk_anim_speed()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1760");
+		float rate = walk != null ? walk.get_anim_rate() : 0.0f;
+		if (rate <= 0.0f)
+		{
+			float mvelx = walk != null ? walk.speed : ZombieDef.DEFAULT_WALK_SPEED_MIN;
+			float ticks_per_frame = WALK_TICKS_PER_FRAME_SLOW;
+			if (definition != null && definition.ticks_per_frame > 0)
+			{
+				ticks_per_frame = (float)definition.ticks_per_frame;
+			}
+			else if (mvelx >= 0.3f)
+			{
+				ticks_per_frame = WALK_TICKS_PER_FRAME_FAST;
+			}
+			rate = LOGIC_TICKS_PER_SECOND / ticks_per_frame;
+		}
+		if (is_chilled())
+		{
+			rate *= 0.5f;
+		}
+		return rate / REANIM_FPS;
 	}
 
 	/// <summary>
@@ -1882,7 +2939,12 @@ public partial class Zombie : Entity
 	/// </summary>
 	public float _eat_anim_speed()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1777");
+		float rate = EAT_ANIM_RATE;
+		if (definition != null && definition.eat_rate > 0.0f)
+		{
+			rate = definition.eat_rate;
+		}
+		return rate * (is_chilled() ? 0.5f : 1.0f) / REANIM_FPS;
 	}
 
 	/// <summary>
@@ -1890,7 +2952,11 @@ public partial class Zombie : Entity
 	/// </summary>
 	public Godot.Collections.Array<float> get_chew_phases()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1785");
+		if (definition != null && definition.chew_phases.Count > 0)
+		{
+			return definition.chew_phases;
+		}
+		return ZombieEatComponent.CHEW_EVENT_PHASES;
 	}
 
 	/// <summary>
@@ -1898,7 +2964,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public float _die_anim_speed()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1792");
+		return get_death_anim_rate() / REANIM_FPS;
 	}
 
 	/// <summary>
@@ -1906,7 +2972,11 @@ public partial class Zombie : Entity
 	/// </summary>
 	public float get_death_anim_rate()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1797");
+		if (definition != null && definition.death_rate > 0.0f)
+		{
+			return definition.death_rate;
+		}
+		return (float)GD.RandRange(DEATH_ANIM_RATE_MIN, DEATH_ANIM_RATE_MAX);
 	}
 
 	/// <summary>
@@ -1919,7 +2989,15 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _refresh_anim_speed()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1809");
+		if (anim_state == null)
+		{
+			return;
+		}
+		if (!(anim_state.is_in_state(ANIM_WALK) || anim_state.is_in_state(ANIM_EAT)))
+		{
+			return;
+		}
+		anim_state.refresh_speed();
 	}
 
 	#endregion
@@ -1943,7 +3021,22 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool mow_down()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1832");
+		if (!is_alive() || _mowed || is_boss())
+		{
+			return false;
+		}
+		set_death_cause("mower");
+		if (_mow_vehicle_explodes())
+		{
+			return true;
+		}
+		if (_mow_puffs_instead_of_rolling())
+		{
+			_mow_with_puff();
+			return true;
+		}
+		_begin_mow();
+		return true;
 	}
 
 	/// <summary>
@@ -1951,7 +3044,22 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool _mow_vehicle_explodes()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1846");
+		if (definition == null)
+		{
+			return false;
+		}
+		bool zamboni = definition.is_zamboni();
+		if (!zamboni && !definition.is_catapult())
+		{
+			return false;
+		}
+		_mowed = true;
+		state = State.MOWERED;
+		_stop_actions_for_mow();
+		ZombieParticles.vehicle_explosion(this, zamboni);
+		request_loot();
+		die(DeathMethods.CRUSH);
+		return true;
 	}
 
 	/// <summary>
@@ -1959,7 +3067,32 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool _mow_puffs_instead_of_rolling()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1862");
+		if (_burned || state == State.VAULT || state == State.RISE)
+		{
+			return true;
+		}
+		if (is_in_pool() || is_flying())
+		{
+			return true;
+		}
+		if (pogo != null && pogo.is_bouncing())
+		{
+			return true;
+		}
+		if (bungee != null)
+		{
+			return true;
+		}
+		if (bobsled != null && bobsled.has_sled())
+		{
+			return true;
+		}
+		if (definition == null)
+		{
+			return false;
+		}
+		return definition.is_gargantuar() || definition.is_digger() || definition.is_imp()
+			|| definition.is_yeti() || definition.is_dolphin_rider();
 	}
 
 	/// <summary>
@@ -1967,7 +3100,18 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _mow_with_puff()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1880");
+		_mowed = true;
+		state = State.MOWERED;
+		_stop_actions_for_mow();
+		_freeze_shadow_in_place();
+		ZombieParticles.mow_puff(this);
+		if (!is_in_pool())
+		{
+			_drop_gear_for_mow();
+			_drop_mow_parts();
+		}
+		request_loot();
+		die(DeathMethods.CRUSH);
 	}
 
 	/// <summary>
@@ -1975,7 +3119,16 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _begin_mow()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1895");
+		_mowed = true;
+		state = State.MOWERED;
+		_stop_actions_for_mow();
+		_clear_butter_for_mow();
+		_drop_gear_for_mow();
+		_freeze_shadow_in_place();
+		_mow_elapsed = 0.0f;
+		_mow_start_pos = Position;
+		_mow_start_scale = Scale;
+		request_loot();
 	}
 
 	/// <summary>
@@ -1983,7 +3136,30 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _stop_actions_for_mow()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1910");
+		if (walk != null)
+		{
+			walk.passive = true;
+		}
+		if (eat != null)
+		{
+			eat.SetProcess(false);
+		}
+		if (vault != null)
+		{
+			vault.SetProcess(false);
+		}
+		if (hit_flash != null)
+		{
+			hit_flash.SetProcess(false);
+		}
+		Node[] components = { digger, bungee, balloon, bobsled, dolphin, pogo, imp };
+		foreach (Node component in components)
+		{
+			if (component != null)
+			{
+				component.SetProcess(false);
+			}
+		}
 	}
 
 	/// <summary>
@@ -1991,7 +3167,17 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _clear_butter_for_mow()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1925");
+		if (!is_buttered())
+		{
+			return;
+		}
+		_butter_left = 0.0f;
+		_butter_hold = false;
+		_show_butter(false);
+		if (animator != null)
+		{
+			animator.SetFrozen(false);
+		}
 	}
 
 	/// <summary>
@@ -2001,7 +3187,13 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _freeze_shadow_in_place()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1938");
+		if (shadow == null)
+		{
+			return;
+		}
+		Transform2D world = shadow.GlobalTransform;
+		shadow.TopLevel = true;
+		shadow.GlobalTransform = world;
 	}
 
 	/// <summary>
@@ -2010,7 +3202,24 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _drop_gear_for_mow()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1948");
+		if (definition == null)
+		{
+			return;
+		}
+		if (shield_health > 0 && definition.shield_kind != "")
+		{
+			int shield_index = _damage_index(shield_health, shield_max_health);
+			shield_health = 0;
+			_drop_shield(shield_index);
+		}
+		if (helmet_health > 0 && definition.helmet_kind != "")
+		{
+			int helm_index = _damage_index(helmet_health, helmet_max_health);
+			helmet_health = 0;
+			_drop_helm(helm_index);
+		}
+		_drop_flag_for_mow();
+		_break_pogo_for_mow();
 	}
 
 	/// <summary>
@@ -2018,7 +3227,17 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _drop_flag_for_mow()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1964");
+		if (definition == null || !definition.has_flag_pole())
+		{
+			return;
+		}
+		var zombie_animator = animator as ZombieAnimator;
+		if (zombie_animator == null || !zombie_animator.has_flag_pole())
+		{
+			return;
+		}
+		ZombieParticles.drop_flag(this);
+		zombie_animator.release_flag_pole();
 	}
 
 	/// <summary>
@@ -2026,7 +3245,12 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _break_pogo_for_mow()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1975");
+		if (pogo == null || !pogo.is_bouncing())
+		{
+			return;
+		}
+		pogo.SetProcess(false);
+		ZombieParticles.pogo_break(this);
 	}
 
 	/// <summary>
@@ -2035,17 +3259,50 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _drop_mow_parts()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1984");
+		if (_has_head)
+		{
+			_has_head = false;
+			_add_hidden_prefixes(LOST_HEAD_PREFIXES);
+			ZombieParticles.mowered_head(this);
+		}
+		ZombieParticles.mowered_arm(this);
 	}
 
 	public void _advance_mowed(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:1992");
+		_mow_elapsed += delta;
+		float progress = Mathf.Clamp(_mow_elapsed / MOW_FRAME_SECONDS, 0.0f,
+			(float)(MOW_OFFSETS.Count - 1));
+		int index = (int)Mathf.Floor(progress);
+		int next_index = Math.Min(index + 1, MOW_OFFSETS.Count - 1);
+		float weight = progress - (float)index;
+		Position = _mow_start_pos + MOW_OFFSETS[index].Lerp(MOW_OFFSETS[next_index], weight);
+		Rotation = Mathf.Lerp(MOW_ROTATIONS[index], MOW_ROTATIONS[next_index], weight);
+		Vector2 from_scale = MOW_SCALES[index];
+		Vector2 to_scale = MOW_SCALES[next_index];
+		Scale = new Vector2(
+			_mow_start_scale.X * Mathf.Lerp(from_scale.X, to_scale.X, weight),
+			_mow_start_scale.Y * Mathf.Lerp(from_scale.Y, to_scale.Y, weight));
+		if (_mow_elapsed >= MOW_FRAME_SECONDS * (float)MOW_OFFSETS.Count)
+		{
+			if (!is_in_pool())
+			{
+				_drop_mow_parts();
+			}
+			if (is_alive())
+			{
+				die(DeathMethods.CRUSH);
+			}
+			else
+			{
+				_dispose();
+			}
+		}
 	}
 
 	public bool is_mowed()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2022");
+		return _mowed;
 	}
 
 	#endregion
@@ -2060,7 +3317,23 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void apply_chill(float seconds = CHILL_SECONDS)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2032");
+		if (seconds <= 0.0f || !can_be_chilled())
+		{
+			return;
+		}
+		if (is_chilled())
+		{
+			_chill_left = Mathf.Max(_chill_left, seconds);
+			return;
+		}
+		_chill_left = seconds;
+		SoundManager.Instance.play_foley(AssetRegistry.get_audio(FROZEN_FOLEY));
+		if (hit_flash != null)
+		{
+			hit_flash.flash_all();
+		}
+		_set_ice_tint(true);
+		_refresh_anim_speed();
 	}
 
 	/// <summary>
@@ -2071,7 +3344,27 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool can_be_chilled()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2050");
+		if (!is_alive() || state == State.MOWERED || mind_controlled)
+		{
+			return false;
+		}
+		if (boss != null)
+		{
+			return boss.is_vulnerable();
+		}
+		if (digger != null && (digger.is_underground() || digger.is_rising_phase()))
+		{
+			return false;
+		}
+		if (jackbox != null && jackbox.is_popping())
+		{
+			return false;
+		}
+		if (bungee != null && !bungee.is_hittable())
+		{
+			return false;
+		}
+		return definition == null || definition.id != "pvz:zomboni";
 	}
 
 	/// <summary>
@@ -2082,7 +3375,38 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void hit_ice_trap()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2073");
+		if (!is_alive())
+		{
+			return;
+		}
+		bool was_cold = is_chilled() || is_frozen();
+		apply_chill();
+		if (!can_be_frozen())
+		{
+			return;
+		}
+		float seconds;
+		if (_in_pool)
+		{
+			seconds = 3.0f;
+		}
+		else if (was_cold)
+		{
+			seconds = (float)GD.RandRange(3.0f, 4.0f);
+		}
+		else
+		{
+			seconds = (float)GD.RandRange(4.0f, 6.0f);
+		}
+		_freeze_left = Mathf.Max(_freeze_left, seconds);
+		if (animator != null)
+		{
+			animator.SetFrozen(true);
+		}
+		_set_ice_tint(true);
+		_refresh_anim_speed();
+		take_damage(DamageKeys.create(20, null, (int)DamageFlag.BYPASSES_SHIELD,
+			DamageKeys.TYPE_NORMAL));
 	}
 
 	/// <summary>
@@ -2090,12 +3414,24 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool can_be_frozen()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2098");
+		if (mind_controlled || !is_alive() || state == State.MOWERED)
+		{
+			return false;
+		}
+		if (!can_be_chilled())
+		{
+			return false;
+		}
+		if (bungee != null && !bungee.is_hittable())
+		{
+			return false;
+		}
+		return definition == null || definition.id != "pvz:zomboni";
 	}
 
 	public bool is_frozen()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2109");
+		return _freeze_left > 0.0f;
 	}
 
 	/// <summary>
@@ -2103,12 +3439,43 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void start_mind_controlled()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2114");
+		if (mind_controlled)
+		{
+			return;
+		}
+		mind_controlled = true;
+		set_faction(Faction.PLANT);
+		_chill_left = 0.0f;
+		_freeze_left = 0.0f;
+		if (animator != null)
+		{
+			animator.SetFrozen(false);
+			animator.SetBodyTint(MIND_CONTROL_TINT);
+		}
+		set_facing(1);
+		if (walk != null)
+		{
+			walk.speed = MIND_CONTROL_SPEED;
+			walk.passive = false;
+		}
+		if (state == State.EAT)
+		{
+			stop_eating();
+		}
+		if (eat != null)
+		{
+			eat.forget_target();
+		}
+		if (definition != null && definition.id == "pvz:yeti")
+		{
+			request_loot("mind_control");
+		}
+		_refresh_anim_speed();
 	}
 
 	public bool is_mind_controlled()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2139");
+		return mind_controlled;
 	}
 
 	/// <summary>
@@ -2116,7 +3483,8 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void leave_field()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2144");
+		set_death_cause("mind_control_exit");
+		_dispose();
 	}
 
 	/// <summary>
@@ -2127,7 +3495,19 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool take_hammer_hit()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2153");
+		if (!is_alive() || is_boss())
+		{
+			return false;
+		}
+		if (helmet_health > 0)
+		{
+			take_damage(DamageKeys.create(Math.Min(900, helmet_health), null,
+				(int)DamageFlag.ARMOR_ONLY));
+			return false;
+		}
+		set_death_cause("hammer");
+		die();
+		return true;
 	}
 
 	/// <summary>
@@ -2135,7 +3515,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public Rect2 get_hit_rect()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2167");
+		return get_zombie_rect();
 	}
 
 	/// <summary>
@@ -2144,12 +3524,20 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void set_walk_speed(float value)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2173");
+		if (walk == null)
+		{
+			return;
+		}
+		walk.speed = value;
+		if (anim_state != null)
+		{
+			anim_state.refresh_speed();
+		}
 	}
 
 	public bool is_chilled()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2183");
+		return _chill_left > 0.0f;
 	}
 
 	/// <summary>
@@ -2157,7 +3545,11 @@ public partial class Zombie : Entity
 	/// </summary>
 	public float get_chill_speed_factor()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2188");
+		if (is_frozen())
+		{
+			return 0.0f;
+		}
+		return is_chilled() ? 0.5f : 1.0f;
 	}
 
 	/// <summary>
@@ -2168,7 +3560,11 @@ public partial class Zombie : Entity
 	/// </summary>
 	public float get_walk_speed_per_second()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2198");
+		if (walk == null || !can_walk())
+		{
+			return 0.0f;
+		}
+		return walk.speed * LOGIC_TICKS_PER_SECOND * get_chill_speed_factor();
 	}
 
 	/// <summary>
@@ -2177,7 +3573,16 @@ public partial class Zombie : Entity
 	// 待核对：返回类型拿不准，暂用 Variant
 	public Variant find_battle_map()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2205");
+		Node node = GetParent();
+		while (node != null)
+		{
+			if (node.GetType().Name == "BattleMap")
+			{
+				return node;
+			}
+			node = node.GetParent();
+		}
+		return default;
 	}
 
 	#region 黄油
@@ -2189,12 +3594,33 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void apply_butter(float seconds = BUTTER_SECONDS)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2218");
+		if (seconds <= 0.0f || !is_alive() || state == State.MOWERED || state == State.DIE)
+		{
+			return;
+		}
+		if (boss != null)
+		{
+			return;
+		}
+		_butter_left = Mathf.Max(_butter_left, seconds);
+		if (_butter_hold)
+		{
+			return;
+		}
+		_butter_hold = true;
+		state = State.STUN;
+		_motion_hold = true;
+		if (animator != null)
+		{
+			animator.SetFrozen(true);
+		}
+		_show_butter(true);
+		SoundManager.Instance.play_foley(AssetRegistry.get_audio(BUTTER_FOLEY));
 	}
 
 	public bool is_buttered()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2236");
+		return _butter_left > 0.0f;
 	}
 
 	/// <summary>
@@ -2202,7 +3628,27 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _advance_butter(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2241");
+		_butter_left = Mathf.Max(_butter_left - delta, 0.0f);
+		if (_butter_left > 0.0f)
+		{
+			return;
+		}
+		_show_butter(false);
+		if (!_butter_hold)
+		{
+			return;
+		}
+		_butter_hold = false;
+		if (animator != null)
+		{
+			animator.SetFrozen(false);
+		}
+		if (state == State.STUN)
+		{
+			_motion_hold = false;
+			state = State.WALK;
+			play_walk();
+		}
 	}
 
 	/// <summary>
@@ -2210,7 +3656,45 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _show_butter(bool on)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2258");
+		if (!on)
+		{
+			if (_butter_sprite != null && IsInstanceValid(_butter_sprite))
+			{
+				if (animator is ZombieAnimator zombie_animator)
+				{
+					zombie_animator.detach_from_track(_butter_sprite);
+				}
+				_butter_sprite.QueueFree();
+			}
+			_butter_sprite = null;
+			return;
+		}
+		if (_butter_sprite != null && IsInstanceValid(_butter_sprite))
+		{
+			return;
+		}
+		Texture2D texture = AssetRegistry.get_texture(BUTTER_TEXTURE);
+		if (texture == null)
+		{
+			return;
+		}
+		var sprite = new Sprite2D
+		{
+			Name = "ButterSplat",
+			Texture = texture,
+			Centered = true,
+			ZIndex = 2,
+		};
+		_butter_sprite = sprite;
+		if (animator is ZombieAnimator butter_animator)
+		{
+			butter_animator.attach_to_track(sprite, "Anim_head1", BUTTER_OFFSET);
+		}
+		else
+		{
+			AddChild(sprite);
+			sprite.Position = new Vector2(30.0f, -70.0f);
+		}
 	}
 
 	#endregion
@@ -2227,17 +3711,62 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void start_garlic_yuck()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2292");
+		if (_yuck_left > 0.0f || !is_alive() || state == State.DIE)
+		{
+			return;
+		}
+		_yuck_left = GARLIC_TOTAL_SECONDS;
+		_yuck_stopped = false;
+		_yuck_switched = false;
+		state = State.STUN;
+		_motion_hold = true;
+		if (eat != null)
+		{
+			eat.forget_target();
+		}
 	}
 
 	public bool is_yucky()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2304");
+		return _yuck_left > 0.0f;
 	}
 
 	public void _advance_yuck(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2308");
+		_yuck_left = Mathf.Max(_yuck_left - delta, 0.0f);
+		float elapsed = GARLIC_TOTAL_SECONDS - _yuck_left;
+		if (!_yuck_stopped && elapsed >= GARLIC_STOP_SECONDS)
+		{
+			_yuck_stopped = true;
+			if (animator != null)
+			{
+				animator.SetFrozen(true);
+			}
+			SoundManager.Instance.play_foley(AssetRegistry.get_audio(YUCK_FOLEY));
+		}
+		if (!_yuck_switched && elapsed >= GARLIC_SWITCH_SECONDS)
+		{
+			_yuck_switched = true;
+			_switch_row_from_garlic();
+			_motion_hold = false;
+			state = State.WALK;
+			if (animator != null)
+			{
+				animator.SetFrozen(false);
+			}
+			play_walk(0.0f);
+		}
+		if (_yuck_left <= 0.0f && !_yuck_switched)
+		{
+			_yuck_switched = true;
+			_motion_hold = false;
+			state = State.WALK;
+			if (animator != null)
+			{
+				animator.SetFrozen(false);
+			}
+			play_walk(0.0f);
+		}
 	}
 
 	/// <summary>
@@ -2245,7 +3774,36 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _switch_row_from_garlic()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2335");
+		Variant map = find_battle_map();
+		bool up_ok = true;
+		bool down_ok = true;
+		if (map.VariantType != Variant.Type.Nil)
+		{
+			var battle_map = map.AsGodotObject();
+			bool is_pool = battle_map.Call("is_pool_row", lane).AsBool();
+			up_ok = lane - 1 >= 0 && battle_map.Call("can_use_row", lane - 1).AsBool()
+				&& battle_map.Call("is_pool_row", lane - 1).AsBool() == is_pool;
+			int rows = battle_map.Get("rows").AsInt32();
+			down_ok = lane + 1 < rows && battle_map.Call("can_use_row", lane + 1).AsBool()
+				&& battle_map.Call("is_pool_row", lane + 1).AsBool() == is_pool;
+			if (!up_ok && !down_ok)
+			{
+				return;
+			}
+			int target = up_ok && (!down_ok || GD.Randf() < 0.5f) ? lane - 1 : lane + 1;
+			set_cell(target);
+			Position = new Vector2(Position.X,
+				battle_map.Call("get_zombie_y", Position.X, target).AsSingle());
+			return;
+		}
+		if (lane > 0 && (lane + 1 >= 6 || GD.Randf() < 0.5f))
+		{
+			set_cell(lane - 1);
+		}
+		else
+		{
+			set_cell(lane + 1);
+		}
 	}
 
 	#endregion
@@ -2258,7 +3816,22 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _set_ice_tint(bool on)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2363");
+		if (animator == null)
+		{
+			return;
+		}
+		if (on)
+		{
+			animator.SetBodyTint(ICE_TINT);
+		}
+		else if (mind_controlled)
+		{
+			animator.SetBodyTint(MIND_CONTROL_TINT);
+		}
+		else
+		{
+			animator.SetBodyTint(Colors.White);
+		}
 	}
 
 	/// <summary>
@@ -2273,7 +3846,24 @@ public partial class Zombie : Entity
 	/// </summary>
 	public Rect2 get_zombie_rect()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2382");
+		if (is_boss())
+		{
+			return new Rect2(Position + new Vector2(700.0f, 80.0f), new Vector2(90.0f, 430.0f));
+		}
+		Rect2 rect = ZOMBIE_RECT;
+		if (_airborne && definition != null && definition.air_zombie_rect.Size != Vector2.Zero)
+		{
+			rect = definition.air_zombie_rect;
+		}
+		else if (definition != null && definition.zombie_rect.Size != Vector2.Zero)
+		{
+			rect = definition.zombie_rect;
+		}
+		if (is_walking_backwards())
+		{
+			rect.Position = new Vector2(_body_width() - rect.Position.X - rect.Size.X, rect.Position.Y);
+		}
+		return new Rect2(Position + rect.Position + new Vector2(0.0f, _body_offset_y), rect.Size);
 	}
 
 	#endregion
@@ -2291,7 +3881,32 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool apply_burn(Node source = null)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2405");
+		if (!is_alive() || _burned)
+		{
+			return false;
+		}
+		int total = get_health() + helmet_health + shield_health;
+		if (is_boss() || total >= BURN_DAMAGE)
+		{
+			return take_damage(DamageKeys.create(BURN_DAMAGE, source,
+				(int)DamageFlag.HITS_SHIELD_AND_BODY, DamageKeys.TYPE_BURN)) <= 0;
+		}
+		_burned = true;
+		if (helmet_health > 0)
+		{
+			helmet_health = 0;
+			_drop_helm(0);
+		}
+		if (shield_health > 0)
+		{
+			shield_health = 0;
+			_drop_shield(0);
+		}
+		_chill_left = 0.0f;
+		_set_ice_tint(false);
+		_refresh_anim_speed();
+		die(DeathMethods.ASH);
+		return true;
 	}
 
 	/// <summary>
@@ -2302,7 +3917,36 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _spawn_charred()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2435");
+		Node parent = GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		string scene_path = CHARRED_SCENES.ContainsKey(id)
+			? CHARRED_SCENES[id].AsString()
+			: CHARRED_SCENE;
+		var body = AssetRegistry.instantiate(scene_path) as Node2D;
+		if (body == null)
+		{
+			Log.Warn($"Zombie：炭黑尸体 {scene_path} 建不起来，跳过");
+			return;
+		}
+		body.Name = "ZombieCharred";
+		Vector2 extra = CHARRED_OFFSETS.ContainsKey(id) ? CHARRED_OFFSETS[id].AsVector2() : Vector2.Zero;
+		body.Position = Position + CHARRED_OFFSET + extra;
+		body.ZIndex = ZIndex;
+		parent.AddChild(body);
+		AnimationPlayer player = _find_all_anims_player(body);
+		if (player == null)
+		{
+			Log.Warn($"Zombie：炭黑尸体 {scene_path} 没有 {CHARRED_ANIMATION} 动画");
+			_schedule_charred_fade(body, CHARRED_HOLD_SECONDS);
+			return;
+		}
+		player.SpeedScale = (float)GD.RandRange(0.9f, 1.1f);
+		player.Play(CHARRED_ANIMATION);
+		float length = (float)player.GetAnimation(CHARRED_ANIMATION).Length / player.SpeedScale;
+		_schedule_charred_fade(body, length + CHARRED_HOLD_SECONDS);
 	}
 
 	/// <summary>
@@ -2310,7 +3954,19 @@ public partial class Zombie : Entity
 	/// </summary>
 	public static AnimationPlayer _find_all_anims_player(Node root)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2461");
+		var direct = root.GetNodeOrNull<AnimationPlayer>("AnimLib");
+		if (direct != null && direct.HasAnimation(CHARRED_ANIMATION))
+		{
+			return direct;
+		}
+		foreach (Node node in root.FindChildren("*", "AnimationPlayer", true, false))
+		{
+			if (node is AnimationPlayer player && player.HasAnimation(CHARRED_ANIMATION))
+			{
+				return player;
+			}
+		}
+		return null;
 	}
 
 	/// <summary>
@@ -2318,12 +3974,32 @@ public partial class Zombie : Entity
 	/// </summary>
 	public static void _schedule_charred_fade(Node2D body, float delay)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2473");
+		SceneTree tree = body.GetTree();
+		if (tree == null)
+		{
+			return;
+		}
+		SceneTreeTimer timer = tree.CreateTimer(Mathf.Max(delay, 0.0f));
+		timer.Timeout += () => _fade_charred(body);
 	}
 
 	public static void _fade_charred(Node2D body)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2480");
+		if (!GodotObject.IsInstanceValid(body) || !body.IsInsideTree())
+		{
+			return;
+		}
+		Tween tween = body.CreateTween();
+		tween.SetParallel(true);
+		foreach (Node node in body.FindChildren("*", "Sprite2D", true, false))
+		{
+			if (node is Sprite2D sprite)
+			{
+				tween.TweenProperty(sprite, "modulate:a", 0.0f, CHARRED_FADE_SECONDS);
+			}
+		}
+		tween.SetParallel(false);
+		tween.TweenCallback(Callable.From(body.QueueFree));
 	}
 
 	#endregion
@@ -2335,7 +4011,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public int get_value()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2496");
+		return definition != null ? definition.value : 0;
 	}
 
 	/// <summary>
@@ -2343,17 +4019,17 @@ public partial class Zombie : Entity
 	/// </summary>
 	public int get_body_health()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2501");
+		return definition != null ? definition.body_health : 0;
 	}
 
 	public bool is_boss()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2505");
+		return definition != null && definition.is_boss();
 	}
 
 	public bool is_aquatic()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2509");
+		return definition != null && definition.is_aquatic();
 	}
 
 	/// <summary>
@@ -2361,7 +4037,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool is_in_pool()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2514");
+		return _in_pool;
 	}
 
 	/// <summary>
@@ -2369,7 +4045,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool is_swimming()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2519");
+		return _swimming && definition != null && definition.is_snorkel();
 	}
 
 	/// <summary>
@@ -2378,7 +4054,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool is_submerged()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2525");
+		return pool != null && pool.is_submerged();
 	}
 
 	/// <summary>
@@ -2386,7 +4062,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void set_swimming(bool value)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2530");
+		_swimming = value;
 	}
 
 	/// <summary>
@@ -2398,7 +4074,29 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void enter_pool(bool with_sound = true)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2539");
+		if (_in_pool)
+		{
+			return;
+		}
+		_in_pool = true;
+		var zombie_animator = animator as ZombieAnimator;
+		if (zombie_animator != null)
+		{
+			zombie_animator.add_shown_prefix("Zombie_whitewater");
+			zombie_animator.add_shown_prefix("Zombie_whitewater2");
+			if (!is_aquatic())
+			{
+				zombie_animator.add_shown_prefix("Zombie_duckytube");
+			}
+		}
+		if (shadow != null)
+		{
+			shadow.Visible = false;
+		}
+		if (with_sound)
+		{
+			_play_pool_splash(POOL_SPLASH_SOUND);
+		}
 	}
 
 	/// <summary>
@@ -2409,7 +4107,15 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void show_pool_tube()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2559");
+		if (is_aquatic())
+		{
+			return;
+		}
+		var zombie_animator = animator as ZombieAnimator;
+		if (zombie_animator != null)
+		{
+			zombie_animator.add_shown_prefix("Zombie_duckytube");
+		}
 	}
 
 	/// <summary>
@@ -2420,7 +4126,20 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void drown(float sink = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2571");
+		if (!is_alive())
+		{
+			return;
+		}
+		_in_pool = true;
+		_airborne = false;
+		set_visual_offset(sink);
+		if (shadow != null)
+		{
+			shadow.Visible = false;
+		}
+		pool_splash();
+		_play_pool_splash(POOL_SPLASH_SOUND);
+		die();
 	}
 
 	/// <summary>
@@ -2428,7 +4147,31 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void exit_pool(bool with_sound = true)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2585");
+		if (!_in_pool)
+		{
+			return;
+		}
+		_in_pool = false;
+		_swimming = false;
+		var zombie_animator = animator as ZombieAnimator;
+		if (zombie_animator != null)
+		{
+			zombie_animator.remove_shown_prefix("Zombie_whitewater");
+			zombie_animator.remove_shown_prefix("Zombie_whitewater2");
+			zombie_animator.remove_shown_prefix("Zombie_duckytube");
+		}
+		if (shadow != null && is_alive())
+		{
+			shadow.Visible = true;
+		}
+		if (with_sound)
+		{
+			_play_pool_splash(WATER_EXIT_SOUND);
+		}
+		if (state == State.WALK)
+		{
+			play_walk(0.0f);
+		}
 	}
 
 	/// <summary>
@@ -2436,7 +4179,15 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _play_pool_splash(string stream_path)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2604");
+		if (!IsInsideTree())
+		{
+			return;
+		}
+		AudioStream stream = AssetRegistry.get_audio(stream_path);
+		if (stream != null)
+		{
+			SoundManager.Instance.play_sfx_with_pool(stream);
+		}
 	}
 
 	/// <summary>
@@ -2445,12 +4196,22 @@ public partial class Zombie : Entity
 	/// </summary>
 	public Zombie request_summon(StringName zombie_id, int lane, Vector2 at)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2614");
+		if (!_callable_valid(summon_service))
+		{
+			Log.Warn($"Zombie：没有召唤服务，{id} 叫不出 {zombie_id}");
+			return null;
+		}
+		Variant summoned = summon_service.Call(zombie_id, lane, at, from_wave);
+		return summoned.AsGodotObject() as Zombie;
 	}
 
 	public bool is_flying()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2622");
+		if (balloon != null)
+		{
+			return balloon.is_flying_phase();
+		}
+		return definition != null && definition.is_flying();
 	}
 
 	#region 我是僵尸
@@ -2461,13 +4222,29 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void notify_spike_hit()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2633");
+		if (zamboni != null)
+		{
+			zamboni.on_spike_hit();
+		}
 	}
 
 	// 待核对：返回类型拿不准，暂用 Variant
 	public Variant get_brain_target()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2638");
+		if (brain_target.VariantType == Variant.Type.Nil)
+		{
+			return default;
+		}
+		var brain = brain_target.AsGodotObject();
+		if (!GodotObject.IsInstanceValid(brain))
+		{
+			return default;
+		}
+		if (!brain.Call("is_alive").AsBool())
+		{
+			return default;
+		}
+		return brain_target;
 	}
 
 	/// <summary>
@@ -2477,12 +4254,21 @@ public partial class Zombie : Entity
 	/// </summary>
 	public float get_brain_attack_left()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2647");
+		float left = Position.X + get_attack_rect().Position.X;
+		if (definition != null && definition.is_pole_vaulter() && !_vaulted)
+		{
+			left = Position.X + 50.0f;
+		}
+		else if (definition != null && (definition.is_balloon() || definition.is_pogo()))
+		{
+			left += 25.0f;
+		}
+		return left;
 	}
 
 	public bool is_brain_in_attack_range()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2656");
+		return get_brain_target().VariantType != Variant.Type.Nil && get_brain_attack_left() <= 20.0f;
 	}
 
 	/// <summary>
@@ -2490,7 +4276,10 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void set_izombie_bungee_target(Vector2I cell)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2661");
+		if (bungee != null)
+		{
+			bungee.target_cell = cell;
+		}
 	}
 
 	/// <summary>
@@ -2498,7 +4287,10 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void configure_izombie_balloon(float pop_x)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2667");
+		if (balloon != null)
+		{
+			balloon.izombie_pop_x = pop_x;
+		}
 	}
 
 	#endregion
@@ -2512,7 +4304,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool is_below_critical()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2676");
+		return critical != null && critical.is_below_critical();
 	}
 
 	/// <summary>
@@ -2520,7 +4312,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool has_head()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2681");
+		return _has_head;
 	}
 
 	/// <summary>
@@ -2530,12 +4322,18 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool request_loot(StringName reason = default)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2688");
+		if (_loot_dropped || !_callable_valid(loot_service))
+		{
+			return false;
+		}
+		StringName actual = reason.ToString().Length != 0 ? reason : "death";
+		loot_service.Call(this, actual);
+		return true;
 	}
 
 	public bool has_dropped_loot()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2695");
+		return _loot_dropped;
 	}
 
 	/// <summary>
@@ -2543,7 +4341,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void mark_loot_dropped()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2700");
+		_loot_dropped = true;
 	}
 
 	/// <summary>
@@ -2557,7 +4355,85 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool effected_by_damage(int damage_flags)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2711");
+		if ((damage_flags & DamageRangeFlags.DYING) == 0 && !is_alive())
+		{
+			return false;
+		}
+		if ((damage_flags & DamageRangeFlags.ONLY_MINDCONTROLLED) != 0)
+		{
+			if (!mind_controlled)
+			{
+				return false;
+			}
+		}
+		else if (mind_controlled)
+		{
+			return false;
+		}
+		if (boss != null)
+		{
+			return is_alive() && boss.is_vulnerable();
+		}
+		if ((state == State.VAULT || state == State.RISE)
+			&& (damage_flags & DamageRangeFlags.OFF_GROUND) == 0)
+		{
+			return false;
+		}
+		if (pool != null && pool.is_jump_phase()
+			&& (damage_flags & DamageRangeFlags.OFF_GROUND) == 0)
+		{
+			return false;
+		}
+		if (is_submerged() && (damage_flags & DamageRangeFlags.SUBMERGED) == 0)
+		{
+			return false;
+		}
+		if (balloon != null)
+		{
+			if (balloon.is_flying_phase())
+			{
+				return (damage_flags & DamageRangeFlags.FLYING) != 0;
+			}
+			if (balloon.is_popping())
+			{
+				return (damage_flags & DamageRangeFlags.OFF_GROUND) != 0;
+			}
+		}
+		if (digger != null)
+		{
+			if (digger.is_underground())
+			{
+				return (damage_flags & DamageRangeFlags.UNDERGROUND) != 0;
+			}
+			if (digger.is_rising_phase())
+			{
+				return (damage_flags & DamageRangeFlags.OFF_GROUND) != 0;
+			}
+		}
+		if (jackbox != null && jackbox.is_popping())
+		{
+			return (damage_flags & (DamageRangeFlags.OFF_GROUND
+				| DamageRangeFlags.FLYING)) != 0;
+		}
+		if (bungee != null && !bungee.is_hittable())
+		{
+			return false;
+		}
+		if (imp != null && imp.is_thrown()
+			&& (damage_flags & DamageRangeFlags.OFF_GROUND) == 0)
+		{
+			return false;
+		}
+		if (get_zombie_rect().Position.X > BOARD_WIDTH)
+		{
+			return false;
+		}
+		if ((damage_flags & DamageRangeFlags.FLYING) != 0 && is_flying())
+		{
+			return true;
+		}
+		return (damage_flags & DamageRangeFlags.GROUND) != 0 && !is_flying()
+			&& !is_submerged();
 	}
 
 	/// <summary>
@@ -2568,7 +4444,22 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void drop_all_particles(bool has_body = true)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2770");
+		if (!has_body || !is_alive())
+		{
+			return;
+		}
+		if (definition != null && !definition.can_lose_body_parts())
+		{
+			return;
+		}
+		if (_has_arm)
+		{
+			_drop_arm();
+		}
+		if (_has_head)
+		{
+			_drop_head();
+		}
 	}
 
 	/// <summary>
@@ -2578,7 +4469,9 @@ public partial class Zombie : Entity
 	/// </summary>
 	public int take_body_damage(int amount, StringName damage_type = default)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2784");
+		StringName actual = damage_type.ToString().Length != 0 ? damage_type : DamageKeys.TYPE_LOSS;
+		return take_damage(DamageKeys.create(amount, null,
+			(int)DamageFlag.BYPASSES_SHIELD | (int)DamageFlag.NO_FLASH, actual));
 	}
 
 	/// <summary>
@@ -2592,7 +4485,59 @@ public partial class Zombie : Entity
 	/// </summary>
 	public override int _modify_damage(GodotDictionary damage)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2796");
+		int amount = DamageKeys.amount(damage);
+		if (boss != null)
+		{
+			return boss.modify_damage(amount);
+		}
+		if (balloon != null && balloon.is_flying_phase())
+		{
+			int remaining_fly = balloon.take_flying_damage(amount);
+			if (remaining_fly < amount)
+			{
+				DamageKeys.add_hit_layer(damage, "balloon");
+			}
+			amount = remaining_fly;
+			if (amount <= 0)
+			{
+				return 0;
+			}
+		}
+		if (DamageKeys.has_flag(damage, (int)DamageFlag.BYPASSES_SHIELD))
+		{
+			return amount;
+		}
+		int remaining = amount;
+		bool armor_hit = false;
+		if (shield_health > 0)
+		{
+			int shield_before = shield_health;
+			remaining = _take_shield_damage(remaining);
+			if (shield_health < shield_before)
+			{
+				armor_hit = true;
+				DamageKeys.add_hit_layer(damage, "shield");
+			}
+			if (DamageKeys.has_flag(damage, (int)DamageFlag.HITS_SHIELD_AND_BODY))
+			{
+				remaining = amount;
+			}
+		}
+		if (remaining > 0 && helmet_health > 0)
+		{
+			int helmet_before = helmet_health;
+			remaining = _take_helm_damage(remaining);
+			if (helmet_health < helmet_before)
+			{
+				armor_hit = true;
+				DamageKeys.add_hit_layer(damage, "helm");
+			}
+		}
+		if (armor_hit && DamageKeys.has_flag(damage, (int)DamageFlag.ARMOR_ONLY))
+		{
+			return 0;
+		}
+		return remaining;
 	}
 
 	/// <summary>
@@ -2603,7 +4548,28 @@ public partial class Zombie : Entity
 	/// </summary>
 	public override void _on_damaged(GodotDictionary damage)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2837");
+		int applied = damage.ContainsKey(DamageKeys.APPLIED)
+			? damage[DamageKeys.APPLIED].AsInt32()
+			: 0;
+		if (!DamageKeys.has_flag(damage, (int)DamageFlag.NO_FLASH))
+		{
+			_play_hit_flash(DamageKeys.has_hit_layer(damage, "shield"),
+				DamageKeys.has_hit_layer(damage, "helm"), applied > 0);
+		}
+		if (applied > 0 && boss == null)
+		{
+			_update_damage_states();
+		}
+		if (damage.ContainsKey(DamageKeys.CHILL))
+		{
+			float seconds = DamageKeys.effect_seconds(damage, DamageKeys.CHILL);
+			apply_chill(seconds > 0.0f ? seconds : CHILL_SECONDS);
+		}
+		if (damage.ContainsKey(DamageKeys.BUTTER))
+		{
+			float butter_seconds = DamageKeys.effect_seconds(damage, DamageKeys.BUTTER);
+			apply_butter(butter_seconds > 0.0f ? butter_seconds : BUTTER_SECONDS);
+		}
 	}
 
 	/// <summary>
@@ -2620,7 +4586,27 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void take_bowling_hit(Node source = null, bool bounced = false)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2864");
+		if (shield_health > 0)
+		{
+			if (definition != null && definition.shield_kind == "door" && bounced)
+			{
+				take_damage(DamageKeys.create(1800, source,
+					(int)DamageFlag.HITS_SHIELD_AND_BODY, DamageKeys.TYPE_EXPLOSION));
+			}
+			else
+			{
+				take_damage(DamageKeys.create(Math.Min(400, shield_health), source,
+					(int)DamageFlag.ARMOR_ONLY, DamageKeys.TYPE_EXPLOSION));
+			}
+			return;
+		}
+		if (helmet_health > 0)
+		{
+			take_damage(DamageKeys.create(Math.Min(900, helmet_health), source,
+				(int)DamageFlag.ARMOR_ONLY, DamageKeys.TYPE_EXPLOSION));
+			return;
+		}
+		take_damage(DamageKeys.create(1800, source, 0, DamageKeys.TYPE_EXPLOSION));
 	}
 
 	/// <summary>
@@ -2630,7 +4616,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void take_bowling_crush(Node source = null)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2884");
+		take_damage(DamageKeys.create(1800, source, 0, DamageKeys.TYPE_EXPLOSION));
 	}
 
 	/// <summary>
@@ -2638,7 +4624,22 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _play_hit_flash(bool shield_hit, bool helmet_hit, bool body_hit)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2889");
+		if (hit_flash == null)
+		{
+			return;
+		}
+		if (shield_hit)
+		{
+			hit_flash.flash_shield();
+		}
+		else if (helmet_hit)
+		{
+			hit_flash.flash_helmet();
+		}
+		else if (body_hit)
+		{
+			hit_flash.flash_body();
+		}
 	}
 
 	/// <summary>
@@ -2646,7 +4647,28 @@ public partial class Zombie : Entity
 	/// </summary>
 	public int _take_shield_damage(int amount)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2901");
+		int before = _damage_index(shield_health, shield_max_health);
+		int actual = Math.Min(shield_health, amount);
+		shield_health -= actual;
+		if (shield_health == 0)
+		{
+			StringName kind = definition != null ? definition.shield_kind : "";
+			_drop_shield(before);
+			EmitSignal(SignalName.shield_depleted, kind, before);
+		}
+		else if (definition != null)
+		{
+			int after = _damage_index(shield_health, shield_max_health);
+			if (after != before)
+			{
+				_apply_gear_texture(
+					GEAR_TRACKS.ContainsKey(definition.shield_kind)
+						? GEAR_TRACKS[definition.shield_kind].AsStringName()
+						: "",
+					ZombieParticles.get_gear_texture(definition.shield_kind, after));
+			}
+		}
+		return amount - actual;
 	}
 
 	/// <summary>
@@ -2654,7 +4676,30 @@ public partial class Zombie : Entity
 	/// </summary>
 	public int _take_helm_damage(int amount)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2919");
+		int before = _damage_index(helmet_health, helmet_max_health);
+		int actual = Math.Min(helmet_health, amount);
+		helmet_health -= actual;
+		if (helmet_health == 0)
+		{
+			_drop_helm(before);
+		}
+		else if (definition != null && definition.is_nut_helmet())
+		{
+			// 坚果 / 高坚果：没有 `anim_cone` 换图轨道，裂纹由植物头自己按血量换（组件每帧轮询）
+		}
+		else if (definition != null)
+		{
+			int after = _damage_index(helmet_health, helmet_max_health);
+			if (after != before)
+			{
+				_apply_gear_texture(
+					GEAR_TRACKS.ContainsKey(definition.helmet_kind)
+						? GEAR_TRACKS[definition.helmet_kind].AsStringName()
+						: "",
+					ZombieParticles.get_gear_texture(definition.helmet_kind, after));
+			}
+		}
+		return amount - actual;
 	}
 
 	/// <summary>
@@ -2662,7 +4707,19 @@ public partial class Zombie : Entity
 	/// </summary>
 	public int _damage_index(int current, int maximum)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2937");
+		if (maximum <= 0)
+		{
+			return 0;
+		}
+		if ((float)current < (float)maximum / 3.0f)
+		{
+			return 2;
+		}
+		if ((float)current < (float)maximum * 2.0f / 3.0f)
+		{
+			return 1;
+		}
+		return 0;
 	}
 
 	/// <summary>
@@ -2670,7 +4727,33 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _drop_helm(int damage_index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2948");
+		if (definition == null)
+		{
+			return;
+		}
+		StringName kind = definition.helmet_kind;
+		if (definition.is_nut_helmet())
+		{
+			if (zombotany != null)
+			{
+				zombotany.break_head();
+			}
+			return;
+		}
+		StringName track = GEAR_TRACKS.ContainsKey(kind) ? GEAR_TRACKS[kind].AsStringName() : "";
+		var zombie_animator = animator as ZombieAnimator;
+		if (zombie_animator != null)
+		{
+			if (track != "")
+			{
+				var hidden = new Godot.Collections.Array<StringName> { track };
+				zombie_animator.remove_shown_prefix(track);
+				zombie_animator.add_hidden_prefixes(hidden);
+				zombie_animator.set_texture_override(track, null);
+			}
+			zombie_animator.remove_hidden_prefix("Anim_hair");
+		}
+		ZombieParticles.drop_gear(this, kind, damage_index);
 	}
 
 	/// <summary>
@@ -2678,7 +4761,42 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _drop_shield(int damage_index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:2971");
+		if (definition == null)
+		{
+			return;
+		}
+		StringName kind = definition.shield_kind;
+		var zombie_animator = animator as ZombieAnimator;
+		if (zombie_animator != null)
+		{
+			if (kind == "newspaper")
+			{
+				zombie_animator.remove_shown_prefix("Zombie_paper_paper");
+				zombie_animator.remove_shown_prefix("Zombie_paper_hands");
+				zombie_animator.add_hidden_prefixes(NEWSPAPER_HIDDEN);
+				foreach (StringName prefix in NEWSPAPER_NORMAL_ARMS)
+				{
+					zombie_animator.remove_hidden_prefix(prefix);
+				}
+				zombie_animator.set_texture_override("Zombie_paper_paper", null);
+			}
+			else if (kind == "door")
+			{
+				zombie_animator.remove_shown_prefix("Anim_screendoor");
+				zombie_animator.add_hidden_prefixes(DOOR_HIDDEN);
+				foreach (StringName prefix in DOOR_NORMAL_ARMS)
+				{
+					zombie_animator.remove_hidden_prefix(prefix);
+				}
+				zombie_animator.set_texture_override("Anim_screendoor", null);
+			}
+			else if (kind == "ladder")
+			{
+				_ladder_detached = true;
+				_hide_carried_ladder();
+			}
+		}
+		ZombieParticles.drop_gear(this, kind, damage_index);
 	}
 
 	/// <summary>
@@ -2686,22 +4804,43 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _apply_gear_texture(StringName track, string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:3000");
+		var zombie_animator = animator as ZombieAnimator;
+		if (zombie_animator == null || track == "")
+		{
+			return;
+		}
+		zombie_animator.set_texture_override(track,
+			path != "" ? AssetRegistry.get_texture(path) : null);
 	}
 
 	public int get_helmet_health()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:3008");
+		return helmet_health;
 	}
 
 	public int get_shield_health()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:3012");
+		return shield_health;
 	}
 
 	public void _update_damage_states()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:3016");
+		if (health == null || !health.is_alive())
+		{
+			return;
+		}
+		if (definition != null && !definition.can_lose_body_parts())
+		{
+			return;
+		}
+		if (_has_arm && is_body_below(2, 3))
+		{
+			_drop_arm();
+		}
+		if (_has_head && critical != null && critical.is_below_critical())
+		{
+			_drop_head();
+		}
 	}
 
 	/// <summary>
@@ -2709,7 +4848,15 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool can_drop_arm()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:3029");
+		if (definition == null)
+		{
+			return false;
+		}
+		if (definition.shield_kind == "door" || definition.shield_kind == "newspaper")
+		{
+			return false;
+		}
+		return true;
 	}
 
 	/// <summary>
@@ -2718,7 +4865,12 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool is_body_below(int numerator, int denominator)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:3039");
+		if (health == null || denominator <= 0)
+		{
+			return false;
+		}
+		int threshold = health.maximum * numerator / denominator;
+		return health.current < threshold;
 	}
 
 	/// <summary>
@@ -2727,7 +4879,26 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _drop_arm()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:3049");
+		if (!can_drop_arm())
+		{
+			return;
+		}
+		_has_arm = false;
+		GodotDictionary parts = _lost_arm_parts();
+		var hidden = new Godot.Collections.Array<StringName>();
+		foreach (Variant prefix in parts["hidden"].AsGodotArray())
+		{
+			hidden.Add(prefix.AsStringName());
+		}
+		_add_hidden_prefixes(hidden);
+		if (parts["upper"].AsStringName() != "")
+		{
+			_apply_gear_texture(parts["upper"].AsStringName(), parts["upper_broken"].AsString());
+		}
+		if (!is_in_pool())
+		{
+			ZombieParticles.drop_arm(this, parts["particle"].AsStringName());
+		}
 	}
 
 	/// <summary>
@@ -2736,7 +4907,23 @@ public partial class Zombie : Entity
 	/// </summary>
 	public GodotDictionary _lost_arm_parts()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:3068");
+		if (definition != null && definition.is_pole_vaulter())
+		{
+			return LOST_ARM_POLE_VAULTER;
+		}
+		if (definition != null && definition.is_football())
+		{
+			return LOST_ARM_FOOTBALL;
+		}
+		if (definition != null && definition.is_dancer())
+		{
+			return LOST_ARM_DANCER;
+		}
+		if (definition != null && definition.is_backup_dancer())
+		{
+			return LOST_ARM_BACKUP_DANCER;
+		}
+		return LOST_ARM_DEFAULT;
 	}
 
 	/// <summary>
@@ -2748,7 +4935,17 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _drop_head()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:3085");
+		_has_head = false;
+		_add_hidden_prefixes(LOST_HEAD_PREFIXES);
+		if (zombotany != null)
+		{
+			zombotany.on_head_lost();
+			request_loot("head");
+			return;
+		}
+		ZombieParticles.drop_head(this);
+		_apply_head_override(true);
+		request_loot("head");
 	}
 
 	/// <summary>
@@ -2756,7 +4953,12 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _add_hidden_prefixes(Godot.Collections.Array<StringName> prefixes)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:3100");
+		var zombie_animator = animator as ZombieAnimator;
+		if (zombie_animator == null)
+		{
+			return;
+		}
+		zombie_animator.add_hidden_prefixes(prefixes);
 	}
 
 	#endregion
@@ -2770,7 +4972,24 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void on_reached_house()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:3112");
+		if (_house_reached)
+		{
+			return;
+		}
+		_house_reached = true;
+		if (walk != null)
+		{
+			walk.passive = true;
+		}
+		if (eat != null)
+		{
+			eat.SetProcess(false);
+		}
+		if (vault != null)
+		{
+			vault.SetProcess(false);
+		}
+		EmitSignal(SignalName.reached_house);
 	}
 
 	#endregion
@@ -2783,7 +5002,59 @@ public partial class Zombie : Entity
 	/// </summary>
 	public override void _play_default_death()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:3129");
+		state = State.DIE;
+		if (_mowed || _burned)
+		{
+			_dispose();
+			return;
+		}
+		bool pole_dropped = false;
+		if (definition != null && definition.is_pole_vaulter() && !_vaulted)
+		{
+			_vaulted = true;
+			pole_dropped = true;
+			var pole_animator = animator as ZombieAnimator;
+			if (pole_animator != null)
+			{
+				pole_animator.add_hidden_prefixes(VAULT_POLE_TRACKS);
+			}
+			ZombieParticles.drop_pole(this);
+		}
+		if (shadow != null)
+		{
+			shadow.Visible = false;
+		}
+		_swimming = false;
+		bool drown = _in_pool && anim_state != null && anim_state.has_state(ANIM_DIE_WATER);
+		StringName die_state = drown ? ANIM_DIE_WATER : _pick_death_state();
+		float rate = die_state == ANIM_DIE_LONG ? SUPERLONG_DEATH_RATE : get_death_anim_rate();
+		float speed = rate / REANIM_FPS;
+		float blend = pole_dropped ? 0.0f : TRANSITION_BLEND_SECONDS;
+		if (!play_state(die_state, false, false, speed, blend))
+		{
+			_dispose();
+			return;
+		}
+		var zombie_animator = animator as ZombieAnimator;
+		if (zombie_animator != null)
+		{
+			zombie_animator.set_attachments_visible(false);
+			if (_in_pool)
+			{
+				zombie_animator.remove_shown_prefix("Zombie_whitewater");
+				zombie_animator.remove_shown_prefix("Zombie_whitewater2");
+			}
+		}
+		if (anim_state != null && !_death_signal_bound)
+		{
+			_death_signal_bound = true;
+			anim_state.state_finished += _on_animation_state_finished;
+		}
+		if (IsInsideTree())
+		{
+			SceneTreeTimer timer = GetTree().CreateTimer(_death_sequence_seconds(speed));
+			timer.Timeout += _dispose;
+		}
 	}
 
 	/// <summary>
@@ -2793,7 +5064,16 @@ public partial class Zombie : Entity
 	/// </summary>
 	public StringName _pick_death_state()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:3178");
+		int roll = GD.RandRange(0, 99);
+		if (roll == 99 && _can_play_superlong_death())
+		{
+			return ANIM_DIE_LONG;
+		}
+		if (roll > 50 && anim_state != null && anim_state.has_state(ANIM_DIE_2))
+		{
+			return ANIM_DIE_2;
+		}
+		return ANIM_DIE;
 	}
 
 	/// <summary>
@@ -2803,7 +5083,24 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool _can_play_superlong_death()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:3190");
+		if (anim_state == null || !anim_state.has_state(ANIM_DIE_LONG))
+		{
+			return false;
+		}
+		if (is_chilled())
+		{
+			return false;
+		}
+		if (_count_zombies_on_screen() > SUPERLONG_DEATH_MAX_ZOMBIES)
+		{
+			return false;
+		}
+		PlayerProfile profile = UserManager.Instance.get_current_profile();
+		if (profile == null)
+		{
+			return false;
+		}
+		return profile.finished_adventure > 0 || profile.level > 5;
 	}
 
 	/// <summary>
@@ -2811,7 +5108,24 @@ public partial class Zombie : Entity
 	/// </summary>
 	public int _count_zombies_on_screen()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:3204");
+		Node parent = GetParent();
+		if (parent == null)
+		{
+			return 0;
+		}
+		int count = 0;
+		foreach (Node child in parent.GetChildren())
+		{
+			if (child is not Zombie other || other == this)
+			{
+				continue;
+			}
+			if (other.is_alive() && other.has_head() && !other.is_mind_controlled())
+			{
+				count += 1;
+			}
+		}
+		return count;
 	}
 
 	/// <summary>
@@ -2819,7 +5133,12 @@ public partial class Zombie : Entity
 	/// </summary>
 	public float _death_sequence_seconds(float speed)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:3219");
+		float length = 0.0f;
+		if (animator is ZombieAnimator zombie_animator)
+		{
+			length = zombie_animator.get_current_animation_length();
+		}
+		return length / Mathf.Max(speed, 0.01f) + _death_fade_seconds() + DIE_FALLBACK_MARGIN;
 	}
 
 	/// <summary>
@@ -2828,7 +5147,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public float _death_fade_seconds()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:3228");
+		return _in_pool ? DEATH_FADE_ALPHA_SECONDS : DEATH_FADE_SECONDS;
 	}
 
 	/// <summary>
@@ -2836,7 +5155,15 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _on_animation_state_finished(StringName finished_state)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:3233");
+		if (finished_state == ANIM_DIE || finished_state == ANIM_DIE_WATER
+			|| finished_state == ANIM_DIE_2 || finished_state == ANIM_DIE_LONG)
+		{
+			_start_death_fade();
+		}
+		else if (finished_state == ANIM_SURFACE && state == State.EAT && is_alive())
+		{
+			play_state(ANIM_EAT, false, false, AnimationStateMachine.NO_SPEED, 0.0f);
+		}
 	}
 
 	/// <summary>
@@ -2844,7 +5171,13 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _start_death_fade()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:3242");
+		if (_death_fade_started)
+		{
+			return;
+		}
+		_death_fade_started = true;
+		_death_fade_left = _death_fade_seconds();
+		_apply_death_fade();
 	}
 
 	/// <summary>
@@ -2852,7 +5185,16 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _advance_death_fade(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:3251");
+		if (!_death_fade_started || _death_fade_left <= 0.0f)
+		{
+			return;
+		}
+		_death_fade_left = Mathf.Max(_death_fade_left - delta, 0.0f);
+		_apply_death_fade();
+		if (_death_fade_left <= 0.0f)
+		{
+			_dispose();
+		}
 	}
 
 	/// <summary>
@@ -2861,7 +5203,12 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _apply_death_fade()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:3262");
+		var zombie_animator = animator as ZombieAnimator;
+		if (zombie_animator == null)
+		{
+			return;
+		}
+		zombie_animator.set_body_alpha(_death_fade_left / DEATH_FADE_ALPHA_SECONDS);
 	}
 
 	/// <summary>
@@ -2872,7 +5219,33 @@ public partial class Zombie : Entity
 	/// </summary>
 	public override void _play_ash_death()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:3273");
+		state = State.DIE;
+		if (shadow != null)
+		{
+			shadow.Visible = false;
+		}
+		if (walk != null)
+		{
+			walk.passive = true;
+		}
+		if (eat != null)
+		{
+			eat.SetProcess(false);
+		}
+		if (vault != null)
+		{
+			vault.SetProcess(false);
+		}
+		if (hit_flash != null)
+		{
+			hit_flash.SetProcess(false);
+		}
+		if (animator != null)
+		{
+			animator.Visible = false;
+		}
+		_spawn_charred();
+		_dispose();
 	}
 
 	/// <summary>
@@ -2881,12 +5254,25 @@ public partial class Zombie : Entity
 	/// </summary>
 	public override void _play_crush_death()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:3293");
+		if (_mowed || is_boss())
+		{
+			_dispose();
+			return;
+		}
+		_begin_mow();
 	}
 
 	public override string _log_tag()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie.gd:3300");
+		return "Zombie";
+	}
+
+	/// <summary>
+	/// 注入的服务 `Callable` 有没有真接上（GDScript `Callable.is_valid()` 的等价判断）
+	/// </summary>
+	private static bool _callable_valid(Callable callable)
+	{
+		return callable.Target != null || callable.Delegate != null;
 	}
 
 	#endregion

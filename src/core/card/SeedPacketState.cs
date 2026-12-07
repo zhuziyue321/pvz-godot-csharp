@@ -38,7 +38,15 @@ public partial class SeedPacketState : RefCounted
 	/// </summary>
 	public bool setup(CardDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_packet_state.gd:20");
+		if (def == null)
+		{
+			Log.Error("SeedPacketState：卡片定义为空，无法装配");
+			return false;
+		}
+		card = def;
+		cooldown_total = 0.0f;
+		cooldown_left = 0.0f;
+		return true;
 	}
 
 	/// <summary>
@@ -46,7 +54,10 @@ public partial class SeedPacketState : RefCounted
 	/// </summary>
 	public void start_initial_cooldown()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_packet_state.gd:31");
+		if (card != null)
+		{
+			start_cooldown(card.get_initial_cooldown());
+		}
 	}
 
 	/// <summary>
@@ -54,7 +65,8 @@ public partial class SeedPacketState : RefCounted
 	/// </summary>
 	public void start_cooldown(float seconds)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_packet_state.gd:37");
+		cooldown_total = Mathf.Max(seconds, 0.0f);
+		cooldown_left = cooldown_total;
 	}
 
 	/// <summary>
@@ -62,7 +74,12 @@ public partial class SeedPacketState : RefCounted
 	/// </summary>
 	public bool advance(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_packet_state.gd:43");
+		if (cooldown_left <= 0.0f || delta <= 0.0f)
+		{
+			return false;
+		}
+		cooldown_left = Mathf.Max(cooldown_left - delta, 0.0f);
+		return cooldown_left <= 0.0f;
 	}
 
 	/// <summary>
@@ -70,7 +87,7 @@ public partial class SeedPacketState : RefCounted
 	/// </summary>
 	public bool is_ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_packet_state.gd:51");
+		return cooldown_left <= 0.0f;
 	}
 
 	/// <summary>
@@ -78,7 +95,11 @@ public partial class SeedPacketState : RefCounted
 	/// </summary>
 	public float get_dark_ratio()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_packet_state.gd:56");
+		if (cooldown_total <= 0.0f)
+		{
+			return 0.0f;
+		}
+		return Mathf.Clamp(cooldown_left / cooldown_total, 0.0f, 1.0f);
 	}
 
 	/// <summary>
@@ -86,11 +107,20 @@ public partial class SeedPacketState : RefCounted
 	/// </summary>
 	public void set_cooldown_left(float seconds)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_packet_state.gd:63");
+		if (cooldown_total <= 0.0f)
+		{
+			cooldown_total = Mathf.Max(seconds, 0.0f);
+		}
+		cooldown_left = Mathf.Clamp(seconds, 0.0f, cooldown_total);
 	}
 
 	public GodotDictionary to_dict()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_packet_state.gd:69");
+		return new GodotDictionary
+		{
+			{ "card", card != null ? card.id.ToString() : "" },
+			{ "cooldown_total", cooldown_total },
+			{ "cooldown_left", cooldown_left },
+		};
 	}
 }

@@ -42,7 +42,12 @@ public partial class PlantUmbrellaComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool protects_cell(int lane_, int col_)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_umbrella_component.gd:24");
+		if (!is_active() || plant == null)
+		{
+			return false;
+		}
+		return Mathf.Abs(lane_ - plant.lane) <= PROTECT_RANGE
+				&& Mathf.Abs(col_ - plant.col) <= PROTECT_RANGE;
 	}
 
 	/// <summary>
@@ -50,11 +55,36 @@ public partial class PlantUmbrellaComponent : PlantBehaviorComponent
 	/// </summary>
 	public void block()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_umbrella_component.gd:32");
+		if (plant == null || !is_active())
+		{
+			return;
+		}
+		SoundManager.Instance.play_foley(AssetRegistry.get_audio(BOUNCE_SOUND));
+		if (_blocking)
+		{
+			return;
+		}
+		_blocking = true;
+		var anim_name = definition != null ? definition.get_animation_name("block") : new StringName("");
+		if (anim_name == "" || !plant.play_animation(anim_name, false, 1.0f, Plant.SHORT_BLEND_SECONDS))
+		{
+			_blocking = false;
+			return;
+		}
+		if (plant.animator != null)
+		{
+			// 原版 `CONNECT_ONE_SHOT`：播完一次就自动断开
+			plant.animator.Connect("animation_finished", Callable.From<StringName>(_on_animation_finished),
+					(uint)GodotObject.ConnectFlags.OneShot);
+		}
 	}
 
 	public void _on_animation_finished(StringName _anim_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_umbrella_component.gd:47");
+		_blocking = false;
+		if (plant != null && IsInstanceValid(plant) && plant.is_alive())
+		{
+			plant.play_idle(Plant.TRANSITION_BLEND_SECONDS);
+		}
 	}
 }

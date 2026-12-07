@@ -116,7 +116,93 @@ public partial class ZombieWaves : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<StringName> build_wave(ModRegistries registries, Godot.Collections.Array<StringName> allowed, int adventure_level, int round_index, int wave_number, bool is_flag, int total_waves, RandomNumberGenerator rng = null, float points_multiplier = 1.0f, bool respect_first_wave = true, GodotDictionary opts = null)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_waves.gd:77");
+		RandomNumberGenerator generator = rng;
+		if (generator == null)
+		{
+			generator = new RandomNumberGenerator();
+			generator.Randomize();
+		}
+		GodotDictionary options = opts ?? new GodotDictionary();
+		int wave_index = Math.Max(wave_number - 1, 0);
+		int absolute_index = _opt_int(options, "absolute_wave_index", -1);
+		int points_index = absolute_index >= 0 ? absolute_index : wave_index;
+		int points = base_wave_points(points_index, round_index, adventure_level,
+			_opt_bool(options, "survival_points", false));
+		var ids = new Godot.Collections.Array<StringName>();
+
+		// 旗帜波：普僵 + 旗帜僵尸（原版先写死这两批，再让剩余点数随机）
+		// 植物僵尸两关是例外（`Board::InitZombieWaves()` 的 WAR_AND_PEAS 分支）：只乘 2.5，
+		// 不补普僵、也不补旗帜僵尸（那两关本来就没有这两型）
+		if (is_flag)
+		{
+			if (_opt_bool(options, "flag_wave_plain", true))
+			{
+				int plain = Math.Min(points, FLAG_WAVE_PLAIN_CAP);
+				points = (int)((float)points * FLAG_WAVE_MULTIPLIER);
+				for (int i = 0; i < plain; i += 1)
+				{
+					ids.Add("pvz:normal");
+					points -= value_of(registries, "pvz:normal");
+				}
+				ids.Add("pvz:flag");
+				points -= value_of(registries, "pvz:flag");
+			}
+			else
+			{
+				points = (int)((float)points * FLAG_WAVE_MULTIPLIER);
+			}
+		}
+
+		// 关卡点数额率（原版这一支排在旗帜波之后：`aZombiePoints *= 4`）——
+		// 放前面会把旗帜波的 `min(points, 8)` 和 2.5 倍一起放大，大波会肥得离谱
+		points = Mathf.RoundToInt((float)points * Mathf.Max(points_multiplier, 0.0f));
+
+		// 迷你 boss 关（1-10 / 2-10 / 3-10 / 4-10）：旗帜波补完后再乘 3（原版同序）
+		// 由关卡数据 `BattleLevel.is_mini_boss` 经 `opts["mini_boss"]` 传进来
+		if (_opt_bool(options, "mini_boss", false))
+		{
+			points *= MINI_BOSS_MULTIPLIER;
+		}
+
+		// 本关新登场的僵尸：中间波与最后一波各固定一只
+		StringName intro = get_introduced_type(registries, allowed, adventure_level);
+		if (intro != "" && _is_intro_wave(intro, wave_index, total_waves)
+			&& ids.Count < MAX_ZOMBIES_IN_WAVE)
+		{
+			ids.Add(intro);
+			points -= value_of(registries, intro);
+		}
+
+		// 最后一波：5-10 固定一只巨人，再把本关允许、但没出过的各补一只
+		// （原版 `mLevel == 50` 的固定刷怪 + `PutInMissingZombies()` 同序）
+		if (wave_index == total_waves - 1)
+		{
+			if (_opt_bool(options, "final_boss", false) && allowed.Contains(FINAL_BOSS_ZOMBIE)
+				&& ids.Count < MAX_ZOMBIES_IN_WAVE)
+			{
+				ids.Add(FINAL_BOSS_ZOMBIE);
+				points -= value_of(registries, FINAL_BOSS_ZOMBIE);
+			}
+			// 生存无限关不补（原版 `!IsSurvivalEndless` 才走 PutInMissingZombies）
+			if (_opt_bool(options, "allow_missing_fill", true))
+			{
+				points -= _append_missing_types(registries, allowed, ids);
+			}
+		}
+
+		// 剩余点数：按权重抽（先排掉买不起的，再抽 —— 原版 `PickZombieType()` 的做法）
+		while (points > 0 && ids.Count < MAX_ZOMBIES_IN_WAVE)
+		{
+			StringName picked = _pick_type(registries, allowed, wave_index, points, generator,
+				respect_first_wave);
+			if (picked == "")
+			{
+				break;
+			}
+			ids.Add(picked);
+			points -= value_of(registries, picked);
+		}
+		return ids;
 	}
 
 	/// <summary>
@@ -128,7 +214,11 @@ public partial class ZombieWaves : RefCounted
 	/// </summary>
 	public static int base_wave_points(int wave_index, int round_index, int adventure_level, bool survival = false)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_waves.gd:151");
+		if (survival || (round_index > 1 && adventure_level != 5))
+		{
+			return Mathf.FloorToInt((float)wave_index * 2.0f / 5.0f) + 1;
+		}
+		return Mathf.FloorToInt((float)wave_index / 3.0f) + 1;
 	}
 
 	/// <summary>
@@ -139,7 +229,7 @@ public partial class ZombieWaves : RefCounted
 	/// </summary>
 	public static bool is_mini_boss_level(int adventure_level)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_waves.gd:162");
+		return adventure_level > 0 && adventure_level % 10 == 0 && adventure_level < 50;
 	}
 
 	/// <summary>
@@ -148,7 +238,19 @@ public partial class ZombieWaves : RefCounted
 	/// </summary>
 	public static StringName get_introduced_type(ModRegistries registries, Godot.Collections.Array<StringName> allowed, int adventure_level)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_waves.gd:168");
+		if (adventure_level <= 1 || registries == null)
+		{
+			return "";
+		}
+		foreach (StringName zombie_id in allowed)
+		{
+			ZombieDef def = ZombieRegistry.find(registries, zombie_id);
+			if (def != null && def.starting_level == adventure_level)
+			{
+				return zombie_id;
+			}
+		}
+		return "";
 	}
 
 	/// <summary>
@@ -158,7 +260,12 @@ public partial class ZombieWaves : RefCounted
 	/// </summary>
 	public static bool is_allowed(ModRegistries registries, Godot.Collections.Array<StringName> allowed, StringName zombie_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_waves.gd:182");
+		if (!allowed.Contains(zombie_id))
+		{
+			return false;
+		}
+		ZombieDef def = ZombieRegistry.find(registries, zombie_id);
+		return def != null && def.pick_weight > 0;
 	}
 
 	/// <summary>
@@ -166,7 +273,8 @@ public partial class ZombieWaves : RefCounted
 	/// </summary>
 	public static int value_of(ModRegistries registries, StringName zombie_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_waves.gd:191");
+		ZombieDef def = ZombieRegistry.find(registries, zombie_id);
+		return def != null ? Math.Max(def.value, 1) : 1;
 	}
 
 	#endregion
@@ -178,7 +286,7 @@ public partial class ZombieWaves : RefCounted
 	/// </summary>
 	public static bool is_pool_only(StringName zombie_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_waves.gd:199");
+		return POOL_ONLY_IDS.Contains(zombie_id);
 	}
 
 	/// <summary>
@@ -186,7 +294,7 @@ public partial class ZombieWaves : RefCounted
 	/// </summary>
 	public static bool can_enter_pool(StringName zombie_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_waves.gd:204");
+		return POOL_CAPABLE_IDS.Contains(zombie_id);
 	}
 
 	/// <summary>
@@ -194,7 +302,7 @@ public partial class ZombieWaves : RefCounted
 	/// </summary>
 	public static bool can_walk_roof(StringName zombie_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_waves.gd:209");
+		return !ROOF_BLOCKED_IDS.Contains(zombie_id);
 	}
 
 	#endregion
@@ -206,7 +314,15 @@ public partial class ZombieWaves : RefCounted
 	/// </summary>
 	public static bool _is_intro_wave(StringName zombie_id, int wave_index, int total_waves)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_waves.gd:216");
+		if (wave_index == total_waves - 1)
+		{
+			return true;
+		}
+		if (EARLY_INTRO_IDS.Contains(zombie_id))
+		{
+			return wave_index + 1 == 7;
+		}
+		return wave_index == Mathf.FloorToInt((float)total_waves / 2.0f);
 	}
 
 	/// <summary>
@@ -214,7 +330,21 @@ public partial class ZombieWaves : RefCounted
 	/// </summary>
 	public static int _append_missing_types(ModRegistries registries, Godot.Collections.Array<StringName> allowed, Godot.Collections.Array<StringName> ids)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_waves.gd:225");
+		int added = 0;
+		foreach (StringName zombie_id in allowed)
+		{
+			if (ids.Count >= MAX_ZOMBIES_IN_WAVE)
+			{
+				break;
+			}
+			if (ids.Contains(zombie_id) || !is_allowed(registries, allowed, zombie_id))
+			{
+				continue;
+			}
+			ids.Add(zombie_id);
+			added += value_of(registries, zombie_id);
+		}
+		return added;
 	}
 
 	/// <summary>
@@ -222,7 +352,69 @@ public partial class ZombieWaves : RefCounted
 	/// </summary>
 	public static StringName _pick_type(ModRegistries registries, Godot.Collections.Array<StringName> allowed, int wave_index, int points, RandomNumberGenerator rng, bool respect_first_wave = true)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_waves.gd:239");
+		var candidates = new Godot.Collections.Array<StringName>();
+		var weights = new System.Collections.Generic.List<int>();
+		int total_weight = 0;
+		foreach (StringName zombie_id in allowed)
+		{
+			ZombieDef def = ZombieRegistry.find(registries, zombie_id);
+			if (def == null || def.value <= 0 || def.value > points)
+			{
+				continue;
+			}
+			if (respect_first_wave && wave_index + 1 < def.first_wave)
+			{
+				continue;
+			}
+			if (!is_allowed(registries, allowed, zombie_id))
+			{
+				continue;
+			}
+			candidates.Add(zombie_id);
+			weights.Add(def.pick_weight);
+			total_weight += def.pick_weight;
+		}
+		if (candidates.Count == 0 || total_weight <= 0)
+		{
+			return "";
+		}
+		int roll = rng.RandiRange(0, total_weight - 1);
+		for (int i = 0; i < candidates.Count; i += 1)
+		{
+			roll -= weights[i];
+			if (roll < 0)
+			{
+				return candidates[i];
+			}
+		}
+		return candidates[candidates.Count - 1];
+	}
+
+	#endregion
+
+	#region 取值辅助
+
+	/// <summary>
+	/// 选项取值（缺键用兜底，等价 GDScript 的 `opts.get(key, fallback)`）
+	/// </summary>
+	private static int _opt_int(GodotDictionary opts, string key, int fallback)
+	{
+		if (!opts.ContainsKey(key))
+		{
+			return fallback;
+		}
+		Variant value = opts[key];
+		return value.VariantType == Variant.Type.Nil ? fallback : value.AsInt32();
+	}
+
+	private static bool _opt_bool(GodotDictionary opts, string key, bool fallback)
+	{
+		if (!opts.ContainsKey(key))
+		{
+			return fallback;
+		}
+		Variant value = opts[key];
+		return value.VariantType == Variant.Type.Nil ? fallback : value.AsBool();
 	}
 
 	#endregion

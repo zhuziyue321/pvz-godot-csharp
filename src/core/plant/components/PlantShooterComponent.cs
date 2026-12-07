@@ -373,17 +373,87 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 
 	public override void setup(Plant host, PlantDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:202");
+		base.setup(host, def);
+		_bullet_id = new StringName(param("bullet", new StringName("pvz:pea")).AsString());
+		_burst = Mathf.Max(param("burst", 1).AsInt32(), 1);
+		_burst_interval = param("burst_interval", 0.25f).AsSingle();
+		_burst_first_shot_ticks = Mathf.Max(param("burst_first_shot_ticks",
+				BURST_FIRST_SHOT_TICKS).AsInt32(), 0);
+		_replay_burst_anim = param("replay_burst_anim", true).AsBool();
+		_shoot_fps = param("shoot_fps", DEFAULT_SHOOT_FPS).AsSingle();
+		_damage_flags = param("damage_flags", DamageRangeFlags.GROUND).AsInt32();
+		_attack_left = param("attack_left", ATTACK_LEFT).AsSingle();
+		_attack_width = param("attack_width", 0.0f).AsSingle();
+		_first_shot_ticks = Mathf.Max(param("first_shot_ticks", FIRST_SHOT_TICKS).AsInt32(), 0);
+		var raw_muzzle = param("muzzle", default);
+		if (raw_muzzle.VariantType == Variant.Type.Vector2)
+		{
+			_muzzle = raw_muzzle.AsVector2();
+			_muzzle_absolute = true;
+		}
+		_foley = param("foley", "").AsString();
+		_fume = param("fume", false).AsBool();
+		_fume_damage = param("damage", 20).AsInt32();
+		_gloom = param("gloom", false).AsBool();
+		var raw_gloom_rect = param("gloom_rect", default);
+		if (raw_gloom_rect.VariantType == Variant.Type.Rect2)
+		{
+			_gloom_rect = raw_gloom_rect.AsRect2();
+		}
+		_homing = param("homing", false).AsBool();
+		_scaredy = param("scaredy", false).AsBool();
+		_three_rows = param("three_rows", false).AsBool();
+		_star = param("star", false).AsBool();
+		_split_pea = param("split_pea", false).AsBool();
+		_lobbed = param("lobbed", false).AsBool();
+		var raw_butter = param("butter_bullet", default);
+		if (raw_butter.VariantType == Variant.Type.StringName || raw_butter.VariantType == Variant.Type.String)
+		{
+			_butter_bullet = new StringName(raw_butter.AsString());
+		}
+		_butter_chance = param("butter_chance", 0.0f).AsSingle();
+		var raw_butter_muzzle = param("butter_muzzle", default);
+		if (raw_butter_muzzle.VariantType == Variant.Type.Vector2)
+		{
+			_butter_muzzle = raw_butter_muzzle.AsVector2();
+		}
+		if (_rng == null)
+		{
+			_rng = new RandomNumberGenerator();
+		}
+		_rng.Randomize();
 	}
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:242");
+		// 原版 `mLaunchCounter = Rand(0, mLaunchRate)`：`Rand(n)` 取 `[0, n)`，出场后随机一段才开始第一次
+		int rate = definition != null ? definition.launch_rate : 150;
+		_reload = ticks_to_seconds(_rng.RandiRange(0, Mathf.Max(rate - 1, 0)));
+		if (plant != null && plant.animator != null)
+		{
+			plant.animator.Connect("animation_finished", Callable.From<StringName>(_on_animation_finished));
+		}
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:250");
+		if (!is_active())
+		{
+			return;
+		}
+		var dt = (float)delta;
+		_advance_scaredy(dt);
+		_advance_pending(dt);
+		// 原版两个计数器各走各的：`mLaunchCounter` 不因「还在出膛」而停
+		_reload -= dt;
+		if (_homing)
+		{
+			_maybe_fire_homing_extra();
+		}
+		if (_reload <= 0.0f)
+		{
+			_fire_beat();
+		}
 	}
 
 	#region 胆小菇
@@ -396,7 +466,53 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _advance_scaredy(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:268");
+		if (!_scaredy)
+		{
+			return;
+		}
+		bool near = _has_zombie_nearby();
+		if (_scare_state == ScareState.READY)
+		{
+			if (near)
+			{
+				_scare_state = ScareState.LOWERING;
+				_scare_left = 0.6f;
+				play_action("scared", false, 10.0f / REANIM_FPS, Plant.SHORT_BLEND_SECONDS);
+			}
+		}
+		else if (_scare_state == ScareState.LOWERING)
+		{
+			_scare_left -= delta;
+			if (_scare_left <= 0.0f)
+			{
+				_scare_state = ScareState.SCARED;
+				play_action("scaredidle", true, 1.0f, Plant.SHORT_BLEND_SECONDS);
+			}
+		}
+		else if (_scare_state == ScareState.SCARED)
+		{
+			if (!near)
+			{
+				_scare_state = ScareState.RAISING;
+				_scare_left = 0.6f;
+				play_action("grow", false, _rng.RandfRange(7.0f, 12.0f) / REANIM_FPS,
+						Plant.SHORT_BLEND_SECONDS);
+			}
+		}
+		else if (_scare_state == ScareState.RAISING)
+		{
+			_scare_left -= delta;
+			if (_scare_left <= 0.0f)
+			{
+				_scare_state = ScareState.READY;
+				plant.play_idle(Plant.TRANSITION_BLEND_SECONDS);
+			}
+		}
+		if (_scare_state != ScareState.READY)
+		{
+			int rate = definition != null ? definition.launch_rate : 150;
+			_reload = Mathf.Max(_reload, ticks_to_seconds(rate));
+		}
 	}
 
 	/// <summary>
@@ -406,7 +522,19 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool _has_zombie_nearby()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:302");
+		var oval = new Rect2(plant.Position + SCAREDY_CENTER - SCAREDY_OVAL * 0.5f, SCAREDY_OVAL);
+		foreach (Zombie zombie in get_zombies())
+		{
+			if (Mathf.Abs(zombie.lane - plant.lane) > 1 && !zombie.is_boss())
+			{
+				continue;
+			}
+			if (oval.Intersects(zombie.get_zombie_rect()))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	#endregion
@@ -418,7 +546,88 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _fire_beat()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:315");
+		int rate = definition != null ? definition.launch_rate : 150;
+		_reload = ticks_to_seconds(rate - _rng.RandiRange(0, 15));
+		if (_scaredy && _scare_state != ScareState.READY)
+		{
+			return;
+		}
+		if (_gloom)
+		{
+			// 原版 `SEED_GLOOMSHROOM` 分支：3x3 圈里任一行有僵尸就喷；
+			// `mShootingCounter = 200`，四团云分别在 74 / 102 / 130 / 158 tick 出手
+			// （原版 126 / 98 / 70 / 42 倒数），伤害 126 / 98 / 70 / 42 各结算一次
+			if (!_has_gloom_target())
+			{
+				return;
+			}
+			plant.play_shoot(_shoot_fps / REANIM_FPS, Plant.TRANSITION_BLEND_SECONDS);
+			for (int index = 0; index < GLOOM_SHOT_TICKS.Count; index++)
+			{
+				_pending.Add(ticks_to_seconds(GLOOM_SHOT_TICKS[index]));
+				_pending_back.Add(false);
+			}
+			return;
+		}
+		if (_homing)
+		{
+			// 原版香蒲不限行、不限前后：全场上只要还有能打的僵尸就发
+			if (!_has_homing_target())
+			{
+				return;
+			}
+			plant.play_shoot(_shoot_fps / REANIM_FPS, Plant.TRANSITION_BLEND_SECONDS);
+			_pending.Add(ticks_to_seconds(_first_shot_ticks));
+			_pending_back.Add(false);
+			_homing_extra_fired = false;
+			_homing_has_fired = true;
+			return;
+		}
+		if (_split_pea)
+		{
+			_begin_split_pea_shot();
+			return;
+		}
+		if (_star)
+		{
+			if (!_has_star_target())
+			{
+				return;
+			}
+			plant.play_shoot(_shoot_fps / REANIM_FPS, Plant.TRANSITION_BLEND_SECONDS);
+			_pending.Add(ticks_to_seconds(_first_shot_ticks));
+			_pending_back.Add(false);
+			return;
+		}
+		if (_three_rows)
+		{
+			// 原版 `LaunchThreepeater()`：本行看得到僵尸就三颗一起打（上下两行同行有僵尸才打，
+			// 但**动画**是三个头一起播 —— 这里同样一次播三个头的射击）
+			if (!_has_row_target())
+			{
+				return;
+			}
+		}
+		else
+		{
+			// 投手例外：原版 `Fire()` 抛完再找目标，没有目标也照抛（落点按 700 兜底）
+			if (!_lobbed && find_zombie_in_rect(get_attack_rect(), _damage_flags) == null)
+			{
+				return;
+			}
+		}
+		// 原版 `FindTargetAndFire()` 起手 `StartBlend(20)`（分层是头层、单场景是整株）
+		plant.play_shoot(_shoot_fps / REANIM_FPS, Plant.TRANSITION_BLEND_SECONDS);
+		for (int index = 0; index < _burst; index++)
+		{
+			float delay = ticks_to_seconds(_first_shot_ticks);
+			if (_burst > 1)
+			{
+				delay = ticks_to_seconds(_burst_first_shot_ticks) + index * _burst_interval;
+			}
+			_pending.Add(delay);
+			_pending_back.Add(false);
+		}
 	}
 
 	/// <summary>
@@ -429,7 +638,34 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _begin_split_pea_shot()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:374");
+		bool forward = find_zombie_in_rect(get_attack_rect(), _damage_flags) != null;
+		bool backward = find_zombie_in_rect(get_back_attack_rect(), _damage_flags) != null;
+		if (!forward && !backward)
+		{
+			return;
+		}
+		if (forward)
+		{
+			plant.play_shoot(_shoot_fps / REANIM_FPS, Plant.TRANSITION_BLEND_SECONDS);
+		}
+		if (backward)
+		{
+			plant.play_back_shoot(_shoot_fps / REANIM_FPS, Plant.TRANSITION_BLEND_SECONDS);
+		}
+		float delay = ticks_to_seconds(_first_shot_ticks);
+		if (forward)
+		{
+			_pending.Add(delay);
+			_pending_back.Add(false);
+		}
+		if (backward)
+		{
+			// 原版后脑一拍两发：`mShootingCounter` 在第 26 / 1 tick 各开一次火
+			_pending.Add(delay);
+			_pending_back.Add(true);
+			_pending.Add(ticks_to_seconds(_first_shot_ticks * 2));
+			_pending_back.Add(true);
+		}
 	}
 
 	/// <summary>
@@ -437,7 +673,25 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _advance_pending(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:396");
+		if (_pending.Count == 0)
+		{
+			return;
+		}
+		for (int index = _pending.Count - 1; index >= 0; index--)
+		{
+			_pending[index] -= delta;
+			if (_pending[index] > 0.0f)
+			{
+				continue;
+			}
+			bool back = index < _pending_back.Count && _pending_back[index];
+			_pending.RemoveAt(index);
+			if (index < _pending_back.Count)
+			{
+				_pending_back.RemoveAt(index);
+			}
+			_spawn_bullet(back);
+		}
 	}
 
 	/// <summary>
@@ -448,7 +702,73 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _spawn_bullet(bool back = false)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:414");
+		if (!is_active())
+		{
+			return;
+		}
+		if (_star)
+		{
+			_spawn_stars();
+			return;
+		}
+		if (back)
+		{
+			_spawn_back_pea();
+			return;
+		}
+		if (_three_rows)
+		{
+			_spawn_three_rows();
+			return;
+		}
+		if (_lobbed)
+		{
+			_spawn_lobbed();
+			return;
+		}
+		var parent = plant.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		var muzzle = plant.Position + (_muzzle_absolute
+				? _muzzle : plant.get_attachment_offset(_muzzle));
+		// 多嘴小蘑菇也带 `fume` 标记（浓烟系），判定必须排在 `_fire_fume` 之前，否则只会喷一行
+		if (_gloom)
+		{
+			_fire_gloom(muzzle);
+			return;
+		}
+		if (_fume)
+		{
+			_fire_fume(muzzle);
+			return;
+		}
+		if (_homing)
+		{
+			_spawn_homing(muzzle);
+			return;
+		}
+		_play_throw_sound();
+		if (_bullet_id == new StringName("pvz:snowpea"))
+		{
+			_play_snow_pea_flash(parent, muzzle);
+		}
+		var bullet = BulletRegistry.spawn(ModLoader.Instance.registries, _bullet_id,
+				muzzle, Entity.Faction.PLANT, plant, 0, null, plant.get_bullet_shadow_y());
+		if (bullet == null)
+		{
+			Log.Warn($"植物射击：子弹 {_bullet_id} 建不出来（{plant.id}）");
+			return;
+		}
+		bullet.set_cell(plant.lane);
+		parent.AddChild(bullet);
+		// 原版双发在第 26 tick 出第一颗、第 25 tick **重起**一次头层 `anim_shooting`
+		// （`mShootingCounter` 走到 25 时又设一遍），所以有第二个前冲；单发不重播。
+		if (_burst > 1 && _replay_burst_anim && _pending.Count > 0)
+		{
+			plant.play_shoot(_shoot_fps / REANIM_FPS, Plant.TRANSITION_BLEND_SECONDS);
+		}
 	}
 
 	/// <summary>
@@ -459,7 +779,50 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _spawn_lobbed()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:464");
+		var target = find_zombie_in_rect(get_attack_rect(), _damage_flags);
+		var parent = plant.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		StringName bullet_id = _bullet_id;
+		var muzzle = plant.Position + _muzzle;
+		if (_butter_bullet != new StringName("") && _butter_chance > 0.0f
+				&& _rng.Randf() < _butter_chance)
+		{
+			bullet_id = _butter_bullet;
+			muzzle = plant.Position + _butter_muzzle;
+			// 原版黄油那一发先把玉米投手换成「举黄油」的脸，这里不切渲染组，只记在弹种上
+		}
+		_play_throw_sound();
+		var bullet = BulletRegistry.create(ModLoader.Instance.registries, bullet_id,
+				Entity.Faction.PLANT, plant);
+		if (bullet == null)
+		{
+			Log.Warn($"投手：子弹 {bullet_id} 建不出来（{plant.id}）");
+			return;
+		}
+		bullet.set_cell(plant.lane);
+		parent.AddChild(bullet);
+		var map = plant.find_battle_map();
+		Callable ground_delta = default;
+		if (map.VariantType == Variant.Type.Object)
+		{
+			var map_obj = map.AsGodotObject();
+			float origin_ground = map_obj.Call("get_zombie_y", muzzle.X, plant.lane).AsSingle();
+			ground_delta = Callable.From<float, float>(x =>
+					map_obj.Call("get_zombie_y", x, plant.lane).AsSingle() - origin_ground);
+		}
+		// 抛物线要飞 1.2 秒，目标在这段时间里还在往左走：落点按「它的行走速度 × 飞行时间」
+		// 提前收到僵尸当前位置之前（原版 `ZombieTargetLeadX(50)` 只按 0.5 秒提前，屋顶上会偏）
+		var aim_rect = new Rect2(new Vector2(LOB_NO_TARGET_X, plant.Position.Y), Vector2.Zero);
+		if (target != null)
+		{
+			aim_rect = target.get_zombie_rect();
+			aim_rect.Position = new Vector2(aim_rect.Position.X
+					- target.get_walk_speed_per_second() * Bullet.LOB_FLIGHT_SECONDS, aim_rect.Position.Y);
+		}
+		bullet.launch_lobbed(muzzle, aim_rect, ground_delta, plant.get_bullet_shadow_y());
 	}
 
 	/// <summary>
@@ -467,7 +830,21 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool _has_row_target()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:499");
+		var rect = get_attack_rect();
+		int[] offsets = { 0, -1, 1 };
+		foreach (int offset in offsets)
+		{
+			int lane = plant.lane + offset;
+			if (!plant.can_shoot_lane(lane))
+			{
+				continue;
+			}
+			if (_find_zombie_in_lane(rect, lane) != null)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/// <summary>
@@ -475,7 +852,28 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public Zombie _find_zombie_in_lane(Rect2 rect, int lane)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:511");
+		Zombie best = null;
+		foreach (Zombie zombie in get_zombies())
+		{
+			if (zombie.lane != lane && !zombie.is_boss())
+			{
+				continue;
+			}
+			if (!zombie.effected_by_damage(_damage_flags))
+			{
+				continue;
+			}
+			if (rect_overlap(rect, zombie.get_zombie_rect()) < 0.0f)
+			{
+				continue;
+			}
+			if (best == null
+					|| zombie.get_zombie_rect().Position.X < best.get_zombie_rect().Position.X)
+			{
+				best = zombie;
+			}
+		}
+		return best;
 	}
 
 	/// <summary>
@@ -487,7 +885,41 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _spawn_three_rows()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:530");
+		var parent = plant.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		var muzzle = plant.Position + (_muzzle_absolute
+				? _muzzle : plant.get_attachment_offset(_muzzle));
+		_play_throw_sound();
+		// 下、中、上三颗（原版 head1 = 下一行、head2 = 本行、head3 = 上一行）
+		int[] offsets = { 1, 0, -1 };
+		foreach (int offset in offsets)
+		{
+			int lane = plant.lane + offset;
+			if (!plant.can_shoot_lane(lane))
+			{
+				continue;
+			}
+			var bullet = BulletRegistry.create(ModLoader.Instance.registries, _bullet_id,
+					Entity.Faction.PLANT, plant);
+			if (bullet == null)
+			{
+				Log.Warn($"三重射手：子弹 {_bullet_id} 建不出来（{plant.id}）");
+				return;
+			}
+			bullet.set_cell(lane);
+			parent.AddChild(bullet);
+			int direction = 0;
+			if (offset != 0)
+			{
+				// 侧向弹道：上 = 0（velY 取负）、下 = 1（velY 取正）
+				bullet.set_motion_override("threepeater");
+				direction = offset < 0 ? 0 : 1;
+			}
+			bullet.launch(muzzle, direction, null, plant.get_bullet_shadow_y(lane));
+		}
 	}
 
 	/// <summary>
@@ -497,7 +929,34 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _spawn_stars()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:561");
+		var parent = plant.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		var muzzle = plant.Position + _muzzle;
+		var map = plant.find_battle_map();
+		_play_throw_sound();
+		for (int index = 0; index < 5; index++)
+		{
+			var bullet = BulletRegistry.create(ModLoader.Instance.registries, _bullet_id,
+					Entity.Faction.PLANT, plant);
+			if (bullet == null)
+			{
+				Log.Warn($"杨桃：子弹 {_bullet_id} 建不出来（{plant.id}）");
+				return;
+			}
+			bullet.set_cell(plant.lane);
+			parent.AddChild(bullet);
+			if (map.VariantType == Variant.Type.Object)
+			{
+				var map_obj = map.AsGodotObject();
+				float top = map_obj.Call("grid_to_pixel", 0, 0).AsVector2().Y;
+				bullet.set_star_grid(top, map_obj.Get("cell_height").AsSingle(),
+						map_obj.Get("rows").AsInt32());
+			}
+			bullet.launch(muzzle, index, null, plant.get_bullet_shadow_y());
+		}
 	}
 
 	/// <summary>
@@ -505,7 +964,24 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _spawn_back_pea()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:582");
+		var parent = plant.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		var muzzle = plant.Position + plant.get_attachment_offset(SPLIT_PEA_BACK_MUZZLE);
+		_play_throw_sound();
+		var bullet = BulletRegistry.spawn(ModLoader.Instance.registries, _bullet_id,
+				muzzle, Entity.Faction.PLANT, plant, 0, null, plant.get_bullet_shadow_y());
+		if (bullet == null)
+		{
+			Log.Warn($"双向射手：子弹 {_bullet_id} 建不出来（{plant.id}）");
+			return;
+		}
+		bullet.set_cell(plant.lane);
+		bullet.set_motion_override("backwards");
+		parent.AddChild(bullet);
+		bullet.launch(muzzle);
 	}
 
 	/// <summary>
@@ -513,7 +989,24 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool _has_star_target()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:600");
+		var center = plant.Position + new Vector2(40.0f, 40.0f);
+		foreach (Zombie zombie in get_zombies())
+		{
+			if (!zombie.effected_by_damage(_damage_flags))
+			{
+				continue;
+			}
+			if (Mathf.Abs(zombie.lane - plant.lane) > 2 && !zombie.is_boss())
+			{
+				continue;
+			}
+			if (distance_to_rect(center, zombie.get_zombie_rect()) > STAR_RANGE)
+			{
+				continue;
+			}
+			return true;
+		}
+		return false;
 	}
 
 	/// <summary>
@@ -521,7 +1014,8 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public Rect2 get_back_attack_rect()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:614");
+		return new Rect2(plant.Position + new Vector2(-(BOARD_WIDTH - _attack_left), 0.0f),
+				new Vector2(BOARD_WIDTH - _attack_left, CELL_HEIGHT));
 	}
 
 	/// <summary>
@@ -530,7 +1024,30 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _fire_fume(Vector2 _muzzle)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:620");
+		var parent = plant.GetParent();
+		if (parent != null)
+		{
+			TodParticle.spawn(parent, _muzzle, FUME_CLOUD);
+		}
+		var rect = get_attack_rect();
+		foreach (Zombie zombie in get_zombies())
+		{
+			if (zombie.lane != plant.lane)
+			{
+				continue;
+			}
+			if (!zombie.effected_by_damage(_damage_flags))
+			{
+				continue;
+			}
+			if (rect_overlap(rect, zombie.get_zombie_rect()) <= 0.0f)
+			{
+				continue;
+			}
+			zombie.take_damage(DamageKeys.create(_fume_damage, plant,
+					(int)Entity.DamageFlag.HITS_SHIELD_AND_BODY, DamageKeys.TYPE_NORMAL));
+		}
+		SoundManager.Instance.play_foley(AssetRegistry.get_audio(FUME_SOUND));
 	}
 
 	#region 多嘴小蘑菇 / 猫尾草
@@ -540,7 +1057,7 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public Rect2 get_gloom_attack_rect()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:639");
+		return new Rect2(plant.Position + _gloom_rect.Position, _gloom_rect.Size);
 	}
 
 	/// <summary>
@@ -548,7 +1065,24 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool _has_gloom_target()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:644");
+		var rect = get_gloom_attack_rect();
+		foreach (Zombie zombie in get_zombies())
+		{
+			if (!zombie.is_boss() && Mathf.Abs(zombie.lane - plant.lane) > 1)
+			{
+				continue;
+			}
+			if (!zombie.effected_by_damage(_damage_flags))
+			{
+				continue;
+			}
+			if (rect_overlap(rect, zombie.get_zombie_rect()) < 0.0f)
+			{
+				continue;
+			}
+			return true;
+		}
+		return false;
 	}
 
 	/// <summary>
@@ -556,7 +1090,30 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _fire_gloom(Vector2 muzzle)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:658");
+		var parent = plant.GetParent();
+		if (parent != null)
+		{
+			_spawn_gloom_clouds(parent, muzzle);
+		}
+		var rect = get_gloom_attack_rect();
+		foreach (Zombie zombie in get_zombies())
+		{
+			if (!zombie.is_boss() && Mathf.Abs(zombie.lane - plant.lane) > 1)
+			{
+				continue;
+			}
+			if (!zombie.effected_by_damage(_damage_flags))
+			{
+				continue;
+			}
+			if (rect_overlap(rect, zombie.get_zombie_rect()) < 0.0f)
+			{
+				continue;
+			}
+			zombie.take_damage(DamageKeys.create(_fume_damage, plant,
+					(int)Entity.DamageFlag.HITS_SHIELD_AND_BODY, DamageKeys.TYPE_NORMAL));
+		}
+		SoundManager.Instance.play_foley(AssetRegistry.get_audio(FUME_SOUND));
 	}
 
 	/// <summary>
@@ -564,7 +1121,15 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _spawn_gloom_clouds(Node parent, Vector2 muzzle)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:676");
+		foreach (float base_angle in GLOOM_CLOUD_ANGLES)
+		{
+			var data = FUME_CLOUD.Duplicate();
+			data["angle_min"] = FUME_CLOUD["angle_min"].AsSingle() + base_angle;
+			data["angle_max"] = FUME_CLOUD["angle_max"].AsSingle() + base_angle;
+			data["box_x"] = new GodotArray { (Variant)(-10.0f), (Variant)10.0f };
+			data["box_y"] = new GodotArray { (Variant)(-10.0f), (Variant)10.0f };
+			TodParticle.spawn(parent, muzzle, data);
+		}
 	}
 
 	/// <summary>
@@ -572,7 +1137,14 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool _has_homing_target()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:687");
+		foreach (Zombie zombie in get_zombies())
+		{
+			if (zombie.effected_by_damage(_damage_flags))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/// <summary>
@@ -580,7 +1152,29 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public Zombie _find_homing_target(Vector2 muzzle)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:695");
+		Zombie best = null;
+		float best_distance = Mathf.Inf;
+		bool best_flying = false;
+		foreach (Zombie zombie in get_zombies())
+		{
+			if (!zombie.effected_by_damage(_damage_flags))
+			{
+				continue;
+			}
+			bool flying = zombie.is_flying();
+			if (best != null && best_flying && !flying)
+			{
+				continue;
+			}
+			float distance = distance_to_rect(muzzle, zombie.get_zombie_rect());
+			if ((flying && !best_flying) || distance < best_distance)
+			{
+				best_distance = distance;
+				best_flying = flying;
+				best = zombie;
+			}
+		}
+		return best;
 	}
 
 	/// <summary>
@@ -588,7 +1182,19 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _maybe_fire_homing_extra()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:714");
+		if (!_homing_has_fired || _homing_extra_fired || _reload <= 0.0f
+				|| _reload > CATTAIL_EXTRA_LEAD_SECONDS)
+		{
+			return;
+		}
+		if (!_has_homing_target())
+		{
+			return;
+		}
+		_homing_extra_fired = true;
+		plant.play_shoot(_shoot_fps / REANIM_FPS, Plant.TRANSITION_BLEND_SECONDS);
+		_pending.Add(ticks_to_seconds(_first_shot_ticks));
+		_pending_back.Add(false);
 	}
 
 	/// <summary>
@@ -596,7 +1202,27 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _spawn_homing(Vector2 muzzle)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:727");
+		var target = _find_homing_target(muzzle);
+		if (target == null)
+		{
+			return;
+		}
+		var parent = plant.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		_play_throw_sound();
+		var bullet = BulletRegistry.create(ModLoader.Instance.registries, _bullet_id,
+				Entity.Faction.PLANT, plant);
+		if (bullet == null)
+		{
+			Log.Warn($"猫尾草：子弹 {_bullet_id} 建不出来（{plant.id}）");
+			return;
+		}
+		bullet.set_cell(target.lane);
+		parent.AddChild(bullet);
+		bullet.launch(muzzle, 0, target, plant.get_bullet_shadow_y(target.lane));
 	}
 
 	#endregion
@@ -606,7 +1232,13 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _play_throw_sound()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:747");
+		string path = _foley;
+		if (path == "")
+		{
+			path = THROW_FOLEYS[_rng.RandiRange(0, THROW_FOLEYS.Count - 1)];
+		}
+		// 两段采样在同一个 FoleyType 下共享 0.1 秒限流（`play_foley()` 的 gate_key）
+		SoundManager.Instance.play_foley(AssetRegistry.get_audio(path), 0.0f, "foley_throw");
 	}
 
 	/// <summary>
@@ -614,7 +1246,14 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _play_snow_pea_flash(Node parent, Vector2 muzzle)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:756");
+		SoundManager.Instance.play_foley(AssetRegistry.get_audio(SNOW_PEA_SPARKLES));
+		if (parent == null)
+		{
+			return;
+		}
+		var at = muzzle + SNOW_PEA_PUFF_OFFSET;
+		TodParticle.spawn(parent, at, SNOW_PEA_PUFF);
+		TodParticle.spawn(parent, at, SNOW_PEA_BITS);
 	}
 
 	/// <summary>
@@ -622,7 +1261,35 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _on_animation_finished(StringName anim_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:766");
+		if (definition == null)
+		{
+			return;
+		}
+		if (_scaredy)
+		{
+			if (anim_name == definition.get_animation_name("scared"))
+			{
+				_scare_state = ScareState.SCARED;
+				play_action("scaredidle", true, 1.0f, Plant.SHORT_BLEND_SECONDS);
+				return;
+			}
+			if (anim_name == definition.get_animation_name("grow")
+					&& _scare_state == ScareState.RAISING)
+			{
+				_scare_state = ScareState.READY;
+				plant.play_idle(Plant.TRANSITION_BLEND_SECONDS);
+				return;
+			}
+		}
+		if (!is_active())
+		{
+			return;
+		}
+		// 原版 `Plant::Animate()` 射击计数归零走 `PlayIdleAnim()`，也是 20 tick 混合
+		if (anim_name == definition.get_animation_name(PlantDef.ROLE_SHOOT) && _pending.Count == 0)
+		{
+			plant.play_idle(Plant.TRANSITION_BLEND_SECONDS);
+		}
 	}
 
 	/// <summary>
@@ -631,7 +1298,9 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public Rect2 get_attack_rect()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:788");
+		float width = _attack_width > 0.0f ? _attack_width : BOARD_WIDTH;
+		return new Rect2(plant.Position + new Vector2(_attack_left, 0.0f),
+				new Vector2(width, CELL_HEIGHT));
 	}
 
 	/// <summary>
@@ -641,7 +1310,16 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool play_action(StringName role, bool loop, float speed = 1.0f, float blend_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_shooter_component.gd:797");
+		if (definition == null || plant == null)
+		{
+			return false;
+		}
+		var anim_name = definition.get_animation_name(role);
+		if (anim_name == new StringName(""))
+		{
+			return false;
+		}
+		return plant.play_animation(anim_name, loop, speed, blend_seconds);
 	}
 
 	#endregion

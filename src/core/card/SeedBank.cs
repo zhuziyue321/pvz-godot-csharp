@@ -179,7 +179,36 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public bool setup(Godot.Collections.Array<CardDef> cards, int starting_sun)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:88");
+		packets.Clear();
+		selected_index = -1;
+		is_conveyor = false;
+		conveyor_pool.Clear();
+		conveyor_weights.Clear();
+		conveyor_offsets.Clear();
+		conveyor_version += 1;
+		sun = Mathf.Clamp(starting_sun, 0, SUN_CAP);
+		pending_sun = 0;
+		_use_check_cache.Clear();
+		foreach (CardDef card in cards)
+		{
+			if (card == null)
+			{
+				continue;
+			}
+			var packet = new SeedPacketState();
+			if (!packet.setup(card))
+			{
+				continue;
+			}
+			packet.start_initial_cooldown();
+			packets.Add(packet);
+		}
+		if (packets.Count == 0)
+		{
+			Log.Error("SeedBank：卡槽装配失败，没有任何有效卡片");
+			return false;
+		}
+		return true;
 	}
 
 	/// <summary>
@@ -191,7 +220,38 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public bool setup_conveyor(Godot.Collections.Array<CardDef> pool, Godot.Collections.Array<GodotDictionary> weights, Godot.Collections.Array<CardDef> initial, float initial_delay = 4.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:118");
+		packets.Clear();
+		selected_index = -1;
+		sun = 0;
+		pending_sun = 0;
+		is_conveyor = true;
+		_use_check_cache.Clear();
+		conveyor_pool = pool.Duplicate();
+		conveyor_weights = weights.Duplicate(true);
+		conveyor_offsets.Clear();
+		_conveyor_rng = new RandomNumberGenerator();
+		_conveyor_rng.Randomize();
+		_conveyor_timer = Mathf.Max(initial_delay, 0.0f);
+		/* 原版传送带在「开战」那一拍才启动：过场 / 1-5 铲子教学期间卡片不滑、不补 */
+		conveyor_paused = true;
+		foreach (CardDef card in initial)
+		{
+			if (card != null)
+			{
+				_append_conveyor_card(card);
+			}
+		}
+		if (packets.Count == 0 && conveyor_pool.Count > 0)
+		{
+			_append_conveyor_card(_pick_conveyor_card());
+		}
+		if (packets.Count == 0)
+		{
+			Log.Error("SeedBank：传送带卡槽装配失败，卡池和初始卡都为空");
+			return false;
+		}
+		conveyor_version += 1;
+		return true;
 	}
 
 	/// <summary>
@@ -199,7 +259,7 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public void set_conveyor_paused(bool paused)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:146");
+		conveyor_paused = paused;
 	}
 
 	/// <summary>
@@ -207,7 +267,27 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public void advance(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:151");
+		if (delta <= 0.0f)
+		{
+			return;
+		}
+		if (is_conveyor)
+		{
+			if (conveyor_paused)
+			{
+				return;
+			}
+			_advance_conveyor(delta);
+			return;
+		}
+		for (int i = 0; i < packets.Count; i++)
+		{
+			if (packets[i].advance(delta))
+			{
+				_use_check_cache.Remove(i);
+				EmitSignal(SignalName.packet_ready, i);
+			}
+		}
 	}
 
 	/// <summary>
@@ -215,7 +295,20 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public void _advance_conveyor(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:166");
+		for (int i = 0; i < conveyor_offsets.Count; i++)
+		{
+			conveyor_offsets[i] = Mathf.Max(conveyor_offsets[i] - CONVEYOR_SLIDE_SPEED * delta, 0.0f);
+		}
+		_conveyor_timer -= delta;
+		if (_conveyor_timer > 0.0f)
+		{
+			return;
+		}
+		if (packets.Count < CONVEYOR_CAPACITY)
+		{
+			_append_conveyor_card(_pick_conveyor_card());
+		}
+		_conveyor_timer = _conveyor_interval();
 	}
 
 	/// <summary>
@@ -223,7 +316,21 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public float _conveyor_interval()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:178");
+		int count = packets.Count;
+		float interval = 4.0f;
+		if (count > 8)
+		{
+			interval = 10.0f;
+		}
+		else if (count > 6)
+		{
+			interval = 5.0f;
+		}
+		else if (count > 4)
+		{
+			interval = 4.25f;
+		}
+		return interval * Mathf.Max(conveyor_interval_scale, 0.01f);
 	}
 
 	/// <summary>
@@ -231,7 +338,25 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public void _append_conveyor_card(CardDef card)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:191");
+		if (card == null || packets.Count >= CONVEYOR_CAPACITY)
+		{
+			return;
+		}
+		var packet = new SeedPacketState();
+		if (!packet.setup(card))
+		{
+			return;
+		}
+		int index = packets.Count;
+		float offset = CONVEYOR_START_X - CONVEYOR_OFFSET_STEP * index;
+		if (index > 0)
+		{
+			offset = Mathf.Max(offset, conveyor_offsets[index - 1] + CONVEYOR_MIN_GAP);
+		}
+		packets.Add(packet);
+		conveyor_offsets.Add(Mathf.Max(offset, 0.0f));
+		last_conveyor_card = card.id;
+		conveyor_version += 1;
 	}
 
 	/// <summary>
@@ -239,7 +364,47 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public CardDef _pick_conveyor_card()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:208");
+		if (conveyor_pool.Count == 0)
+		{
+			return null;
+		}
+		if (_conveyor_rng == null)
+		{
+			_conveyor_rng = new RandomNumberGenerator();
+			_conveyor_rng.Randomize();
+		}
+		if (conveyor_weights.Count == 0)
+		{
+			return conveyor_pool[_conveyor_rng.RandiRange(0, conveyor_pool.Count - 1)];
+		}
+		int total = 0;
+		foreach (GodotDictionary item in conveyor_weights)
+		{
+			total += Mathf.Max(_weight_for(item), 0);
+		}
+		if (total <= 0)
+		{
+			return conveyor_pool[_conveyor_rng.RandiRange(0, conveyor_pool.Count - 1)];
+		}
+		int roll = _conveyor_rng.RandiRange(0, total - 1);
+		foreach (GodotDictionary item in conveyor_weights)
+		{
+			roll -= Mathf.Max(_weight_for(item), 0);
+			if (roll >= 0)
+			{
+				continue;
+			}
+			StringName want = new StringName(item.TryGetValue("card", out Variant id_v) ? id_v.AsString() : "");
+			foreach (CardDef card in conveyor_pool)
+			{
+				if (card.id == want)
+				{
+					return card;
+				}
+			}
+			return conveyor_pool[0];
+		}
+		return conveyor_pool[conveyor_pool.Count - 1];
 	}
 
 	/// <summary>
@@ -247,7 +412,13 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public int _weight_for(GodotDictionary item)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:231");
+		StringName card_id = new StringName(item.TryGetValue("card", out Variant id_v) ? id_v.AsString() : "");
+		int weight = Mathf.Max(item.TryGetValue("weight", out Variant weight_v) ? weight_v.AsInt32() : 1, 0);
+		if (_callable_valid(conveyor_weight_rule))
+		{
+			weight = Mathf.Max(conveyor_weight_rule.Call(card_id, weight, this, conveyor_context).AsInt32(), 0);
+		}
+		return weight;
 	}
 
 	/// <summary>
@@ -255,7 +426,15 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public int count_conveyor_card(StringName card_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:240");
+		int count = 0;
+		foreach (SeedPacketState packet in packets)
+		{
+			if (packet.card != null && packet.card.id == card_id)
+			{
+				count += 1;
+			}
+		}
+		return count;
 	}
 
 	/// <summary>
@@ -267,7 +446,15 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public void set_sun(int value)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:253");
+		int next = Mathf.Min(value, SUN_CAP);
+		if (next == sun)
+		{
+			return;
+		}
+		sun = next;
+		/* 可支配阳光变了：放行结论可能变，全部重问（下一次 UI 读时按新状态问一次） */
+		_use_check_cache.Clear();
+		EmitSignal(SignalName.sun_changed, sun);
 	}
 
 	/// <summary>
@@ -275,7 +462,7 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public void add_sun(int amount)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:264");
+		set_sun(sun + amount);
 	}
 
 	/// <summary>
@@ -283,7 +470,7 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public int get_available_sun()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:269");
+		return sun + pending_sun;
 	}
 
 	/// <summary>
@@ -291,7 +478,13 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public void add_pending_sun(int amount)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:274");
+		if (amount == 0)
+		{
+			return;
+		}
+		pending_sun = Mathf.Max(pending_sun + amount, 0);
+		/* 可支配阳光变了（在途也算）：放行结论可能变 */
+		_use_check_cache.Clear();
 	}
 
 	/// <summary>
@@ -303,7 +496,16 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public void collect_sun(int amount)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:287");
+		int value = Mathf.Max(amount, 0);
+		/* 到账前后「可支配总额」不变，所以收之前 = 现在 − 这一颗 */
+		int before = sun + pending_sun - value;
+		pending_sun = Mathf.Max(pending_sun - value, 0);
+		set_sun(sun + value);
+		Godot.Collections.Array<int> flashable = get_flash_ready_indices(Mathf.Max(before, 0), get_available_sun());
+		if (flashable.Count > 0)
+		{
+			EmitSignal(SignalName.packets_now_affordable, flashable);
+		}
 	}
 
 	/// <summary>
@@ -313,7 +515,29 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public Godot.Collections.Array<int> get_flash_ready_indices(int before, int after)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:301");
+		var indices = new Godot.Collections.Array<int>();
+		if (is_conveyor)
+		{
+			return indices;
+		}
+		for (int i = 0; i < packets.Count; i++)
+		{
+			CardDef card = packets[i].card;
+			if (card == null || !packets[i].is_ready())
+			{
+				continue;
+			}
+			/* 冷却 / 阳光已被模组放行的卡（调试「创造模式」）本来就当成能用，不参加这一闪 */
+			if (is_use_ignored(i))
+			{
+				continue;
+			}
+			if (before < card.sun_cost && after >= card.sun_cost)
+			{
+				indices.Add(i);
+			}
+		}
+		return indices;
 	}
 
 	/// <summary>
@@ -321,7 +545,7 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public bool can_use(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:318");
+		return get_reject_reason(index).Length == 0;
 	}
 
 	/// <summary>
@@ -333,7 +557,31 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public string get_reject_reason(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:327");
+		if (index < 0 || index >= packets.Count)
+		{
+			return "卡槽里没有这张卡";
+		}
+		SeedPacketState packet = packets[index];
+		if (packet.card == null)
+		{
+			return "卡片数据缺失";
+		}
+		/* 传送带上的卡直接可用：没有冷却，也不看阳光（原版 `SeedPacket::CanPickUp` 的传送带分支） */
+		if (is_conveyor)
+		{
+			return "";
+		}
+		/* 拉霸：卡面只是卷轴图案（原版 `SeedPacket::CanPickUp()` 的 `IsSlotMachineLevel()` 早退） */
+		if (is_slot_machine)
+		{
+			return "拉霸关的卡不能直接种，要拉杆抽";
+		}
+		string reason = _get_use_limit_reason(packet);
+		if (reason.Length == 0 || _ask_use_check(index, packet, reason))
+		{
+			return "";
+		}
+		return reason;
 	}
 
 	/// <summary>
@@ -341,7 +589,15 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public string _get_use_limit_reason(SeedPacketState packet)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:346");
+		if (!packet.is_ready())
+		{
+			return $"{packet.card.display_name} 还在冷却（还剩 {packet.cooldown_left:F1} 秒）";
+		}
+		if (get_available_sun() < packet.card.sun_cost)
+		{
+			return $"阳光不足：{packet.card.display_name} 需要 {packet.card.sun_cost}";
+		}
+		return "";
 	}
 
 	/// <summary>
@@ -352,7 +608,21 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public bool is_use_ignored(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:358");
+		if (index < 0 || index >= packets.Count)
+		{
+			return false;
+		}
+		SeedPacketState packet = packets[index];
+		if (packet.card == null || is_conveyor)
+		{
+			return false;
+		}
+		string reason = _get_use_limit_reason(packet);
+		if (reason.Length == 0)
+		{
+			return false;
+		}
+		return _ask_use_check(index, packet, reason);
 	}
 
 	/// <summary>
@@ -363,7 +633,34 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public bool _ask_use_check(int index, SeedPacketState packet, string reason)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:374");
+		if (!CoreEvents.has_listeners(CoreEvents.CARD_USE_CHECK))
+		{
+			return false;
+		}
+		string sig = _use_check_signature(packet);
+		if (_use_check_cache.TryGetValue(index, out Variant cached) && cached.VariantType == Variant.Type.Dictionary)
+		{
+			GodotDictionary cached_dict = cached.AsGodotDictionary();
+			if (cached_dict.TryGetValue("sig", out Variant cached_sig) && cached_sig.AsString() == sig)
+			{
+				return cached_dict.TryGetValue("ignored", out Variant cached_ignored) && cached_ignored.AsBool();
+			}
+		}
+		GodotDictionary result = CoreEvents.emit(CoreEvents.CARD_USE_CHECK, new GodotDictionary
+		{
+			{ "index", index },
+			{ "card", packet.card },
+			{ "card_id", packet.card.id },
+			{ "reason", reason },
+			{ "ignored", false },
+		});
+		bool ignored = CoreEvents.get_flag(result, CoreEvents.KEY_IGNORED);
+		_use_check_cache[index] = new GodotDictionary
+		{
+			{ "sig", sig },
+			{ "ignored", ignored },
+		};
+		return ignored;
 	}
 
 	/// <summary>
@@ -373,7 +670,11 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public string _use_check_signature(SeedPacketState packet)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:396");
+		if (!packet.is_ready())
+		{
+			return $"cooldown|{packet.card.id}";
+		}
+		return $"sun|{packet.card.id}|{get_available_sun()}";
 	}
 
 	/// <summary>
@@ -381,7 +682,11 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public void set_card(int index, CardDef card)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:403");
+		if (index < 0 || index >= packets.Count || card == null)
+		{
+			return;
+		}
+		packets[index].card = card;
 	}
 
 	/// <summary>
@@ -389,7 +694,19 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public bool select(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:410");
+		if (index == selected_index)
+		{
+			selected_index = -1;
+			EmitSignal(SignalName.selection_changed, selected_index);
+			return true;
+		}
+		if (!can_use(index))
+		{
+			return false;
+		}
+		selected_index = index;
+		EmitSignal(SignalName.selection_changed, selected_index);
+		return true;
 	}
 
 	/// <summary>
@@ -397,7 +714,12 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public void clear_selection()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:423");
+		if (selected_index == -1)
+		{
+			return;
+		}
+		selected_index = -1;
+		EmitSignal(SignalName.selection_changed, selected_index);
 	}
 
 	/// <summary>
@@ -413,7 +735,32 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public bool try_use(int index, int sun_cost = -1)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:439");
+		if (!can_use(index))
+		{
+			return false;
+		}
+		if (is_conveyor)
+		{
+			return _use_conveyor_card(index);
+		}
+		SeedPacketState packet = packets[index];
+		int cost = sun_cost < 0 ? packet.card.sun_cost : sun_cost;
+		/* 模组抬高费用后可能变得买不起；放行（创造模式）的卡仍按原口径允许透支 */
+		if (cost > 0 && get_available_sun() < cost && !is_use_ignored(index))
+		{
+			return false;
+		}
+		/* 照原版 `TakeSunMoney()`：只看可支配够不够，直接扣 `sun`（可能短暂透支成负数，
+		   那颗在途阳光到账时补回来） */
+		set_sun(sun - cost);
+		packet.start_cooldown(packet.card.refresh_seconds);
+		_use_check_cache.Remove(index);
+		if (selected_index == index)
+		{
+			selected_index = -1;
+			EmitSignal(SignalName.selection_changed, selected_index);
+		}
+		return true;
 	}
 
 	/// <summary>
@@ -422,7 +769,23 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public bool _use_conveyor_card(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:462");
+		packets.RemoveAt(index);
+		conveyor_offsets.RemoveAt(index);
+		for (int i = index; i < conveyor_offsets.Count; i++)
+		{
+			conveyor_offsets[i] += CONVEYOR_OFFSET_STEP;
+		}
+		if (selected_index == index)
+		{
+			selected_index = -1;
+			EmitSignal(SignalName.selection_changed, selected_index);
+		}
+		else if (selected_index > index)
+		{
+			selected_index -= 1;
+		}
+		conveyor_version += 1;
+		return true;
 	}
 
 	/// <summary>
@@ -431,12 +794,20 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public float get_conveyor_offset(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:478");
+		if (index < 0 || index >= conveyor_offsets.Count)
+		{
+			return 0.0f;
+		}
+		return CONVEYOR_BASE_X + CONVEYOR_INDEX_GAP * index + conveyor_offsets[index];
 	}
 
 	public CardDef get_card(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:484");
+		if (index < 0 || index >= packets.Count)
+		{
+			return null;
+		}
+		return packets[index].card;
 	}
 
 	/// <summary>
@@ -444,12 +815,16 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public SeedPacketState get_packet(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:491");
+		if (index < 0 || index >= packets.Count)
+		{
+			return null;
+		}
+		return packets[index];
 	}
 
 	public int get_count()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:497");
+		return packets.Count;
 	}
 
 	/// <summary>
@@ -461,6 +836,15 @@ public partial class SeedBank : RefCounted
 	/// </summary>
 	public int get_slot_count()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/seed_bank.gd:506");
+		return is_conveyor ? CONVEYOR_CAPACITY : packets.Count;
+	}
+
+	/// <summary>
+	/// 对应 GDScript 的 `callable.is_valid()`：4.7 的 C# `Callable` 没有 `IsValid()`，
+	/// 绑对象方法的有 `Target`、`Callable.From(...)` 的有 `Delegate`
+	/// </summary>
+	private static bool _callable_valid(Callable callable)
+	{
+		return callable.Delegate != null || callable.Target != null;
 	}
 }

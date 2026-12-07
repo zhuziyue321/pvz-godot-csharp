@@ -46,7 +46,7 @@ public partial class ZombieImpComponent : Node
 
 	public void setup(Zombie host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_imp_component.gd:27");
+		_zombie = host;
 	}
 
 	/// <summary>
@@ -54,22 +54,75 @@ public partial class ZombieImpComponent : Node
 	/// </summary>
 	public void start_thrown(float vel_x, float vel_z, float altitude)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_imp_component.gd:32");
+		if (_zombie == null)
+		{
+			return;
+		}
+		_vel_x = vel_x;
+		_vel_z = vel_z;
+		_altitude = Mathf.Max(altitude, 0.0f);
+		_flying = true;
+		_landing = false;
+		_zombie.set_motion_hold(true);
+		_zombie.set_eat_blocked(true);
+		if (_zombie.shadow != null)
+		{
+			_zombie.shadow.Visible = false;
+		}
+		_zombie.set_visual_offset(-_altitude);
+		_zombie.play_imp_thrown();
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_imp_component.gd:48");
+		if (_zombie == null || !_zombie.is_alive() || _zombie.is_frozen())
+		{
+			return;
+		}
+		if (_flying)
+		{
+			_advance_flight((float)delta);
+		}
+		else if (_landing)
+		{
+			_land_left -= (float)delta;
+			if (_land_left <= 0.0f)
+			{
+				_finish_landing();
+			}
+		}
 	}
 
 	public void _advance_flight(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_imp_component.gd:59");
+		_vel_z -= GRAVITY * delta;
+		_altitude += _vel_z * delta;
+		_zombie.Position = new Vector2(_zombie.Position.X - _vel_x * delta, _zombie.Position.Y);
+		_zombie.set_visual_offset(-Mathf.Max(_altitude, 0.0f));
+		if (_altitude <= 0.0f)
+		{
+			_altitude = 0.0f;
+			_flying = false;
+			_landing = true;
+			_zombie.set_visual_offset(0.0f);
+			_land_left = _zombie.play_imp_land();
+			if (_land_left <= 0.0f)
+			{
+				_land_left = 0.5f;
+			}
+		}
 	}
 
 	public void _finish_landing()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_imp_component.gd:74");
+		_landing = false;
+		_zombie.set_motion_hold(false);
+		_zombie.set_eat_blocked(false);
+		if (_zombie.shadow != null)
+		{
+			_zombie.shadow.Visible = true;
+		}
+		_zombie.play_walk(0.0f);
 	}
 
 	/// <summary>
@@ -77,7 +130,7 @@ public partial class ZombieImpComponent : Node
 	/// </summary>
 	public bool is_busy()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_imp_component.gd:84");
+		return _flying || _landing;
 	}
 
 	/// <summary>
@@ -85,6 +138,6 @@ public partial class ZombieImpComponent : Node
 	/// </summary>
 	public bool is_thrown()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_imp_component.gd:89");
+		return _flying;
 	}
 }

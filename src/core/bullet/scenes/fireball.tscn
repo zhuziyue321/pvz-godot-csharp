@@ -1,7 +1,7 @@
 [gd_scene load_steps=3 format=3]
 
-[ext_resource type="Script" path="res://src/core/bullet/bullet.gd" id="1_root"]
-[ext_resource type="Script" path="res://src/core/reanim/reanim_animator.gd" id="2_animator"]
+[ext_resource type="Script" path="res://src/core/bullet/Bullet.cs" id="1_root"]
+[ext_resource type="Script" path="res://src/core/reanim/ReanimAnimator.cs" id="2_animator"]
 
 [node name="Fireball" type="Node2D"]
 script = ExtResource("1_root")

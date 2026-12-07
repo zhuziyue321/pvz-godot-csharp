@@ -33,7 +33,31 @@ public partial class PlantRegistry : RefCounted
 	/// </summary>
 	public static int register_into(ModRegistries registries)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_registry.gd:20");
+		if (registries == null)
+		{
+			Log.Error("PlantRegistry：注册表集合不可用，植物登记被跳过");
+			return 0;
+		}
+		var registered = 0;
+		foreach (GodotDictionary data in PlantData.PLANTS)
+		{
+			var def = PlantDef.from_dict(data);
+			if (def.id == "")
+			{
+				Log.Error($"PlantRegistry：植物数据缺 id，登记被跳过（{def.display_name}）");
+				continue;
+			}
+			if (def.scene_path == "")
+			{
+				Log.Error($"PlantRegistry：植物 {def.id} 没有动画场景，登记被跳过");
+				continue;
+			}
+			if (registries.register(TABLE, def.id, def))
+			{
+				registered += 1;
+			}
+		}
+		return registered;
 	}
 
 	#endregion
@@ -45,7 +69,18 @@ public partial class PlantRegistry : RefCounted
 	/// </summary>
 	public static PlantDef find(ModRegistries registries, Variant plant_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_registry.gd:41");
+		if (registries == null)
+		{
+			return null;
+		}
+		var table = registries.get_registry(TABLE);
+		if (table == null)
+		{
+			Log.Warn($"PlantRegistry：`{TABLE}` 表还不存在（核心内容没登记？）");
+			return null;
+		}
+		var entry = table.get_entry(plant_id);
+		return entry.VariantType == Variant.Type.Object ? entry.AsGodotObject() as PlantDef : null;
 	}
 
 	/// <summary>
@@ -53,7 +88,21 @@ public partial class PlantRegistry : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<StringName> get_registered_ids(ModRegistries registries)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_registry.gd:52");
+		var ids = new Godot.Collections.Array<StringName> {  };
+		if (registries == null)
+		{
+			return ids;
+		}
+		var table = registries.get_registry(TABLE);
+		if (table == null)
+		{
+			return ids;
+		}
+		foreach (StringName id in table.get_ids())
+		{
+			ids.Add(id);
+		}
+		return ids;
 	}
 
 	/// <summary>
@@ -63,7 +112,20 @@ public partial class PlantRegistry : RefCounted
 	/// </summary>
 	public static PlantAnimator create_animator(ModRegistries registries, Variant plant_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_registry.gd:66");
+		var def = find(registries, plant_id);
+		if (def == null)
+		{
+			Log.Error($"PlantRegistry：没有登记植物 {plant_id.AsString()}");
+			return null;
+		}
+		var animator = new PlantAnimator();
+		animator.Name = "PlantAnimator";
+		if (!animator.setup(def))
+		{
+			animator.Free();
+			return null;
+		}
+		return animator;
 	}
 
 	/// <summary>
@@ -74,7 +136,20 @@ public partial class PlantRegistry : RefCounted
 	/// </summary>
 	public static Plant create_plant(ModRegistries registries, Variant plant_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_registry.gd:83");
+		var def = find(registries, plant_id);
+		if (def == null)
+		{
+			Log.Error($"PlantRegistry：没有登记植物 {plant_id.AsString()}");
+			return null;
+		}
+		var plant = new Plant();
+		plant.Name = "Plant";
+		if (!plant.setup(def))
+		{
+			plant.Free();
+			return null;
+		}
+		return plant;
 	}
 
 	/// <summary>
@@ -82,7 +157,7 @@ public partial class PlantRegistry : RefCounted
 	/// </summary>
 	public static int get_data_count()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_registry.gd:97");
+		return PlantData.PLANTS.Count;
 	}
 
 	#endregion

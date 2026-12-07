@@ -165,7 +165,12 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 
 	public override void setup(Plant host, PlantDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_squash_component.gd:90");
+		base.setup(host, def);
+		if (_rng == null)
+		{
+			_rng = new RandomNumberGenerator();
+		}
+		_rng.Randomize();
 	}
 
 	/// <summary>
@@ -173,12 +178,66 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool is_ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_squash_component.gd:96");
+		return _state == SquashState.READY;
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_squash_component.gd:100");
+		if (!is_active())
+		{
+			return;
+		}
+		float dt = (float)delta;
+		if (_state == SquashState.READY)
+		{
+			_acquire_target();
+		}
+		else if (_state == SquashState.LOOK)
+		{
+			_countdown -= dt * TICKS_PER_SECOND;
+			if (_countdown <= 0.0f)
+			{
+				_start_pre_launch();
+			}
+		}
+		else if (_state == SquashState.PRE_LAUNCH)
+		{
+			_countdown -= dt * TICKS_PER_SECOND;
+			if (_countdown <= 0.0f)
+			{
+				_start_rising();
+			}
+		}
+		else if (_state == SquashState.RISING)
+		{
+			_countdown -= dt * TICKS_PER_SECOND;
+			_update_rising();
+			if (_countdown <= 0.0f)
+			{
+				_start_falling();
+			}
+		}
+		else if (_state == SquashState.FALLING)
+		{
+			_countdown -= dt * TICKS_PER_SECOND;
+			_update_falling();
+			if (_countdown <= FALLING_TICKS - 5)
+			{
+				_squash_damage();
+			}
+			if (_countdown <= 0.0f)
+			{
+				_land();
+			}
+		}
+		else if (_state == SquashState.DONE)
+		{
+			_countdown -= dt * TICKS_PER_SECOND;
+			if (_countdown <= 0.0f)
+			{
+				plant.die();
+			}
+		}
 	}
 
 	#region 内部
@@ -188,12 +247,52 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _acquire_target()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_squash_component.gd:134");
+		var zombie = _find_target();
+		if (zombie == null)
+		{
+			return;
+		}
+		_target = zombie;
+		// 原版 `mTargetX = aZombie->ZombieTargetLeadX(0.0f) - mWidth / 2`：植物中心对准僵尸
+		_target_x = _lead_x(zombie, 0.0f) - Plant.COLLISION_SIZE.X * 0.5f;
+		_state = SquashState.LOOK;
+		_countdown = LOOK_TICKS;
+		SoundManager.Instance.play_foley(AssetRegistry.get_audio(
+				HMM_SOUNDS[_rng.RandiRange(0, HMM_SOUNDS.Count - 1)]));
+		play_action(_target_x < plant.Position.X ? "lookleft" : "lookright",
+				false, LOOK_FPS / REANIM_FPS, Plant.SHORT_BLEND_SECONDS);
 	}
 
 	public Zombie _find_target()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_squash_component.gd:149");
+		float mid_x = plant.Position.X + Plant.COLLISION_SIZE.X * 0.5f;
+		var rect = new Rect2(new Vector2(mid_x - ATTACK_WIDTH * 0.5f, plant.Position.Y),
+				new Vector2(ATTACK_WIDTH, Plant.COLLISION_SIZE.Y));
+		Zombie best = null;
+		float best_distance = Mathf.Inf;
+		foreach (Zombie zombie in get_zombies())
+		{
+			if ((zombie.lane != plant.lane && !zombie.is_boss()) || !zombie.has_head())
+			{
+				continue;
+			}
+			if (!zombie.effected_by_damage(_damage_flags()))
+			{
+				continue;
+			}
+			float slack = zombie.is_eating() ? TARGET_SLACK_EATING : TARGET_SLACK;
+			float distance = -rect_overlap(rect, zombie.get_zombie_rect());
+			if (distance > slack)
+			{
+				continue;
+			}
+			if (distance < best_distance)
+			{
+				best_distance = distance;
+				best = zombie;
+			}
+		}
+		return best;
 	}
 
 	/// <summary>
@@ -201,7 +300,7 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 	/// </summary>
 	public int _damage_flags()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_squash_component.gd:171");
+		return param("damage_flags", DAMAGE_FLAGS).AsInt32();
 	}
 
 	/// <summary>
@@ -209,7 +308,10 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _start_pre_launch()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_squash_component.gd:176");
+		_state = SquashState.PRE_LAUNCH;
+		_countdown = PRE_LAUNCH_TICKS;
+		play_action("jumpup", false, JUMP_UP_FPS / REANIM_FPS,
+				Plant.TRANSITION_BLEND_SECONDS);
 	}
 
 	/// <summary>
@@ -217,7 +319,16 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _start_rising()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_squash_component.gd:184");
+		var zombie = _find_target();
+		if (zombie != null)
+		{
+			_target = zombie;
+			_target_x = _lead_x(zombie, 30.0f) - Plant.COLLISION_SIZE.X * 0.5f;
+		}
+		_state = SquashState.RISING;
+		_countdown = RISING_TICKS;
+		_start = plant.Position;
+		_dest = new Vector2(_target_x, plant.Position.Y + LAND_Y_OFFSET);
 	}
 
 	/// <summary>
@@ -225,7 +336,8 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 	/// </summary>
 	public float _lead_x(Zombie zombie, float seconds)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_squash_component.gd:196");
+		var rect = zombie.get_zombie_rect();
+		return rect.Position.X + rect.Size.X * 0.5f - zombie.get_walk_speed_per_second() * seconds;
 	}
 
 	/// <summary>
@@ -233,22 +345,31 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 	/// </summary>
 	public float _rising_t()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_squash_component.gd:202");
+		float elapsed = RISING_TICKS - _countdown;
+		return Mathf.Clamp(elapsed / (RISING_TICKS - 20), 0.0f, 1.0f);
 	}
 
 	public void _update_rising()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_squash_component.gd:207");
+		float t = _rising_t();
+		float eased = t * t * (3.0f - 2.0f * t);
+		plant.Position = new Vector2(Mathf.Lerp(_start.X, _dest.X, eased),
+				Mathf.Lerp(_start.Y, _dest.Y - JUMP_HEIGHT, eased));
 	}
 
 	public void _start_falling()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_squash_component.gd:214");
+		_state = SquashState.FALLING;
+		_countdown = FALLING_TICKS;
+		play_action("jumpdown", false, JUMP_DOWN_FPS / REANIM_FPS);
 	}
 
 	public void _update_falling()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_squash_component.gd:220");
+		float t = 1.0f - Mathf.Clamp(_countdown / FALLING_TICKS, 0.0f, 1.0f);
+		float eased = t * t * (3.0f - 2.0f * t);
+		plant.Position = new Vector2(plant.Position.X,
+				Mathf.Lerp(_dest.Y - JUMP_HEIGHT, _dest.Y, eased));
 	}
 
 	/// <summary>
@@ -256,7 +377,33 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _squash_damage()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_squash_component.gd:227");
+		if (_squashed)
+		{
+			return;
+		}
+		_squashed = true;
+		var rect = new Rect2(plant.Position + new Vector2(ATTACK_LEFT, 0.0f),
+				new Vector2(ATTACK_WIDTH, Plant.COLLISION_SIZE.Y));
+		foreach (Zombie zombie in get_zombies())
+		{
+			if (zombie.lane != plant.lane)
+			{
+				continue;
+			}
+			if (!zombie.effected_by_damage(_damage_flags()))
+			{
+				continue;
+			}
+			// 原版 `DoSquashDamage()`：橄榄球僵尸允许 -20 的负重叠（擦边也算砸中）
+			float min_overlap = zombie.definition != null && zombie.definition.is_football()
+					? -20.0f : 0.0f;
+			if (rect_overlap(rect, zombie.get_zombie_rect()) <= min_overlap)
+			{
+				continue;
+			}
+			zombie.take_damage(DamageKeys.create(DAMAGE, plant,
+					(int)Entity.DamageFlag.HITS_SHIELD_AND_BODY, DamageKeys.TYPE_NORMAL));
+		}
 	}
 
 	/// <summary>
@@ -264,18 +411,50 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _land()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_squash_component.gd:247");
+		_countdown = 0.0f;
+		if (_in_pool())
+		{
+			SoundManager.Instance.play_foley(AssetRegistry.get_audio(SPLAT_SOUND));
+			plant.die();
+			return;
+		}
+		_state = SquashState.DONE;
+		_countdown = DONE_TICKS;
+		_shake_board();
+		SoundManager.Instance.play_foley(AssetRegistry.get_audio(THUMP_SOUND));
+		var parent = plant.GetParent();
+		if (parent != null)
+		{
+			// 原版 `aOffsetY = mBoard->StageHasRoof() ? 69 : 80`
+			var map = _battle_map();
+			float dust_y = 80.0f;
+			if (map.VariantType == Variant.Type.Object)
+			{
+				dust_y = map.AsGodotObject().Get("roof_slope").AsBool() ? 69.0f : 80.0f;
+			}
+			TodParticle.spawn(parent, plant.Position + new Vector2(40.0f, dust_y), DUST_SQUASH);
+		}
 	}
 
 	// 待核对：返回类型拿不准，暂用 Variant
 	public Variant _battle_map()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_squash_component.gd:265");
+		return plant.find_battle_map();
 	}
 
 	public bool _in_pool()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_squash_component.gd:270");
+		var map = _battle_map();
+		if (map.VariantType != Variant.Type.Object)
+		{
+			return false;
+		}
+		var map_obj = map.AsGodotObject();
+		if (!map_obj.Call("is_pool_stage").AsBool())
+		{
+			return false;
+		}
+		return map_obj.Call("is_pool_row", plant.lane).AsBool();
 	}
 
 	/// <summary>
@@ -283,7 +462,11 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _shake_board()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_squash_component.gd:278");
+		var camera = GetViewport()?.GetCamera2D();
+		if (camera != null && camera.HasMethod("shake"))
+		{
+			camera.Call("shake", new Vector2(1.0f, 4.0f));
+		}
 	}
 
 	/// <summary>
@@ -291,7 +474,16 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool play_action(StringName role, bool loop, float speed = 1.0f, float blend_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_squash_component.gd:285");
+		if (definition == null || plant == null)
+		{
+			return false;
+		}
+		var anim_name = definition.get_animation_name(role);
+		if (anim_name == new StringName(""))
+		{
+			return false;
+		}
+		return plant.play_animation(anim_name, loop, speed, blend_seconds);
 	}
 
 	#endregion

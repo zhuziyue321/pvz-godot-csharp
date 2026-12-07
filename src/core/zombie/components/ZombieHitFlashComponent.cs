@@ -58,7 +58,7 @@ public partial class ZombieHitFlashComponent : Node
 
 	public void setup(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_hit_flash_component.gd:34");
+		_zombie = zombie;
 	}
 
 	/// <summary>
@@ -66,7 +66,8 @@ public partial class ZombieHitFlashComponent : Node
 	/// </summary>
 	public void flash_body()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_hit_flash_component.gd:39");
+		_body_flash = FLASH_SECONDS;
+		_apply();
 	}
 
 	/// <summary>
@@ -74,7 +75,13 @@ public partial class ZombieHitFlashComponent : Node
 	/// </summary>
 	public void flash_helmet(bool recoil = false)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_hit_flash_component.gd:45");
+		_helmet_flash = FLASH_SECONDS;
+		_body_flash = FLASH_SECONDS;
+		if (recoil)
+		{
+			_helmet_recoil = RECOIL_SECONDS;
+		}
+		_apply();
 	}
 
 	/// <summary>
@@ -82,7 +89,12 @@ public partial class ZombieHitFlashComponent : Node
 	/// </summary>
 	public void flash_shield(bool recoil = true)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_hit_flash_component.gd:54");
+		_shield_flash = FLASH_SECONDS;
+		if (recoil)
+		{
+			_shield_recoil = RECOIL_SECONDS;
+		}
+		_apply();
 	}
 
 	/// <summary>
@@ -90,26 +102,55 @@ public partial class ZombieHitFlashComponent : Node
 	/// </summary>
 	public void flash_all()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_hit_flash_component.gd:62");
+		_body_flash = FLASH_SECONDS;
+		_helmet_flash = FLASH_SECONDS;
+		_shield_flash = FLASH_SECONDS;
+		_apply();
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_hit_flash_component.gd:69");
+		float dt = (float)delta;
+		if (dt <= 0.0f)
+		{
+			return;
+		}
+		if (_body_flash <= 0.0f && _helmet_flash <= 0.0f && _shield_flash <= 0.0f
+			&& _helmet_recoil <= 0.0f && _shield_recoil <= 0.0f)
+		{
+			return;
+		}
+		_body_flash = Mathf.Max(_body_flash - dt, 0.0f);
+		_helmet_flash = Mathf.Max(_helmet_flash - dt, 0.0f);
+		_shield_flash = Mathf.Max(_shield_flash - dt, 0.0f);
+		_helmet_recoil = Mathf.Max(_helmet_recoil - dt, 0.0f);
+		_shield_recoil = Mathf.Max(_shield_recoil - dt, 0.0f);
+		_apply();
 	}
 
 	public void _apply()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_hit_flash_component.gd:83");
+		if (_zombie == null || _zombie.animator == null)
+		{
+			return;
+		}
+		var animator = _zombie.animator as ZombieAnimator;
+		if (animator == null)
+		{
+			return;
+		}
+		animator.set_hit_flash(_flash_amount(_body_flash), _flash_amount(_helmet_flash),
+			_flash_amount(_shield_flash));
+		animator.set_hit_recoil(_recoil_amount(_helmet_recoil), _recoil_amount(_shield_recoil));
 	}
 
 	public float _flash_amount(float seconds_left)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_hit_flash_component.gd:94");
+		return Mathf.Clamp(seconds_left * FLASH_GRAYNESS_PER_SECOND / 255.0f, 0.0f, 1.0f);
 	}
 
 	public float _recoil_amount(float seconds_left)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_hit_flash_component.gd:98");
+		return RECOIL_PIXELS * seconds_left / RECOIL_SECONDS;
 	}
 }

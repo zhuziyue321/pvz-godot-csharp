@@ -91,7 +91,14 @@ public partial class ZombieJackboxComponent : Node
 
 	public void setup(Zombie host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_jackbox_component.gd:47");
+		_zombie = host;
+		float distance = (float)GD.RandRange(DISTANCE_MIN, DISTANCE_MAX);
+		if (GD.Randi() % EARLY_ROLL == 0)
+		{
+			distance /= 3.0f;
+		}
+		float speed = host.walk != null ? host.walk.speed : ZombieDef.DEFAULT_WALK_SPEED_MIN;
+		_run_left = (distance / Mathf.Max(speed, 0.01f)) * (float)LIMP_SPEED_FACTOR;
 	}
 
 	/// <summary>
@@ -99,17 +106,43 @@ public partial class ZombieJackboxComponent : Node
 	/// </summary>
 	public void start()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_jackbox_component.gd:57");
+		_play(SOUND_BOX);
 	}
 
 	public bool is_popping()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_jackbox_component.gd:61");
+		return _popping;
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_jackbox_component.gd:65");
+		if (_zombie == null || !_zombie.is_alive() || _exploded)
+		{
+			return;
+		}
+		if (_zombie.is_frozen())
+		{
+			return;
+		}
+		if (!_popping)
+		{
+			_run_left -= (float)delta * TICKS_PER_SECOND;
+			if (_run_left <= 0.0f && _zombie.has_head())
+			{
+				_begin_pop();
+			}
+			return;
+		}
+		_pop_left -= (float)delta * TICKS_PER_SECOND;
+		if (!_surprise_played && _pop_left <= SURPRISE_TICK)
+		{
+			_surprise_played = true;
+			_play(SOUND_SURPRISE);
+		}
+		if (_pop_left <= 0.0f)
+		{
+			_explode();
+		}
 	}
 
 	/// <summary>
@@ -117,7 +150,18 @@ public partial class ZombieJackboxComponent : Node
 	/// </summary>
 	public void _begin_pop()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_jackbox_component.gd:84");
+		_popping = true;
+		_pop_left = POP_TICKS;
+		if (_zombie.walk != null)
+		{
+			_zombie.walk.passive = true;
+		}
+		_zombie.set_eat_blocked(true);
+		if (_zombie.eat != null)
+		{
+			_zombie.eat.target = null;
+		}
+		_zombie.play_jackbox_pop();
 	}
 
 	/// <summary>
@@ -125,7 +169,47 @@ public partial class ZombieJackboxComponent : Node
 	/// </summary>
 	public void _explode()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_jackbox_component.gd:96");
+		_exploded = true;
+		_play(SOUND_EXPLOSION);
+		Node parent = _zombie.GetParent();
+		Vector2 center = _zombie.get_zombie_rect().GetCenter();
+		if (parent != null)
+		{
+			foreach (Node child in parent.GetChildren())
+			{
+				if (child is Zombie other && other != _zombie && other.is_zombie_side()
+					&& other.lane == _zombie.lane && other.is_alive())
+				{
+					if (Mathf.Abs(other.Position.X - _zombie.Position.X) <= ZOMBIE_RADIUS)
+					{
+						other.take_damage(DamageKeys.create(EXPLODE_DAMAGE, _zombie, 0,
+							DamageKeys.TYPE_EXPLOSION));
+					}
+				}
+			}
+			foreach (Node child in parent.GetChildren())
+			{
+				if (child is not Plant plant || !plant.is_alive())
+				{
+					continue;
+				}
+				float distance = center.DistanceTo(plant.get_collision_rect().GetCenter());
+				if (distance <= PLANT_RADIUS)
+				{
+					plant.take_damage(DamageKeys.create(EXPLODE_DAMAGE, _zombie, 0,
+						DamageKeys.TYPE_EXPLOSION));
+				}
+			}
+			ZombieParticles.jackbox_explode(parent, center, _zombie.ZIndex);
+		}
+		// 砸罐子关：3×3 内的罐子跟着炸开（原版 `Challenge::ScaryPotterJackExplode()`）
+		CoreEvents.emit(CoreEvents.BATTLE_JACKBOX_EXPLODED, new GodotDictionary
+		{
+			{ "zombie", (Variant)_zombie },
+			{ "lane", (Variant)_zombie.lane },
+			{ "position", (Variant)center },
+		});
+		_zombie.disappear("jackbox_explode");
 	}
 
 	/// <summary>
@@ -133,6 +217,16 @@ public partial class ZombieJackboxComponent : Node
 	/// </summary>
 	public void _play(string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_jackbox_component.gd:126");
+		if (!_zombie.IsInsideTree())
+		{
+			return;
+		}
+		AudioStream stream = AssetRegistry.get_audio(path);
+		if (stream == null)
+		{
+			Log.Warn($"小丑僵尸：缺少音效 {path}");
+			return;
+		}
+		SoundManager.Instance.play_foley(stream);
 	}
 }

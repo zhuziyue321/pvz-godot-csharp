@@ -154,7 +154,8 @@ public partial class ZombiePoolComponent : Node
 
 	public void setup(Zombie host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pool_component.gd:85");
+		_zombie = host;
+		_snorkel = host.definition != null && host.definition.is_snorkel();
 	}
 
 	/// <summary>
@@ -162,7 +163,7 @@ public partial class ZombiePoolComponent : Node
 	/// </summary>
 	public bool is_swimming_phase()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pool_component.gd:91");
+		return _snorkel && _phase == SnorkelPhase.SWIMMING;
 	}
 
 	/// <summary>
@@ -170,7 +171,7 @@ public partial class ZombiePoolComponent : Node
 	/// </summary>
 	public bool is_jump_phase()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pool_component.gd:96");
+		return _snorkel && _phase == SnorkelPhase.JUMPING;
 	}
 
 	/// <summary>
@@ -178,19 +179,113 @@ public partial class ZombiePoolComponent : Node
 	/// </summary>
 	public bool is_submerged()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pool_component.gd:101");
+		if (!is_swimming_phase() || _zombie == null || !GodotObject.IsInstanceValid(_zombie))
+		{
+			return false;
+		}
+		return _zombie.is_alive() && !_zombie.is_eating();
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pool_component.gd:107");
+		if (_zombie == null || !GodotObject.IsInstanceValid(_zombie) || !_zombie.is_alive())
+		{
+			return;
+		}
+		// 出土 / 被碾 / 倒地时位置不受控，别在这几段改水里状态
+		if (_zombie.state == Zombie.State.RISE || _zombie.state == Zombie.State.MOWERED
+			|| _zombie.state == Zombie.State.DIE)
+		{
+			return;
+		}
+		Variant map = _resolve_map();
+		if (map.VariantType == Variant.Type.Nil)
+		{
+			return;
+		}
+		GodotObject map_obj = map.AsGodotObject();
+		if (!map_obj.Call("is_pool_stage").AsBool())
+		{
+			return;
+		}
+		if (!ZombieWaves.can_enter_pool(_zombie.id))
+		{
+			return;
+		}
+		// 海豚骑士的进出水归 `ZombieDolphinComponent`（700~720 跳水 / 左沿出水），
+		// 不能同时走普通系的 680 线，否则两套判定抢同一只
+		if (_zombie.definition != null && _zombie.definition.is_dolphin_rider())
+		{
+			return;
+		}
+		// 原版 `CheckForPool()`：气球这类飞行的即便在水道行也不进水
+		if (_zombie.is_flying())
+		{
+			return;
+		}
+		if (!map_obj.Call("is_pool_row", _zombie.lane).AsBool())
+		{
+			// 不在水道行就不可能在水里（换行 / 模组挪行时兜底）
+			if (_zombie.is_in_pool())
+			{
+				_zombie.exit_pool();
+				_set_altitude(0.0f);
+			}
+			return;
+		}
+		if (_snorkel)
+		{
+			_process_snorkel((float)delta);
+		}
+		else
+		{
+			// 原版在水道行出生时就套鸭子圈，不等走到入水线
+			if (!_tube_shown && !_zombie.is_in_pool())
+			{
+				_tube_shown = true;
+				_zombie.show_pool_tube();
+			}
+			_process_generic((float)delta);
+		}
 	}
 
 	#region 普通系：进水 / 出水
 
 	public void _process_generic(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pool_component.gd:143");
+		switch (_height)
+		{
+			case Height.IN_TO_POOL:
+				_set_altitude(Mathf.MoveToward(_altitude, -SINK_DEPTH, SINK_SPEED * delta));
+				if (Mathf.IsEqualApprox(_altitude, -SINK_DEPTH))
+				{
+					_height = Height.NORMAL;
+				}
+				break;
+			case Height.OUT_OF_POOL:
+				_set_altitude(Mathf.MoveToward(_altitude, 0.0f, SINK_SPEED * delta));
+				if (Mathf.IsZeroApprox(_altitude))
+				{
+					_height = Height.NORMAL;
+				}
+				break;
+			default:
+			{
+				float x = _zombie.Position.X;
+				bool inside = x < POOL_ENTER_X
+					&& _is_pool_square(x + SAMPLE_AHEAD_X)
+					&& _is_pool_square(x + SAMPLE_NEAR_X);
+				if (inside && !_zombie.is_in_pool())
+				{
+					_enter_pool();
+				}
+				else if (!inside && _zombie.is_in_pool())
+				{
+					_exit_pool();
+				}
+				break;
+			}
+		}
 	}
 
 	/// <summary>
@@ -198,7 +293,9 @@ public partial class ZombiePoolComponent : Node
 	/// </summary>
 	public void _enter_pool()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pool_component.gd:165");
+		_height = Height.IN_TO_POOL;
+		_zombie.enter_pool();
+		ZombiePoolSplash.spawn(_zombie, SPLASH_OFFSET, POOL_SPLASH_SCALE, ZombiePoolSplash.Burst.FULL);
 	}
 
 	/// <summary>
@@ -206,7 +303,9 @@ public partial class ZombiePoolComponent : Node
 	/// </summary>
 	public void _exit_pool()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pool_component.gd:172");
+		_height = Height.OUT_OF_POOL;
+		_zombie.exit_pool();
+		ZombiePoolSplash.spawn(_zombie, SPLASH_OFFSET, POOL_SPLASH_SCALE, ZombiePoolSplash.Burst.FULL);
 	}
 
 	#endregion
@@ -215,7 +314,41 @@ public partial class ZombiePoolComponent : Node
 
 	public void _process_snorkel(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pool_component.gd:180");
+		switch (_phase)
+		{
+			case SnorkelPhase.WALKING:
+			{
+				// 原版只在「朝左走、没在啃」时跳（被策反回头不跳，直接走回右沿）
+				if (_zombie.is_mind_controlled() || _zombie.is_eating())
+				{
+					return;
+				}
+				float x = _zombie.Position.X;
+				if (x > SNORKEL_ENTER_MIN_X && x <= SNORKEL_ENTER_X)
+				{
+					_start_jump();
+				}
+				break;
+			}
+			case SnorkelPhase.JUMPING:
+				_advance_jump(delta);
+				break;
+			case SnorkelPhase.SWIMMING:
+				_process_swimming();
+				break;
+			case SnorkelPhase.CLIMBING:
+				_set_altitude(Mathf.MoveToward(_altitude, 0.0f, SNORKEL_OUT_SPEED * delta));
+				if (Mathf.IsZeroApprox(_altitude))
+				{
+					_phase = SnorkelPhase.WALKING;
+					// 原版 `PickRandomSpeed()` 在切回陆地相位时重抽 0.66~0.68（水里固定 0.2，上岸要还原）
+					if (_zombie.walk != null)
+					{
+						_zombie.walk.roll_default_speed();
+					}
+				}
+				break;
+		}
 	}
 
 	/// <summary>
@@ -223,7 +356,18 @@ public partial class ZombiePoolComponent : Node
 	/// </summary>
 	public void _start_jump()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pool_component.gd:203");
+		_phase = SnorkelPhase.JUMPING;
+		_jump_splashed = false;
+		if (_zombie.walk != null)
+		{
+			_zombie.walk.set_speed(SNORKEL_SWIM_SPEED);
+		}
+		_jump_length = _zombie.play_pool_jump();
+		_jump_left = _jump_length;
+		if (_jump_length <= 0.0f)
+		{
+			_enter_swim();
+		}
 	}
 
 	/// <summary>
@@ -231,7 +375,18 @@ public partial class ZombiePoolComponent : Node
 	/// </summary>
 	public void _advance_jump(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pool_component.gd:215");
+		_jump_left = Mathf.Max(_jump_left - delta, 0.0f);
+		float progress = 1.0f - _jump_left / Mathf.Max(_jump_length, 0.001f);
+		_set_altitude(Mathf.Lerp(0.0f, SNORKEL_JUMP_DEPTH, progress));
+		if (!_jump_splashed && progress >= SNORKEL_SPLASH_PROGRESS)
+		{
+			_jump_splashed = true;
+			_play_jump_splash();
+		}
+		if (_jump_left <= 0.0f)
+		{
+			_enter_swim();
+		}
 	}
 
 	/// <summary>
@@ -239,7 +394,13 @@ public partial class ZombiePoolComponent : Node
 	/// </summary>
 	public void _play_jump_splash()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pool_component.gd:227");
+		ZombiePoolSplash.spawn(_zombie, SNORKEL_SPLASH_OFFSET, SNORKEL_SPLASH_SCALE,
+			ZombiePoolSplash.Burst.JUMP);
+		var stream = AssetRegistry.get_audio(Zombie.WATER_ENTER_SOUND);
+		if (stream != null)
+		{
+			SoundManager.Instance.play_sfx_with_pool(stream);
+		}
 	}
 
 	/// <summary>
@@ -247,7 +408,17 @@ public partial class ZombiePoolComponent : Node
 	/// </summary>
 	public void _enter_swim()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pool_component.gd:236");
+		_phase = SnorkelPhase.SWIMMING;
+		_height = Height.NORMAL;
+		_altitude = SNORKEL_JUMP_DEPTH;
+		_set_altitude(_altitude);
+		_zombie.enter_pool(false);
+		_zombie.set_swimming(true);
+		if (_zombie.walk != null)
+		{
+			_zombie.walk.set_speed(SNORKEL_SWIM_SPEED);
+		}
+		_zombie.play_walk(0.0f);
 	}
 
 	/// <summary>
@@ -255,7 +426,20 @@ public partial class ZombiePoolComponent : Node
 	/// </summary>
 	public void _process_swimming()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pool_component.gd:249");
+		if (!_zombie.has_head())
+		{
+			_zombie.take_body_damage(1800);
+			return;
+		}
+		float x = _zombie.Position.X;
+		if (_zombie.facing < 0 && x <= SNORKEL_EXIT_X)
+		{
+			_start_climb(-SNORKEL_OUT_SHIFT);
+		}
+		else if (_zombie.facing > 0 && x > SNORKEL_BACKWARD_EXIT_X)
+		{
+			_start_climb(SNORKEL_OUT_SHIFT);
+		}
 	}
 
 	/// <summary>
@@ -263,7 +447,14 @@ public partial class ZombiePoolComponent : Node
 	/// </summary>
 	public void _start_climb(float shift)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pool_component.gd:261");
+		_phase = SnorkelPhase.CLIMBING;
+		_zombie.Position = new Vector2(_zombie.Position.X + shift, _zombie.Position.Y);
+		_zombie.set_swimming(false);
+		_zombie.play_walk(0.0f);
+		_zombie.exit_pool();
+		_altitude = -SNORKEL_OUT_DEPTH;
+		_set_altitude(_altitude);
+		ZombiePoolSplash.spawn(_zombie, SPLASH_OFFSET, POOL_SPLASH_SCALE, ZombiePoolSplash.Burst.FULL);
 	}
 
 	#endregion
@@ -275,7 +466,11 @@ public partial class ZombiePoolComponent : Node
 	/// </summary>
 	public void _set_altitude(float value)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pool_component.gd:275");
+		_altitude = value;
+		if (_zombie != null && GodotObject.IsInstanceValid(_zombie))
+		{
+			_zombie.set_visual_offset(-value);
+		}
 	}
 
 	/// <summary>
@@ -284,7 +479,18 @@ public partial class ZombiePoolComponent : Node
 	// 待核对：返回类型拿不准，暂用 Variant
 	public Variant _resolve_map()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pool_component.gd:282");
+		if (_map.VariantType != Variant.Type.Nil)
+		{
+			var cached = _map.AsGodotObject();
+			if (GodotObject.IsInstanceValid(cached))
+			{
+				return _map;
+			}
+		}
+		Node lawn = _zombie.GetParent();
+		Node candidate = lawn?.GetParent();
+		_map = candidate != null && candidate.GetType().Name == "BattleMap" ? candidate : default;
+		return _map;
 	}
 
 	/// <summary>
@@ -295,7 +501,27 @@ public partial class ZombiePoolComponent : Node
 	/// </summary>
 	public bool _is_pool_square(float x)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pool_component.gd:294");
+		if (_map.VariantType == Variant.Type.Nil)
+		{
+			return false;
+		}
+		GodotObject map = _map.AsGodotObject();
+		if (!GodotObject.IsInstanceValid(map))
+		{
+			return false;
+		}
+		float cell_width = map.Get("cell_width").AsSingle();
+		if (cell_width <= 0.0f)
+		{
+			return false;
+		}
+		// 列号反推：`BattleMap.LAWN_XMIN = 40`、`BattleMap.COLUMNS = 9`（BattleMap 尚未移植，走动态取值）
+		int col = (int)Mathf.Floor((x - 40.0f) / cell_width);
+		if (col < 0 || col >= 9)
+		{
+			return false;
+		}
+		return map.Call("is_pool_cell", col, _zombie.lane).AsBool();
 	}
 
 	#endregion

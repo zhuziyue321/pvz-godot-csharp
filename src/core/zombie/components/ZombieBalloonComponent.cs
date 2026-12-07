@@ -89,7 +89,7 @@ public partial class ZombieBalloonComponent : Node
 
 	public void setup(Zombie host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_balloon_component.gd:45");
+		_zombie = host;
 	}
 
 	/// <summary>
@@ -97,17 +97,33 @@ public partial class ZombieBalloonComponent : Node
 	/// </summary>
 	public void start()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_balloon_component.gd:50");
+		if (_started)
+		{
+			return;
+		}
+		_started = true;
+		_zombie.set_airborne(true);
+		_zombie.set_visual_offset(-FLY_HEIGHT);
+		if (_zombie.shadow != null)
+		{
+			_zombie.shadow.Visible = false;
+		}
+		_zombie.set_eat_blocked(true);
+		if (_zombie.eat != null)
+		{
+			_zombie.eat.target = null;
+		}
+		_zombie.play_balloon_fly();
 	}
 
 	public bool is_flying_phase()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_balloon_component.gd:64");
+		return _phase == Phase.AIR;
 	}
 
 	public bool is_popping()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_balloon_component.gd:68");
+		return _phase == Phase.POPPING;
 	}
 
 	/// <summary>
@@ -115,12 +131,70 @@ public partial class ZombieBalloonComponent : Node
 	/// </summary>
 	public int take_flying_damage(int amount)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_balloon_component.gd:73");
+		if (_phase != Phase.AIR)
+		{
+			return amount;
+		}
+		int actual = Mathf.Min(_flying_health, amount);
+		_flying_health -= actual;
+		if (_flying_health <= 0)
+		{
+			_begin_pop();
+		}
+		return amount - actual;
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_balloon_component.gd:83");
+		if (_zombie == null || !_zombie.is_alive())
+		{
+			return;
+		}
+		float dt = (float)delta;
+		switch (_phase)
+		{
+			case Phase.AIR:
+				// 我是僵尸：气球飞到左沿固定高度就爆，落地后走进房子吃脑子
+				if (!float.IsNaN(izombie_pop_x) && _zombie.Position.X <= izombie_pop_x)
+				{
+					_begin_pop();
+				}
+				break;
+			case Phase.POPPING:
+				_timer -= dt;
+				if (_timer <= 0.0f)
+				{
+					_phase = Phase.GROUND;
+					_timer = FALL_SECONDS;
+					_zombie.set_airborne(false);
+					_zombie.play_walk(0.0f);
+				}
+				break;
+			case Phase.GROUND:
+				if (_timer > 0.0f)
+				{
+					_timer = Mathf.Max(_timer - dt, 0.0f);
+					_height = FLY_HEIGHT * (_timer / FALL_SECONDS);
+					_zombie.set_visual_offset(-_height);
+					if (_timer <= 0.0f)
+					{
+						_finish_landing();
+					}
+				}
+				break;
+			case Phase.SINKING:
+				// 原版 `LandFlyer()` 的落水分支：先沉到 `mAltitude = -20`，再水花 + `DieWithLoot()`
+				_sink_left = Mathf.Max(_sink_left - dt, 0.0f);
+				_zombie.set_visual_offset(Mathf.Lerp(0.0f, POOL_SINK_DEPTH,
+					Mathf.Clamp(1.0f - _sink_left / POOL_SINK_SECONDS, 0.0f, 1.0f)));
+				if (_sink_left <= 0.0f)
+				{
+					_zombie.drown(POOL_SINK_DEPTH);
+				}
+				break;
+			default:
+				break;
+		}
 	}
 
 	/// <summary>
@@ -128,7 +202,14 @@ public partial class ZombieBalloonComponent : Node
 	/// </summary>
 	public void _begin_pop()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_balloon_component.gd:117");
+		if (_phase != Phase.AIR)
+		{
+			return;
+		}
+		_phase = Phase.POPPING;
+		_timer = POP_SECONDS;
+		_zombie.play_balloon_pop();
+		_play(SOUND_POP);
 	}
 
 	/// <summary>
@@ -138,7 +219,20 @@ public partial class ZombieBalloonComponent : Node
 	/// </summary>
 	public void _finish_landing()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_balloon_component.gd:129");
+		_height = 0.0f;
+		_zombie.set_visual_offset(0.0f);
+		if (_is_over_pool())
+		{
+			_phase = Phase.SINKING;
+			_sink_left = POOL_SINK_SECONDS;
+			_zombie.set_eat_blocked(true);
+			return;
+		}
+		if (_zombie.shadow != null)
+		{
+			_zombie.shadow.Visible = true;
+		}
+		_zombie.set_eat_blocked(false);
 	}
 
 	/// <summary>
@@ -146,17 +240,53 @@ public partial class ZombieBalloonComponent : Node
 	/// </summary>
 	public bool _is_over_pool()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_balloon_component.gd:143");
+		Variant map = _find_map();
+		if (map.VariantType == Variant.Type.Nil)
+		{
+			return false;
+		}
+		GodotObject map_obj = map.AsGodotObject();
+		float cell_width = map_obj.Get("cell_width").AsSingle();
+		if (cell_width <= 0.0f)
+		{
+			return false;
+		}
+		// 列号反推：`BattleMap.LAWN_XMIN = 40`、`BattleMap.COLUMNS = 9`（BattleMap 尚未移植，走动态取值）
+		int col = (int)Mathf.Floor((_zombie.Position.X + 45.0f - 40.0f) / cell_width);
+		if (col < 0 || col >= 9)
+		{
+			return false;
+		}
+		return map_obj.Call("is_pool_cell", col, _zombie.lane).AsBool();
 	}
 
 	// 待核对：返回类型拿不准，暂用 Variant
 	public Variant _find_map()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_balloon_component.gd:153");
+		Node node = _zombie.GetParent();
+		while (node != null)
+		{
+			if (node.GetType().Name == "BattleMap")
+			{
+				return node;
+			}
+			node = node.GetParent();
+		}
+		return default;
 	}
 
 	public void _play(string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_balloon_component.gd:162");
+		if (!_zombie.IsInsideTree())
+		{
+			return;
+		}
+		var stream = AssetRegistry.get_audio(path);
+		if (stream == null)
+		{
+			Log.Warn($"气球僵尸：缺少音效 {path}");
+			return;
+		}
+		SoundManager.Instance.play_foley(stream);
 	}
 }

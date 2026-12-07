@@ -136,7 +136,7 @@ public partial class CardDef : RefCounted
 	/// </summary>
 	public bool is_zombie()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/card_def.gd:73");
+		return kind == Kind.ZOMBIE;
 	}
 
 	/// <summary>
@@ -147,7 +147,28 @@ public partial class CardDef : RefCounted
 	/// </summary>
 	public static CardDef from_zombie_def(ZombieDef def, int sun_cost, float scale = 0.35f, Vector2 offset = default)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/card_def.gd:81");
+		var card = new CardDef();
+		if (def == null)
+		{
+			return card;
+		}
+		card.kind = Kind.ZOMBIE;
+		card.id = def.id;
+		card.zombie_id = def.id;
+		card.display_name = def.display_name;
+		card.sun_cost = sun_cost;
+		card.refresh_seconds = 0.0f;
+		card.source_scene = def.scene_path;
+		card.thumbnail_animation = def.get_animation_name(ZombieDef.ROLE_IDLE);
+		if (card.thumbnail_animation == "")
+		{
+			card.thumbnail_animation = def.get_animation_name(ZombieDef.ROLE_WALK);
+		}
+		/* 签名里的 `offset = default` 是 (0,0)，源版默认是 (-3,-7)：
+		   调用方没给落点时按源版补齐，显式传值不受影响。 */
+		card.zombie_thumbnail_scale = scale;
+		card.zombie_thumbnail_offset = offset == Vector2.Zero ? new Vector2(-3.0f, -7.0f) : offset;
+		return card;
 	}
 
 	/// <summary>
@@ -155,7 +176,21 @@ public partial class CardDef : RefCounted
 	/// </summary>
 	public static CardDef from_plant_def(PlantDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/card_def.gd:102");
+		var card = new CardDef();
+		if (def == null)
+		{
+			return card;
+		}
+		card.id = def.id;
+		card.plant_id = def.id;
+		card.display_name = def.display_name;
+		card.sun_cost = def.sun_cost;
+		card.refresh_seconds = def.refresh_seconds;
+		card.source_scene = def.scene_path;
+		card.thumbnail_animation = _resolve_thumbnail_animation(def);
+		card.plant_def = def;
+		card.bowling_only = def.is_bowling_only();
+		return card;
 	}
 
 	/// <summary>
@@ -167,7 +202,17 @@ public partial class CardDef : RefCounted
 	/// </summary>
 	public static StringName _resolve_thumbnail_animation(PlantDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/card_def.gd:123");
+		StringName pose = def.card_pose;
+		if (pose != "" && pose != PlantDef.ROLE_IDLE)
+		{
+			StringName pose_anim = def.get_animation_name(pose);
+			if (pose_anim != "")
+			{
+				return pose_anim;
+			}
+			Log.Warn($"CardDef：{def.id} 没有卡面动作 {pose}，退回待机");
+		}
+		return def.get_animation_name(PlantDef.ROLE_IDLE);
 	}
 
 	/// <summary>
@@ -178,7 +223,7 @@ public partial class CardDef : RefCounted
 	/// </summary>
 	public bool is_upgrade()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/card_def.gd:138");
+		return !is_imitater_copy && UPGRADE_PLANTS.Contains(plant_id);
 	}
 
 	/// <summary>
@@ -189,7 +234,16 @@ public partial class CardDef : RefCounted
 	/// </summary>
 	public float get_initial_cooldown()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/card_def.gd:146");
+		StringName source = is_imitater_copy ? imitater_target : plant_id;
+		if (UPGRADE_PLANTS.Contains(source))
+		{
+			return UPGRADE_INITIAL;
+		}
+		if (Mathf.RoundToInt(refresh_seconds * 100.0f) == SHORT_REFRESH_TICKS)
+		{
+			return SHORT_REFRESH_INITIAL;
+		}
+		return 0.0f;
 	}
 
 	/// <summary>
@@ -200,7 +254,22 @@ public partial class CardDef : RefCounted
 	/// </summary>
 	public static CardDef make_imitater_copy(CardDef target)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/card_def.gd:159");
+		if (target == null || target.plant_id == "")
+		{
+			return null;
+		}
+		var card = new CardDef();
+		card.id = "pvz:imitater";
+		card.plant_id = target.plant_id;
+		card.display_name = target.display_name;
+		card.sun_cost = target.sun_cost;
+		card.refresh_seconds = target.refresh_seconds;
+		card.source_scene = target.source_scene;
+		card.thumbnail_animation = target.thumbnail_animation;
+		card.plant_def = target.plant_def;
+		card.imitater_target = target.plant_id;
+		card.is_imitater_copy = true;
+		return card;
 	}
 
 	/// <summary>
@@ -211,11 +280,11 @@ public partial class CardDef : RefCounted
 	/// </summary>
 	public int get_packet_style()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/card_def.gd:180");
+		return is_upgrade() ? 1 : 2;
 	}
 
 	public bool is_valid()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/card/card_def.gd:184");
+		return id != "" && display_name.Length > 0;
 	}
 }

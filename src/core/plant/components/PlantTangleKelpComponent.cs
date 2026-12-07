@@ -83,12 +83,33 @@ public partial class PlantTangleKelpComponent : PlantBehaviorComponent
 
 	public override void setup(Plant host, PlantDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_tangle_kelp_component.gd:43");
+		base.setup(host, def);
+		_damage_flags = param("damage_flags",
+				DamageRangeFlags.GROUND | DamageRangeFlags.SUBMERGED).AsInt32();
+		_foley = param("foley", FLOOP_SOUND).AsString();
+		_grab_seconds = param("grab_ticks", GRAB_TICKS).AsInt32() / TICKS_PER_SECOND;
+		_drag_after = (param("grab_ticks", GRAB_TICKS).AsInt32()
+				- param("drag_ticks", DRAG_TICKS).AsInt32()) / TICKS_PER_SECOND;
+		_splash_after = (param("grab_ticks", GRAB_TICKS).AsInt32()
+				- param("splash_ticks", SPLASH_TICKS).AsInt32()) / TICKS_PER_SECOND;
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_tangle_kelp_component.gd:55");
+		if (_grabbing)
+		{
+			_advance_grab((float)delta);
+			return;
+		}
+		if (!is_active())
+		{
+			return;
+		}
+		var zombie = _find_target();
+		if (zombie != null)
+		{
+			_grab(zombie);
+		}
 	}
 
 	#region 抓 / 拖
@@ -98,7 +119,18 @@ public partial class PlantTangleKelpComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _grab(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_tangle_kelp_component.gd:68");
+		_grabbing = true;
+		_elapsed = 0.0f;
+		_dragged = false;
+		_splashed = false;
+		_target = zombie;
+		if (_foley != "")
+		{
+			SoundManager.Instance.play_foley(AssetRegistry.get_audio(_foley));
+		}
+		zombie.begin_pool_grab();
+		zombie.pool_splash();
+		play_action("grab", false, GRAB_ANIM_FPS / REANIM_FPS);
 	}
 
 	/// <summary>
@@ -106,7 +138,38 @@ public partial class PlantTangleKelpComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _advance_grab(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_tangle_kelp_component.gd:82");
+		_elapsed += delta;
+		if (_target != null && (!IsInstanceValid(_target) || !_target.is_alive()))
+		{
+			_target = null;
+		}
+		if (!_dragged && _elapsed >= _drag_after)
+		{
+			_dragged = true;
+			if (_target != null)
+			{
+				_target.drag_under();
+			}
+		}
+		if (!_splashed && _elapsed >= _splash_after)
+		{
+			_splashed = true;
+			_spawn_body_splash();
+		}
+		if (_elapsed < _grab_seconds)
+		{
+			return;
+		}
+		_grabbing = false;
+		if (_target != null)
+		{
+			_target.die(DeathMethods.DEVOUR);
+			_target = null;
+		}
+		if (plant != null && IsInstanceValid(plant) && plant.is_alive())
+		{
+			plant.die();
+		}
 	}
 
 	/// <summary>
@@ -114,7 +177,13 @@ public partial class PlantTangleKelpComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _spawn_body_splash()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_tangle_kelp_component.gd:104");
+		var parent = plant != null ? plant.GetParent() : null;
+		if (parent == null)
+		{
+			return;
+		}
+		OneShotEffect.spawn_splash(parent, plant.Position + SPLASH_OFFSET,
+				plant.ZIndex + 1, SPLASH_SCALE);
 	}
 
 	#endregion
@@ -126,7 +195,37 @@ public partial class PlantTangleKelpComponent : PlantBehaviorComponent
 	/// </summary>
 	public Zombie _find_target()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_tangle_kelp_component.gd:115");
+		var rect = new Rect2(plant.Position, new Vector2(CELL_WIDTH, CELL_HEIGHT));
+		Zombie best = null;
+		foreach (Zombie zombie in get_zombies())
+		{
+			if (zombie.lane != plant.lane && !zombie.is_boss())
+			{
+				continue;
+			}
+			if (zombie.is_being_dragged())
+			{
+				continue;
+			}
+			if (!zombie.is_in_pool())
+			{
+				continue;
+			}
+			if (!zombie.effected_by_damage(_damage_flags))
+			{
+				continue;
+			}
+			if (rect_overlap(rect, zombie.get_zombie_rect()) < 0.0f)
+			{
+				continue;
+			}
+			if (best == null
+					|| zombie.get_zombie_rect().Position.X < best.get_zombie_rect().Position.X)
+			{
+				best = zombie;
+			}
+		}
+		return best;
 	}
 
 	/// <summary>
@@ -134,7 +233,16 @@ public partial class PlantTangleKelpComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool play_action(StringName role, bool loop, float speed = 1.0f, float blend_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_tangle_kelp_component.gd:135");
+		if (definition == null || plant == null)
+		{
+			return false;
+		}
+		var anim_name = definition.get_animation_name(role);
+		if (anim_name == "")
+		{
+			return false;
+		}
+		return plant.play_animation(anim_name, loop, speed, blend_seconds);
 	}
 
 	#endregion

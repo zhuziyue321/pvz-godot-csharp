@@ -49,7 +49,30 @@ public partial class OneShotEffect : Node2D
 	/// </summary>
 	public static OneShotEffect spawn(Node parent, string scene_path, Vector2 at, StringName anim = default, float speed = 1.0f, float scale_factor = 1.0f, int z = 0, StringName next_anim = default, float switch_seconds = 0.0f, float duration = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/effect/one_shot_effect.gd:28");
+		if (parent == null)
+		{
+			return null;
+		}
+		/* 签名默认值是 `default`（空名），源版默认 `ALL_ANIMS`：空名按 ALL_ANIMS 补齐 */
+		if (anim == "")
+		{
+			anim = SPLASH_ANIM;
+		}
+		Node scene = AssetRegistry.instantiate(scene_path);
+		if (scene == null)
+		{
+			Log.Warn($"OneShotEffect：特效场景实例化失败（{scene_path}）");
+			return null;
+		}
+		var effect = new OneShotEffect();
+		effect.Name = "OneShotEffect";
+		effect.Position = at;
+		effect.ZIndex = z;
+		effect.Scale = new Vector2(scale_factor, scale_factor);
+		effect.AddChild(scene);
+		parent.AddChild(effect);
+		effect._play(anim, speed, next_anim, switch_seconds, duration);
+		return effect;
 	}
 
 	/// <summary>
@@ -57,7 +80,7 @@ public partial class OneShotEffect : Node2D
 	/// </summary>
 	public static OneShotEffect spawn_splash(Node parent, Vector2 at, int z = 0, float scale_factor = 1.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/effect/one_shot_effect.gd:51");
+		return spawn(parent, SPLASH_SCENE, at, SPLASH_ANIM, 1.0f, scale_factor, z);
 	}
 
 	/// <summary>
@@ -65,17 +88,64 @@ public partial class OneShotEffect : Node2D
 	/// </summary>
 	public static OneShotEffect spawn_fire(Node parent, Vector2 at, int z = 0, float switch_seconds = 0.5f, float total_seconds = 1.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/effect/one_shot_effect.gd:57");
+		return spawn(parent, FIRE_SCENE, at, FIRE_FLAME_ANIM, 1.0f, 1.0f, z,
+			FIRE_DONE_ANIM, switch_seconds, total_seconds);
 	}
 
 	public void _play(StringName anim, float speed, StringName next_anim, float switch_seconds, float duration)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/effect/one_shot_effect.gd:63");
+		/* 场景里可能有两个 `AnimationPlayer`（`AnimLib` 装全套动作表、`Anim_*` 装单独那条）：
+		   先找**真的带这条动画**的那个，找不到才退回第一个 */
+		_player = _find_player_with_anim(this, anim);
+		if (_player == null)
+		{
+			_player = _find_player(this);
+		}
+		if (_player == null || _player.GetAnimationList().Length == 0)
+		{
+			Log.Warn("OneShotEffect：特效场景里没有 AnimationPlayer");
+			QueueFree();
+			return;
+		}
+		StringName anim_name = _pick_anim(anim);
+		if (anim_name == "")
+		{
+			QueueFree();
+			return;
+		}
+		_next_anim = next_anim != "" ? _pick_anim(next_anim) : "";
+		_switch_left = switch_seconds;
+		_player.Play(anim_name, -1.0f, Mathf.Max(speed, 0.001f));
+		if (duration > 0.0f)
+		{
+			_left = duration;
+		}
+		else
+		{
+			Animation animation = _player.GetAnimation(anim_name);
+			_left = animation != null ? (float)animation.Length / Mathf.Max(speed, 0.001f) : 0.5f;
+		}
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/effect/one_shot_effect.gd:88");
+		_left -= (float)delta;
+		if (_next_anim != "" && _switch_left > 0.0f)
+		{
+			_switch_left -= (float)delta;
+			if (_switch_left <= 0.0f)
+			{
+				if (_player != null && _player.HasAnimation(_next_anim))
+				{
+					_player.Play(_next_anim, -1.0f, 1.0f);
+				}
+				_next_anim = "";
+			}
+		}
+		if (_left <= 0.0f)
+		{
+			QueueFree();
+		}
 	}
 
 	/// <summary>
@@ -83,12 +153,29 @@ public partial class OneShotEffect : Node2D
 	/// </summary>
 	public StringName _pick_anim(StringName anim)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/effect/one_shot_effect.gd:101");
+		if (anim != "" && _player.HasAnimation(anim))
+		{
+			return anim;
+		}
+		string[] names = _player.GetAnimationList();
+		return names.Length > 0 ? new StringName(names[0]) : "";
 	}
 
 	public static AnimationPlayer _find_player(Node root)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/effect/one_shot_effect.gd:108");
+		foreach (Node child in root.GetChildren())
+		{
+			if (child is AnimationPlayer player)
+			{
+				return player;
+			}
+			AnimationPlayer nested = _find_player(child);
+			if (nested != null)
+			{
+				return nested;
+			}
+		}
+		return null;
 	}
 
 	/// <summary>
@@ -96,6 +183,23 @@ public partial class OneShotEffect : Node2D
 	/// </summary>
 	public static AnimationPlayer _find_player_with_anim(Node root, StringName anim)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/effect/one_shot_effect.gd:119");
+		if (anim == "")
+		{
+			return null;
+		}
+		foreach (Node child in root.GetChildren())
+		{
+			AnimationPlayer player = child as AnimationPlayer;
+			if (player != null && player.HasAnimation(anim))
+			{
+				return player;
+			}
+			AnimationPlayer nested = _find_player_with_anim(child, anim);
+			if (nested != null)
+			{
+				return nested;
+			}
+		}
+		return null;
 	}
 }

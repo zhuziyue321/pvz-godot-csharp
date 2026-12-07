@@ -241,7 +241,13 @@ public partial class ZombieParticles : RefCounted
 	/// </summary>
 	public static void dancer_rise(Node parent, Vector2 at, int z_index_)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:201");
+		if (parent == null)
+		{
+			return;
+		}
+		GodotDictionary definition = (GodotDictionary)DANCER_RISE.Duplicate();
+		definition["z_index"] = z_index_ - 1;
+		TodParticle.spawn(parent, at, definition, GRAVESTONE_RUMBLE_FOLEY);
 	}
 
 	/// <summary>
@@ -340,7 +346,12 @@ public partial class ZombieParticles : RefCounted
 	/// </summary>
 	public static void drop_gear(Zombie zombie, StringName kind, int damage_index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:299");
+		GodotDictionary definition = _gear_definition(kind, damage_index);
+		if (definition.Count == 0)
+		{
+			return;
+		}
+		_spawn(zombie, definition, TRACKS.ContainsKey(kind) ? TRACKS[kind].AsStringName() : "", Vector2.Zero, "");
 	}
 
 	/// <summary>
@@ -349,7 +360,10 @@ public partial class ZombieParticles : RefCounted
 	/// </summary>
 	public static void drop_pole(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:308");
+		GodotDictionary definition = (GodotDictionary)HEAD.Duplicate();
+		GodotArray pole_textures = REANIM_TEXTURES["pole"].AsGodotArray();
+		definition["texture"] = pole_textures[0].AsString();
+		_spawn(zombie, definition, TRACKS["pole"].AsStringName(), Vector2.Zero, "");
 	}
 
 	/// <summary>
@@ -359,7 +373,8 @@ public partial class ZombieParticles : RefCounted
 	/// </summary>
 	public static void drop_head(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:317");
+		GodotDictionary definition = zombie != null && zombie.is_in_pool() ? HEAD_POOL : HEAD;
+		_spawn(zombie, definition, HEAD_TRACK, HEAD_FALLBACK);
 	}
 
 	/// <summary>
@@ -370,7 +385,18 @@ public partial class ZombieParticles : RefCounted
 	/// </summary>
 	public static void dust_foot(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:326");
+		if (zombie == null || !zombie.IsInsideTree())
+		{
+			return;
+		}
+		Node parent = zombie.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		GodotDictionary definition = (GodotDictionary)DUST_FOOT.Duplicate();
+		definition["z_index"] = zombie.ZIndex - 1;
+		TodParticle.spawn(parent, zombie.Position + DUST_FOOT_OFFSET, definition);
 	}
 
 	/// <summary>
@@ -381,7 +407,18 @@ public partial class ZombieParticles : RefCounted
 	/// </summary>
 	public static void tall_nut_block(Zombie zombie, Vector2 at)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:341");
+		if (zombie == null || !zombie.IsInsideTree())
+		{
+			return;
+		}
+		Node parent = zombie.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		GodotDictionary definition = (GodotDictionary)TALL_NUT_BLOCK.Duplicate();
+		definition["z_index"] = zombie.ZIndex + 1;
+		TodParticle.spawn(parent, at, definition);
 	}
 
 	/// <summary>
@@ -391,7 +428,9 @@ public partial class ZombieParticles : RefCounted
 	/// </summary>
 	public static void drop_arm(Zombie zombie, StringName track = default)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:355");
+		// C# 的 `default(StringName)` 是空的 StringName，源版默认值就是 `ARM_TRACK`
+		StringName arm_track = track == default ? ARM_TRACK : track;
+		_spawn(zombie, ARM, arm_track, ARM_FALLBACK);
 	}
 
 	/// <summary>
@@ -400,7 +439,7 @@ public partial class ZombieParticles : RefCounted
 	/// </summary>
 	public static void hit(Zombie zombie, Bullet bullet)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:361");
+		BulletImpactEffect.play(zombie, bullet);
 	}
 
 	#region 内部
@@ -410,7 +449,12 @@ public partial class ZombieParticles : RefCounted
 	/// </summary>
 	public static string get_gear_texture(StringName kind, int damage_index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:367");
+		GodotArray list = REANIM_TEXTURES.ContainsKey(kind) ? REANIM_TEXTURES[kind].AsGodotArray() : new GodotArray();
+		if (list.Count == 0)
+		{
+			return "";
+		}
+		return list[Mathf.Clamp(damage_index, 0, list.Count - 1)].AsString();
 	}
 
 	/// <summary>
@@ -418,7 +462,60 @@ public partial class ZombieParticles : RefCounted
 	/// </summary>
 	public static GodotDictionary _gear_definition(StringName kind, int damage_index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:375");
+		if (!REANIM_TEXTURES.ContainsKey(kind) || kind == "pole")
+		{
+			return new GodotDictionary();
+		}
+		GodotDictionary definition = (GodotDictionary)GEAR.Duplicate();
+		definition["texture"] = get_gear_texture(kind, damage_index);
+		switch (kind.ToString())
+		{
+			case "cone":
+				definition["angle_min"] = 100.0f;
+				definition["angle_max"] = 140.0f;
+				definition["system_duration"] = 50;
+				definition["alpha_fade_from"] = 0.8f;
+				definition["ground_y"] = 90.0f;
+				break;
+			case "bucket":
+				definition["angle_min"] = 120.0f;
+				definition["angle_max"] = 180.0f;
+				definition["system_duration"] = 50;
+				definition["alpha_fade_from"] = 0.8f;
+				definition["ground_y"] = 90.0f;
+				break;
+			case "door":
+				definition["angle_min"] = 120.0f;
+				definition["angle_max"] = 180.0f;
+				definition["system_duration"] = 40;
+				definition["alpha_fade_from"] = 0.6f;
+				definition["ground_y"] = 30.0f;
+				break;
+			case "football":
+				// `ZombieHelmet.xml`：50 tick、落地 90、反弹 .3、自转 -200~-400
+				definition["angle_min"] = 120.0f;
+				definition["angle_max"] = 180.0f;
+				definition["system_duration"] = 50;
+				definition["alpha_fade_from"] = 0.8f;
+				definition["ground_y"] = 90.0f;
+				break;
+			case "digger_hardhat":
+				// 借 `ZombieHelmet.xml` 一套（原版 `DropHelm()` 对硬帽没有单独粒子表）
+				definition["angle_min"] = 120.0f;
+				definition["angle_max"] = 180.0f;
+				definition["system_duration"] = 50;
+				definition["alpha_fade_from"] = 0.8f;
+				definition["ground_y"] = 90.0f;
+				break;
+			case "newspaper":
+				// `ZombieNewspaper.xml`：40 tick、无落地约束、自转 -200~-400
+				definition["angle_min"] = 120.0f;
+				definition["angle_max"] = 180.0f;
+				definition["system_duration"] = 40;
+				definition["alpha_fade_from"] = 0.6f;
+				break;
+		}
+		return definition;
 	}
 
 	/// <summary>
@@ -426,7 +523,19 @@ public partial class ZombieParticles : RefCounted
 	/// </summary>
 	public static void _spawn(Zombie zombie, GodotDictionary definition, StringName track, Vector2 fallback, string foley = null)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:423");
+		if (zombie == null || !zombie.IsInsideTree())
+		{
+			return;
+		}
+		Node parent = zombie.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		// C# 的 `null` 默认参数与源版 `foley = LIMBS_POP_FOLEY` 对齐
+		string play_foley = foley ?? LIMBS_POP_FOLEY;
+		Vector2 at = zombie.Position + _track_offset(zombie, track, fallback);
+		TodParticle.spawn(parent, at, definition, play_foley);
 	}
 
 	/// <summary>
@@ -434,7 +543,17 @@ public partial class ZombieParticles : RefCounted
 	/// </summary>
 	public static Vector2 _track_offset(Zombie zombie, StringName track, Vector2 fallback)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:435");
+		if (track == "" || zombie.animator == null)
+		{
+			return fallback;
+		}
+		var sprite = zombie.animator.FindChild(track.ToString(), true, false) as Sprite2D;
+		if (sprite == null)
+		{
+			return fallback;
+		}
+		// 动画把 track 变换写在 `Sprite2D.position` 上（R2GA 场景根 = reanim 原点）
+		return sprite.GlobalPosition - zombie.GlobalPosition;
 	}
 
 	#endregion
@@ -566,7 +685,16 @@ public partial class ZombieParticles : RefCounted
 	/// </summary>
 	public static void jackbox_explode(Node parent, Vector2 at, int z)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:559");
+		if (parent == null)
+		{
+			return;
+		}
+		GodotDictionary small = (GodotDictionary)JACK_SMALL_CLOUDS.Duplicate();
+		small["z_index"] = z + 1;
+		TodParticle.spawn(parent, at, small);
+		GodotDictionary big = (GodotDictionary)JACK_BIG_CLOUDS.Duplicate();
+		big["z_index"] = z + 1;
+		TodParticle.spawn(parent, at, big);
 	}
 
 	/// <summary>
@@ -574,7 +702,18 @@ public partial class ZombieParticles : RefCounted
 	/// </summary>
 	public static void digger_tunnel(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:571");
+		if (zombie == null || !zombie.IsInsideTree())
+		{
+			return;
+		}
+		Node parent = zombie.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		GodotDictionary definition = (GodotDictionary)DIGGER_DIRT.Duplicate();
+		definition["z_index"] = zombie.ZIndex + 1;
+		TodParticle.spawn(parent, zombie.Position + new Vector2(60.0f, 110.0f), definition);
 	}
 
 	/// <summary>
@@ -582,7 +721,20 @@ public partial class ZombieParticles : RefCounted
 	/// </summary>
 	public static void digger_rise(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:583");
+		if (zombie == null || !zombie.IsInsideTree())
+		{
+			return;
+		}
+		Node parent = zombie.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		GodotDictionary definition = (GodotDictionary)DIGGER_DIRT.Duplicate();
+		definition["z_index"] = zombie.ZIndex + 1;
+		definition["count_min"] = 10;
+		definition["count_max"] = 14;
+		TodParticle.spawn(parent, zombie.Position + new Vector2(60.0f, 118.0f), definition);
 	}
 
 	/// <summary>
@@ -590,7 +742,11 @@ public partial class ZombieParticles : RefCounted
 	/// </summary>
 	public static void pogo_break(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:597");
+		if (zombie == null || !zombie.IsInsideTree())
+		{
+			return;
+		}
+		_spawn(zombie, POGO_STICK, "", new Vector2(20.0f, 80.0f), "");
 	}
 
 	#endregion
@@ -920,7 +1076,23 @@ public partial class ZombieParticles : RefCounted
 	/// </summary>
 	public static void mow_puff(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:878");
+		if (zombie == null || !zombie.IsInsideTree())
+		{
+			return;
+		}
+		Node parent = zombie.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		OneShotEffect.spawn(parent, PUFF_SCENE, zombie.Position + PUFF_OFFSET,
+			PUFF_ANIM, 1.0f, 1.0f, zombie.ZIndex + 2);
+		foreach (GodotDictionary definition in new GodotDictionary[] { MOWER_CLOUD_SMALL, MOWER_CLOUD_BIG })
+		{
+			GodotDictionary cloud = (GodotDictionary)definition.Duplicate();
+			cloud["z_index"] = zombie.ZIndex + 1;
+			TodParticle.spawn(parent, zombie.Position + MOWER_CLOUD_OFFSET, cloud);
+		}
 	}
 
 	/// <summary>
@@ -928,7 +1100,7 @@ public partial class ZombieParticles : RefCounted
 	/// </summary>
 	public static void mowered_arm(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:893");
+		_spawn(zombie, MOWERED_ARM, ARM_TRACK, ARM_FALLBACK + MOWERED_ARM_OFFSET);
 	}
 
 	/// <summary>
@@ -936,7 +1108,7 @@ public partial class ZombieParticles : RefCounted
 	/// </summary>
 	public static void mowered_head(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:898");
+		_spawn(zombie, MOWERED_HEAD, HEAD_TRACK, HEAD_FALLBACK);
 	}
 
 	/// <summary>
@@ -946,7 +1118,7 @@ public partial class ZombieParticles : RefCounted
 	/// </summary>
 	public static void drop_flag(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:905");
+		_spawn(zombie, FLAG, FLAG_TRACK, FLAG_FALLBACK, "");
 	}
 
 	/// <summary>
@@ -955,7 +1127,42 @@ public partial class ZombieParticles : RefCounted
 	/// </summary>
 	public static void vehicle_explosion(Zombie zombie, bool zamboni)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_particles.gd:911");
+		if (zombie == null || !zombie.IsInsideTree())
+		{
+			return;
+		}
+		Node parent = zombie.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		Vector2 at = zombie.Position + VEHICLE_EXPLOSION_OFFSET;
+		int z = zombie.ZIndex + 1;
+		// 冰车的云偏黄、投石车的云偏红（`ParticleRGB` 轨道取两端的中间值）
+		Color tint = zamboni ? new Color(0.75f, 0.55f, 0.2f) : new Color(0.45f, 0.2f, 0.1f);
+		foreach (GodotDictionary definition in new GodotDictionary[] { VEHICLE_CLOUD_SMALL, VEHICLE_CLOUD_BIG })
+		{
+			GodotDictionary cloud = (GodotDictionary)definition.Duplicate();
+			cloud["tint"] = tint;
+			cloud["z_index"] = z;
+			TodParticle.spawn(parent, at, cloud);
+		}
+		GodotDictionary debris = (GodotDictionary)VEHICLE_DEBRIS.Duplicate();
+		debris["z_index"] = z;
+		TodParticle.spawn(parent, at, debris);
+		StringName vehicle = zamboni ? "zamboni" : "catapult";
+		foreach (Variant path in VEHICLE_PARTS[vehicle].AsGodotArray())
+		{
+			GodotDictionary part = (GodotDictionary)VEHICLE_PART.Duplicate();
+			part["texture"] = path.AsString();
+			part["z_index"] = z;
+			TodParticle.spawn(parent, at, part);
+		}
+		AudioStream stream = AssetRegistry.get_audio(EXPLOSION_FOLEY);
+		if (stream != null)
+		{
+			SoundManager.Instance.play_sfx_with_pool(stream);
+		}
 	}
 
 	#endregion

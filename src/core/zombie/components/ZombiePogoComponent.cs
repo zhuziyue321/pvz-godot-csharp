@@ -82,7 +82,8 @@ public partial class ZombiePogoComponent : Node
 
 	public void setup(Zombie host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pogo_component.gd:42");
+		_zombie = host;
+		_t = (float)GD.Randf() * BOUNCE_SECONDS;
 	}
 
 	/// <summary>
@@ -90,17 +91,45 @@ public partial class ZombiePogoComponent : Node
 	/// </summary>
 	public void start()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pogo_component.gd:48");
+		if (_started)
+		{
+			return;
+		}
+		_started = true;
+		_zombie.set_eat_blocked(true);
+		if (_zombie.eat != null)
+		{
+			_zombie.eat.target = null;
+		}
+		_zombie.play_walk_as(ZombieDef.ROLE_POGO, 0.0f);
+		_play(SOUND_POGO);
 	}
 
 	public bool is_bouncing()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pogo_component.gd:59");
+		return _phase == Phase.BOUNCING || _phase == Phase.LEAP;
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pogo_component.gd:63");
+		if (_zombie == null || !_zombie.is_alive())
+		{
+			return;
+		}
+		switch (_phase)
+		{
+			case Phase.BOUNCING:
+				_advance_bounce((float)delta);
+				break;
+			case Phase.LEAP:
+				_advance_leap((float)delta);
+				break;
+			case Phase.BREAKING:
+				_advance_break((float)delta);
+				break;
+			default:
+				break;
+		}
 	}
 
 	/// <summary>
@@ -108,7 +137,27 @@ public partial class ZombiePogoComponent : Node
 	/// </summary>
 	public void _advance_bounce(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pogo_component.gd:78");
+		_t += delta;
+		float progress = Mathf.PosMod(_t, BOUNCE_SECONDS) / BOUNCE_SECONDS;
+		_zombie.set_visual_offset(-_bounce_height(progress, BOUNCE_HEIGHT));
+		if (_t < BOUNCE_SECONDS)
+		{
+			return;
+		}
+		_t -= BOUNCE_SECONDS;
+		Plant plant = _find_plant_ahead();
+		if (plant == null)
+		{
+			return;
+		}
+		if (_is_pogo_breaker(plant))
+		{
+			_begin_break();
+		}
+		else
+		{
+			_begin_leap(plant);
+		}
 	}
 
 	/// <summary>
@@ -116,12 +165,34 @@ public partial class ZombiePogoComponent : Node
 	/// </summary>
 	public void _begin_leap(Plant plant)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pogo_component.gd:95");
+		_phase = Phase.LEAP;
+		_t = 0.0f;
+		_leap_from = _zombie.Position.X;
+		_leap_to = plant.Position.X - LEAP_MARGIN;
+		if (_zombie.walk != null)
+		{
+			_zombie.walk.passive = true;
+		}
 	}
 
 	public void _advance_leap(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pogo_component.gd:104");
+		_t += delta;
+		float progress = Mathf.Clamp(_t / BOUNCE_SECONDS, 0.0f, 1.0f);
+		_zombie.set_visual_offset(-_bounce_height(progress, LEAP_HEIGHT));
+		float eased = progress * progress * (3.0f - 2.0f * progress);
+		_zombie.Position = new Vector2(Mathf.Lerp(_leap_from, _leap_to, eased), _zombie.Position.Y);
+		if (progress < 1.0f)
+		{
+			return;
+		}
+		_phase = Phase.BOUNCING;
+		_t = 0.0f;
+		_zombie.set_visual_offset(0.0f);
+		if (_zombie.walk != null)
+		{
+			_zombie.walk.passive = false;
+		}
 	}
 
 	/// <summary>
@@ -129,12 +200,34 @@ public partial class ZombiePogoComponent : Node
 	/// </summary>
 	public void _begin_break()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pogo_component.gd:119");
+		_phase = Phase.BREAKING;
+		_t = 0.0f;
+		_break_from = _current_height();
+		_zombie.set_eat_blocked(false);
+		if (_zombie.walk != null)
+		{
+			_zombie.walk.passive = true;
+		}
+		_zombie.play_walk(0.0f);
+		ZombieParticles.pogo_break(_zombie);
 	}
 
 	public void _advance_break(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pogo_component.gd:130");
+		_t += delta;
+		float progress = Mathf.Clamp(_t / BREAK_FALL_SECONDS, 0.0f, 1.0f);
+		_zombie.set_visual_offset(-_break_from * (1.0f - progress * progress));
+		if (progress < 1.0f)
+		{
+			return;
+		}
+		_phase = Phase.WALKING;
+		_zombie.set_visual_offset(0.0f);
+		if (_zombie.walk != null)
+		{
+			_zombie.walk.roll_default_speed();
+			_zombie.walk.passive = false;
+		}
 	}
 
 	/// <summary>
@@ -142,12 +235,13 @@ public partial class ZombiePogoComponent : Node
 	/// </summary>
 	public float _bounce_height(float progress, float height)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pogo_component.gd:144");
+		return BASE_HEIGHT + Mathf.Sin(progress * Mathf.Pi) * height;
 	}
 
 	public float _current_height()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pogo_component.gd:148");
+		float progress = Mathf.PosMod(_t, BOUNCE_SECONDS) / BOUNCE_SECONDS;
+		return _bounce_height(progress, BOUNCE_HEIGHT);
 	}
 
 	/// <summary>
@@ -155,7 +249,41 @@ public partial class ZombiePogoComponent : Node
 	/// </summary>
 	public Plant _find_plant_ahead()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pogo_component.gd:154");
+		Node parent = _zombie.GetParent();
+		if (parent == null)
+		{
+			return null;
+		}
+		Rect2 attack_rect = _zombie.get_attack_rect();
+		var attack = new Rect2(_zombie.Position + attack_rect.Position, attack_rect.Size);
+		Plant best = null;
+		foreach (Node child in parent.GetChildren())
+		{
+			if (child is not Plant plant || !plant.is_alive() || !plant.can_be_eaten())
+			{
+				continue;
+			}
+			if (plant.lane != _zombie.lane)
+			{
+				continue;
+			}
+			Rect2 rect = plant.get_collision_rect();
+			if (rect.Position.X > _zombie.Position.X + 40.0f)
+			{
+				continue;
+			}
+			float overlap = Mathf.Min(attack.Position.X + attack.Size.X, rect.Position.X + rect.Size.X)
+				- Mathf.Max(attack.Position.X, rect.Position.X);
+			if (overlap < MIN_OVERLAP)
+			{
+				continue;
+			}
+			if (best == null || rect.Position.X > best.get_collision_rect().Position.X)
+			{
+				best = plant;
+			}
+		}
+		return best;
 	}
 
 	/// <summary>
@@ -163,11 +291,21 @@ public partial class ZombiePogoComponent : Node
 	/// </summary>
 	public bool _is_pogo_breaker(Plant plant)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pogo_component.gd:180");
+		return plant.id == "pvz:tall_nut" || plant.id == "pvz:giant_wallnut";
 	}
 
 	public void _play(string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_pogo_component.gd:184");
+		if (!_zombie.IsInsideTree())
+		{
+			return;
+		}
+		var stream = AssetRegistry.get_audio(path);
+		if (stream == null)
+		{
+			Log.Warn($"跳跳僵尸：缺少音效 {path}");
+			return;
+		}
+		SoundManager.Instance.play_foley(stream);
 	}
 }

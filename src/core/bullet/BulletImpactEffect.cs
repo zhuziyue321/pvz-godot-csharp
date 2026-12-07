@@ -303,7 +303,13 @@ public partial class BulletImpactEffect : RefCounted
 	/// </summary>
 	public static void play(Zombie zombie, Bullet bullet)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_impact_effect.gd:235");
+		if (zombie == null || !GodotObject.IsInstanceValid(zombie) || bullet == null
+			|| !GodotObject.IsInstanceValid(bullet) || bullet.definition == null)
+		{
+			return;
+		}
+		_play_sound(zombie, bullet.definition.id);
+		_spawn_visual(zombie, bullet);
 	}
 
 	#region 音效
@@ -313,7 +319,49 @@ public partial class BulletImpactEffect : RefCounted
 	/// </summary>
 	public static void _play_sound(Zombie zombie, StringName bullet_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_impact_effect.gd:243");
+		GodotArray primary = SPLAT_FOLEY;
+		bool use_helmet = true;
+		if (bullet_id == "pvz:kernel")
+		{
+			primary = KERNEL_FOLEY;
+			use_helmet = false;
+		}
+		else if (bullet_id == "pvz:butter")
+		{
+			primary = BUTTER_FOLEY;
+		}
+		else if (bullet_id == "pvz:fireball")
+		{
+			primary = IGNITE_FOLEY;
+			use_helmet = false;
+		}
+		else if (bullet_id == "pvz:melon" || bullet_id == "pvz:wintermelon")
+		{
+			primary = MELON_FOLEY;
+		}
+		if (use_helmet)
+		{
+			StringName helmet = _helmet_kind(zombie);
+			if (helmet == "bucket")
+			{
+				_play_one(SHIELD_FOLEY);
+				/* 黄油 / 西瓜打桶是「糊上去 / 砸上去」，桶声之外还要播主音效 */
+				if (bullet_id != "pvz:butter" && bullet_id != "pvz:melon" && bullet_id != "pvz:wintermelon")
+				{
+					return;
+				}
+			}
+			else if (helmet == "cone")
+			{
+				_play_one(PLASTIC_FOLEY);
+			}
+		}
+		_play_one(primary);
+		if (bullet_id == "pvz:cobbig")
+		{
+			/* 原版 `DoImpact()` 额外 `PlaySample(SOUND_DOOMSHROOM)` */
+			_play_one(DOOM_FOLEY);
+		}
 	}
 
 	/// <summary>
@@ -322,12 +370,30 @@ public partial class BulletImpactEffect : RefCounted
 	/// </summary>
 	public static StringName _helmet_kind(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_impact_effect.gd:274");
+		if (zombie == null || zombie.helmet_max_health <= 0)
+		{
+			return "";
+		}
+		if (zombie.definition != null && zombie.definition.helmet_kind != "")
+		{
+			return zombie.definition.helmet_kind;
+		}
+		/* 橄榄球 / 挖矿者的头盔是画在身体动画里的，没有单独头盔血条 */
+		if (zombie.id == "pvz:football" || zombie.id == "pvz:digger")
+		{
+			return "cone";
+		}
+		return "";
 	}
 
 	public static void _play_one(GodotArray paths)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_impact_effect.gd:284");
+		if (paths.Count == 0)
+		{
+			return;
+		}
+		string path = paths[(int)(GD.Randi() % (uint)paths.Count)].AsString();
+		SoundManager.Instance.play_sfx_with_pool(AssetRegistry.get_audio(path));
 	}
 
 	#endregion
@@ -336,22 +402,125 @@ public partial class BulletImpactEffect : RefCounted
 
 	public static void _spawn_visual(Zombie zombie, Bullet bullet)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_impact_effect.gd:291");
+		BulletDef definition = bullet.definition;
+		/* 原版 `mPosX - mVelX`：上一 tick 的弹体位置 */
+		Vector2 last_pos = bullet.Position - bullet.velocity * 0.01f;
+		Node parent = bullet.GetParent();
+		if (definition.id == "pvz:melon")
+		{
+			_spawn_system(parent, last_pos + new Vector2(30.0f, 30.0f),
+				_with_texture(MELON_SPLASH, "res://pak/images/Melonpult_particles.png"));
+			return;
+		}
+		if (definition.id == "pvz:wintermelon")
+		{
+			_spawn_system(parent, last_pos + new Vector2(30.0f, 30.0f),
+				_with_texture(MELON_SPLASH, "res://pak/images/WinterMelon_particles.png"));
+			return;
+		}
+		if (definition.id == "pvz:cobbig")
+		{
+			Vector2 blast = bullet.Position + new Vector2(80.0f, 40.0f);
+			_spawn_system(parent, blast, _with_texture(BLAST_MARK, "res://pak/particles/BlastMark.png"));
+			_spawn_system(parent, blast, _with_texture(POPCORN_SPLASH, "res://pak/images/CobCannon_popcorn.png"));
+			return;
+		}
+		if (definition.id == "pvz:fireball")
+		{
+			_spawn_fire(parent, bullet.Position + new Vector2(38.0f, -20.0f));
+			return;
+		}
+		StringName style = _style_for(definition.id);
+		if (style == "")
+		{
+			return;
+		}
+		Vector2 at;
+		/* 原版 `AddAttachedParticle()` 挂在僵尸身上（跟着走）；僵王 / 未入树时退回世界坐标 */
+		if (zombie.is_boss() || !zombie.IsInsideTree())
+		{
+			at = _world_offset(bullet, style, last_pos);
+		}
+		else
+		{
+			parent = zombie;
+			at = _attached_offset(zombie, bullet, style, last_pos);
+		}
+		foreach (GodotDictionary emitter in _emitters(style))
+		{
+			_spawn_system(parent, at, emitter);
+		}
 	}
 
 	public static StringName _style_for(StringName bullet_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_impact_effect.gd:328");
+		if (bullet_id == "pvz:pea" || bullet_id == "pvz:zombie_pea" || bullet_id == "pvz:spike")
+		{
+			/* pak 缺 SpikeSplat.xml，尖刺借豌豆溅痕近似 */
+			return "pea";
+		}
+		if (bullet_id == "pvz:snowpea")
+		{
+			return "snowpea";
+		}
+		if (bullet_id == "pvz:star" || bullet_id == "pvz:cabbage"
+			|| bullet_id == "pvz:kernel" || bullet_id == "pvz:butter")
+		{
+			return "star";
+		}
+		if (bullet_id == "pvz:puff")
+		{
+			return "puff";
+		}
+		/* 篮球原版没有 splat emitter；其它弹种在上面已单独处理 */
+		return "";
 	}
 
 	public static Godot.Collections.Array<GodotDictionary> _emitters(StringName style)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_impact_effect.gd:344");
+		var result = new Godot.Collections.Array<GodotDictionary>();
+		if (!SPLAT_TEXTURES.TryGetValue(style.ToString(), out Variant textures_v)
+			|| textures_v.VariantType != Variant.Type.Array)
+		{
+			return result;
+		}
+		GodotArray textures = textures_v.AsGodotArray();
+		if (textures.Count == 0)
+		{
+			return result;
+		}
+		string splat_path = textures[0].AsString();
+		string bits_path = textures[1].AsString();
+		if (splat_path != "")
+		{
+			result.Add(_with_texture(SPLAT_MARK, splat_path));
+		}
+		if (bits_path != "")
+		{
+			GodotDictionary bits = (GodotDictionary)SPLAT_BITS.Duplicate();
+			if (style == "snowpea")
+			{
+				bits = (GodotDictionary)SNOW_BITS.Duplicate();
+			}
+			else if (style == "puff")
+			{
+				bits = (GodotDictionary)PUFF_BITS.Duplicate();
+			}
+			else if (style == "butter")
+			{
+				bits = (GodotDictionary)BUTTER_BITS.Duplicate();
+			}
+			bits["texture"] = bits_path;
+			result.Add(bits);
+		}
+		return result;
 	}
 
 	public static GodotDictionary _with_texture(GodotDictionary @base, string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_impact_effect.gd:367");
+		GodotDictionary result = (GodotDictionary)@base.Duplicate();
+		result["texture"] = path;
+		return result;
 	}
 
 	/// <summary>
@@ -359,7 +528,21 @@ public partial class BulletImpactEffect : RefCounted
 	/// </summary>
 	public static Vector2 _attached_offset(Zombie zombie, Bullet bullet, StringName style, Vector2 last_pos)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_impact_effect.gd:374");
+		Vector2 splat = _splat_pos(bullet, style, last_pos);
+		Vector2 local = new Vector2(
+			splat.X + 52.0f - zombie.Position.X,
+			Mathf.Clamp(splat.Y - zombie.Position.Y, 20.0f, 100.0f));
+		StringName motion = bullet.definition.motion;
+		if (motion == BulletDef.MOTION_BACKWARDS)
+		{
+			local.X -= 80.0f;
+		}
+		else if (bullet.Position.X > zombie.Position.X + 40.0f && motion != BulletDef.MOTION_LOBBED)
+		{
+			/* 越过了僵尸才命中（穿透弹）：溅痕往回收 60，别糊在僵尸前面 */
+			local.X -= 60.0f;
+		}
+		return local;
 	}
 
 	/// <summary>
@@ -367,17 +550,42 @@ public partial class BulletImpactEffect : RefCounted
 	/// </summary>
 	public static Vector2 _world_offset(Bullet bullet, StringName style, Vector2 last_pos)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_impact_effect.gd:389");
+		Vector2 splat = _splat_pos(bullet, style, last_pos);
+		if (bullet.definition.motion == BulletDef.MOTION_LOBBED)
+		{
+			splat.X = last_pos.X;
+		}
+		return splat;
 	}
 
 	public static Vector2 _splat_pos(Bullet bullet, StringName style, Vector2 last_pos)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_impact_effect.gd:396");
+		Vector2 splat = bullet.Position + new Vector2(12.0f, 12.0f);
+		if (style == "pea" || style == "snowpea")
+		{
+			splat.X -= 15.0f;
+		}
+		else if (style == "puff")
+		{
+			splat.X -= 20.0f;
+		}
+		else if (style == "star")
+		{
+			if (bullet.definition.id == "pvz:cabbage" || bullet.definition.id == "pvz:kernel")
+			{
+				splat = last_pos + new Vector2(-38.0f, 23.0f);
+			}
+			else if (bullet.definition.id == "pvz:butter")
+			{
+				splat = last_pos + new Vector2(-20.0f, 63.0f);
+			}
+		}
+		return splat;
 	}
 
 	public static void _spawn_system(Node parent, Vector2 at, GodotDictionary definition)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_impact_effect.gd:412");
+		TodParticle.spawn(parent, at, definition);
 	}
 
 	/// <summary>
@@ -385,7 +593,42 @@ public partial class BulletImpactEffect : RefCounted
 	/// </summary>
 	public static void _spawn_fire(Node parent, Vector2 at)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_impact_effect.gd:417");
+		if (parent == null || !GodotObject.IsInstanceValid(parent))
+		{
+			return;
+		}
+		var animator = new ReanimAnimator();
+		if (!animator.setup_scene(FIRE_SCENE, "BulletImpact"))
+		{
+			animator.Free();
+			return;
+		}
+		parent.AddChild(animator);
+		animator.Position = at;
+		animator.Scale = FIRE_SCALE;
+		if (!animator.play(FIRE_ANIMATION, false, FIRE_SPEED))
+		{
+			animator.QueueFree();
+			return;
+		}
+		animator.animation_finished += _ => _free_if_valid(animator);
+		/* 动画信号丢了也要收场，别把一次性特效留在场上 */
+		if (animator.IsInsideTree())
+		{
+			SceneTreeTimer timer = animator.GetTree().CreateTimer(FIRE_FALLBACK_SECONDS);
+			timer.Timeout += () => _free_if_valid(animator);
+		}
+	}
+
+	/// <summary>
+	/// 火焰动画收场的小工具：延迟回调时节点可能已被清掉，先验活再 `queue_free()`
+	/// </summary>
+	private static void _free_if_valid(ReanimAnimator animator)
+	{
+		if (animator != null && GodotObject.IsInstanceValid(animator))
+		{
+			animator.QueueFree();
+		}
 	}
 
 	#endregion

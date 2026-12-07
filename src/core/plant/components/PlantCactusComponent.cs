@@ -85,17 +85,52 @@ public partial class PlantCactusComponent : PlantBehaviorComponent
 
 	public override void setup(Plant host, PlantDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_cactus_component.gd:45");
+		base.setup(host, def);
+		_bullet_id = new StringName(param("bullet", new StringName("pvz:spike")).AsString());
+		var raw_low = param("muzzle_low", default);
+		if (raw_low.VariantType == Variant.Type.Vector2)
+		{
+			_muzzle_low = raw_low.AsVector2();
+		}
+		var raw_high = param("muzzle_high", default);
+		if (raw_high.VariantType == Variant.Type.Vector2)
+		{
+			_muzzle_high = raw_high.AsVector2();
+		}
+		_shoot_fps = param("shoot_fps", 35.0f).AsSingle();
+		if (_rng == null)
+		{
+			_rng = new RandomNumberGenerator();
+		}
+		_rng.Randomize();
 	}
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_cactus_component.gd:58");
+		int rate = definition != null ? definition.launch_rate : 150;
+		_reload = ticks_to_seconds(_rng.RandiRange(0, Mathf.Max(rate - 1, 0)));
+		if (plant != null && plant.animator != null
+				&& !plant.animator.IsConnected("animation_finished",
+						Callable.From<StringName>(_on_animation_finished)))
+		{
+			plant.animator.Connect("animation_finished", Callable.From<StringName>(_on_animation_finished));
+		}
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_cactus_component.gd:66");
+		if (!is_active())
+		{
+			return;
+		}
+		float dt = (float)delta;
+		_advance_pending(dt);
+		_advance_pose(dt);
+		_reload -= dt;
+		if (_reload <= 0.0f)
+		{
+			_fire_beat();
+		}
 	}
 
 	#region 姿态
@@ -105,12 +140,49 @@ public partial class PlantCactusComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _advance_pose(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_cactus_component.gd:78");
+		if (_state != State.LOW && _state != State.HIGH)
+		{
+			return;
+		}
+		_state_check -= delta;
+		if (_state_check > 0.0f)
+		{
+			return;
+		}
+		_state_check = STATE_CHECK_INTERVAL;
+		bool has_flying = find_zombie_in_rect(get_attack_rect(), DamageRangeFlags.FLYING) != null;
+		if (_state == State.LOW && has_flying)
+		{
+			_state = State.RISING;
+			plant.play_animation(_anim("rise"), false, _anim_speed());
+			SoundManager.Instance.play_foley(AssetRegistry.get_audio(PLANT_GROW_SOUND));
+		}
+		else if (_state == State.HIGH && !has_flying)
+		{
+			_state = State.LOWERING;
+			plant.play_animation(_anim("lower"), false, _anim_speed());
+		}
 	}
 
 	public void _on_animation_finished(StringName anim_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_cactus_component.gd:95");
+		if (definition == null)
+		{
+			return;
+		}
+		if (anim_name == _anim("rise") && _state == State.RISING)
+		{
+			_state = State.HIGH;
+			plant.play_animation(_anim("idlehigh"), true, 1.0f);
+			// 原版 `mLaunchCounter = 1`：站起来立刻打一发
+			_reload = ticks_to_seconds(1.0f);
+		}
+		else if (anim_name == _anim("lower") && _state == State.LOWERING)
+		{
+			_state = State.LOW;
+			plant.play_idle(Plant.TRANSITION_BLEND_SECONDS);
+			_reload = ticks_to_seconds(1.0f);
+		}
 	}
 
 	#endregion
@@ -119,22 +191,75 @@ public partial class PlantCactusComponent : PlantBehaviorComponent
 
 	public void _fire_beat()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_cactus_component.gd:111");
+		int rate = definition != null ? definition.launch_rate : 150;
+		_reload = ticks_to_seconds(rate - _rng.RandiRange(0, 15));
+		if (_state == State.HIGH)
+		{
+			if (find_zombie_in_rect(get_attack_rect(), DamageRangeFlags.FLYING) == null)
+			{
+				return;
+			}
+			_play_shoot(true);
+		}
+		else if (_state == State.LOW)
+		{
+			if (find_zombie_in_rect(get_attack_rect(), DamageRangeFlags.GROUND) == null)
+			{
+				return;
+			}
+			_play_shoot(false);
+		}
 	}
 
 	public void _play_shoot(bool high)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_cactus_component.gd:124");
+		StringName role = high ? "shootinghigh" : "shooting";
+		plant.play_animation(_anim(role), false, _shoot_fps / REANIM_FPS);
+		_pending.Add(high ? SHOT_DELAY_HIGH : SHOT_DELAY);
+		_pending_high.Add(high);
 	}
 
 	public void _advance_pending(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_cactus_component.gd:131");
+		for (int index = _pending.Count - 1; index >= 0; index--)
+		{
+			_pending[index] -= delta;
+			if (_pending[index] > 0.0f)
+			{
+				continue;
+			}
+			bool high = _pending_high[index];
+			_pending.RemoveAt(index);
+			_pending_high.RemoveAt(index);
+			_spawn_spike(high);
+		}
 	}
 
 	public void _spawn_spike(bool high)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_cactus_component.gd:142");
+		if (!is_active())
+		{
+			return;
+		}
+		var parent = plant.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		var muzzle = plant.Position + (high ? _muzzle_high : _muzzle_low);
+		var bullet = BulletRegistry.spawn(ModLoader.Instance.registries, _bullet_id,
+				muzzle, Entity.Faction.PLANT, plant, 0, null, plant.get_bullet_shadow_y());
+		if (bullet == null)
+		{
+			Log.Warn($"仙人掌：子弹 {_bullet_id} 建不出来");
+			return;
+		}
+		bullet.set_cell(plant.lane);
+		// 原版同一份 WEAPON_SECONDARY 数据，靠两个 `GetDamageRangeFlags()` 分叉：
+		// 低姿态只打地面（不误伤气球），高姿态只打空中
+		bullet.damage_flags_override = high ? DamageRangeFlags.FLYING : DamageRangeFlags.GROUND;
+		parent.AddChild(bullet);
+		SoundManager.Instance.play_foley(AssetRegistry.get_audio(THROW_SOUND));
 	}
 
 	#endregion
@@ -146,17 +271,17 @@ public partial class PlantCactusComponent : PlantBehaviorComponent
 	/// </summary>
 	public Rect2 get_attack_rect()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_cactus_component.gd:165");
+		return new Rect2(plant.Position + new Vector2(60.0f, 0.0f), new Vector2(BOARD_WIDTH, CELL_HEIGHT));
 	}
 
 	public StringName _anim(StringName role)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_cactus_component.gd:169");
+		return definition != null ? definition.get_animation_name(role) : new StringName("");
 	}
 
 	public float _anim_speed()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_cactus_component.gd:173");
+		return 18.0f / REANIM_FPS;
 	}
 
 	#endregion

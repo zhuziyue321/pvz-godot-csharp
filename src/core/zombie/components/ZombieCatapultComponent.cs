@@ -89,12 +89,27 @@ public partial class ZombieCatapultComponent : Node
 
 	public void setup(Zombie host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_catapult_component.gd:47");
+		_zombie = host;
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_catapult_component.gd:51");
+		if (_zombie == null || !_zombie.is_alive() || _zombie.is_frozen())
+		{
+			return;
+		}
+		switch (_phase)
+		{
+			case Phase.LAUNCHING:
+				_advance_launching((float)delta);
+				break;
+			case Phase.RELOADING:
+				_advance_reloading((float)delta);
+				break;
+			case Phase.NORMAL:
+				_check_start();
+				break;
+		}
 	}
 
 	/// <summary>
@@ -102,37 +117,108 @@ public partial class ZombieCatapultComponent : Node
 	/// </summary>
 	public void _check_start()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_catapult_component.gd:64");
+		if (_ammo <= 0 || _zombie.Position.X > SHOOT_RANGE_X)
+		{
+			return;
+		}
+		if (!_zombie.can_walk())
+		{
+			return;
+		}
+		Plant target = _find_target();
+		if (target == null)
+		{
+			return;
+		}
+		_begin_shot();
 	}
 
 	public void _begin_shot()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_catapult_component.gd:75");
+		_phase = Phase.LAUNCHING;
+		_fired = false;
+		_shot_elapsed = 0.0f;
+		_shot_length = _zombie.play_catapult_shoot();
+		if (_shot_length <= 0.0f)
+		{
+			_shot_length = 1.0f;
+		}
+		_zombie.set_motion_hold(true);
 	}
 
 	public void _advance_launching(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_catapult_component.gd:85");
+		_shot_elapsed += delta;
+		if (!_fired && _shot_elapsed >= _shot_length * FIRE_PHASE)
+		{
+			_fired = true;
+			_fire();
+		}
+		if (_shot_elapsed < _shot_length)
+		{
+			return;
+		}
+		// 动画播完：扣一发，决定继续装填还是走路（原版 `mLoopCount > 0` 分支）
+		_ammo -= 1;
+		_hide_rack();
+		if (_ammo <= 0)
+		{
+			_finish_to_walk();
+			return;
+		}
+		_zombie.play_catapult_idle();
+		_reload_left = Mathf.Max(SHOT_CYCLE_TICKS / 100.0f - _shot_length, 0.5f);
+		_phase = Phase.RELOADING;
 	}
 
 	public void _advance_reloading(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_catapult_component.gd:103");
+		_reload_left -= delta;
+		if (_reload_left > 0.0f)
+		{
+			return;
+		}
+		if (_ammo > 0 && _find_target() != null)
+		{
+			_begin_shot();
+		}
+		else
+		{
+			_finish_to_walk();
+		}
 	}
 
 	public void _finish_to_walk()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_catapult_component.gd:113");
+		_phase = Phase.NORMAL;
+		_zombie.set_motion_hold(false);
+		_zombie.play_walk(0.2f);
 	}
 
 	public void _fire()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_catapult_component.gd:119");
+		Plant target = _find_target();
+		if (target == null)
+		{
+			return;
+		}
+		Callable service = _zombie.catapult_fire_service;
+		if (service.Target == null && service.Delegate == null)
+		{
+			return;
+		}
+		service.Call(_zombie, target);
+		_play_fire_sound();
 	}
 
 	public Plant _find_target()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_catapult_component.gd:129");
+		Callable service = _zombie.catapult_target_service;
+		if (service.Target == null && service.Delegate == null)
+		{
+			return null;
+		}
+		return service.Call(_zombie.lane, _zombie.Position.X).AsGodotObject() as Plant;
 	}
 
 	/// <summary>
@@ -140,11 +226,34 @@ public partial class ZombieCatapultComponent : Node
 	/// </summary>
 	public void _hide_rack()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_catapult_component.gd:136");
+		if (_ammo < 1 || _ammo >= AMMO - RACK_TRACKS.Count)
+		{
+			return;
+		}
+		var zombie_animator = _zombie.animator as ZombieAnimator;
+		if (zombie_animator == null)
+		{
+			return;
+		}
+		var prefixes = new Godot.Collections.Array<StringName>
+		{
+			RACK_TRACKS[RACK_TRACKS.Count - _ammo],
+		};
+		zombie_animator.add_hidden_prefixes(prefixes);
 	}
 
 	public void _play_fire_sound()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_catapult_component.gd:145");
+		if (!_zombie.IsInsideTree())
+		{
+			return;
+		}
+		var stream = AssetRegistry.get_audio(SOUND_FIRE);
+		if (stream == null)
+		{
+			Log.Warn($"投石车：缺少音效 {SOUND_FIRE}");
+			return;
+		}
+		SoundManager.Instance.play_foley(stream);
 	}
 }

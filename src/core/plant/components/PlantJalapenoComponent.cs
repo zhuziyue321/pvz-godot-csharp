@@ -47,7 +47,25 @@ public partial class PlantJalapenoComponent : PlantBombComponent
 	/// </summary>
 	public override void _explode()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_jalapeno_component.gd:25");
+		if (_exploded)
+		{
+			return;
+		}
+		_exploded = true;
+		// 抖动收掉，免得铺火的起点跟着偏
+		if (plant != null && plant.animator != null)
+		{
+			plant.animator.Position = Vector2.Zero;
+		}
+		_play_sound(IGNITE_SOUND);
+		_play_sound(JUICY_SOUND);
+		_burn_row();
+		_spawn_fwoosh();
+		_shake_board();
+		if (plant != null && IsInstanceValid(plant))
+		{
+			plant.die();
+		}
 	}
 
 	/// <summary>
@@ -55,7 +73,20 @@ public partial class PlantJalapenoComponent : PlantBombComponent
 	/// </summary>
 	public void _burn_row()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_jalapeno_component.gd:42");
+		foreach (Zombie zombie in get_zombies())
+		{
+			if (zombie.lane != plant.lane && !zombie.is_boss())
+			{
+				continue;
+			}
+			zombie.apply_burn(plant);
+		}
+		// 原版 `Plant::BurnRow()` 之后 `mIceTimer[mRow] = min(...,20)`：这一行的冰道立刻化掉
+		var map = plant != null ? plant.find_battle_map() : default;
+		if (map.VariantType == Variant.Type.Object && map.AsGodotObject().HasMethod("melt_ice_row"))
+		{
+			map.AsGodotObject().Call("melt_ice_row", plant.lane);
+		}
 	}
 
 	/// <summary>
@@ -63,6 +94,18 @@ public partial class PlantJalapenoComponent : PlantBombComponent
 	/// </summary>
 	public void _spawn_fwoosh()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_jalapeno_component.gd:54");
+		var parent = plant != null ? plant.GetParent() : null;
+		if (parent == null)
+		{
+			return;
+		}
+		int z = plant.ZIndex + 1;
+		for (int index = 0; index < FWOOSH_COUNT; index++)
+		{
+			var at = new Vector2(FWOOSH_X_OFFSET + FWOOSH_SPAN * index / (float)(FWOOSH_COUNT - 1),
+					plant.Position.Y + FWOOSH_Y_OFFSET);
+			OneShotEffect.spawn_fire(parent, at, z,
+					FWOOSH_SWITCH_SECONDS, FWOOSH_TOTAL_SECONDS);
+		}
 	}
 }

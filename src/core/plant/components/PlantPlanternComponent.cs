@@ -62,21 +62,46 @@ public partial class PlantPlanternComponent : PlantBehaviorComponent
 
 	public override void setup(Plant host, PlantDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_plantern_component.gd:43");
+		base.setup(host, def);
+		_fog_cols = param("fog_cols", DEFAULT_FOG_COLS).AsInt32();
+		_fog_rows = param("fog_rows", DEFAULT_FOG_ROWS).AsInt32();
 	}
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_plantern_component.gd:49");
+		// 原版 `PlantInitialize()`：进场 `PlaySample(SOUND_PLANTERN)` + 挂 `PARTICLE_LANTERN_SHINE`
+		if (plant != null && plant.find_battle_map().VariantType == Variant.Type.Object)
+		{
+			SoundManager.Instance.play_foley(AssetRegistry.get_audio(PLANTERN_SOUND));
+		}
+		_spawn_shine();
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_plantern_component.gd:56");
+		if (!is_active())
+		{
+			return;
+		}
+		var map = plant.find_battle_map();
+		if (map.VariantType == Variant.Type.Object && map.AsGodotObject().HasMethod("clear_fog_area"))
+		{
+			map.AsGodotObject().Call("clear_fog_area", plant.col, plant.lane, _fog_cols, _fog_rows);
+		}
+		_shine_left -= (float)delta;
+		if (_shine_left <= 0.0f)
+		{
+			_spawn_shine();
+		}
 	}
 
 	public void _spawn_shine()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_plantern_component.gd:67");
+		_shine_left = SHINE_INTERVAL;
+		var parent = plant != null ? plant.GetParent() : null;
+		if (parent != null)
+		{
+			TodParticle.spawn(parent, plant.Position + new Vector2(40.0f, 40.0f), LANTERN_SHINE);
+		}
 	}
 }

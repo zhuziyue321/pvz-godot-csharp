@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Collections.Generic;
 
 namespace Pvz;
 
@@ -67,7 +68,7 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// <summary>
 	/// 挂在 track 上的附件：`{node, track, offset, base}`（旗帜僵尸的旗杆）
 	/// </summary>
-	private Godot.Collections.Array<GodotDictionary> _attachments = new Godot.Collections.Array<GodotDictionary> {  };
+	public Godot.Collections.Array<GodotDictionary> _attachments = new Godot.Collections.Array<GodotDictionary> {  };
 
 	/// <summary>
 	/// 本实例的旗杆节点（`install_flag_pole()` 之后才有，重复调用直接忽略）
@@ -110,11 +111,52 @@ public partial class ZombieAnimator : ReanimAnimator
 	private float _clip_bottom = CLIP_OFF;
 
 	/// <summary>
+	/// 本实例的隐藏 / 强制显示前缀（与基类里 `set_visibility_mask()` 存的那份同步）
+	///
+	/// 基类的那两个数组是私有成员，运行时追加（掉头 / 掉胳膊 / 进泳池挂鸭子圈）要在这里维护一份，
+	/// 每次变更整表回灌给 `set_visibility_mask()`，语义与源版「直接 append 基类数组」一致。
+	/// </summary>
+	private List<string> _mask_hidden = new List<string>();
+
+	private List<string> _mask_shown = new List<string>();
+
+	/// <summary>
 	/// 实例化并挂上动画场景（含部件遮罩）；失败返回 false
 	/// </summary>
 	public bool setup(ZombieDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:62");
+		if (def == null)
+		{
+			Log.Error("ZombieAnimator：僵尸定义为空，无法建立动画");
+			return false;
+		}
+		if (def.scene_path == "")
+		{
+			Log.Error($"ZombieAnimator：僵尸 {def.id} 没有动画场景路径");
+			return false;
+		}
+		if (!_setup_scene(def.scene_path, "ZombieAnimator", true))
+		{
+			return false;
+		}
+		// 原版 `Zombie::GetDrawPos()` 绕 reanim 的脚底 `(30,120)` 缩放（`30 - 30s` / `120 - 120s` 的补偿），
+		// 不是植物的格子底边中点。小小大僵尸的 0.5 倍靠这一条脚底不动。
+		set_draw_pivot(new Vector2(30.0f, 120.0f));
+		// 原版 `Zombie::AnimateZombie()`：镜像时 `anOffsetX += 90 * mScaleZombie`。
+		// 受击框 / 啃食框按 `mWidth(120) - x - w` 镜像（轴在 x=60），画面必须同步右移 90 才不脱框
+		mirror_shift_x = 90.0f;
+		_apply_body_transform();
+		definition = def;
+		_sprite_cache.Clear();
+		foreach (Sprite2D sprite in _all_sprites())
+		{
+			_sprite_cache[sprite.Name.ToString()] = sprite;
+		}
+		_mask_hidden = new List<string>(_to_text_list(def.hidden_prefixes));
+		_mask_shown = new List<string>(_to_text_list(def.shown_prefixes));
+		set_visibility_mask(_mask_hidden.ToArray(), _mask_shown.ToArray());
+		_setup_hit_flash();
+		return true;
 	}
 
 	/// <summary>
@@ -125,7 +167,16 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public void add_hidden_prefixes(Godot.Collections.Array<StringName> prefixes)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:90");
+		foreach (StringName prefix in prefixes)
+		{
+			string text = prefix.ToString();
+			if (_mask_hidden.Contains(text))
+			{
+				continue;
+			}
+			_mask_hidden.Add(text);
+		}
+		_apply_mask_arrays();
 	}
 
 	/// <summary>
@@ -133,7 +184,13 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public void remove_hidden_prefix(StringName prefix)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:100");
+		string text = prefix.ToString();
+		if (!_mask_hidden.Contains(text))
+		{
+			return;
+		}
+		_mask_hidden.Remove(text);
+		_apply_mask_arrays();
 	}
 
 	/// <summary>
@@ -142,7 +199,13 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public void add_shown_prefix(StringName prefix)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:110");
+		string text = prefix.ToString();
+		if (_mask_shown.Contains(text))
+		{
+			return;
+		}
+		_mask_shown.Add(text);
+		_apply_mask_arrays();
 	}
 
 	/// <summary>
@@ -150,7 +213,13 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public void remove_shown_prefix(StringName prefix)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:119");
+		string text = prefix.ToString();
+		if (!_mask_shown.Contains(text))
+		{
+			return;
+		}
+		_mask_shown.Remove(text);
+		_apply_mask_arrays();
 	}
 
 	/// <summary>
@@ -158,7 +227,8 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public Texture2D get_track_texture(StringName node_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:128");
+		var sprite = _cached_sprite(node_name.ToString());
+		return sprite != null ? sprite.Texture : null;
 	}
 
 	/// <summary>
@@ -166,7 +236,18 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public void set_texture_override(StringName node_name, Texture2D texture)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:134");
+		string text = node_name.ToString();
+		if (texture == null)
+		{
+			if (_texture_overrides.ContainsKey(text))
+			{
+				_texture_overrides.Remove(text);
+				_apply_texture_overrides();
+			}
+			return;
+		}
+		_texture_overrides[text] = texture;
+		_apply_texture_overrides();
 	}
 
 	/// <summary>
@@ -180,7 +261,32 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public void attach_to_track(Node2D node, StringName track, Vector2 offset = default, float scale = 1.0f, bool behind = true)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:151");
+		Node2D body = _body_node();
+		if (node == null || body == null)
+		{
+			return;
+		}
+		if (node.GetParent() != body)
+		{
+			body.AddChild(node);
+		}
+		var track_sprite = _cached_sprite(track.ToString());
+		if (track_sprite != null)
+		{
+			// 原版 `DrawRenderGroup()`：`mRenderInBack` 的 track 先画挂件再画自己（挂件在后面），
+			// 其余 track 先画自己再画挂件（挂件压在上面）
+			int index = track_sprite.GetIndex();
+			body.MoveChild(node, behind ? index : index + 1);
+		}
+		_attachments.Add(new GodotDictionary
+		{
+			{ "node", (Variant)node },
+			{ "track", (Variant)track.ToString() },
+			{ "offset", (Variant)offset },
+			{ "scale", (Variant)scale },
+			{ "base", (Variant)(track_sprite != null ? track_sprite.Transform : Transform2D.Identity) },
+		});
+		_sync_attachments();
 	}
 
 	/// <summary>
@@ -188,7 +294,14 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public void set_attachments_visible(bool visible)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:174");
+		foreach (GodotDictionary entry in _attachments)
+		{
+			var node = entry["node"].AsGodotObject() as Node2D;
+			if (node != null && GodotObject.IsInstanceValid(node))
+			{
+				node.Visible = visible;
+			}
+		}
 	}
 
 	/// <summary>
@@ -200,7 +313,30 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public void install_flag_pole()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:186");
+		if (_body_node() == null)
+		{
+			return;
+		}
+		if (_flag_pole != null && GodotObject.IsInstanceValid(_flag_pole))
+		{
+			return;
+		}
+		var pole = AssetRegistry.instantiate(FLAG_POLE_SCENE) as Node2D;
+		if (pole == null)
+		{
+			Log.Warn($"ZombieAnimator：取不到旗杆场景（{FLAG_POLE_SCENE}）");
+			return;
+		}
+		attach_to_track(pole, FLAG_HAND_TRACK);
+		var player = pole.GetNodeOrNull<AnimationPlayer>("AnimLib");
+		if (player == null)
+		{
+			Log.Warn($"ZombieAnimator：旗杆场景里没有 AnimLib（{FLAG_POLE_SCENE}）");
+			return;
+		}
+		_install_flag_pole_loop(player);
+		player.Play(FLAG_POLE_ANIMATION, -1.0, FLAG_POLE_SPEED);
+		_flag_pole = pole;
 	}
 
 	/// <summary>
@@ -208,7 +344,7 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public bool has_flag_pole()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:206");
+		return _flag_pole != null && GodotObject.IsInstanceValid(_flag_pole);
 	}
 
 	/// <summary>
@@ -220,7 +356,14 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public void release_flag_pole()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:215");
+		Node2D pole = _flag_pole;
+		_flag_pole = null;
+		if (pole == null || !GodotObject.IsInstanceValid(pole))
+		{
+			return;
+		}
+		detach_from_track(pole);
+		pole.QueueFree();
 	}
 
 	/// <summary>
@@ -228,7 +371,29 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public void _install_flag_pole_loop(AnimationPlayer player)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:225");
+		Animation source = player.GetAnimation(FLAG_POLE_ANIMATION);
+		if (source == null || source.LoopMode == Animation.LoopModeEnum.Linear)
+		{
+			return;
+		}
+		var looping = source.Duplicate() as Animation;
+		if (looping == null)
+		{
+			Log.Warn("ZombieAnimator：旗杆动画复制不出副本，按原始资源播");
+			return;
+		}
+		looping.LoopMode = Animation.LoopModeEnum.Linear;
+		var library = new AnimationLibrary();
+		foreach (StringName key in player.GetAnimationList())
+		{
+			Animation animation = key == FLAG_POLE_ANIMATION ? looping : player.GetAnimation(key);
+			if (animation != null)
+			{
+				library.AddAnimation(key, animation);
+			}
+		}
+		player.RemoveAnimationLibrary("");
+		player.AddAnimationLibrary("", library);
 	}
 
 	/// <summary>
@@ -236,7 +401,9 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public void set_hit_flash(float body, float helmet, float shield)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:244");
+		_set_group_flash("body", body);
+		_set_group_flash("helmet", helmet);
+		_set_group_flash("shield", shield);
 	}
 
 	/// <summary>
@@ -245,7 +412,6 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public override void set_flash(float _amount)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:252");
 	}
 
 	/// <summary>
@@ -253,7 +419,8 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public void set_hit_recoil(float helmet, float shield)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:257");
+		_hit_recoil["helmet"] = Mathf.Max(helmet, 0.0f);
+		_hit_recoil["shield"] = Mathf.Max(shield, 0.0f);
 	}
 
 	/// <summary>
@@ -266,12 +433,17 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public void set_rise_clip(float world_bottom)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:268");
+		if (Mathf.IsEqualApprox(world_bottom, _clip_bottom))
+		{
+			return;
+		}
+		_clip_bottom = world_bottom;
+		_write_rise_clip();
 	}
 
 	public void clear_rise_clip()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:275");
+		set_rise_clip(CLIP_OFF);
 	}
 
 	/// <summary>
@@ -279,7 +451,7 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public bool has_rise_clip()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:280");
+		return _clip_bottom < CLIP_OFF;
 	}
 
 	/// <summary>
@@ -287,7 +459,7 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public float get_rise_clip()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:285");
+		return _clip_bottom;
 	}
 
 	/// <summary>
@@ -295,7 +467,14 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public void _write_rise_clip()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:290");
+		foreach (Variant value in _flash_materials.Values)
+		{
+			var material = value.AsGodotObject() as ShaderMaterial;
+			if (material != null)
+			{
+				material.SetShaderParameter(CLIP_BOTTOM_PARAM, _clip_bottom);
+			}
+		}
 	}
 
 	/// <summary>
@@ -303,7 +482,13 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public float get_current_animation_length()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:296");
+		StringName current = get_current_animation();
+		if (current == "")
+		{
+			return 0.0f;
+		}
+		float length = get_animation_length(current);
+		return length > 0.0f ? length : 0.0f;
 	}
 
 	/// <summary>
@@ -311,22 +496,27 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public override bool play(StringName anim_name, bool loop = true, float speed = 1.0f, float start_time = 0.0f, float blend_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:307");
+		bool ok = base.play(anim_name, loop, speed, start_time, blend_seconds);
+		if (ok)
+		{
+			_after_advance();
+		}
+		return ok;
 	}
 
 	public bool play_idle()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:315");
+		return play_role(ZombieDef.ROLE_IDLE, true);
 	}
 
 	public bool play_walk()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:319");
+		return play_role(ZombieDef.ROLE_WALK, true);
 	}
 
 	public bool play_eat()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:323");
+		return play_role(ZombieDef.ROLE_EAT, true);
 	}
 
 	/// <summary>
@@ -334,12 +524,16 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public bool play_die()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:328");
+		return play_role(ZombieDef.ROLE_DIE, false);
 	}
 
 	public override StringName _resolve_role(StringName role)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:332");
+		if (definition == null)
+		{
+			return "";
+		}
+		return definition.get_animation_name(role);
 	}
 
 	#region 内部：每帧后处理
@@ -350,7 +544,15 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public override void _after_advance()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:341");
+		if (_texture_overrides.Count > 0)
+		{
+			_apply_texture_overrides();
+		}
+		if (_attachments.Count > 0)
+		{
+			_sync_attachments();
+		}
+		_apply_hit_recoil();
 	}
 
 	/// <summary>
@@ -358,7 +560,18 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public void detach_from_track(Node2D node)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:350");
+		if (node == null)
+		{
+			return;
+		}
+		for (int index = _attachments.Count - 1; index >= 0; index -= 1)
+		{
+			var entry_node = _attachments[index]["node"].AsGodotObject() as Node2D;
+			if (entry_node == node)
+			{
+				_attachments.RemoveAt(index);
+			}
+		}
 	}
 
 	/// <summary>
@@ -366,7 +579,14 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public void _apply_texture_overrides()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:359");
+		foreach (Variant key in _texture_overrides.Keys)
+		{
+			var sprite = _cached_sprite(key.AsString());
+			if (sprite != null)
+			{
+				sprite.Texture = _texture_overrides[key].AsGodotObject() as Texture2D;
+			}
+		}
 	}
 
 	/// <summary>
@@ -374,7 +594,32 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public void _sync_attachments()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:367");
+		foreach (GodotDictionary entry in _attachments)
+		{
+			Variant raw_node = entry["node"];
+			// 挂件可能已经被 queue_free（黄油到期 / 僵尸收场）：先判有效性再 cast，
+			// 否则 `as Node2D` 会对已释放对象报 “Trying to cast a freed object”
+			if (!GodotObject.IsInstanceValid(raw_node.AsGodotObject()))
+			{
+				continue;
+			}
+			var node = raw_node.AsGodotObject() as Node2D;
+			var track = _cached_sprite(entry["track"].AsString());
+			if (node == null || track == null)
+			{
+				continue;
+			}
+			Transform2D base_pose = entry.ContainsKey("base") ? entry["base"].AsTransform2D() : Transform2D.Identity;
+			Transform2D overlay = track.Transform * base_pose.AffineInverse();
+			// 原版 `AttachEffect::mOffset.m00/m11`：缩放作用在挂件自身坐标系上，再加偏移
+			float attach_scale = entry.ContainsKey("scale") ? entry["scale"].AsSingle() : 1.0f;
+			if (!Mathf.IsEqualApprox(attach_scale, 1.0f))
+			{
+				overlay = new Transform2D(overlay.X * attach_scale, overlay.Y * attach_scale, overlay.Origin);
+			}
+			overlay.Origin += entry.ContainsKey("offset") ? entry["offset"].AsVector2() : Vector2.Zero;
+			node.Transform = overlay;
+		}
 	}
 
 	/// <summary>
@@ -383,17 +628,65 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public void _setup_hit_flash()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:391");
+		List<Sprite2D> sprites = _all_sprites();
+		if (sprites.Count == 0 || definition == null)
+		{
+			return;
+		}
+		_hit_flash_shader = new Shader();
+		_hit_flash_shader.Code = HIT_FLASH_SHADER;
+		string helmet_track = ZombieParticles.TRACKS.ContainsKey(definition.helmet_kind)
+			? ZombieParticles.TRACKS[definition.helmet_kind].AsString()
+			: "";
+		string shield_track = ZombieParticles.TRACKS.ContainsKey(definition.shield_kind)
+			? ZombieParticles.TRACKS[definition.shield_kind].AsString()
+			: "";
+		foreach (Sprite2D sprite in sprites)
+		{
+			string name_text = sprite.Name.ToString();
+			StringName group = "body";
+			if (helmet_track != "" && name_text == helmet_track)
+			{
+				group = "helmet";
+			}
+			else if (shield_track != "" && name_text == shield_track)
+			{
+				group = "shield";
+			}
+			_sprite_groups[name_text] = group;
+			if (!_hit_flash.ContainsKey(group))
+			{
+				_hit_flash[group] = 0.0f;
+				_hit_recoil[group] = 0.0f;
+			}
+			sprite.Material = _flash_material(group);
+		}
 	}
 
 	public ShaderMaterial _flash_material(StringName group)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:412");
+		if (_flash_materials.ContainsKey(group))
+		{
+			return _flash_materials[group].AsGodotObject() as ShaderMaterial;
+		}
+		var material = new ShaderMaterial();
+		material.Shader = _hit_flash_shader;
+		material.SetShaderParameter("hit_flash", 0.0f);
+		// 材质可能是出土中途才建的（部件遮罩变化不走这里，但保底写一次当前裁剪线）
+		material.SetShaderParameter(CLIP_BOTTOM_PARAM, _clip_bottom);
+		_flash_materials[group] = material;
+		return material;
 	}
 
 	public void _set_group_flash(StringName group, float amount)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:424");
+		float value = Mathf.Clamp(amount, 0.0f, 1.0f);
+		_hit_flash[group] = value;
+		var material = _flash_materials[group].AsGodotObject() as ShaderMaterial;
+		if (material != null)
+		{
+			material.SetShaderParameter("hit_flash", value);
+		}
 	}
 
 	/// <summary>
@@ -404,8 +697,110 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public void _apply_hit_recoil()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_animator.gd:436");
+		if (_hit_recoil.Count == 0 || !is_playing())
+		{
+			return;
+		}
+		foreach (Sprite2D sprite in _all_sprites())
+		{
+			StringName group = _sprite_groups.ContainsKey(sprite.Name.ToString())
+				? _sprite_groups[sprite.Name.ToString()].AsStringName()
+				: "body";
+			float offset = _hit_recoil.ContainsKey(group) ? _hit_recoil[group].AsSingle() : 0.0f;
+			if (!Mathf.IsZeroApprox(offset))
+			{
+				sprite.Position += new Vector2(offset, 0.0f);
+			}
+		}
 	}
+
+	#endregion
+
+	#region 结构辅助
+
+	/// <summary>
+	/// 节点名 → `Sprite2D`（缓存里没有就返回 null，等价 GDScript 的 `_sprite_cache.get(name)`）
+	/// </summary>
+	private Sprite2D _cached_sprite(string node_name)
+	{
+		return _sprite_cache.ContainsKey(node_name) ? _sprite_cache[node_name].AsGodotObject() as Sprite2D : null;
+	}
+
+	/// <summary>
+	/// R2GA 场景根（基类的 `_body` 是私有成员，这里按节点名取一次；`_setup_scene` 统一命名 `Body`）
+	/// </summary>
+	private Node2D _body_node()
+	{
+		if (_cached_body != null && GodotObject.IsInstanceValid(_cached_body))
+		{
+			return _cached_body;
+		}
+		_cached_body = GetNodeOrNull<Node2D>("Body");
+		if (_cached_body == null)
+		{
+			foreach (Node child in GetChildren())
+			{
+				if (child is Node2D node2d)
+				{
+					_cached_body = node2d;
+					break;
+				}
+			}
+		}
+		return _cached_body;
+	}
+
+	/// <summary>
+	/// 场景里全部 `Sprite2D`（节点名 = reanim track 名），按场景树顺序
+	/// </summary>
+	private List<Sprite2D> _all_sprites()
+	{
+		var sprites = new List<Sprite2D>();
+		Node2D body = _body_node();
+		if (body != null)
+		{
+			_collect_sprites(body, sprites);
+		}
+		return sprites;
+	}
+
+	private static void _collect_sprites(Node node, List<Sprite2D> out_sprites)
+	{
+		if (node is Sprite2D sprite)
+		{
+			out_sprites.Add(sprite);
+		}
+		foreach (Node child in node.GetChildren())
+		{
+			_collect_sprites(child, out_sprites);
+		}
+	}
+
+	/// <summary>
+	/// 把本地维护的前缀表整表回灌给基类（基类会自己复制一份，语义与源版共用一份数组一致）
+	/// </summary>
+	private void _apply_mask_arrays()
+	{
+		set_visibility_mask(_mask_hidden.ToArray(), _mask_shown.ToArray());
+	}
+
+	private static string[] _to_text_list(string[] prefixes)
+	{
+		var out_list = new List<string>();
+		if (prefixes != null)
+		{
+			foreach (string prefix in prefixes)
+			{
+				if (!string.IsNullOrEmpty(prefix))
+				{
+					out_list.Add(prefix);
+				}
+			}
+		}
+		return out_list.ToArray();
+	}
+
+	private Node2D _cached_body = null;
 
 	#endregion
 }

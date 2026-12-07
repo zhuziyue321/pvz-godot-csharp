@@ -206,7 +206,25 @@ public partial class ZombieZombotanyComponent : Node
 
 	public void setup(Zombie host, StringName kind)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zombotany_component.gd:156");
+		_zombie = host;
+		_kind = kind;
+		_config = HEADS.ContainsKey(kind) ? (GodotDictionary)HEADS[kind] : new GodotDictionary {  };
+		if (_config.Count == 0)
+		{
+			Log.Error($"植物僵尸：未知的植物头种类 {kind}");
+			return;
+		}
+		if (kind == "jalapeno")
+		{
+			// 原版 `mPhaseCounter = (int)(aDistance / mVelX) * ZOMBIE_LIMP_SPEED_FACTOR`
+			float distance = JALAPENO_DISTANCE_MIN + GD.Randf() * JALAPENO_DISTANCE_RANGE;
+			float speed = host.walk != null ? host.walk.speed : ZombieDef.DEFAULT_WALK_SPEED_MIN;
+			_phase_ticks = (int)(distance / Mathf.Max(speed, 0.01f)) * LIMP_SPEED_FACTOR;
+		}
+		else
+		{
+			_phase_ticks = kind == "pea" ? PEA_CYCLE_TICKS : GATLING_CYCLE_TICKS;
+		}
 	}
 
 	/// <summary>
@@ -214,7 +232,42 @@ public partial class ZombieZombotanyComponent : Node
 	/// </summary>
 	public void start()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zombotany_component.gd:173");
+		if (_config.Count == 0 || _started || _zombie == null || _zombie.animator == null)
+		{
+			return;
+		}
+		_started = true;
+		var zombie_animator = _zombie.animator as ZombieAnimator;
+		if (zombie_animator == null)
+		{
+			return;
+		}
+		_attach = new Node2D();
+		_attach.Name = "ZombotanyHead";
+		_pose = new Node2D();
+		_pose.Name = "Pose";
+		_pose.Rotation = 0.2f;
+		_pose.Scale = _config["scale"].AsVector2();
+		_head = new ReanimAnimator();
+		_head.Name = "Head";
+		_pose.AddChild(_head);
+		_attach.AddChild(_pose);
+		zombie_animator.attach_to_track(_attach, _config["track"].AsStringName(),
+			_config["offset"].AsVector2());
+		if (!_head.setup_scene(_config["scene"].AsString(), _config["label"].AsString(), false))
+		{
+			Log.Warn($"植物僵尸：{_config["label"].AsString()} 的植物头建不起来");
+			return;
+		}
+		// `_ground` 是植物脚下的土台：动画会把它切回 visible，改压 alpha 才不会被盖回来
+		_hide_ground();
+		_head.play(_config["anim"].AsStringName(), true, 15.0f / REANIM_FPS);
+		_cache_nut_sprite();
+		// 僵尸死亡时把飞出去的头（窝瓜）一起收掉；头一般挂在本体上，会跟着一起释放
+		if (_zombie.health != null)
+		{
+			_zombie.health.died += release;
+		}
 	}
 
 	/// <summary>
@@ -222,17 +275,67 @@ public partial class ZombieZombotanyComponent : Node
 	/// </summary>
 	public void _cache_nut_sprite()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zombotany_component.gd:205");
+		if (_kind != "wallnut" && _kind != "tallnut")
+		{
+			return;
+		}
+		_nut_sprite = _head.FindChild("Anim_idle", true, false) as Sprite2D;
+		if (_nut_sprite == null)
+		{
+			Log.Warn($"植物僵尸：{_config["label"].AsString()} 没有 Anim_idle，裂纹贴图跳过");
+		}
 	}
 
 	public void _hide_ground()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zombotany_component.gd:213");
+		var ground = _head.FindChild("_ground", true, false) as Sprite2D;
+		if (ground != null)
+		{
+			Color modulate = ground.Modulate;
+			modulate.A = 0.0f;
+			ground.Modulate = modulate;
+		}
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zombotany_component.gd:219");
+		if (!_started || _finished || _zombie == null || !GodotObject.IsInstanceValid(_zombie))
+		{
+			return;
+		}
+		if (!_zombie.is_alive())
+		{
+			return;
+		}
+		if (_nut_sprite != null)
+		{
+			_update_nut_cracks();
+		}
+		if (_kind == "squash" && _phase == Phase.PRE_LAUNCH)
+		{
+			_try_launch_squash();
+			return;
+		}
+		if (!_zombie.has_head() && _phase != Phase.SQUASH_RISING
+			&& _phase != Phase.SQUASH_FALLING && _phase != Phase.SQUASH_DONE)
+		{
+			return;
+		}
+		_tick_accum += (float)delta * TICKS_PER_SECOND;
+		int steps = Mathf.Min((int)_tick_accum, 20);
+		if (steps <= 0)
+		{
+			return;
+		}
+		_tick_accum -= (float)steps;
+		for (int index = 0; index < steps; index++)
+		{
+			_step();
+			if (_finished)
+			{
+				return;
+			}
+		}
 	}
 
 	/// <summary>
@@ -240,19 +343,62 @@ public partial class ZombieZombotanyComponent : Node
 	/// </summary>
 	public void _step()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zombotany_component.gd:244");
+		switch (_kind)
+		{
+			case "pea":
+				_advance_pea();
+				break;
+			case "gatling":
+				_advance_gatling();
+				break;
+			case "jalapeno":
+				_advance_jalapeno();
+				break;
+			case "squash":
+				_advance_squash();
+				break;
+		}
 	}
 
 	#region 豌豆 / 机枪
 
 	public void _advance_pea()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zombotany_component.gd:257");
+		if (_phase_ticks > 0)
+		{
+			_phase_ticks -= 1;
+		}
+		if (_phase_ticks == PEA_SHOOT_TICK)
+		{
+			_head.play("PeaShooterSingle_shooting", false, 35.0f / REANIM_FPS);
+		}
+		else if (_phase_ticks == 0)
+		{
+			_head.play("PeaShooterSingle_head_idle", true, 15.0f / REANIM_FPS);
+			_fire_pea();
+			_phase_ticks = PEA_CYCLE_TICKS;
+		}
 	}
 
 	public void _advance_gatling()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zombotany_component.gd:268");
+		if (_phase_ticks > 0)
+		{
+			_phase_ticks -= 1;
+		}
+		if (_phase_ticks == GATLING_SHOOT_TICK)
+		{
+			_head.play("GatlingPea_shooting", false, 38.0f / REANIM_FPS);
+		}
+		else if (GATLING_FIRE_TICKS.Contains(_phase_ticks))
+		{
+			_fire_pea();
+		}
+		else if (_phase_ticks == 0)
+		{
+			_head.play("GatlingPea_head_idle", true, 15.0f / REANIM_FPS);
+			_phase_ticks = GATLING_CYCLE_TICKS;
+		}
 	}
 
 	/// <summary>
@@ -260,7 +406,34 @@ public partial class ZombieZombotanyComponent : Node
 	/// </summary>
 	public void _fire_pea()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zombotany_component.gd:281");
+		// 战场层是 `Node`（前院是 Control，`battle_manager.get_battlefield()` 只保证 Node），
+		// 坐标统一用 `CanvasItem.get_global_transform()` 换算，别假设 Node2D
+		var parent = _zombie.GetParent() as CanvasItem;
+		if (parent == null)
+		{
+			return;
+		}
+		_play(THROW_SOUND);
+		// 原版出膛点 = 头 track 当前位置 + (-9, +6)；挂件原点是 track + offset(65, -5)，折回来就是 +(-74, +11)
+		Vector2 from = _attach.GlobalPosition + new Vector2(-74.0f, 11.0f);
+		// 僵尸没列，影子按自己这一行的行顶算（原版 `GridToPixelY(gridX, row) + 67`）
+		Variant map = _zombie.find_battle_map();
+		float shadow = float.NaN;
+		if (map.VariantType != Variant.Type.Nil && _zombie.lane >= 0)
+		{
+			shadow = map.AsGodotObject().Call("grid_to_pixel", 0, _zombie.lane)
+				.AsVector2().Y + Bullet.SHADOW_GROUND_OFFSET;
+		}
+		Bullet bullet = BulletRegistry.spawn(ModLoader.Instance.registries, ZOMBIE_PEA_BULLET,
+			parent.GetGlobalTransform().AffineInverse() * from, Entity.Faction.ZOMBIE, _zombie, 0,
+			null, shadow);
+		if (bullet == null)
+		{
+			Log.Warn("植物僵尸：僵尸豌豆建不出来");
+			return;
+		}
+		bullet.set_cell(_zombie.lane);
+		parent.AddChild(bullet);
 	}
 
 	#endregion
@@ -269,12 +442,37 @@ public partial class ZombieZombotanyComponent : Node
 
 	public void _advance_jalapeno()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zombotany_component.gd:307");
+		if (_phase_ticks > 0)
+		{
+			_phase_ticks -= 1;
+		}
+		if (_phase_ticks <= 100 && _pose != null)
+		{
+			// 原版 `mShakeOffsetX/Y = RandRangeFloat(-1, 1)`：头开始抖
+			_pose.Position = new Vector2((float)GD.RandRange(-1.0, 1.0),
+				(float)GD.RandRange(-1.0, 1.0));
+			if (_phase_ticks == 100)
+			{
+				_head.play("Jalapeno_explode", false, 35.0f / REANIM_FPS);
+				_play(REVERSE_EXPLOSION_SOUND);
+			}
+		}
+		if (_phase_ticks == 0)
+		{
+			_explode_jalapeno();
+		}
 	}
 
 	public void _explode_jalapeno()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zombotany_component.gd:320");
+		_finished = true;
+		_play(JALAPENO_IGNITE_SOUND);
+		_play(JUICY_SOUND);
+		_burn_row_plants();
+		_spawn_fwoosh();
+		_shake_camera(JALAPENO_SHAKE);
+		// 原版 `DieNoLoot()`：僵尸当场死，不掉战利品
+		_zombie.die();
 	}
 
 	/// <summary>
@@ -282,7 +480,26 @@ public partial class ZombieZombotanyComponent : Node
 	/// </summary>
 	public void _burn_row_plants()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zombotany_component.gd:332");
+		Node parent = _zombie.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		foreach (Node child in parent.GetChildren())
+		{
+			if (child is not Plant plant || !plant.is_alive() || plant.lane != _zombie.lane)
+			{
+				continue;
+			}
+			// 原版 `ApplyBurn()` 直接把这株植物判死，不按血量扣
+			plant.take_damage(DamageKeys.create(Mathf.Max(plant.health.current, 1), _zombie, 0,
+				DamageKeys.TYPE_FIRE));
+		}
+		Variant map = _zombie.find_battle_map();
+		if (map.VariantType != Variant.Type.Nil)
+		{
+			map.AsGodotObject().Call("melt_ice_row", _zombie.lane);
+		}
 	}
 
 	/// <summary>
@@ -290,7 +507,35 @@ public partial class ZombieZombotanyComponent : Node
 	/// </summary>
 	public void _spawn_fwoosh()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zombotany_component.gd:349");
+		var parent = _zombie.GetParent() as Node;
+		if (parent == null)
+		{
+			return;
+		}
+		float row_y = _zombie.Position.Y;
+		Variant map = _zombie.find_battle_map();
+		if (map.VariantType != Variant.Type.Nil)
+		{
+			row_y = map.AsGodotObject().Call("grid_to_pixel", 0, _zombie.lane).AsVector2().Y;
+		}
+		// `row_y` 是地图坐标；战场层可能是 Control，折到父节点本地坐标再摆
+		var to_parent = Transform2D.Identity;
+		var parent_canvas = parent as CanvasItem;
+		var map_canvas = map.VariantType != Variant.Type.Nil
+			? map.AsGodotObject() as CanvasItem
+			: null;
+		if (parent_canvas != null && map_canvas != null)
+		{
+			to_parent = parent_canvas.GetGlobalTransform().AffineInverse()
+				* map_canvas.GetGlobalTransform();
+		}
+		for (int index = 0; index < FWOOSH_COUNT; index++)
+		{
+			var at = new Vector2(FWOOSH_X_OFFSET + FWOOSH_SPAN * index / (float)(FWOOSH_COUNT - 1),
+				row_y + FWOOSH_Y_OFFSET);
+			OneShotEffect.spawn_fire(parent, to_parent * at, _zombie.ZIndex + 1,
+				FWOOSH_SWITCH_SECONDS, FWOOSH_TOTAL_SECONDS);
+		}
 	}
 
 	#endregion
@@ -302,7 +547,40 @@ public partial class ZombieZombotanyComponent : Node
 	/// </summary>
 	public void _try_launch_squash()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zombotany_component.gd:374");
+		if (!_zombie.has_head() || !_zombie.is_eating())
+		{
+			return;
+		}
+		if (_zombie.eat == null)
+		{
+			return;
+		}
+		if (_zombie.eat.target is not Plant target)
+		{
+			return;
+		}
+		_squash_col = target.col;
+		_zombie.stop_eating();
+		_zombie.state = Zombie.State.STUN;
+		if (_zombie.walk != null)
+		{
+			_zombie.walk.passive = true;
+		}
+		_zombie.set_eat_blocked(true);
+		_head.play("Squash_jumpup", false, 24.0f / REANIM_FPS);
+		// 原版 `AttachmentDetach()`：头从 body 上摘下来，自己飞
+		_detach_head();
+		_phase = Phase.SQUASH_RISING;
+		_phase_ticks = SQUASH_RISE_TICKS;
+		_squash_from = _attach.Position;
+		_squash_to = _squash_from;
+		Variant map = _zombie.find_battle_map();
+		if (map.VariantType != Variant.Type.Nil && _squash_col >= 0)
+		{
+			Vector2 cell = map.AsGodotObject().Call("grid_to_pixel", _squash_col, _zombie.lane)
+				.AsVector2();
+			_squash_to = new Vector2(cell.X + 70.0f, _squash_to.Y);
+		}
 	}
 
 	/// <summary>
@@ -310,12 +588,73 @@ public partial class ZombieZombotanyComponent : Node
 	/// </summary>
 	public void _detach_head()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zombotany_component.gd:402");
+		var zombie_animator = _zombie.animator as ZombieAnimator;
+		if (zombie_animator != null)
+		{
+			zombie_animator.detach_from_track(_attach);
+		}
+		// 战场层是 Node（可能为 Control），只要求能挂子节点；坐标靠 global_transform 保持
+		Node lawn = _zombie.GetParent();
+		if (lawn == null || _attach.GetParent() == null)
+		{
+			return;
+		}
+		Transform2D world = _attach.GlobalTransform;
+		_attach.GetParent().RemoveChild(_attach);
+		lawn.AddChild(_attach);
+		_attach.GlobalTransform = world;
+		_attach.ZIndex = _zombie.ZIndex + 1;
 	}
 
 	public void _advance_squash()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zombotany_component.gd:417");
+		switch (_phase)
+		{
+			case Phase.SQUASH_RISING:
+			{
+				_phase_ticks -= 1;
+				float t = 1.0f - (float)_phase_ticks / (float)SQUASH_RISE_TICKS;
+				float e = t * t * (3.0f - 2.0f * t);
+				_attach.Position = _squash_from.Lerp(_squash_to, e)
+					+ new Vector2(0.0f, -SQUASH_LIFT * e);
+				if (_phase_ticks == 0)
+				{
+					_head.play("Squash_jumpdown", false, 60.0f / REANIM_FPS);
+					_phase = Phase.SQUASH_FALLING;
+					_phase_ticks = SQUASH_FALL_TICKS;
+				}
+				break;
+			}
+			case Phase.SQUASH_FALLING:
+			{
+				_phase_ticks -= 1;
+				float t = 1.0f - (float)_phase_ticks / (float)SQUASH_FALL_TICKS;
+				_attach.Position = new Vector2(_squash_to.X,
+					_squash_from.Y - SQUASH_LIFT + SQUASH_DROP * t);
+				if (_phase_ticks == 2)
+				{
+					_squish_cell();
+				}
+				if (_phase_ticks == 0)
+				{
+					_phase = Phase.SQUASH_DONE;
+					_phase_ticks = SQUASH_DONE_TICKS;
+					_shake_camera(SQUASH_SHAKE);
+					_play(THUMP_SOUND);
+				}
+				break;
+			}
+			case Phase.SQUASH_DONE:
+				_phase_ticks -= 1;
+				if (_phase_ticks == 0)
+				{
+					_finished = true;
+					_free_head();
+					// 原版 `TakeDamage(1800, 9U)`：窝瓜把自己也砸死
+					_zombie.die();
+				}
+				break;
+		}
 	}
 
 	/// <summary>
@@ -323,7 +662,25 @@ public partial class ZombieZombotanyComponent : Node
 	/// </summary>
 	public void _squish_cell()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zombotany_component.gd:450");
+		Node parent = _zombie.GetParent();
+		if (parent == null || _squash_col < 0)
+		{
+			return;
+		}
+		foreach (Node child in parent.GetChildren())
+		{
+			if (child is not Plant plant || !plant.is_alive())
+			{
+				continue;
+			}
+			if (plant.lane == _zombie.lane && plant.col == _squash_col)
+			{
+				// 原版 `Plant::Squish()` 不看血量：走 `TYPE_SQUISH` 才会压扁而不是扣血。
+				// 数量取原版 `SquishAllInSquare` 的 1800 —— `take_damage()` 会先掐掉 <= 0 的伤害
+				plant.take_damage(DamageKeys.create(SQUASH_DAMAGE, _zombie, 0,
+					DamageKeys.TYPE_SQUISH));
+			}
+		}
 	}
 
 	#endregion
@@ -335,12 +692,31 @@ public partial class ZombieZombotanyComponent : Node
 	/// </summary>
 	public void _update_nut_cracks()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zombotany_component.gd:467");
+		if (_zombie.helmet_max_health <= 0)
+		{
+			return;
+		}
+		int index = 0;
+		if ((float)_zombie.helmet_health < (float)_zombie.helmet_max_health / 3.0f)
+		{
+			index = 2;
+		}
+		else if ((float)_zombie.helmet_health < (float)_zombie.helmet_max_health * 2.0f / 3.0f)
+		{
+			index = 1;
+		}
+		if (index == _cracked_index)
+		{
+			return;
+		}
+		_cracked_index = index;
+		_nut_sprite.Texture = AssetRegistry.get_texture(_crack_path(index));
 	}
 
 	public string _crack_path(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zombotany_component.gd:481");
+		string prefix = _kind == "wallnut" ? "Wallnut" : "Tallnut";
+		return $"res://pak/reanim/{prefix}_cracked{Mathf.Clamp(index, 1, 2)}.png";
 	}
 
 	#endregion
@@ -352,7 +728,6 @@ public partial class ZombieZombotanyComponent : Node
 	/// </summary>
 	public void on_head_lost()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zombotany_component.gd:489");
 	}
 
 	/// <summary>
@@ -360,7 +735,8 @@ public partial class ZombieZombotanyComponent : Node
 	/// </summary>
 	public void break_head()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zombotany_component.gd:494");
+		_finished = true;
+		_free_head();
 	}
 
 	/// <summary>
@@ -368,23 +744,55 @@ public partial class ZombieZombotanyComponent : Node
 	/// </summary>
 	public void release()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zombotany_component.gd:500");
+		_finished = true;
+		_free_head();
 	}
 
 	public void _free_head()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zombotany_component.gd:505");
+		if (_attach == null || !GodotObject.IsInstanceValid(_attach))
+		{
+			return;
+		}
+		if (_zombie != null && GodotObject.IsInstanceValid(_zombie))
+		{
+			var zombie_animator = _zombie.animator as ZombieAnimator;
+			if (zombie_animator != null)
+			{
+				zombie_animator.detach_from_track(_attach);
+			}
+		}
+		_attach.QueueFree();
+		_attach = null;
 	}
 
 	#endregion
 
 	public void _play(string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zombotany_component.gd:517");
+		if (_zombie == null || !_zombie.IsInsideTree())
+		{
+			return;
+		}
+		var stream = AssetRegistry.get_audio(path);
+		if (stream == null)
+		{
+			return;
+		}
+		SoundManager.Instance.play_foley(stream);
 	}
 
 	public void _shake_camera(Vector2 amount)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zombotany_component.gd:526");
+		if (_zombie == null || !_zombie.IsInsideTree())
+		{
+			return;
+		}
+		// 待核对：`BattleCamera` 类归 D 波次，这里按 `shake()` 方法认
+		var camera = _zombie.GetViewport().GetCamera2D();
+		if (camera != null && camera.HasMethod("shake"))
+		{
+			camera.Call("shake", amount);
+		}
 	}
 }

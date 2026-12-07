@@ -155,7 +155,11 @@ public partial class ZombieDolphinComponent : Node
 
 	public void setup(Zombie host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dolphin_component.gd:80");
+		_zombie = host;
+		if (host.definition == null || !host.definition.is_dolphin_rider())
+		{
+			SetProcess(false);
+		}
 	}
 
 	/// <summary>
@@ -163,7 +167,19 @@ public partial class ZombieDolphinComponent : Node
 	/// </summary>
 	public StringName get_walk_role()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dolphin_component.gd:87");
+		switch (_phase)
+		{
+			case Phase.WALKING:
+				return ZombieDef.ROLE_WALK_DOLPHIN;
+			case Phase.RIDING:
+				return ZombieDef.ROLE_RIDE;
+			case Phase.IN_POOL:
+				return ZombieDef.ROLE_WALK;
+			case Phase.WALKING_WITHOUT_DOLPHIN:
+				return ZombieDef.ROLE_WALK;
+			default:
+				return "";
+		}
 	}
 
 	/// <summary>
@@ -174,7 +190,15 @@ public partial class ZombieDolphinComponent : Node
 	/// </summary>
 	public Rect2 get_attack_rect()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dolphin_component.gd:105");
+		switch (_phase)
+		{
+			case Phase.RIDING:
+				return ATTACK_RIDE;
+			case Phase.JUMPING:
+				return ATTACK_JUMP;
+			default:
+				return ATTACK_WALK;
+		}
 	}
 
 	/// <summary>
@@ -182,12 +206,50 @@ public partial class ZombieDolphinComponent : Node
 	/// </summary>
 	public bool is_jumping()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dolphin_component.gd:116");
+		return _phase == Phase.JUMPING;
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dolphin_component.gd:120");
+		if (_zombie == null || !GodotObject.IsInstanceValid(_zombie) || !_zombie.is_alive())
+		{
+			return;
+		}
+		if (_zombie.state == Zombie.State.DIE || _zombie.state == Zombie.State.MOWERED)
+		{
+			return;
+		}
+		Variant map = _resolve_map();
+		if (map.VariantType == Variant.Type.Nil)
+		{
+			return;
+		}
+		GodotObject map_obj = map.AsGodotObject();
+		if (!map_obj.Call("is_pool_stage").AsBool()
+			|| !map_obj.Call("is_pool_row", _zombie.lane).AsBool())
+		{
+			return;
+		}
+		switch (_phase)
+		{
+			case Phase.WALKING:
+				_process_walking();
+				break;
+			case Phase.ENTERING:
+				_advance_anim((float)delta, true);
+				break;
+			case Phase.RIDING:
+				_process_riding();
+				break;
+			case Phase.JUMPING:
+				_advance_anim((float)delta, false);
+				break;
+			case Phase.IN_POOL:
+				_process_in_pool();
+				break;
+			case Phase.WALKING_WITHOUT_DOLPHIN:
+				break;
+		}
 	}
 
 	/// <summary>
@@ -195,7 +257,24 @@ public partial class ZombieDolphinComponent : Node
 	/// </summary>
 	public void _process_walking()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dolphin_component.gd:144");
+		if (_zombie.is_mind_controlled() || _zombie.is_eating())
+		{
+			return;
+		}
+		float x = _zombie.Position.X;
+		if (x <= ENTER_MIN_X || x > ENTER_X)
+		{
+			return;
+		}
+		_phase = Phase.ENTERING;
+		_splashed = false;
+		_anim_length = _zombie.play_pool_jump();
+		_anim_left = _anim_length;
+		// 原版入水这一段不改 `mVelX`（跳完在水里用 AnimSpeed 自己的值）
+		if (_anim_length <= 0.0f)
+		{
+			_finish_enter();
+		}
 	}
 
 	/// <summary>
@@ -203,7 +282,35 @@ public partial class ZombieDolphinComponent : Node
 	/// </summary>
 	public void _process_riding()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dolphin_component.gd:160");
+		if (_zombie.Position.X <= EXIT_X)
+		{
+			_exit_pool();
+			return;
+		}
+		if (!_zombie.has_head())
+		{
+			return;
+		}
+		Plant plant = _find_target();
+		if (plant == null)
+		{
+			return;
+		}
+		_play_foley(DOLPHIN_JUMP_FOLEY);
+		_play_foley(Zombie.WATER_EXIT_SOUND);
+		if (_zombie.walk != null)
+		{
+			_zombie.walk.set_speed(JUMP_SPEED);
+		}
+		_phase = Phase.JUMPING;
+		_block_checked = false;
+		_splashed = false;
+		_anim_length = _zombie.play_dolphin_jump();
+		_anim_left = JUMP_SECONDS;
+		if (_anim_length <= 0.0f)
+		{
+			_finish_jump();
+		}
 	}
 
 	/// <summary>
@@ -211,7 +318,10 @@ public partial class ZombieDolphinComponent : Node
 	/// </summary>
 	public void _process_in_pool()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dolphin_component.gd:183");
+		if (_zombie.facing < 0 && _zombie.Position.X <= EXIT_X)
+		{
+			_exit_pool();
+		}
 	}
 
 	/// <summary>
@@ -219,7 +329,15 @@ public partial class ZombieDolphinComponent : Node
 	/// </summary>
 	public void _exit_pool()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dolphin_component.gd:189");
+		_phase = Phase.WALKING_WITHOUT_DOLPHIN;
+		_zombie.set_eat_blocked(false);
+		_zombie.set_visual_offset(0.0f);
+		_zombie.exit_pool(false);
+		_zombie.play_walk(0.0f);
+		if (_zombie.walk != null)
+		{
+			_zombie.walk.roll_default_speed();
+		}
 	}
 
 	/// <summary>
@@ -227,7 +345,49 @@ public partial class ZombieDolphinComponent : Node
 	/// </summary>
 	public void _advance_anim(float delta, bool entering)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dolphin_component.gd:200");
+		_anim_left = Mathf.Max(_anim_left - delta, 0.0f);
+		float progress = 1.0f - _anim_left / Mathf.Max(_anim_length, 0.001f);
+		if (entering)
+		{
+			_zombie.set_visual_offset(Mathf.Lerp(0.0f, JUMP_ALTITUDE,
+				Mathf.Clamp(progress, 0.0f, 1.0f)));
+			if (!_splashed && progress >= ENTER_SPLASH_PROGRESS)
+			{
+				_splashed = true;
+				_play_splash(ENTER_SPLASH_OFFSET);
+				_play_foley(Zombie.WATER_ENTER_SOUND);
+			}
+			if (_anim_left <= 0.0f)
+			{
+				_finish_enter();
+			}
+			return;
+		}
+		_zombie.set_visual_offset(-JUMP_ALTITUDE * Mathf.Clamp(progress, 0.0f, 1.0f));
+		if (!_block_checked && progress >= BLOCK_PROGRESS)
+		{
+			_block_checked = true;
+			Plant blocker = _find_target();
+			if (blocker != null && BLOCKER_IDS.Contains(blocker.id))
+			{
+				_land_on_blocker(blocker);
+				return;
+			}
+		}
+		if (!_splashed && progress >= SPLASH_PROGRESS)
+		{
+			_splashed = true;
+			_play_splash(JUMP_SPLASH_OFFSET);
+			_play_foley(Zombie.WATER_ENTER_SOUND);
+			if (_zombie.walk != null)
+			{
+				_zombie.walk.set_speed(0.01f);
+			}
+		}
+		if (_anim_left <= 0.0f)
+		{
+			_finish_jump();
+		}
 	}
 
 	/// <summary>
@@ -235,7 +395,18 @@ public partial class ZombieDolphinComponent : Node
 	/// </summary>
 	public void _finish_enter()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dolphin_component.gd:230");
+		_phase = Phase.RIDING;
+		_zombie.Position = new Vector2(_zombie.Position.X - ENTER_SHIFT, _zombie.Position.Y);
+		_zombie.set_visual_offset(0.0f);
+		_zombie.enter_pool(false);
+		// 原版水里这一段 `mVelX = 0.3`（`PickRandomSpeed()` 的 `..._IN_POOL` 分支）
+		if (_zombie.walk != null)
+		{
+			_zombie.walk.set_speed(IN_POOL_SPEED);
+		}
+		// 骑海豚这一段不吃植物：撞到第一株就跃过去（原版这一相位不跑 `CheckIfPreyCaught()`）
+		_zombie.set_eat_blocked(true);
+		_zombie.play_walk(0.0f);
 	}
 
 	/// <summary>
@@ -243,7 +414,15 @@ public partial class ZombieDolphinComponent : Node
 	/// </summary>
 	public void _finish_jump()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dolphin_component.gd:244");
+		_phase = Phase.IN_POOL;
+		_zombie.Position = new Vector2(_zombie.Position.X - JUMP_SHIFT, _zombie.Position.Y);
+		_zombie.set_visual_offset(0.0f);
+		_zombie.set_eat_blocked(false);
+		if (_zombie.walk != null)
+		{
+			_zombie.walk.set_speed(IN_POOL_SPEED);
+		}
+		_zombie.play_walk(0.0f);
 	}
 
 	/// <summary>
@@ -251,17 +430,27 @@ public partial class ZombieDolphinComponent : Node
 	/// </summary>
 	public void _land_on_blocker(Plant plant)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dolphin_component.gd:255");
+		_phase = Phase.IN_POOL;
+		_zombie.Position = new Vector2(plant.Position.X + 25.0f, _zombie.Position.Y);
+		_play_foley(BONK_FOLEY);
+		ZombieParticles.tall_nut_block(_zombie, plant.Position + new Vector2(60.0f, -20.0f));
+		_zombie.set_visual_offset(-BLOCK_ALTITUDE);
+		_zombie.set_eat_blocked(false);
+		_zombie.play_walk(0.0f);
 	}
 
 	public void _play_splash(Vector2 offset)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dolphin_component.gd:266");
+		ZombiePoolSplash.spawn(_zombie, offset, POOL_SPLASH_SCALE, ZombiePoolSplash.Burst.FULL);
 	}
 
 	public void _play_foley(string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dolphin_component.gd:270");
+		var stream = AssetRegistry.get_audio(path);
+		if (stream != null)
+		{
+			SoundManager.Instance.play_sfx_with_pool(stream);
+		}
 	}
 
 	/// <summary>
@@ -269,17 +458,51 @@ public partial class ZombieDolphinComponent : Node
 	/// </summary>
 	public Plant _find_target()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dolphin_component.gd:277");
+		Node parent = _zombie.GetParent();
+		if (parent == null)
+		{
+			return null;
+		}
+		Rect2 attack = get_attack_rect();
+		var rect = new Rect2(_zombie.Position + attack.Position, attack.Size);
+		foreach (Node child in parent.GetChildren())
+		{
+			if (child is not Plant plant || !plant.is_alive() || plant.lane != _zombie.lane)
+			{
+				continue;
+			}
+			if (!plant.can_be_eaten())
+			{
+				continue;
+			}
+			if (_rect_overlap(rect, plant.get_collision_rect()) >= MIN_OVERLAP)
+			{
+				return plant;
+			}
+		}
+		return null;
 	}
 
 	public float _rect_overlap(Rect2 a, Rect2 b)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dolphin_component.gd:293");
+		return Mathf.Min(a.Position.X + a.Size.X, b.Position.X + b.Size.X)
+			- Mathf.Max(a.Position.X, b.Position.X);
 	}
 
 	// 待核对：返回类型拿不准，暂用 Variant
 	public Variant _resolve_map()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_dolphin_component.gd:298");
+		if (_map.VariantType != Variant.Type.Nil)
+		{
+			var cached = _map.AsGodotObject();
+			if (GodotObject.IsInstanceValid(cached))
+			{
+				return _map;
+			}
+		}
+		Node lawn = _zombie.GetParent();
+		Node candidate = lawn?.GetParent();
+		_map = candidate != null && candidate.GetType().Name == "BattleMap" ? candidate : default;
+		return _map;
 	}
 }

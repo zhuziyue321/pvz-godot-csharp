@@ -381,12 +381,72 @@ public partial class ZombieDef : RefCounted
 
 	public static ZombieDef from_dict(GodotDictionary data)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:214");
+		var def = new ZombieDef();
+		def.id = new StringName(_str(data, "id", ""));
+		def.display_name = _str(data, "name", "");
+		def.reanim_name = _str(data, "reanim", "");
+		def.scene_path = _str(data, "scene", "");
+		def.animations = new Godot.Collections.Array<StringName>();
+		foreach (Variant item in _var(data, "animations", new GodotArray()).AsGodotArray())
+		{
+			def.animations.Add(new StringName(item.AsString()));
+		}
+		def.value = _int(data, "value", 0);
+		def.starting_level = _int(data, "level", 0);
+		def.first_wave = _int(data, "wave", 0);
+		def.pick_weight = _int(data, "weight", 0);
+		def.body_health = _int(data, "health", 0);
+		def.walk_speed_min = _float(data, "speed_min", DEFAULT_WALK_SPEED_MIN);
+		def.walk_speed_max = _float(data, "speed_max", DEFAULT_WALK_SPEED_MAX);
+		if (def.walk_speed_min > def.walk_speed_max)
+		{
+			// 写反了当数据错误修回来（速度 0 / 负数没有意义，夹到最小值）
+			float swap = def.walk_speed_min;
+			def.walk_speed_min = def.walk_speed_max;
+			def.walk_speed_max = swap;
+		}
+		def.walk_speed_min = Mathf.Max(def.walk_speed_min, 0.01f);
+		def.walk_speed_max = Mathf.Max(def.walk_speed_max, def.walk_speed_min);
+		def.ticks_per_frame = Math.Max(_int(data, "ticks_per_frame", 0), 0);
+		def.death_rate = Mathf.Max(_float(data, "death_rate", 0.0f), 0.0f);
+		def.eat_rate = Mathf.Max(_float(data, "eat_rate", 0.0f), 0.0f);
+		def.chew_phases = _to_floats(_var(data, "chew_phases", new GodotArray()));
+		def.helmet_health = Math.Max(_int(data, "helmet_health", 0), 0);
+		def.helmet_kind = new StringName(_str(data, "helmet", ""));
+		def.shield_health = Math.Max(_int(data, "shield_health", 0), 0);
+		def.shield_kind = new StringName(_str(data, "shield", ""));
+		def.vault_rect = _to_rect(_var(data, "vault_rect", new GodotArray()));
+		def.attack_rect = _to_rect(_var(data, "attack_rect", new GodotArray()));
+		def.zombie_rect = _to_rect(_var(data, "zombie_rect", new GodotArray()));
+		def.air_zombie_rect = _to_rect(_var(data, "air_zombie_rect", new GodotArray()));
+		def.air_attack_rect = _to_rect(_var(data, "air_attack_rect", new GodotArray()));
+		Variant raw_flags = _var(data, "flags", new GodotDictionary());
+		if (raw_flags.VariantType == Variant.Type.Dictionary)
+		{
+			def.flags = (GodotDictionary)raw_flags.AsGodotDictionary().Duplicate();
+		}
+		def.hidden_prefixes = _to_names(_var(data, "hidden", new GodotArray()));
+		def.shown_prefixes = _to_names(_var(data, "shown", new GodotArray()));
+		def.head_override = _str(data, "head_override", "");
+		def.head_override_damaged = _str(data, "head_override_damaged", "");
+		def.zombotany_head = new StringName(_str(data, "zombotany", ""));
+		return def;
 	}
 
+	/// <summary>
+	/// `["Anim_cone", ...]` → `string[]`；结构不对时返回空数组
+	/// </summary>
 	public static string[] _to_names(Variant raw)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:259");
+		var out_list = new System.Collections.Generic.List<string>();
+		if (raw.VariantType == Variant.Type.Array)
+		{
+			foreach (Variant item in raw.AsGodotArray())
+			{
+				out_list.Add(item.AsString());
+			}
+		}
+		return out_list.ToArray();
 	}
 
 	/// <summary>
@@ -394,7 +454,15 @@ public partial class ZombieDef : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<float> _to_floats(Variant raw)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:268");
+		var out_arr = new Godot.Collections.Array<float>();
+		if (raw.VariantType == Variant.Type.Array)
+		{
+			foreach (Variant item in raw.AsGodotArray())
+			{
+				out_arr.Add(item.AsSingle());
+			}
+		}
+		return out_arr;
 	}
 
 	/// <summary>
@@ -402,7 +470,12 @@ public partial class ZombieDef : RefCounted
 	/// </summary>
 	public static Rect2 _to_rect(Variant raw)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:277");
+		if (raw.VariantType == Variant.Type.Array && raw.AsGodotArray().Count == 4)
+		{
+			GodotArray values = raw.AsGodotArray();
+			return new Rect2(values[0].AsSingle(), values[1].AsSingle(), values[2].AsSingle(), values[3].AsSingle());
+		}
+		return new Rect2();
 	}
 
 	/// <summary>
@@ -410,7 +483,7 @@ public partial class ZombieDef : RefCounted
 	/// </summary>
 	public bool has_animation(StringName role)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:285");
+		return get_animation_name(role) != "";
 	}
 
 	/// <summary>
@@ -421,7 +494,22 @@ public partial class ZombieDef : RefCounted
 	/// </summary>
 	public StringName get_animation_name(StringName role)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:293");
+		if (animations.Count == 0)
+		{
+			return "";
+		}
+		GodotArray candidates = ANIM_ALIASES.ContainsKey(role)
+			? ANIM_ALIASES[role].AsGodotArray()
+			: new GodotArray { (Variant)role };
+		foreach (Variant item in candidates)
+		{
+			var suffix = new StringName(item.AsString());
+			if (animations.Contains(suffix))
+			{
+				return new StringName(reanim_name + "_" + suffix.ToString());
+			}
+		}
+		return "";
 	}
 
 	/// <summary>
@@ -429,27 +517,32 @@ public partial class ZombieDef : RefCounted
 	/// </summary>
 	public Godot.Collections.Array<StringName> get_animation_full_names()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:304");
+		var names = new Godot.Collections.Array<StringName>();
+		foreach (StringName suffix in animations)
+		{
+			names.Add(new StringName(reanim_name + "_" + suffix.ToString()));
+		}
+		return names;
 	}
 
 	public bool is_boss()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:311");
+		return flags.ContainsKey("is_boss") && flags["is_boss"].AsBool();
 	}
 
 	public bool is_aquatic()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:315");
+		return flags.ContainsKey("is_aquatic") && flags["is_aquatic"].AsBool();
 	}
 
 	public bool is_flying()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:319");
+		return flags.ContainsKey("is_flying") && flags["is_flying"].AsBool();
 	}
 
 	public bool is_pole_vaulter()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:323");
+		return flags.ContainsKey("is_pole_vaulter") && flags["is_pole_vaulter"].AsBool();
 	}
 
 	/// <summary>
@@ -457,7 +550,7 @@ public partial class ZombieDef : RefCounted
 	/// </summary>
 	public bool is_snorkel()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:328");
+		return flags.ContainsKey("is_snorkel") && flags["is_snorkel"].AsBool();
 	}
 
 	/// <summary>
@@ -465,7 +558,7 @@ public partial class ZombieDef : RefCounted
 	/// </summary>
 	public bool is_bungee()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:333");
+		return id == "pvz:bungee";
 	}
 
 	/// <summary>
@@ -473,7 +566,7 @@ public partial class ZombieDef : RefCounted
 	/// </summary>
 	public bool is_ladder()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:338");
+		return id == "pvz:ladder";
 	}
 
 	/// <summary>
@@ -481,7 +574,7 @@ public partial class ZombieDef : RefCounted
 	/// </summary>
 	public bool is_catapult()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:343");
+		return id == "pvz:catapult";
 	}
 
 	/// <summary>
@@ -489,7 +582,7 @@ public partial class ZombieDef : RefCounted
 	/// </summary>
 	public bool is_gargantuar()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:348");
+		return id == "pvz:gargantuar" || id == "pvz:redeye_gargantuar";
 	}
 
 	/// <summary>
@@ -497,7 +590,7 @@ public partial class ZombieDef : RefCounted
 	/// </summary>
 	public bool is_imp()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:353");
+		return id == "pvz:imp";
 	}
 
 	/// <summary>
@@ -505,7 +598,7 @@ public partial class ZombieDef : RefCounted
 	/// </summary>
 	public bool is_zamboni()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:358");
+		return flags.ContainsKey("is_zamboni") && flags["is_zamboni"].AsBool();
 	}
 
 	/// <summary>
@@ -513,7 +606,7 @@ public partial class ZombieDef : RefCounted
 	/// </summary>
 	public bool is_bobsled()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:363");
+		return flags.ContainsKey("is_bobsled") && flags["is_bobsled"].AsBool();
 	}
 
 	/// <summary>
@@ -521,7 +614,7 @@ public partial class ZombieDef : RefCounted
 	/// </summary>
 	public bool is_dolphin_rider()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:368");
+		return flags.ContainsKey("is_dolphin_rider") && flags["is_dolphin_rider"].AsBool();
 	}
 
 	/// <summary>
@@ -529,17 +622,17 @@ public partial class ZombieDef : RefCounted
 	/// </summary>
 	public bool is_newspaper()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:373");
+		return id == "pvz:newspaper";
 	}
 
 	public bool is_football()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:377");
+		return id == "pvz:football";
 	}
 
 	public bool is_dancer()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:381");
+		return id == "pvz:dancer";
 	}
 
 	/// <summary>
@@ -547,32 +640,32 @@ public partial class ZombieDef : RefCounted
 	/// </summary>
 	public bool is_jackbox()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:386");
+		return id == "pvz:jack_in_the_box";
 	}
 
 	public bool is_balloon()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:390");
+		return id == "pvz:balloon";
 	}
 
 	public bool is_digger()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:394");
+		return id == "pvz:digger";
 	}
 
 	public bool is_pogo()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:398");
+		return id == "pvz:pogo";
 	}
 
 	public bool is_yeti()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:402");
+		return id == "pvz:yeti";
 	}
 
 	public bool is_backup_dancer()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:406");
+		return id == "pvz:backup_dancer";
 	}
 
 	/// <summary>
@@ -580,7 +673,7 @@ public partial class ZombieDef : RefCounted
 	/// </summary>
 	public bool is_zombotany()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:411");
+		return zombotany_head != "";
 	}
 
 	/// <summary>
@@ -589,7 +682,7 @@ public partial class ZombieDef : RefCounted
 	/// </summary>
 	public bool is_nut_helmet()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:417");
+		return helmet_kind == "wallnut" || helmet_kind == "tallnut";
 	}
 
 	/// <summary>
@@ -600,18 +693,22 @@ public partial class ZombieDef : RefCounted
 	/// </summary>
 	public bool can_lose_body_parts()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:425");
+		return !is_boss() && !is_flying() && !NO_BODY_PARTS_IDS.Contains(id);
 	}
 
 	/// <summary>
 	/// 原版 `Zombie::Update()` 的 `isDying` 附加线：冰车 / 投石车本体 &lt; 200 也开始残血流失
 	///
-	/// 这两种不能掉头（`mHasHead` 恒 true），但原版单独补了 `mBodyHealth &lt; 200` 的 dying 分支；
+	/// 这两种不能掉头（`mHasHead` 恒 true），但原版单独补了 `mBodyHealth < 200` 的 dying 分支；
 	/// 返回 0 表示只看掉头。
 	/// </summary>
 	public int get_drain_health_threshold()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:433");
+		if (id == "pvz:zomboni" || id == "pvz:catapult")
+		{
+			return 200;
+		}
+		return 0;
 	}
 
 	/// <summary>
@@ -622,7 +719,23 @@ public partial class ZombieDef : RefCounted
 	/// </summary>
 	public float get_board_edge()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:443");
+		switch (id.ToString())
+		{
+			case "pvz:gargantuar":
+			case "pvz:redeye_gargantuar":
+			case "pvz:pole_vaulter":
+				return -150.0f;
+			case "pvz:catapult":
+			case "pvz:football":
+			case "pvz:zomboni":
+				return -175.0f;
+			case "pvz:backup_dancer":
+			case "pvz:dancer":
+			case "pvz:snorkel":
+				return -130.0f;
+			default:
+				return -100.0f;
+		}
 	}
 
 	/// <summary>
@@ -630,7 +743,7 @@ public partial class ZombieDef : RefCounted
 	/// </summary>
 	public bool has_flag_pole()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:456");
+		return flags.ContainsKey("has_flag_pole") && flags["has_flag_pole"].AsBool();
 	}
 
 	/// <summary>
@@ -638,21 +751,66 @@ public partial class ZombieDef : RefCounted
 	/// </summary>
 	public static Vector2 get_draw_offset(StringName zombie_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:461");
+		if (DRAW_OFFSETS.ContainsKey(zombie_id))
+		{
+			return DRAW_OFFSETS[zombie_id].AsVector2();
+		}
+		return Vector2.Zero;
 	}
 
 	public bool has_helmet()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:465");
+		return helmet_health > 0 && helmet_kind != "";
 	}
 
 	public bool has_shield()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:469");
+		return shield_health > 0 && shield_kind != "";
 	}
 
 	public GodotDictionary get_stats()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_def.gd:473");
+		return new GodotDictionary
+		{
+			{ "id", (Variant)id.ToString() },
+			{ "name", (Variant)display_name },
+			{ "health", (Variant)body_health },
+			{ "speed_min", (Variant)walk_speed_min },
+			{ "speed_max", (Variant)walk_speed_max },
+			{ "value", (Variant)value },
+			{ "level", (Variant)starting_level },
+			{ "weight", (Variant)pick_weight },
+			{ "animations", (Variant)animations.Count },
+		};
 	}
+
+	#region 取值辅助
+
+	/// <summary>
+	/// 字典取值（缺键时用兜底值，等价 GDScript 的 `data.get(key, fallback)`）
+	/// </summary>
+	private static Variant _var(GodotDictionary data, string key, Variant fallback)
+	{
+		return data.ContainsKey(key) ? data[key] : fallback;
+	}
+
+	private static string _str(GodotDictionary data, string key, string fallback)
+	{
+		Variant value = _var(data, key, fallback);
+		return value.VariantType == Variant.Type.Nil ? fallback : value.AsString();
+	}
+
+	private static int _int(GodotDictionary data, string key, int fallback)
+	{
+		Variant value = _var(data, key, fallback);
+		return value.VariantType == Variant.Type.Nil ? fallback : value.AsInt32();
+	}
+
+	private static float _float(GodotDictionary data, string key, float fallback)
+	{
+		Variant value = _var(data, key, fallback);
+		return value.VariantType == Variant.Type.Nil ? fallback : value.AsSingle();
+	}
+
+	#endregion
 }

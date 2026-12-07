@@ -175,7 +175,80 @@ public partial class BulletDef : RefCounted
 
 	public static BulletDef from_dict(GodotDictionary data)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_def.gd:81");
+		var def = new BulletDef();
+		def.id = new StringName(_get_string(data, "id", ""));
+		def.display_name = _get_string(data, "name", "");
+		def.damage = _get_int(data, "damage", 0);
+		def.motion = new StringName(_get_string(data, "motion", "straight"));
+		def.speed_per_tick = _get_float(data, "speed", 3.33f);
+		def.rotation_deg = _get_float(data, "rotation", 0.0f);
+		def.spin_min = _get_float(data, "spin_min", 0.0f);
+		def.spin_max = _get_float(data, "spin_max", 0.0f);
+		def.scale_factor = _get_float(data, "scale", 1.0f);
+		def.scale_from = _get_float(data, "scale_from", 0.0f);
+		def.scale_ramp = _get_float(data, "scale_ramp", 0.0f);
+		if (data.TryGetValue("trail", out Variant trail_data) && trail_data.VariantType == Variant.Type.Dictionary)
+		{
+			def.trail = (GodotDictionary)((GodotDictionary)trail_data).Duplicate();
+		}
+		if (data.TryGetValue("trail_offset", out Variant trail_at) && trail_at.VariantType == Variant.Type.Array)
+		{
+			GodotArray trail_at_arr = trail_at.AsGodotArray();
+			if (trail_at_arr.Count >= 2)
+			{
+				def.trail_offset = new Vector2(trail_at_arr[0].AsSingle(), trail_at_arr[1].AsSingle());
+			}
+		}
+		def.scene_path = _get_string(data, "scene", "");
+		def.texture_path = _get_string(data, "texture", "");
+		def.reanim_path = _get_string(data, "reanim", "");
+		def.animation = new StringName(_get_string(data, "animation", ""));
+		if (data.TryGetValue("reanim_offset", out Variant offset) && offset.VariantType == Variant.Type.Array)
+		{
+			GodotArray offset_arr = offset.AsGodotArray();
+			if (offset_arr.Count >= 2)
+			{
+				def.reanim_offset = new Vector2(offset_arr[0].AsSingle(), offset_arr[1].AsSingle());
+			}
+		}
+		def.lob_vz = _get_float(data, "lob_vz", -7.0f);
+		def.lob_acc = _get_float(data, "lob_acc", 0.115f);
+		def.lob_min_z = _get_float(data, "lob_min_z", -30.0f);
+		def.lob_ground_z = _get_float(data, "lob_ground_z", 80.0f);
+		def.lifetime = _get_float(data, "lifetime", 0.0f);
+		if (data.TryGetValue("star_angles", out Variant angles) && angles.VariantType == Variant.Type.Array)
+		{
+			GodotArray angles_arr = angles.AsGodotArray();
+			def.star_angles = new float[angles_arr.Count];
+			for (int i = 0; i < angles_arr.Count; i++)
+			{
+				def.star_angles[i] = angles_arr[i].AsSingle();
+			}
+		}
+		if (data.TryGetValue("flags", out Variant raw_flags) && raw_flags.VariantType == Variant.Type.Dictionary)
+		{
+			def.flags = (GodotDictionary)((GodotDictionary)raw_flags).Duplicate();
+		}
+		def.damage_flags = _get_int(data, "damage_flags", DamageRangeFlags.ALL);
+		return def;
+	}
+
+	/// <summary>
+	/// 读字典的 string 字段（缺键 / 类型不符都回落默认值；C# 侧小工具，语义同 GDScript `data.get()`）
+	/// </summary>
+	private static string _get_string(GodotDictionary data, string key, string fallback)
+	{
+		return data.TryGetValue(key, out Variant value) ? value.AsString() : fallback;
+	}
+
+	private static int _get_int(GodotDictionary data, string key, int fallback)
+	{
+		return data.TryGetValue(key, out Variant value) ? value.AsInt32() : fallback;
+	}
+
+	private static float _get_float(GodotDictionary data, string key, float fallback)
+	{
+		return data.TryGetValue(key, out Variant value) ? value.AsSingle() : fallback;
 	}
 
 	/// <summary>
@@ -183,46 +256,57 @@ public partial class BulletDef : RefCounted
 	/// </summary>
 	public float spin_per_tick()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_def.gd:124");
+		if (Mathf.IsEqualApprox(spin_min, spin_max))
+		{
+			return spin_min;
+		}
+		return (float)GD.RandRange(spin_min, spin_max);
 	}
 
 	public bool is_splash()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_def.gd:130");
+		return flags.TryGetValue("splash", out Variant value) && value.AsBool();
 	}
 
 	public bool chills()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_def.gd:134");
+		return flags.TryGetValue("chills", out Variant value) && value.AsBool();
 	}
 
 	public bool burns()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_def.gd:138");
+		return flags.TryGetValue("burns", out Variant value) && value.AsBool();
 	}
 
 	public bool stuns()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_def.gd:142");
+		return flags.TryGetValue("stuns", out Variant value) && value.AsBool();
 	}
 
 	public bool butters()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_def.gd:146");
+		return flags.TryGetValue("butters", out Variant value) && value.AsBool();
 	}
 
 	public bool pierces()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_def.gd:150");
+		return flags.TryGetValue("pierces", out Variant value) && value.AsBool();
 	}
 
 	public bool hits_plants()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_def.gd:154");
+		return flags.TryGetValue("hits_plants", out Variant value) && value.AsBool();
 	}
 
 	public GodotDictionary get_stats()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_def.gd:158");
+		return new GodotDictionary
+		{
+			{ "id", id.ToString() },
+			{ "name", display_name },
+			{ "damage", damage },
+			{ "motion", motion.ToString() },
+			{ "uses_reanim", reanim_path != "" },
+		};
 	}
 }

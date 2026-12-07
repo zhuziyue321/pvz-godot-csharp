@@ -50,17 +50,34 @@ public partial class ZombieYetiComponent : Node
 
 	public void setup(Zombie host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_yeti_component.gd:28");
+		_zombie = host;
+		_walk_left = (float)GD.RandRange(WALK_TICKS_MIN, WALK_TICKS_MAX);
 	}
 
 	public bool is_running()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_yeti_component.gd:33");
+		return _running;
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_yeti_component.gd:37");
+		if (_zombie == null || !_zombie.is_alive() || _zombie.is_frozen())
+		{
+			return;
+		}
+		if (!_running)
+		{
+			_walk_left -= (float)delta * TICKS_PER_SECOND;
+			if (_walk_left <= 0.0f && _zombie.has_head())
+			{
+				_begin_run();
+			}
+			return;
+		}
+		if (_zombie.Position.X >= ESCAPE_X)
+		{
+			_zombie.disappear("yeti_escape");
+		}
 	}
 
 	/// <summary>
@@ -68,6 +85,14 @@ public partial class ZombieYetiComponent : Node
 	/// </summary>
 	public void _begin_run()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_yeti_component.gd:50");
+		_running = true;
+		_zombie.set_eat_blocked(true);
+		_zombie.set_walking_backwards(true);
+		if (_zombie.walk != null)
+		{
+			_zombie.walk.set_speed(RUN_SPEED);
+			_zombie.walk.passive = false;
+		}
+		_zombie.play_walk(0.0f);
 	}
 }

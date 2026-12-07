@@ -28,7 +28,36 @@ public partial class BulletRegistry : RefCounted
 	/// </summary>
 	public static int register_into(ModRegistries registries)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_registry.gd:15");
+		if (registries == null)
+		{
+			Log.Error("BulletRegistry：注册表集合不可用，子弹登记被跳过");
+			return 0;
+		}
+		int registered = 0;
+		foreach (GodotDictionary data in BulletData.BULLETS)
+		{
+			BulletDef def = BulletDef.from_dict(data);
+			if (def.id == "")
+			{
+				Log.Error($"BulletRegistry：子弹数据缺 id，登记被跳过（{def.display_name}）");
+				continue;
+			}
+			if (def.scene_path == "")
+			{
+				Log.Error($"BulletRegistry：子弹 {def.id} 没有场景，登记被跳过");
+				continue;
+			}
+			if (def.texture_path == "" && def.reanim_path == "")
+			{
+				Log.Error($"BulletRegistry：子弹 {def.id} 没有贴图也没有动画场景，登记被跳过");
+				continue;
+			}
+			if (registries.register(TABLE, def.id, def))
+			{
+				registered += 1;
+			}
+		}
+		return registered;
 	}
 
 	#endregion
@@ -40,7 +69,17 @@ public partial class BulletRegistry : RefCounted
 	/// </summary>
 	public static BulletDef find(ModRegistries registries, Variant bullet_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_registry.gd:39");
+		if (registries == null)
+		{
+			return null;
+		}
+		ModRegistry table = registries.get_registry(TABLE);
+		if (table == null)
+		{
+			Log.Warn($"BulletRegistry：`{TABLE}` 表还不存在（核心内容没登记？）");
+			return null;
+		}
+		return table.get_entry(bullet_id).AsGodotObject() as BulletDef;
 	}
 
 	/// <summary>
@@ -48,7 +87,21 @@ public partial class BulletRegistry : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<StringName> get_registered_ids(ModRegistries registries)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_registry.gd:50");
+		var ids = new Godot.Collections.Array<StringName>();
+		if (registries == null)
+		{
+			return ids;
+		}
+		ModRegistry table = registries.get_registry(TABLE);
+		if (table == null)
+		{
+			return ids;
+		}
+		foreach (StringName id in table.get_ids())
+		{
+			ids.Add(id);
+		}
+		return ids;
 	}
 
 	/// <summary>
@@ -60,7 +113,32 @@ public partial class BulletRegistry : RefCounted
 	/// </summary>
 	public static Bullet create(ModRegistries registries, Variant bullet_id, Entity.Faction faction_ = Entity.Faction.NONE, Entity source_ = null)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_registry.gd:66");
+		BulletDef def = find(registries, bullet_id);
+		if (def == null)
+		{
+			Log.Error($"BulletRegistry：没有登记子弹 {bullet_id}");
+			return null;
+		}
+		Node instance = AssetRegistry.instantiate(def.scene_path);
+		if (instance == null)
+		{
+			Log.Error($"BulletRegistry：子弹场景实例化失败（{def.scene_path}）");
+			return null;
+		}
+		Bullet bullet = instance as Bullet;
+		if (bullet == null)
+		{
+			Log.Error($"BulletRegistry：子弹场景根不是 Bullet（{def.scene_path}）");
+			instance.Free();
+			return null;
+		}
+		bullet.Name = "Bullet";
+		if (!bullet.setup(def, faction_, source_))
+		{
+			bullet.Free();
+			return null;
+		}
+		return bullet;
 	}
 
 	/// <summary>
@@ -68,7 +146,13 @@ public partial class BulletRegistry : RefCounted
 	/// </summary>
 	public static Bullet spawn(ModRegistries registries, Variant bullet_id, Vector2 from, Entity.Faction faction_ = Entity.Faction.NONE, Entity source_ = null, int direction_index = 0, Node2D target = null, float shadow_y_arg = float.NaN)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_registry.gd:90");
+		Bullet bullet = create(registries, bullet_id, faction_, source_);
+		if (bullet == null)
+		{
+			return null;
+		}
+		bullet.launch(from, direction_index, target, shadow_y_arg);
+		return bullet;
 	}
 
 	/// <summary>
@@ -76,7 +160,8 @@ public partial class BulletRegistry : RefCounted
 	/// </summary>
 	public static float[] get_star_angles(ModRegistries registries)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_registry.gd:102");
+		BulletDef def = find(registries, "pvz:star");
+		return def != null ? def.star_angles : new float[] { };
 	}
 
 	/// <summary>
@@ -84,7 +169,7 @@ public partial class BulletRegistry : RefCounted
 	/// </summary>
 	public static int get_data_count()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/bullet/bullet_registry.gd:108");
+		return BulletData.BULLETS.Count;
 	}
 
 	#endregion

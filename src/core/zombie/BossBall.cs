@@ -125,17 +125,65 @@ public partial class BossBall : Node2D
 
 	public void setup(bool fire, int row)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/boss_ball.gd:66");
+		is_fire = fire;
+		lane = row;
 	}
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/boss_ball.gd:71");
+		ZIndex = 250;
+		if (!is_fire)
+		{
+			_form_anim = ICE_FORM;
+			_role_anim = ICE_ROLE;
+		}
+		_animator = new ReanimAnimator();
+		_animator.Name = "Animator";
+		string path = is_fire ? FIRE_SCENE : ICE_SCENE;
+		if (!_animator.setup_scene(path, "BossBall", true))
+		{
+			Log.Warn($"僵王球：{path} 载入失败");
+			_animator.Free();
+			_animator = null;
+			return;
+		}
+		AddChild(_animator);
+		_animator.animation_finished += _on_animation_finished;
+		_trail_mark_x = Position.X;
+		// 原版 `BossHeadSpitContact()`：`anim_form` rate 16（素材 12 fps → 1.33 倍）
+		if (!_animator.play(_form_anim, false, 16.0f / 12.0f))
+		{
+			_on_animation_finished("");
+		}
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/boss_ball.gd:92");
+		float dt = (float)delta;
+		Position = new Vector2(Position.X - SPEED * dt, Position.Y);
+		// `row_map` 是 `BattleMap`（D 波次落地前它是 Variant，这里按方法名动态取，语义与源版一致）
+		GodotObject map = row_map.AsGodotObject();
+		if (map != null)
+		{
+			float row_y = map.Call("get_zombie_y", Position.X + ROW_SAMPLE_OFFSET, lane).AsSingle();
+			Position = new Vector2(Position.X, row_y + Y_OFFSET);
+		}
+		_tick_trail(dt);
+		if (Position.X <= EXIT_X)
+		{
+			QueueFree();
+			return;
+		}
+		_squish_left -= dt;
+		if (_squish_left > 0.0f)
+		{
+			return;
+		}
+		_squish_left = SQUISH_INTERVAL;
+		if (squish_service.Target != null || squish_service.Delegate != null)
+		{
+			squish_service.Call(lane, Position.X);
+		}
 	}
 
 	/// <summary>
@@ -143,7 +191,23 @@ public partial class BossBall : Node2D
 	/// </summary>
 	public void _tick_trail(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/boss_ball.gd:109");
+		Node parent = GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		_trail_embers_left -= delta;
+		if (_trail_embers_left <= 0.0f)
+		{
+			_trail_embers_left = TRAIL_EMBERS_INTERVAL;
+			BossParticles.embers(parent, Position, is_fire);
+		}
+		if (Mathf.Abs(Position.X - _trail_mark_x) >= TRAIL_GROUND_STEP)
+		{
+			_trail_mark_x = Position.X;
+			// `position.y` 是球心（地面线往上 90），碎石要落在行基准线上
+			BossParticles.ground_mark(parent, new Vector2(Position.X, Position.Y - Y_OFFSET), is_fire);
+		}
 	}
 
 	/// <summary>
@@ -151,6 +215,10 @@ public partial class BossBall : Node2D
 	/// </summary>
 	public void _on_animation_finished(StringName anim_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/boss_ball.gd:124");
+		if (_animator == null || anim_name == _role_anim)
+		{
+			return;
+		}
+		_animator.play(_role_anim, true, 2.0f / 12.0f);
 	}
 }

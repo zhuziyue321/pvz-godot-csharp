@@ -76,12 +76,39 @@ public partial class ZombieZamboniComponent : Node
 
 	public void setup(Zombie host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zamboni_component.gd:41");
+		_zombie = host;
+		if (host.definition == null || !host.definition.is_zamboni())
+		{
+			SetProcess(false);
+			return;
+		}
+		// 冰车不啃：没有 `eat` 动画，进 EAT 状态会把车停在植物前（原版也只碾不啃）
+		host.set_eat_blocked(true);
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zamboni_component.gd:50");
+		if (_zombie == null || !GodotObject.IsInstanceValid(_zombie) || !_zombie.is_alive())
+		{
+			return;
+		}
+		if (_flat)
+		{
+			_flat_left = Mathf.Max(_flat_left - (float)delta, 0.0f);
+			if (_flat_left <= 0.0f)
+			{
+				_zombie.die();
+			}
+			return;
+		}
+		// 翻车 / 被碾 / 倒地这几段位置不受控，别再写速度或铺冰
+		if (_zombie.state == Zombie.State.DIE || _zombie.state == Zombie.State.MOWERED)
+		{
+			return;
+		}
+		_apply_speed_curve();
+		_lay_ice();
+		_crush_plants();
 	}
 
 	/// <summary>
@@ -93,7 +120,17 @@ public partial class ZombieZamboniComponent : Node
 	/// </summary>
 	public void on_spike_hit()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zamboni_component.gd:71");
+		if (_flat || _zombie == null || !_zombie.is_alive())
+		{
+			return;
+		}
+		_flat = true;
+		_flat_left = FLAT_DEATH_SECONDS;
+		if (_zombie.walk != null)
+		{
+			_zombie.walk.set_speed(0.0f);
+		}
+		_zombie.set_eat_blocked(true);
 	}
 
 	/// <summary>
@@ -101,7 +138,12 @@ public partial class ZombieZamboniComponent : Node
 	/// </summary>
 	public void _apply_speed_curve()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zamboni_component.gd:82");
+		float x = _zombie.Position.X;
+		if (x > SPEED_CURVE_LIMIT_X && _zombie.walk != null)
+		{
+			float t = Mathf.Clamp((SPEED_FAST_X - x) / (SPEED_FAST_X - SPEED_SLOW_X), 0.0f, 1.0f);
+			_zombie.walk.set_speed(Mathf.Lerp(SPEED_FAST, SPEED_SLOW, t));
+		}
 	}
 
 	/// <summary>
@@ -109,7 +151,13 @@ public partial class ZombieZamboniComponent : Node
 	/// </summary>
 	public void _lay_ice()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zamboni_component.gd:90");
+		Variant map = _resolve_map();
+		if (map.VariantType == Variant.Type.Nil)
+		{
+			return;
+		}
+		map.AsGodotObject().Call("lay_ice", _zombie.lane,
+			Mathf.Max(_zombie.Position.X + ICE_AHEAD_X, ICE_MIN_X));
 	}
 
 	/// <summary>
@@ -117,7 +165,31 @@ public partial class ZombieZamboniComponent : Node
 	/// </summary>
 	public void _crush_plants()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zamboni_component.gd:98");
+		Node parent = _zombie.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		Rect2 attack_rect = _zombie.get_attack_rect();
+		var attack = new Rect2(_zombie.Position + attack_rect.Position, attack_rect.Size);
+		foreach (Node child in parent.GetChildren())
+		{
+			if (child is not Plant plant || !plant.is_alive() || plant.lane != _zombie.lane)
+			{
+				continue;
+			}
+			// 地刺扎不扎破轮胎是另一套（`mFlatTires`），这里先按原版 `!aPlant->IsSpiky()` 跳过
+			if (plant.is_spiky())
+			{
+				continue;
+			}
+			if (_rect_overlap(attack, plant.get_collision_rect()) < MIN_OVERLAP)
+			{
+				continue;
+			}
+			plant.take_damage(DamageKeys.create(SQUISH_DAMAGE, _zombie, 0,
+				DamageKeys.TYPE_SQUISH));
+		}
 	}
 
 	/// <summary>
@@ -126,7 +198,18 @@ public partial class ZombieZamboniComponent : Node
 	// 待核对：返回类型拿不准，暂用 Variant
 	public Variant _resolve_map()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zamboni_component.gd:118");
+		if (_map.VariantType != Variant.Type.Nil)
+		{
+			var cached = _map.AsGodotObject();
+			if (GodotObject.IsInstanceValid(cached))
+			{
+				return _map;
+			}
+		}
+		Node lawn = _zombie.GetParent();
+		Node candidate = lawn?.GetParent();
+		_map = candidate != null && candidate.GetType().Name == "BattleMap" ? candidate : default;
+		return _map;
 	}
 
 	/// <summary>
@@ -134,6 +217,7 @@ public partial class ZombieZamboniComponent : Node
 	/// </summary>
 	public float _rect_overlap(Rect2 a, Rect2 b)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_zamboni_component.gd:127");
+		return Mathf.Min(a.Position.X + a.Size.X, b.Position.X + b.Size.X)
+			- Mathf.Max(a.Position.X, b.Position.X);
 	}
 }

@@ -121,7 +121,7 @@ public partial class ShadowProfile : RefCounted
 	/// </summary>
 	public static ShadowProfile for_plant(StringName plant_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/shadow_profile.gd:95");
+		return _build(PLANT_DEFAULT_OFFSET, PLANT_OVERRIDES.ContainsKey(plant_id) ? PLANT_OVERRIDES[plant_id] : default);
 	}
 
 	/// <summary>
@@ -129,11 +129,23 @@ public partial class ShadowProfile : RefCounted
 	/// </summary>
 	public static ShadowProfile for_zombie(StringName zombie_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/shadow_profile.gd:100");
+		return _build(ZOMBIE_DEFAULT_OFFSET, ZOMBIE_OVERRIDES.ContainsKey(zombie_id) ? ZOMBIE_OVERRIDES[zombie_id] : default);
 	}
 
 	public static ShadowProfile _build(Vector2 default_offset, Variant @override)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/shadow_profile.gd:104");
+		var profile = new ShadowProfile();
+		profile.offset = default_offset;
+		if (@override.VariantType == Variant.Type.Dictionary)
+		{
+			var data = @override.AsGodotDictionary();
+			profile.visible = data.ContainsKey("visible") ? data["visible"].AsBool() : true;
+			if (data.ContainsKey("offset") && data["offset"].VariantType == Variant.Type.Vector2)
+			{
+				profile.offset = data["offset"].AsVector2();
+			}
+			profile.scale_factor = data.ContainsKey("scale") ? data["scale"].AsSingle() : 1.0f;
+		}
+		return profile;
 	}
 }

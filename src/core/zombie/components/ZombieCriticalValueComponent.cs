@@ -90,12 +90,34 @@ public partial class ZombieCriticalValueComponent : Node
 	/// </summary>
 	public void setup(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_critical_value_component.gd:54");
+		_zombie = zombie;
+		if (_zombie != null && _zombie.health != null)
+		{
+			_zombie.health.health_changed += _on_health_changed;
+		}
+		_sync_state();
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_critical_value_component.gd:61");
+		// 未进入 `isDying` / 已倒地 / 已被碾都不走
+		if (_zombie == null || !_zombie.is_alive() || !is_dying()
+			|| _zombie.state == Zombie.State.MOWERED)
+		{
+			return;
+		}
+		_drain_accum += (float)delta;
+		int drains = 0;
+		while (_drain_accum >= DRAIN_INTERVAL_SECONDS && drains < MAX_DRAINS_PER_FRAME)
+		{
+			_drain_accum -= DRAIN_INTERVAL_SECONDS;
+			drains += 1;
+			_zombie.take_body_damage(_drain_damage());
+			if (!_zombie.is_alive())
+			{
+				return;
+			}
+		}
 	}
 
 	#region 对外接口
@@ -105,7 +127,12 @@ public partial class ZombieCriticalValueComponent : Node
 	/// </summary>
 	public int get_critical_value()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_critical_value_component.gd:78");
+		if (_zombie == null || _zombie.health == null)
+		{
+			return 0;
+		}
+		int value = _zombie.health.maximum / 3;
+		return value;
 	}
 
 	/// <summary>
@@ -116,7 +143,11 @@ public partial class ZombieCriticalValueComponent : Node
 	/// </summary>
 	public bool is_below_critical()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_critical_value_component.gd:90");
+		if (_zombie == null || _zombie.health == null)
+		{
+			return false;
+		}
+		return _zombie.health.current < get_critical_value();
 	}
 
 	/// <summary>
@@ -124,7 +155,20 @@ public partial class ZombieCriticalValueComponent : Node
 	/// </summary>
 	public bool is_dying()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_critical_value_component.gd:97");
+		if (_zombie == null)
+		{
+			return false;
+		}
+		if (!_zombie.has_head())
+		{
+			return true;
+		}
+		if (_zombie.definition == null)
+		{
+			return false;
+		}
+		int threshold = _zombie.definition.get_drain_health_threshold();
+		return threshold > 0 && _zombie.get_health() < threshold;
 	}
 
 	#endregion
@@ -136,7 +180,7 @@ public partial class ZombieCriticalValueComponent : Node
 	/// </summary>
 	public void _on_health_changed(int _current, int _maximum)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_critical_value_component.gd:111");
+		_sync_state();
 	}
 
 	/// <summary>
@@ -144,7 +188,24 @@ public partial class ZombieCriticalValueComponent : Node
 	/// </summary>
 	public void _sync_state()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_critical_value_component.gd:116");
+		if (_zombie == null || _zombie.health == null || !_zombie.is_alive())
+		{
+			return;
+		}
+		bool below = is_below_critical();
+		if (below == is_in_critical_value)
+		{
+			return;
+		}
+		is_in_critical_value = below;
+		if (is_in_critical_value)
+		{
+			EmitSignal(SignalName.entered_critical, _zombie.health.current, get_critical_value());
+		}
+		else
+		{
+			EmitSignal(SignalName.left_critical, _zombie.health.current);
+		}
 	}
 
 	/// <summary>
@@ -153,7 +214,20 @@ public partial class ZombieCriticalValueComponent : Node
 	/// </summary>
 	public int _drain_damage()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_critical_value_component.gd:131");
+		if (_zombie == null)
+		{
+			return DRAIN_DAMAGE;
+		}
+		int damage = DRAIN_DAMAGE;
+		if (_zombie.id == YETI_ID)
+		{
+			damage = YETI_DRAIN_DAMAGE;
+		}
+		if (_zombie.get_max_health() >= BIG_ZOMBIE_HEALTH)
+		{
+			damage = BIG_ZOMBIE_DRAIN_DAMAGE;
+		}
+		return damage;
 	}
 
 	#endregion

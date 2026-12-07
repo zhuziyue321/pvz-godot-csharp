@@ -71,7 +71,18 @@ public partial class ShadowSprite : Sprite2D
 	/// </summary>
 	public void apply(ShadowProfile profile)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/shadow_sprite.gd:39");
+		if (profile == null)
+		{
+			return;
+		}
+		Visible = profile.visible;
+		// 原版按中心摆、按中心缩放
+		Centered = true;
+		_center = profile.offset + TEXTURE_SIZE * 0.5f;
+		_scale_factor = profile.scale_factor;
+		_scale_y_factor = profile.scale_y_factor;
+		_apply_position();
+		_apply_texture();
 	}
 
 	/// <summary>
@@ -79,7 +90,8 @@ public partial class ShadowSprite : Sprite2D
 	/// </summary>
 	public void set_mirrored(bool mirrored)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/shadow_sprite.gd:53");
+		_mirrored = mirrored;
+		_apply_position();
 	}
 
 	/// <summary>
@@ -87,7 +99,8 @@ public partial class ShadowSprite : Sprite2D
 	/// </summary>
 	public void set_scale_factor(float value)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/shadow_sprite.gd:59");
+		_scale_factor = value;
+		_apply_position();
 	}
 
 	/// <summary>
@@ -96,7 +109,8 @@ public partial class ShadowSprite : Sprite2D
 	/// </summary>
 	public void set_shadow_offset(Vector2 offset)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/shadow_sprite.gd:66");
+		_center = offset + TEXTURE_SIZE * 0.5f;
+		_apply_position();
 	}
 
 	/// <summary>
@@ -104,16 +118,24 @@ public partial class ShadowSprite : Sprite2D
 	/// </summary>
 	public void set_night(bool night)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/shadow_sprite.gd:72");
+		_night = night;
+		_apply_texture();
 	}
 
 	public void _apply_position()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/shadow_sprite.gd:77");
+		if (_mirrored)
+		{
+			Scale = new Vector2(-_scale_factor, _scale_factor * _scale_y_factor);
+			Position = new Vector2(-_center.X, _center.Y);
+			return;
+		}
+		Scale = new Vector2(_scale_factor, _scale_factor * _scale_y_factor);
+		Position = _center;
 	}
 
 	public void _apply_texture()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/shadow_sprite.gd:86");
+		Texture = AssetRegistry.get_texture(_night ? NIGHT_TEXTURE : DAY_TEXTURE);
 	}
 }

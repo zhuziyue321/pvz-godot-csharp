@@ -402,8 +402,10 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 
 	private MineState _mine_state = MineState.BURIED;
 
-	private bool _exploded = false;
-
+	/// <summary>
+	/// 已炸过（`protected`：辣椒覆写 `_explode()` 要自己判一次，与 GDScript 同类的可访问性）
+	/// </summary>
+	protected bool _exploded = false;
 	/// <summary>
 	/// 待发循环的动画帧率（原版 `RandRangeFloat(12, 15)`）
 	/// </summary>
@@ -430,7 +432,23 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 
 	public override void setup(Plant host, PlantDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:295");
+		base.setup(host, def);
+		_mode = definition != null && definition.behavior == PlantDef.BEHAVIOR_MINE ? Mode.MINE : Mode.TIMED;
+		_damage = param("damage", 1800).AsInt32();
+		if (_mode == Mode.TIMED)
+		{
+			_radius = param("radius", 115.0f).AsSingle();
+			_row_range = param("row_range", 1).AsInt32();
+			_countdown = param("fuse", DEFAULT_FUSE_SECONDS).AsSingle();
+			_center_offset = new Vector2(40.0f, 40.0f);
+		}
+		else
+		{
+			_radius = param("radius", 60.0f).AsSingle();
+			_row_range = param("row_range", 0).AsInt32();
+			_countdown = param("arm_time", DEFAULT_ARM_SECONDS).AsSingle();
+			_center_offset = new Vector2(20.0f, 40.0f);
+		}
 	}
 
 	/// <summary>
@@ -438,7 +456,7 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public override bool handles_own_blink()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:313");
+		return true;
 	}
 
 	/// <summary>
@@ -446,7 +464,7 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public void detonate()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:318");
+		_explode();
 	}
 
 	/// <summary>
@@ -454,7 +472,7 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool is_armed_mine()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:323");
+		return _mode == Mode.MINE && _mine_state == MineState.ARMED;
 	}
 
 	/// <summary>
@@ -462,17 +480,70 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool is_mine()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:328");
+		return _mode == Mode.MINE;
 	}
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:332");
+		if (_mode == Mode.TIMED)
+		{
+			// 原版种下就切到 `anim_explode`（引信点燃那一帧起），同时播「吸气」音
+			// （`FOLEY_REVERSE_EXPLOSION`）。
+			// 延后一拍：组件 `_Ready()` 先于宿主 `Plant._Ready()` 的 `play_idle()`，直接播会被覆盖。
+			_play_sound(FUSE_SOUND);
+			Callable.From(_start_fuse).CallDeferred();
+		}
+		else
+		{
+			// 埋着：待机由宿主 `Plant._Ready()` 播（`idle` = 土堆）；`rise` 播完才算待发
+			if (plant != null && plant.animator != null)
+			{
+				plant.animator.Connect("animation_finished", Callable.From<StringName>(_on_animation_finished));
+			}
+		}
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:345");
+		if (!is_active())
+		{
+			return;
+		}
+		var dt = (float)delta;
+		if (_mode == Mode.TIMED)
+		{
+			_shake_body();
+			_countdown -= dt;
+			if (_countdown <= 0.0f)
+			{
+				_explode();
+			}
+			return;
+		}
+		switch (_mine_state)
+		{
+			case MineState.BURIED:
+				_update_shadow();
+				_countdown -= dt;
+				if (_countdown <= 0.0f)
+				{
+					_start_rise();
+				}
+				break;
+			case MineState.RISING:
+				_update_shadow();
+				break;
+			case MineState.ARMED:
+				_update_shadow();
+				_update_blink(dt);
+				if (find_mine_target() != null)
+				{
+					_explode();
+					return;
+				}
+				_update_glow(dt);
+				break;
+		}
 	}
 
 	#region 内部
@@ -482,7 +553,11 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _start_fuse()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:373");
+		if (!is_active())
+		{
+			return;
+		}
+		play_action("explode", false, _fuse_animation_speed());
 	}
 
 	/// <summary>
@@ -493,7 +568,13 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _shake_body()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:383");
+		if (plant == null || plant.animator == null)
+		{
+			return;
+		}
+		plant.animator.Position = new Vector2(
+				(float)GD.RandRange(-SHAKE_PIXELS, SHAKE_PIXELS),
+				(float)GD.RandRange(-SHAKE_PIXELS, SHAKE_PIXELS));
 	}
 
 	/// <summary>
@@ -507,7 +588,16 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public float _fuse_animation_speed()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:399");
+		if (plant == null || plant.animator == null || definition == null)
+		{
+			return 1.0f;
+		}
+		var length = plant.animator.get_animation_length(definition.get_animation_name("explode"));
+		if (length <= 0.0f || _countdown <= 0.0f)
+		{
+			return 1.0f;
+		}
+		return length / _countdown;
 	}
 
 	/// <summary>
@@ -515,7 +605,27 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _update_shadow()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:409");
+		if (plant == null || plant.shadow == null)
+		{
+			return;
+		}
+		float shadow_scale = 1.0f;
+		if (_mine_state == MineState.BURIED)
+		{
+			shadow_scale = BURIED_SHADOW_SCALE;
+		}
+		else if (_mine_state == MineState.RISING && definition != null && plant.animator != null)
+		{
+			var rise_name = definition.get_animation_name("rise");
+			var length = plant.animator.get_animation_length(rise_name);
+			var playhead = plant.animator.get_playback_position(rise_name);
+			if (length > 0.0f && playhead >= 0.0f)
+			{
+				shadow_scale = BURIED_SHADOW_SCALE
+						+ (1.0f - BURIED_SHADOW_SCALE) * Mathf.Clamp(playhead / length, 0.0f, 1.0f);
+			}
+		}
+		plant.shadow.set_scale_factor(shadow_scale);
 	}
 
 	/// <summary>
@@ -523,7 +633,14 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _start_rise()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:426");
+		_mine_state = MineState.RISING;
+		// 原版落点 `(mX + mWidth / 2, mY + mHeight / 2)` = 植物原点 + (40, 40)
+		_spawn_particle(MINE_RISE_PARTICLE, new Vector2(40.0f, 40.0f));
+		_play_sound(DIRT_RISE_SOUND);
+		if (!play_action("rise", false, RISE_ANIM_FPS / REANIM_FPS, Plant.TRANSITION_BLEND_SECONDS))
+		{
+			_arm();
+		}
 	}
 
 	/// <summary>
@@ -531,7 +648,19 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _on_animation_finished(StringName anim_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:437");
+		if (_mode != Mode.MINE || !is_active() || definition == null)
+		{
+			return;
+		}
+		if (_mine_state == MineState.RISING
+				&& anim_name == definition.get_animation_name("rise"))
+		{
+			_arm();
+		}
+		else if (_blinking && anim_name == definition.get_animation_name(PlantDef.ROLE_BLINK))
+		{
+			_end_blink();
+		}
 	}
 
 	/// <summary>
@@ -539,7 +668,16 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _arm()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:448");
+		_mine_state = MineState.ARMED;
+		_armed_rate = (float)GD.RandRange(ARMED_RATE_MIN, ARMED_RATE_MAX);
+		_play_armed();
+		_blink_countdown = _roll_ticks(BLINK_FIRST_TICKS_MIN, BLINK_FIRST_TICKS_MAX);
+		if (plant != null && plant.animator != null)
+		{
+			_glow_sprite = plant.animator.get_sprite(GLOW_TRACK);
+		}
+		_glow_left = 0.0f;
+		_glow_flash_left = 0.0f;
 	}
 
 	/// <summary>
@@ -547,7 +685,7 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _play_armed()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:460");
+		play_action("armed", true, _armed_rate / REANIM_FPS);
 	}
 
 	/// <summary>
@@ -555,7 +693,8 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public Rect2 get_attack_rect()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:465");
+		return new Rect2(plant.Position,
+				new Vector2(Plant.COLLISION_SIZE.X - 25.0f, Plant.COLLISION_SIZE.Y));
 	}
 
 	/// <summary>
@@ -570,7 +709,48 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public Zombie find_mine_target()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:478");
+		var base_rect = get_attack_rect();
+		Zombie best = null;
+		foreach (Zombie zombie in get_zombies())
+		{
+			if (!zombie.has_head())
+			{
+				continue;
+			}
+			if (!zombie.effected_by_damage(MINE_DAMAGE_FLAGS))
+			{
+				continue;
+			}
+			if (!zombie.is_boss() && zombie.lane != plant.lane)
+			{
+				continue;
+			}
+			if (_is_pole_vaulter_in_air(zombie))
+			{
+				continue;
+			}
+			var rect = base_rect;
+			if (_uses_narrow_rect(zombie))
+			{
+				rect.Position = new Vector2(rect.Position.X + 40.0f, rect.Position.Y);
+				rect.Size = new Vector2(rect.Size.X - 40.0f, rect.Size.Y);
+			}
+			else
+			{
+				rect.Position = new Vector2(rect.Position.X - 40.0f, rect.Position.Y);
+				rect.Size = new Vector2(rect.Size.X + 40.0f, rect.Size.Y);
+			}
+			float extra = zombie.is_eating() ? 30.0f : 0.0f;
+			if (rect_overlap(rect, zombie.get_zombie_rect()) < -extra)
+			{
+				continue;
+			}
+			if (best == null || zombie.Position.X < best.Position.X)
+			{
+				best = zombie;
+			}
+		}
+		return best;
 	}
 
 	/// <summary>
@@ -579,7 +759,8 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool _uses_narrow_rect(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:507");
+		return (zombie.definition != null && zombie.definition.is_pole_vaulter())
+				|| zombie.is_mind_controlled();
 	}
 
 	/// <summary>
@@ -587,7 +768,8 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool _is_pole_vaulter_in_air(Zombie zombie)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:513");
+		return zombie.definition != null && zombie.definition.is_pole_vaulter()
+				&& !zombie.has_vaulted();
 	}
 
 	/// <summary>
@@ -595,7 +777,21 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public float distance_to_closest_zombie()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:519");
+		var base_rect = get_attack_rect();
+		float closest = 1000.0f;
+		foreach (Zombie zombie in get_zombies())
+		{
+			if (zombie.lane != plant.lane)
+			{
+				continue;
+			}
+			float distance = -rect_overlap(base_rect, zombie.get_zombie_rect());
+			if (distance < closest)
+			{
+				closest = Mathf.Max(distance, 0.0f);
+			}
+		}
+		return closest;
 	}
 
 	/// <summary>
@@ -606,7 +802,20 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _update_glow(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:535");
+		if (_glow_sprite == null)
+		{
+			return;
+		}
+		float glow_rate = Mathf.Max(_armed_rate - GLOW_RATE_OFFSET, 1.0f);
+		float period = _glow_frame_count() / glow_rate;
+		if (_glow_left <= 0.0f)
+		{
+			_glow_left = period;
+			_glow_flash_left = 1.0f / glow_rate;
+		}
+		_glow_left -= delta;
+		_glow_flash_left = Mathf.Max(_glow_flash_left - delta, 0.0f);
+		_glow_sprite.Visible = _glow_flash_left > 0.0f;
 	}
 
 	/// <summary>
@@ -614,7 +823,9 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public float _glow_frame_count()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:549");
+		float t = Mathf.Clamp((distance_to_closest_zombie() - GLOW_DISTANCE_FAR)
+				/ (GLOW_DISTANCE_NEAR - GLOW_DISTANCE_FAR), 0.0f, 1.0f);
+		return Mathf.Lerp(GLOW_FRAMES_FAR, GLOW_FRAMES_NEAR, t);
 	}
 
 	/// <summary>
@@ -622,7 +833,17 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _update_blink(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:556");
+		if (_blinking)
+		{
+			return;
+		}
+		_blink_countdown -= delta;
+		if (_blink_countdown > 0.0f)
+		{
+			return;
+		}
+		_blink_countdown = _roll_ticks(BLINK_TICKS_MIN, BLINK_TICKS_MAX);
+		_start_blink();
 	}
 
 	/// <summary>
@@ -632,7 +853,24 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _start_blink()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:569");
+		if (plant == null || plant.animator == null || definition == null || _mine_state != MineState.ARMED)
+		{
+			return;
+		}
+		var blink_name = definition.get_animation_name(PlantDef.ROLE_BLINK);
+		var armed_name = definition.get_animation_name("armed");
+		if (blink_name == "" || armed_name == "")
+		{
+			return;
+		}
+		_blinking = true;
+		plant.animator.set_visible_union(new Godot.Collections.Array<StringName> { blink_name, armed_name });
+		if (play_action(PlantDef.ROLE_BLINK, false, BLINK_FPS / REANIM_FPS))
+		{
+			return;
+		}
+		_blinking = false;
+		plant.animator.clear_visible_union();
 	}
 
 	/// <summary>
@@ -640,7 +878,12 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _end_blink()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:585");
+		_blinking = false;
+		if (plant != null && plant.animator != null)
+		{
+			plant.animator.clear_visible_union();
+		}
+		_play_armed();
 	}
 
 	/// <summary>
@@ -648,7 +891,7 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public float _roll_ticks(int min_ticks, int max_ticks)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:593");
+		return (float)GD.RandRange(min_ticks, max_ticks) / TICKS_PER_SECOND;
 	}
 
 	/// <summary>
@@ -656,7 +899,54 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public virtual void _explode()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:598");
+		if (_exploded)
+		{
+			return;
+		}
+		_exploded = true;
+		// 抖动收掉，免得炸完的粒子原点跟着偏
+		if (plant != null && plant.animator != null)
+		{
+			plant.animator.Position = Vector2.Zero;
+		}
+		var center = plant.Position + _center_offset;
+		int hits = 0;
+		int damage_flags = _mode == Mode.TIMED ? CHERRY_DAMAGE_FLAGS : MINE_DAMAGE_FLAGS;
+		foreach (Zombie zombie in get_zombies_in_radius(center, _radius, _row_range, damage_flags))
+		{
+			hits += 1;
+			if (_mode == Mode.TIMED)
+			{
+				// 原版 `KillAllZombiesInRadius(..., theBurn = true)`：烧死而不是平伤
+				zombie.apply_burn(plant);
+			}
+			else
+			{
+				// 原版 `GetKilledlZombiesInRadius()`：本体血 ≤ 1800 的先 `DropAllParticles(true)`（打飞头 / 手臂），
+				// 再 `TakeDamage(1800, 18U)`（护盾与本体各吃满额）
+				if (zombie.get_health() - _damage <= 0)
+				{
+					zombie.drop_all_particles(true);
+				}
+				zombie.take_damage(DamageKeys.create(_damage, plant,
+						(int)Entity.DamageFlag.HITS_SHIELD_AND_BODY, DamageKeys.TYPE_EXPLOSION));
+			}
+		}
+		if (_mode == Mode.TIMED)
+		{
+			_play_explosion(center);
+			// 原版数的是**命中数**（`aKilledZombies++` 在扣血前），不是击杀数
+			_report_explodonator(hits);
+		}
+		else
+		{
+			_play_mine_explosion(center);
+			_report_spudow(hits);
+		}
+		if (plant != null && IsInstanceValid(plant))
+		{
+			plant.die();
+		}
 	}
 
 	/// <summary>
@@ -664,7 +954,18 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _play_explosion(Vector2 center)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:632");
+		var parent = plant != null ? plant.GetParent() : null;
+		if (parent != null)
+		{
+			// 原版 `AddTodParticle(..., RENDER_LAYER_TOP, PARTICLE_POWIE)`：
+			// 一个 `Powie.xml` 里三个发射器，运行时按三个 `TodParticle` 起（都压在实体之上）
+			TodParticle.spawn(parent, center, POWIE_BIG_CLOUDS);
+			TodParticle.spawn(parent, center, POWIE_SMALL_CLOUDS);
+			TodParticle.spawn(parent, center, POWIE_WORD);
+		}
+		_play_sound(EXPLOSION_SOUND);
+		_play_sound(JUICY_SOUND);
+		_shake_board();
 	}
 
 	/// <summary>
@@ -675,7 +976,18 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _play_mine_explosion(Vector2 center)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:649");
+		var parent = plant != null ? plant.GetParent() : null;
+		if (parent != null)
+		{
+			var origin = center + new Vector2(20.0f, 0.0f);
+			TodParticle.spawn(parent, origin + new Vector2(0.0f, 20.0f), MINE_MASHED);
+			TodParticle.spawn(parent, origin + new Vector2(0.0f, 20.0f), MINE_LOW_PARTS);
+			TodParticle.spawn(parent, origin, MINE_HIGH_PARTS);
+			TodParticle.spawn(parent, origin + new Vector2(0.0f, -30.0f), MINE_WORD);
+			TodParticle.spawn(parent, origin, MINE_FLASH);
+		}
+		_play_sound(MINE_SOUND);
+		_shake_board();
 	}
 
 	/// <summary>
@@ -683,7 +995,12 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _spawn_particle(GodotDictionary definition, Vector2 offset)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:663");
+		var parent = plant != null ? plant.GetParent() : null;
+		if (parent == null)
+		{
+			return;
+		}
+		TodParticle.spawn(parent, plant.Position + offset, definition);
 	}
 
 	/// <summary>
@@ -691,7 +1008,16 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _shake_board()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:671");
+		if (plant == null || !plant.IsInsideTree())
+		{
+			return;
+		}
+		// 待核对：`BattleCamera` 类归 D 波次，这里按 `shake()` 方法认
+		var camera = plant.GetViewport().GetCamera2D();
+		if (camera != null && camera.HasMethod("shake"))
+		{
+			camera.Call("shake", SHAKE_AMOUNT);
+		}
 	}
 
 	/// <summary>
@@ -699,7 +1025,11 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _report_explodonator(int kills)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:680");
+		if (kills < EXPLODONATOR_KILLS)
+		{
+			return;
+		}
+		_give_achievement(EXPLODONATOR_ACHIEVEMENT, $"火爆兄弟（一个樱桃炸弹炸死 {kills} 只僵尸）");
 	}
 
 	/// <summary>
@@ -707,7 +1037,11 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _report_spudow(int hits)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:687");
+		if (hits < 1)
+		{
+			return;
+		}
+		_give_achievement(SPUDOW_ACHIEVEMENT, $"土豆泥（土豆地雷炸到 {hits} 只僵尸）");
 	}
 
 	/// <summary>
@@ -715,12 +1049,23 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _give_achievement(int index, string message)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:694");
+		var profile = UserManager.Instance.get_current_profile();
+		if (profile == null || profile.has_achievement(index))
+		{
+			return;
+		}
+		profile.give_achievement(index);
+		UserManager.Instance.save_users();
+		Log.Info($"成就：{message}");
 	}
 
 	public void _play_sound(string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:703");
+		var stream = AssetRegistry.get_audio(path);
+		if (stream != null)
+		{
+			SoundManager.Instance.play_sfx_with_pool(stream);
+		}
 	}
 
 	/// <summary>
@@ -730,7 +1075,18 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool play_action(StringName role, bool loop, float speed = 1.0f, float blend_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_bomb_component.gd:712");
+		if (definition == null || plant == null || plant.animator == null)
+		{
+			return false;
+		}
+		var anim_name = definition.get_animation_name(role);
+		if (anim_name == "")
+		{
+			return false;
+		}
+		// 起手动作前收掉眨眼（原版 `EndBlink()`），否则眨眼会被待机兜底拉回去
+		plant.end_blink();
+		return plant.play_animation(anim_name, loop, speed, blend_seconds);
 	}
 
 	#endregion

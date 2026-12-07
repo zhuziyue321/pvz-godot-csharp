@@ -85,7 +85,18 @@ public partial class ZombieBobsledComponent : Node
 
 	public void setup(Zombie host)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bobsled_component.gd:44");
+		_zombie = host;
+		if (host.definition == null || !host.definition.is_bobsled())
+		{
+			SetProcess(false);
+			return;
+		}
+		// 滑行段不许啃（原版 `PHASE_ZOMBIE_NORMAL` 之外的相位不找猎物）
+		host.set_eat_blocked(true);
+		if (host.walk != null)
+		{
+			host.walk.set_speed(SLIDE_SPEED);
+		}
 	}
 
 	/// <summary>
@@ -93,12 +104,43 @@ public partial class ZombieBobsledComponent : Node
 	/// </summary>
 	public bool has_sled()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bobsled_component.gd:56");
+		return !_slide_done && !_dismounting;
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bobsled_component.gd:60");
+		if (_zombie == null || !GodotObject.IsInstanceValid(_zombie) || !_zombie.is_alive())
+		{
+			return;
+		}
+		if (_zombie.state == Zombie.State.DIE || _zombie.state == Zombie.State.MOWERED)
+		{
+			return;
+		}
+		if (!_push_started)
+		{
+			_push_started = true;
+			_zombie.play_walk_as(ZombieDef.ROLE_PUSH, 0.0f);
+		}
+		_apply_off_ice_damage((float)delta);
+		if (_zombie.state == Zombie.State.DIE)
+		{
+			return;
+		}
+		if (_dismounting)
+		{
+			_advance_dismount((float)delta);
+			return;
+		}
+		if (_slide_done)
+		{
+			return;
+		}
+		_slide_left = Mathf.Max(_slide_left - (float)delta, 0.0f);
+		if (_slide_left <= 0.0f)
+		{
+			_start_dismount();
+		}
 	}
 
 	/// <summary>
@@ -106,12 +148,25 @@ public partial class ZombieBobsledComponent : Node
 	/// </summary>
 	public void _start_dismount()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bobsled_component.gd:82");
+		_slide_done = true;
+		_dismounting = true;
+		_zombie.set_eat_blocked(true);
+		if (!_zombie.play_state(Zombie.ANIM_VAULT, false, false, BOARDING_ANIM_SPEED, 0.0f))
+		{
+			Log.Warn("Bobsled：没有 jump 动画，直接下车");
+			_finish_dismount();
+			return;
+		}
+		_dismount_left = _boarding_seconds();
 	}
 
 	public void _advance_dismount(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bobsled_component.gd:93");
+		_dismount_left = Mathf.Max(_dismount_left - delta, 0.0f);
+		if (_dismount_left <= 0.0f)
+		{
+			_finish_dismount();
+		}
 	}
 
 	/// <summary>
@@ -119,7 +174,21 @@ public partial class ZombieBobsledComponent : Node
 	/// </summary>
 	public void _finish_dismount()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bobsled_component.gd:100");
+		if (!_dismounting)
+		{
+			return;
+		}
+		_dismounting = false;
+		if (_zombie == null || !GodotObject.IsInstanceValid(_zombie) || !_zombie.is_alive())
+		{
+			return;
+		}
+		if (_zombie.walk != null)
+		{
+			_zombie.walk.roll_default_speed();
+		}
+		_zombie.set_eat_blocked(false);
+		_zombie.play_walk(0.0f);
 	}
 
 	/// <summary>
@@ -127,7 +196,17 @@ public partial class ZombieBobsledComponent : Node
 	/// </summary>
 	public float _boarding_seconds()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bobsled_component.gd:113");
+		var animator = _zombie.animator as ZombieAnimator;
+		if (animator == null)
+		{
+			return BOARDING_FALLBACK;
+		}
+		float length = animator.get_current_animation_length();
+		if (length <= 0.0f)
+		{
+			return BOARDING_FALLBACK;
+		}
+		return Mathf.Max(length / BOARDING_ANIM_SPEED, 0.1f);
 	}
 
 	/// <summary>
@@ -135,12 +214,41 @@ public partial class ZombieBobsledComponent : Node
 	/// </summary>
 	public void _apply_off_ice_damage(float delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bobsled_component.gd:124");
+		Variant map = _resolve_map();
+		if (map.VariantType == Variant.Type.Nil)
+		{
+			return;
+		}
+		GodotObject map_obj = map.AsGodotObject();
+		if (map_obj.Call("has_ice_at", _zombie.lane, _zombie.Position.X).AsBool())
+		{
+			_off_ice_accum = 0.0f;
+			return;
+		}
+		_off_ice_accum += (float)OFF_ICE_DAMAGE_PER_TICK * TICKS_PER_SECOND * delta;
+		int whole = (int)_off_ice_accum;
+		if (whole <= 0)
+		{
+			return;
+		}
+		_off_ice_accum -= (float)whole;
+		_zombie.take_body_damage(whole);
 	}
 
 	// 待核对：返回类型拿不准，暂用 Variant
 	public Variant _resolve_map()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/components/zombie_bobsled_component.gd:139");
+		if (_map.VariantType != Variant.Type.Nil)
+		{
+			var cached = _map.AsGodotObject();
+			if (GodotObject.IsInstanceValid(cached))
+			{
+				return _map;
+			}
+		}
+		Node lawn = _zombie.GetParent();
+		Node candidate = lawn?.GetParent();
+		_map = candidate != null && candidate.GetType().Name == "BattleMap" ? candidate : default;
+		return _map;
 	}
 }

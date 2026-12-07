@@ -31,7 +31,31 @@ public partial class ZombieRegistry : RefCounted
 	/// </summary>
 	public static int register_into(ModRegistries registries)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_registry.gd:18");
+		if (registries == null)
+		{
+			Log.Error("ZombieRegistry：注册表集合不可用，僵尸登记被跳过");
+			return 0;
+		}
+		int registered = 0;
+		foreach (GodotDictionary data in ZombieData.ZOMBIES)
+		{
+			ZombieDef def = ZombieDef.from_dict(data);
+			if (def.id == "")
+			{
+				Log.Error($"ZombieRegistry：僵尸数据缺 id，登记被跳过（{def.display_name}）");
+				continue;
+			}
+			if (def.scene_path == "")
+			{
+				Log.Error($"ZombieRegistry：僵尸 {def.id} 没有动画场景，登记被跳过");
+				continue;
+			}
+			if (registries.register(TABLE, def.id, def))
+			{
+				registered += 1;
+			}
+		}
+		return registered;
 	}
 
 	#endregion
@@ -43,7 +67,17 @@ public partial class ZombieRegistry : RefCounted
 	/// </summary>
 	public static ZombieDef find(ModRegistries registries, Variant zombie_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_registry.gd:39");
+		if (registries == null)
+		{
+			return null;
+		}
+		ModRegistry table = registries.get_registry(TABLE);
+		if (table == null)
+		{
+			Log.Warn($"ZombieRegistry：`{TABLE}` 表还不存在（核心内容没登记？）");
+			return null;
+		}
+		return table.get_entry(zombie_id).AsGodotObject() as ZombieDef;
 	}
 
 	/// <summary>
@@ -51,7 +85,21 @@ public partial class ZombieRegistry : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<StringName> get_registered_ids(ModRegistries registries)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_registry.gd:50");
+		var ids = new Godot.Collections.Array<StringName>();
+		if (registries == null)
+		{
+			return ids;
+		}
+		ModRegistry table = registries.get_registry(TABLE);
+		if (table == null)
+		{
+			return ids;
+		}
+		foreach (StringName zombie_id in table.get_ids())
+		{
+			ids.Add(zombie_id);
+		}
+		return ids;
 	}
 
 	/// <summary>
@@ -61,7 +109,20 @@ public partial class ZombieRegistry : RefCounted
 	/// </summary>
 	public static ZombieAnimator create_animator(ModRegistries registries, Variant zombie_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_registry.gd:64");
+		ZombieDef def = find(registries, zombie_id);
+		if (def == null)
+		{
+			Log.Error($"ZombieRegistry：没有登记僵尸 {zombie_id}");
+			return null;
+		}
+		var animator = new ZombieAnimator();
+		animator.Name = "ZombieAnimator";
+		if (!animator.setup(def))
+		{
+			animator.Free();
+			return null;
+		}
+		return animator;
 	}
 
 	/// <summary>
@@ -72,7 +133,20 @@ public partial class ZombieRegistry : RefCounted
 	/// </summary>
 	public static Zombie create_zombie(ModRegistries registries, Variant zombie_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_registry.gd:81");
+		ZombieDef def = find(registries, zombie_id);
+		if (def == null)
+		{
+			Log.Error($"ZombieRegistry：没有登记僵尸 {zombie_id}");
+			return null;
+		}
+		var zombie = new Zombie();
+		zombie.Name = "Zombie";
+		if (!zombie.setup(def))
+		{
+			zombie.Free();
+			return null;
+		}
+		return zombie;
 	}
 
 	/// <summary>
@@ -80,7 +154,7 @@ public partial class ZombieRegistry : RefCounted
 	/// </summary>
 	public static int get_data_count()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/zombie/zombie_registry.gd:95");
+		return ZombieData.ZOMBIES.Count;
 	}
 
 	#endregion

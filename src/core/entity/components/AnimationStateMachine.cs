@@ -92,7 +92,20 @@ public partial class AnimationStateMachine : Node
 	/// </summary>
 	public void setup(Entity host_)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/animation_state_machine.gd:51");
+		host = host_;
+		var target = host != null ? host.animator : null;
+		if (target == null)
+		{
+			Log.Warn("AnimationStateMachine：宿主没有动画宿主，状态机只能空转");
+			return;
+		}
+		_animator = target;
+		// 源版是 `if not animation_finished.is_connected(...)`：C# 侧用同一个委托组建成等值 Callable 判连接
+		var finished = Callable.From<StringName>(_on_animation_finished);
+		if (!_animator.IsConnected(ReanimAnimator.SignalName.animation_finished, finished))
+		{
+			_animator.Connect(ReanimAnimator.SignalName.animation_finished, finished);
+		}
 	}
 
 	#region 登记 / 查询
@@ -110,17 +123,36 @@ public partial class AnimationStateMachine : Node
 	/// </summary>
 	public void register(StringName state, Variant role, bool loop = true, Variant speed = default, StringName fallback = default, bool locked = false, GodotArray union_roles = null)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/animation_state_machine.gd:72");
+		if (state.ToString().Length == 0)
+		{
+			Log.Error("AnimationStateMachine：状态名为空，登记被拒绝");
+			return;
+		}
+		// C0 冻结签名把源版默认值 1.0 折成了 default（空 Variant），这里补回源版口径
+		if (speed.VariantType == Variant.Type.Nil)
+		{
+			speed = 1.0f;
+		}
+		_states[state] = new GodotDictionary
+		{
+			{ (Variant)"role", role },
+			{ (Variant)"loop", (Variant)loop },
+			{ (Variant)"speed", speed },
+			{ (Variant)"fallback", (Variant)fallback },
+			{ (Variant)"locked", (Variant)locked },
+			// 必须复制：调用方常常把登记表里共享的那份数组传进来
+			{ (Variant)"union", union_roles != null ? union_roles.Duplicate() : (Variant)new GodotArray() },
+		};
 	}
 
 	public bool has_state(StringName state)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/animation_state_machine.gd:88");
+		return _states.ContainsKey(state);
 	}
 
 	public StringName get_current_state()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/animation_state_machine.gd:92");
+		return _current;
 	}
 
 	/// <summary>
@@ -128,22 +160,22 @@ public partial class AnimationStateMachine : Node
 	/// </summary>
 	public StringName get_current_animation()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/animation_state_machine.gd:97");
+		return _playing_name;
 	}
 
 	public bool is_in_state(StringName state)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/animation_state_machine.gd:101");
+		return _current == state;
 	}
 
 	public bool is_locked()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/animation_state_machine.gd:105");
+		return _locked;
 	}
 
 	public bool is_playing()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/animation_state_machine.gd:109");
+		return _animator != null && _animator.is_playing();
 	}
 
 	#endregion
@@ -160,7 +192,64 @@ public partial class AnimationStateMachine : Node
 	/// </summary>
 	public bool play(StringName state, bool force = false, bool restart = false, float speed = NO_SPEED, float blend_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/animation_state_machine.gd:121");
+		if (state.ToString().Length == 0)
+		{
+			return false;
+		}
+		if (!_states.ContainsKey(state))
+		{
+			Log.Warn($"AnimationStateMachine：没有登记状态 {state}");
+			return false;
+		}
+		if (_animator == null)
+		{
+			Log.Warn($"AnimationStateMachine：没有播放器，状态 {state} 播不了");
+			return false;
+		}
+		if (_locked && state != _current && !force)
+		{
+			return false;
+		}
+		var entry = _states[state].AsGodotDictionary();
+		var role = _to_role(_resolve(entry["role"]));
+		if (role.ToString().Length == 0)
+		{
+			Log.Warn($"AnimationStateMachine：状态 {state} 没有角色");
+			return false;
+		}
+		var anim_name = _animator.resolve_role_name(role);
+		if (anim_name.ToString().Length == 0)
+		{
+			Log.Warn($"AnimationStateMachine：状态 {state} 的角色 {role} 没有动画");
+			return false;
+		}
+		var loop = entry["loop"].AsBool();
+		var rate = speed >= 0.0f ? speed : (float)_resolve(entry["speed"]);
+		// 同状态同动画且还在播：不必打断（外部直连播了别的动画时 `_playing_name` 对不上，会重播）
+		if (_current == state && !restart && _playing_name == anim_name && _animator.is_playing())
+		{
+			return true;
+		}
+		var previous = _current;
+		_leave_state();
+		if (!_animator.play_role(role, loop, rate, blend_seconds))
+		{
+			_current = "";
+			_playing_name = "";
+			_fallback = "";
+			_locked = false;
+			return false;
+		}
+		_current = state;
+		_playing_name = anim_name;
+		_fallback = entry["fallback"].AsStringName();
+		_locked = entry["locked"].AsBool();
+		_enter_state(entry);
+		if (previous != state)
+		{
+			EmitSignal(SignalName.state_changed, previous, state);
+		}
+		return true;
 	}
 
 	/// <summary>
@@ -168,7 +257,11 @@ public partial class AnimationStateMachine : Node
 	/// </summary>
 	public bool replay(float speed = NO_SPEED)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/animation_state_machine.gd:169");
+		if (_current.ToString().Length == 0)
+		{
+			return false;
+		}
+		return play(_current, false, true, speed);
 	}
 
 	/// <summary>
@@ -179,7 +272,17 @@ public partial class AnimationStateMachine : Node
 	/// </summary>
 	public bool refresh_speed()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/animation_state_machine.gd:179");
+		if (_current.ToString().Length == 0 || _animator == null)
+		{
+			return false;
+		}
+		if (!_states.ContainsKey(_current))
+		{
+			return false;
+		}
+		var entry = _states[_current].AsGodotDictionary();
+		_animator.set_play_rate((float)_resolve(entry["speed"]));
+		return true;
 	}
 
 	/// <summary>
@@ -189,7 +292,10 @@ public partial class AnimationStateMachine : Node
 	/// </summary>
 	public void mark_external()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/animation_state_machine.gd:193");
+		_current = "";
+		_playing_name = "";
+		_fallback = "";
+		_clear_union();
 	}
 
 	/// <summary>
@@ -197,7 +303,11 @@ public partial class AnimationStateMachine : Node
 	/// </summary>
 	public void reset()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/animation_state_machine.gd:201");
+		_current = "";
+		_playing_name = "";
+		_fallback = "";
+		_locked = false;
+		_clear_union();
 	}
 
 	/// <summary>
@@ -205,12 +315,12 @@ public partial class AnimationStateMachine : Node
 	/// </summary>
 	public void @lock()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/animation_state_machine.gd:210");
+		_locked = true;
 	}
 
 	public void unlock()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/animation_state_machine.gd:214");
+		_locked = false;
 	}
 
 	#endregion
@@ -222,7 +332,7 @@ public partial class AnimationStateMachine : Node
 	/// </summary>
 	public void _leave_state()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/animation_state_machine.gd:221");
+		_clear_union();
 	}
 
 	/// <summary>
@@ -230,12 +340,50 @@ public partial class AnimationStateMachine : Node
 	/// </summary>
 	public void _enter_state(GodotDictionary entry)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/animation_state_machine.gd:226");
+		var roles = entry.ContainsKey("union") ? entry["union"] : default;
+		if (roles.VariantType != Variant.Type.Array)
+		{
+			return;
+		}
+		var role_list = roles.AsGodotArray();
+		if (role_list.Count == 0)
+		{
+			return;
+		}
+		_union_roles.Clear();
+		var names = new Godot.Collections.Array<StringName>();
+		foreach (var item in role_list)
+		{
+			var role = _to_role(item);
+			if (role.ToString().Length == 0)
+			{
+				continue;
+			}
+			var anim_name = _animator.resolve_role_name(role);
+			if (anim_name.ToString().Length == 0)
+			{
+				continue;
+			}
+			names.Add(anim_name);
+			_union_roles.Add(role);
+		}
+		if (names.Count > 0)
+		{
+			_animator.set_visible_union(names);
+		}
 	}
 
 	public void _clear_union()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/animation_state_machine.gd:245");
+		if (_union_roles.Count == 0)
+		{
+			return;
+		}
+		_union_roles.Clear();
+		if (_animator != null)
+		{
+			_animator.clear_visible_union();
+		}
 	}
 
 	/// <summary>
@@ -243,17 +391,42 @@ public partial class AnimationStateMachine : Node
 	/// </summary>
 	public void _on_animation_finished(StringName anim_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/animation_state_machine.gd:254");
+		if (_current.ToString().Length == 0 || anim_name != _playing_name)
+		{
+			return;
+		}
+		var finished_state = _current;
+		_playing_name = "";
+		EmitSignal(SignalName.state_finished, finished_state);
+		// 宿主可能在 `state_finished` 里直接切了状态 / 锁了终态，这里以它为准
+		if (finished_state != _current || _fallback.ToString().Length == 0)
+		{
+			return;
+		}
+		play(_fallback);
 	}
 
 	public Variant _resolve(Variant value)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/animation_state_machine.gd:266");
+		if (value.VariantType == Variant.Type.Callable)
+		{
+			// 登记时只给「怎么算」：角色名 / 倍率现调现得
+			return value.AsCallable().Call();
+		}
+		return value;
 	}
 
 	public StringName _to_role(Variant value)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/components/animation_state_machine.gd:272");
+		if (value.VariantType == Variant.Type.StringName)
+		{
+			return value.AsStringName();
+		}
+		if (value.VariantType == Variant.Type.String)
+		{
+			return new StringName(value.AsString());
+		}
+		return "";
 	}
 
 	#endregion

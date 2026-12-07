@@ -192,12 +192,24 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 
 	public override void setup(Plant host, PlantDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_instant_component.gd:131");
+		base.setup(host, def);
+		_kind = definition != null && definition.behavior == PlantDef.BEHAVIOR_DOOM
+				? Kind.DOOM : Kind.FREEZE;
+		_countdown = param("fuse", FUSE_SECONDS).AsSingle();
+		if (_rng == null)
+		{
+			_rng = new RandomNumberGenerator();
+		}
+		_rng.Randomize();
 	}
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_instant_component.gd:139");
+		if (_kind == Kind.DOOM)
+		{
+			SoundManager.Instance.play_foley(AssetRegistry.get_audio(REVERSE_EXPLOSION_SOUND));
+			Callable.From(_play_action).CallDeferred();
+		}
 	}
 
 	/// <summary>
@@ -205,19 +217,62 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 	/// </summary>
 	public void detonate()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_instant_component.gd:146");
+		if (_triggered)
+		{
+			return;
+		}
+		_triggered = true;
+		if (_kind == Kind.DOOM)
+		{
+			_do_doom();
+		}
+		else
+		{
+			_do_freeze();
+		}
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_instant_component.gd:156");
+		if (!is_active() || _triggered)
+		{
+			return;
+		}
+		_countdown -= (float)delta;
+		if (_countdown <= 0.0f)
+		{
+			_triggered = true;
+			if (_kind == Kind.DOOM)
+			{
+				_do_doom();
+			}
+			else
+			{
+				_do_freeze();
+			}
+		}
 	}
 
 	#region 内部
 
 	public void _play_action()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_instant_component.gd:169");
+		if (!is_active() || plant.animator == null || definition == null)
+		{
+			return;
+		}
+		var anim_name = definition.get_animation_name("explode");
+		if (anim_name == new StringName(""))
+		{
+			return;
+		}
+		float length = plant.animator.get_animation_length(anim_name);
+		float speed = DOOM_ANIM_FPS / REANIM_FPS;
+		if (length > 0.0f && _countdown > 0.0f)
+		{
+			speed = length / _countdown;
+		}
+		plant.play_animation(anim_name, false, speed);
 	}
 
 	/// <summary>
@@ -225,7 +280,19 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _do_freeze()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_instant_component.gd:183");
+		SoundManager.Instance.play_foley(AssetRegistry.get_audio(FROZEN_SOUND));
+		var parent = plant.GetParent();
+		var center = plant.Position + new Vector2(40.0f, 40.0f);
+		if (parent != null)
+		{
+			TodParticle.spawn(parent, center, ICE_FLASH);
+			TodParticle.spawn(parent, center, ICE_SNOWFLAKES);
+		}
+		foreach (Zombie zombie in _all_zombies())
+		{
+			zombie.hit_ice_trap();
+		}
+		plant.die();
 	}
 
 	/// <summary>
@@ -233,7 +300,27 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _do_doom()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_instant_component.gd:196");
+		SoundManager.Instance.play_foley(AssetRegistry.get_audio(DOOM_SOUND));
+		var center = plant.Position + new Vector2(40.0f, 40.0f);
+		foreach (Zombie zombie in get_zombies_in_radius(center, DOOM_RADIUS, DOOM_ROW_RANGE,
+				DamageRangeFlags.ALL))
+		{
+			zombie.apply_burn(plant);
+		}
+		// 原版 `KillAllPlantsNearDoom()`：同一格里的其它植物一起没
+		_kill_stacked_plants();
+		var parent = plant.GetParent();
+		if (parent != null)
+		{
+			TodParticle.spawn(parent, center, DOOM_FLASH);
+			TodParticle.spawn(parent, center + new Vector2(0.0f, -75.0f), DOOM_STEM);
+			TodParticle.spawn(parent, center + new Vector2(-4.0f, 10.0f), DOOM_BASE);
+			TodParticle.spawn(parent, center + new Vector2(0.0f, -60.0f), DOOM_CAP);
+			TodParticle.spawn(parent, center + new Vector2(0.0f, -20.0f), DOOM_WORD);
+		}
+		_shake_board();
+		_request_crater();
+		plant.die();
 	}
 
 	/// <summary>
@@ -241,7 +328,20 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _kill_stacked_plants()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_instant_component.gd:217");
+		var parent = plant.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		foreach (Node child in parent.GetChildren())
+		{
+			var other = child as Plant;
+			if (other != null && other != plant && other.is_alive()
+					&& other.lane == plant.lane && other.col == plant.col)
+			{
+				other.die();
+			}
+		}
 	}
 
 	/// <summary>
@@ -249,13 +349,27 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _request_crater()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_instant_component.gd:229");
+		var manager = _find_manager();
+		if (manager.VariantType == Variant.Type.Object)
+		{
+			manager.AsGodotObject().Call("add_crater", plant.lane, plant.col, CRATER_SECONDS);
+		}
 	}
 
 	// 待核对：返回类型拿不准，暂用 Variant
 	public Variant _find_manager()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_instant_component.gd:235");
+		// 管理器不在时静默跳过：按「谁有 add_crater」认，不写死类型
+		Node node = plant;
+		while (node != null)
+		{
+			if (node.HasMethod("add_crater"))
+			{
+				return node;
+			}
+			node = node.GetParent();
+		}
+		return default;
 	}
 
 	/// <summary>
@@ -263,7 +377,21 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 	/// </summary>
 	public Godot.Collections.Array<Zombie> _all_zombies()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_instant_component.gd:245");
+		var out_zombies = new Godot.Collections.Array<Zombie> {  };
+		var parent = plant != null ? plant.GetParent() : null;
+		if (parent == null)
+		{
+			return out_zombies;
+		}
+		foreach (Node child in parent.GetChildren())
+		{
+			var zombie = child as Zombie;
+			if (zombie != null && zombie.is_alive() && zombie.is_zombie_side())
+			{
+				out_zombies.Add(zombie);
+			}
+		}
+		return out_zombies;
 	}
 
 	/// <summary>
@@ -271,7 +399,11 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _shake_board()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_instant_component.gd:258");
+		var camera = plant != null ? plant.GetViewport()?.GetCamera2D() : null;
+		if (camera != null && camera.HasMethod("shake"))
+		{
+			camera.Call("shake", new Vector2(3.0f, -4.0f));
+		}
 	}
 
 	#endregion

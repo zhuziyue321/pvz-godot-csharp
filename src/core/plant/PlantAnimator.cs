@@ -234,7 +234,31 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public bool setup(PlantDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:117");
+		if (def == null)
+		{
+			Log.Error("PlantAnimator：植物定义为空，无法建立动画");
+			return false;
+		}
+		if (def.scene_path == "")
+		{
+			Log.Error($"PlantAnimator：植物 {def.id} 没有动画场景路径");
+			return false;
+		}
+		// 手动推进：单场景射击要靠「可见并集」把身体一起画出来（见 `Plant.play_shoot()`）
+		if (!_setup_scene(def.scene_path, "PlantAnimator", true))
+		{
+			return false;
+		}
+		definition = def;
+		if (_rng == null)
+		{
+			_rng = new RandomNumberGenerator();
+		}
+		_rng.Randomize();
+		_idle_speed = _resolve_idle_speed(def);
+		// 整株绘制倍率（极少数偏大的植物，见 `PlantDef.draw_scale`）
+		set_draw_scale(def.draw_scale);
+		return true;
 	}
 
 	/// <summary>
@@ -247,7 +271,22 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public float _resolve_idle_speed(PlantDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:141");
+		var raw = def.get_param("idle_rate", 0.0f);
+		float fps = 0.0f;
+		if (raw.VariantType == Variant.Type.Array && raw.AsGodotArray().Count >= 2)
+		{
+			var range = raw.AsGodotArray();
+			fps = _rng.RandfRange(range[0].AsSingle(), range[1].AsSingle());
+		}
+		else if (raw.VariantType == Variant.Type.Float || raw.VariantType == Variant.Type.Int)
+		{
+			fps = raw.AsSingle();
+		}
+		if (fps <= 0.0f)
+		{
+			fps = _rng.RandfRange(10.0f, 15.0f);
+		}
+		return fps * _animation_step(def.get_animation_name(PlantDef.ROLE_IDLE));
 	}
 
 	/// <summary>
@@ -255,7 +294,16 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public float _animation_step(StringName anim_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:154");
+		if (anim_name == "")
+		{
+			return 1.0f / REANIM_FPS;
+		}
+		var animation = get_animation(anim_name);
+		if (animation == null || animation.Step <= 0.0)
+		{
+			return 1.0f / REANIM_FPS;
+		}
+		return (float)animation.Step;
 	}
 
 	/// <summary>
@@ -263,7 +311,7 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public float get_idle_speed()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:164");
+		return _idle_speed;
 	}
 
 	/// <summary>
@@ -271,7 +319,7 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public bool is_layered()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:169");
+		return _layered;
 	}
 
 	/// <summary>
@@ -282,7 +330,16 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public Vector2 map_through_stem(Vector2 point)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:177");
+		if (!_layered || _body_layer == null)
+		{
+			return point;
+		}
+		var stem = _body_layer.get_sprite(_stem_track);
+		if (stem == null)
+		{
+			return point;
+		}
+		return stem.Transform * _stem_base.AffineInverse() * point;
 	}
 
 	/// <summary>
@@ -293,7 +350,70 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public bool setup_layered(PlantDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:190");
+		if (def == null)
+		{
+			Log.Error("PlantAnimator：植物定义为空，无法建立分层动画");
+			return false;
+		}
+		if (def.scene_path == "")
+		{
+			Log.Error($"PlantAnimator：植物 {def.id} 没有动画场景路径");
+			return false;
+		}
+		if (_layered || _body_layer != null)
+		{
+			Log.Warn($"PlantAnimator：{def.id} 已经装过动画，本次 setup_layered 被忽略");
+			return true;
+		}
+		if (_is_multi_head(def))
+		{
+			return _setup_multi_head(def);
+		}
+		if (_is_split_pea(def))
+		{
+			return _setup_split_pea(def);
+		}
+		if (!_can_layer(def))
+		{
+			return setup(def);
+		}
+		definition = def;
+		_body_anim = new StringName(def.reanim_name + "_idle");
+		_head_anim = new StringName(def.reanim_name + "_head_idle");
+		_shoot_anim = new StringName(def.reanim_name + "_shooting");
+		_blink_anim = new StringName(def.reanim_name + "_blink");
+		_body_layer = _create_layer(BODY_LAYER_NAME);
+		_head_layer = _create_layer(HEAD_LAYER_NAME);
+		_blink_layer = _create_layer(BLINK_LAYER_NAME);
+		if (_body_layer == null || _head_layer == null || _blink_layer == null
+				|| _body_layer.get_sprite(STEM_TRACK) == null
+				|| _head_layer.get_sprite(FACE_TRACK) == null)
+		{
+			Log.Warn($"PlantAnimator：{def.id} 的层挂点不全（Body/Head/Blink 或 Anim_stem/Anim_face 缺），退回单场景播放");
+			_drop_layers();
+			return setup(def);
+		}
+		_layered = true;
+		if (_rng == null)
+		{
+			_rng = new RandomNumberGenerator();
+		}
+		_rng.Randomize();
+		_idle_speed = _rng.RandfRange(IDLE_RATE_MIN, IDLE_RATE_MAX) / REANIM_FPS;
+		// 整株绘制倍率：分层实例缩的是三层各自的场景根（本节点只管镜像，见 `set_facing_left()`）
+		foreach (var layer in new[] { _body_layer, _head_layer, _blink_layer })
+		{
+			layer.set_draw_scale(def.draw_scale);
+		}
+		// 子层先推进（priority 0），本节点后贴头 / 眨眼（见 `_process`）
+		ProcessPriority = 10;
+		_blink_countdown = _roll_blink_delay();
+		if (!_play_idle_layers())
+		{
+			Log.Error($"PlantAnimator：{def.id} 的分层待机播不起来");
+			return false;
+		}
+		return true;
 	}
 
 	/// <summary>
@@ -303,7 +423,21 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public bool _is_multi_head(PlantDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:239");
+		if (!def.animations.Contains("idle"))
+		{
+			return false;
+		}
+		for (int index = 0; index < 3; index++)
+		{
+			int n = index + 1;
+			if (!def.animations.Contains(new StringName($"head_idle{n}"))
+					|| !def.animations.Contains(new StringName($"shooting{n}"))
+					|| !def.animations.Contains(new StringName($"blink{n}")))
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/// <summary>
@@ -311,7 +445,66 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public bool _setup_multi_head(PlantDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:252");
+		definition = def;
+		_multi = true;
+		_body_anim = new StringName(def.reanim_name + "_idle");
+		for (int index = 0; index < 3; index++)
+		{
+			int n = index + 1;
+			_head_anims.Add(new StringName($"{def.reanim_name}_head_idle{n}"));
+			_shoot_anims.Add(new StringName($"{def.reanim_name}_shooting{n}"));
+			_blink_anims.Add(new StringName($"{def.reanim_name}_blink{n}"));
+		}
+		_body_layer = _create_layer(BODY_LAYER_NAME);
+		if (_body_layer == null)
+		{
+			_drop_layers();
+			_multi = false;
+			return setup(def);
+		}
+		for (int index = 0; index < 3; index++)
+		{
+			var head = _create_layer($"HeadLayer{index + 1}");
+			var blink = _create_layer($"BlinkLayer{index + 1}");
+			if (head == null || blink == null)
+			{
+				Log.Warn($"PlantAnimator：{def.id} 的头 / 眨眼层建不起来，退回单场景播放");
+				_drop_layers();
+				_multi = false;
+				return setup(def);
+			}
+			_head_layers.Add(head);
+			_blink_layers.Add(blink);
+		}
+		foreach (StringName track in _head_tracks)
+		{
+			if (_body_layer.get_sprite(track) == null)
+			{
+				Log.Warn($"PlantAnimator：{def.id} 的身体上没有 {track} 挂点，退回单场景播放");
+				_drop_layers();
+				_multi = false;
+				return setup(def);
+			}
+		}
+		_layered = true;
+		if (_rng == null)
+		{
+			_rng = new RandomNumberGenerator();
+		}
+		_rng.Randomize();
+		_idle_speed = _rng.RandfRange(IDLE_RATE_MIN, IDLE_RATE_MAX) / REANIM_FPS;
+		foreach (ReanimAnimator layer in _all_layers())
+		{
+			layer.set_draw_scale(def.draw_scale);
+		}
+		ProcessPriority = 10;
+		_blink_countdown = _roll_blink_delay();
+		if (!_play_idle_layers())
+		{
+			Log.Error($"PlantAnimator：{def.id} 的三头待机播不起来");
+			return false;
+		}
+		return true;
 	}
 
 	/// <summary>
@@ -322,7 +515,8 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public bool _is_split_pea(PlantDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:300");
+		return def.animations.Contains("splitpea_idle") && def.animations.Contains("splitpea_shooting")
+				&& _can_layer(def);
 	}
 
 	/// <summary>
@@ -330,7 +524,49 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public bool _setup_split_pea(PlantDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:306");
+		definition = def;
+		_split_pea = true;
+		_stem_track = "Anim_idle";
+		_body_anim = new StringName(def.reanim_name + "_idle");
+		_head_anim = new StringName(def.reanim_name + "_head_idle");
+		_shoot_anim = new StringName(def.reanim_name + "_shooting");
+		_blink_anim = new StringName(def.reanim_name + "_blink");
+		_back_anim = new StringName(def.reanim_name + "_splitpea_idle");
+		_back_shoot_anim = new StringName(def.reanim_name + "_splitpea_shooting");
+		_body_layer = _create_layer(BODY_LAYER_NAME);
+		_head_layer = _create_layer(HEAD_LAYER_NAME);
+		_back_layer = _create_layer("BackHeadLayer");
+		_blink_layer = _create_layer(BLINK_LAYER_NAME);
+		if (_body_layer == null || _head_layer == null || _back_layer == null || _blink_layer == null
+				|| _body_layer.get_sprite(_stem_track) == null
+				|| _head_layer.get_sprite(FACE_TRACK) == null
+				|| _back_layer.get_sprite("Anim_splitpea_idle") == null)
+		{
+			Log.Warn($"PlantAnimator：{def.id} 的双向射手挂点不全，退回单场景播放");
+			_drop_layers();
+			_split_pea = false;
+			_stem_track = STEM_TRACK;
+			return setup(def);
+		}
+		_layered = true;
+		if (_rng == null)
+		{
+			_rng = new RandomNumberGenerator();
+		}
+		_rng.Randomize();
+		_idle_speed = _rng.RandfRange(IDLE_RATE_MIN, IDLE_RATE_MAX) / REANIM_FPS;
+		foreach (ReanimAnimator layer in _all_layers())
+		{
+			layer.set_draw_scale(def.draw_scale);
+		}
+		ProcessPriority = 10;
+		_blink_countdown = _roll_blink_delay();
+		if (!_play_idle_layers())
+		{
+			Log.Error($"PlantAnimator：{def.id} 的双向射手待机播不起来");
+			return false;
+		}
+		return true;
 	}
 
 	/// <summary>
@@ -338,7 +574,32 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public Godot.Collections.Array<ReanimAnimator> _all_layers()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:343");
+		var layers = new Godot.Collections.Array<ReanimAnimator> {  };
+		if (_body_layer != null)
+		{
+			layers.Add(_body_layer);
+		}
+		if (_multi)
+		{
+			layers.AddRange(_head_layers);
+			layers.AddRange(_blink_layers);
+		}
+		else
+		{
+			if (_head_layer != null)
+			{
+				layers.Add(_head_layer);
+			}
+			if (_back_layer != null)
+			{
+				layers.Add(_back_layer);
+			}
+			if (_blink_layer != null)
+			{
+				layers.Add(_blink_layer);
+			}
+		}
+		return layers;
 	}
 
 	/// <summary>
@@ -346,7 +607,10 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public void _read_head_bases()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:361");
+		for (int index = 0; index < 3; index++)
+		{
+			_head_bases[index] = _read_transform(_body_layer, _head_tracks[index]);
+		}
 	}
 
 	/// <summary>
@@ -354,12 +618,16 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public bool play_idle()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:367");
+		return play_role(PlantDef.ROLE_IDLE, true);
 	}
 
 	public override StringName _resolve_role(StringName role)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:371");
+		if (definition == null)
+		{
+			return "";
+		}
+		return definition.get_animation_name(role);
 	}
 
 	#region 分层播放
@@ -369,7 +637,30 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public override bool play_role(StringName role, bool loop = true, float speed = 1.0f, float blend_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:379");
+		if (!_layered)
+		{
+			return base.play_role(role, loop, speed, blend_seconds);
+		}
+		if (role == PlantDef.ROLE_IDLE)
+		{
+			return _play_idle_layers();
+		}
+		if (role == PlantDef.ROLE_SHOOT)
+		{
+			return _play_shoot_layers(speed, blend_seconds);
+		}
+		if (role == PlantDef.ROLE_BLINK)
+		{
+			return _play_blink_layer();
+		}
+		// 豌豆系没有睡眠这类动作；真遇到就只播身体层（头留在待机）
+		var anim_name = resolve_role_name(role);
+		if (anim_name == "")
+		{
+			Log.Warn($"PlantAnimator：{definition.id} 没有角色 {role} 对应的动画");
+			return false;
+		}
+		return _body_layer.play(anim_name, loop, speed, 0.0f, blend_seconds);
 	}
 
 	/// <summary>
@@ -377,7 +668,32 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public override bool play(StringName anim_name, bool loop = true, float speed = 1.0f, float start_time = 0.0f, float blend_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:400");
+		if (!_layered)
+		{
+			return base.play(anim_name, loop, speed, start_time, blend_seconds);
+		}
+		if (anim_name == _shoot_anim || (_multi && _shoot_anims.Contains(anim_name)))
+		{
+			return _play_shoot_layers(speed, blend_seconds);
+		}
+		if (_split_pea && anim_name == _back_shoot_anim)
+		{
+			return play_back_shoot(speed, blend_seconds);
+		}
+		if (_split_pea && anim_name == _back_anim)
+		{
+			float back_body_pos = _body_layer.get_playback_position(_body_anim);
+			return _play_back_idle(back_body_pos >= 0.0f ? back_body_pos : 0.0f, blend_seconds);
+		}
+		if (anim_name == _blink_anim || (_multi && _blink_anims.Contains(anim_name)))
+		{
+			return _play_blink_layer();
+		}
+		if (anim_name == "")
+		{
+			return false;
+		}
+		return _body_layer.play(anim_name, loop, speed, start_time, blend_seconds);
 	}
 
 	/// <summary>
@@ -385,27 +701,82 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public override bool play_static(StringName anim_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:419");
+		if (!_layered)
+		{
+			return base.play_static(anim_name);
+		}
+		Log.Warn("PlantAnimator：分层实例不支持静态卡面，请用 setup() 建预览用播放器");
+		return false;
 	}
 
 	public override void stop()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:426");
+		if (!_layered)
+		{
+			base.stop();
+			return;
+		}
+		foreach (ReanimAnimator layer in _all_layers())
+		{
+			if (layer != null)
+			{
+				layer.stop();
+			}
+		}
+		// 原版这里一并清 `_current_name`；C# 侧基类字段私有，`get_current_animation()`
+		// 改由「正在播哪一层」现算（见该方法的实现），不需要单独记一份
+		_shooting = false;
+		_back_shooting = false;
+		_blinking = false;
+		_blink_head = -1;
 	}
 
 	public override bool is_playing()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:440");
+		if (!_layered)
+		{
+			return base.is_playing();
+		}
+		if (_multi)
+		{
+			return _body_layer.is_playing() || (_head_layers.Count > 0 && _head_layers[0].is_playing());
+		}
+		if (_split_pea)
+		{
+			return _body_layer.is_playing() || _head_layer.is_playing() || _back_layer.is_playing();
+		}
+		return _body_layer.is_playing() || _head_layer.is_playing();
 	}
 
 	public override StringName get_current_animation()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:450");
+		if (!_layered)
+		{
+			return base.get_current_animation();
+		}
+		// 原版 `_current_name` 的等价现算：射击中是射击段，后脑射击是后脑段，其余看身体层
+		if (_shooting)
+		{
+			return _multi && _shoot_anims.Count > 0 ? _shoot_anims[0] : _shoot_anim;
+		}
+		if (_back_shooting)
+		{
+			return _back_shoot_anim;
+		}
+		if (_body_layer != null && _body_layer.is_playing())
+		{
+			return _body_anim;
+		}
+		return "";
 	}
 
 	public override Godot.Collections.Array<StringName> get_animation_names()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:456");
+		if (!_layered)
+		{
+			return base.get_animation_names();
+		}
+		return _body_layer.get_animation_names();
 	}
 
 	/// <summary>
@@ -413,7 +784,12 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public override void set_facing_left(bool face_left)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:463");
+		if (!_layered)
+		{
+			base.set_facing_left(face_left);
+			return;
+		}
+		Scale = new Vector2(face_left ? -1.0f : 1.0f, Scale.Y);
 	}
 
 	/// <summary>
@@ -421,7 +797,18 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public override void set_flash(float amount)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:471");
+		base.set_flash(amount);
+		if (!_layered)
+		{
+			return;
+		}
+		foreach (ReanimAnimator layer in _all_layers())
+		{
+			if (layer != null)
+			{
+				layer.set_flash(amount);
+			}
+		}
 	}
 
 	/// <summary>
@@ -429,7 +816,26 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public override void set_frozen(bool frozen)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:481");
+		if (!_layered)
+		{
+			base.set_frozen(frozen);
+			return;
+		}
+		if (_body_layer != null)
+		{
+			_body_layer.set_frozen(frozen);
+		}
+		if (_multi)
+		{
+			foreach (ReanimAnimator layer in _blink_layers)
+			{
+				layer.set_frozen(frozen);
+			}
+		}
+		else if (_blink_layer != null)
+		{
+			_blink_layer.set_frozen(frozen);
+		}
 	}
 
 	#endregion
@@ -441,7 +847,60 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public bool _play_idle_layers()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:497");
+		if (_shooting)
+		{
+			return true;
+		}
+		float body_pos = _body_layer.get_playback_position(_body_anim);
+		if (body_pos < 0.0f)
+		{
+			if (!_body_layer.play(_body_anim, true, _idle_speed))
+			{
+				return false;
+			}
+			_body_layer.seek_animation(_body_anim, 0.0f);
+			if (_multi)
+			{
+				_read_head_bases();
+			}
+			else
+			{
+				_stem_base = _read_transform(_body_layer, _stem_track);
+			}
+			body_pos = 0.0f;
+		}
+		if (_split_pea)
+		{
+			if (_head_layer.get_playback_position(_head_anim) < 0.0f
+					&& !_play_head_idle(body_pos, SHOOT_BLEND_SECONDS))
+			{
+				return false;
+			}
+			if (!_back_shooting && _back_layer.get_playback_position(_back_anim) < 0.0f
+					&& !_play_back_idle(body_pos, SHOOT_BLEND_SECONDS))
+			{
+				return false;
+			}
+			return true;
+		}
+		if (_multi)
+		{
+			for (int index = 0; index < _head_layers.Count; index++)
+			{
+				if (_head_layers[index].get_playback_position(_head_anims[index]) < 0.0f
+						&& !_play_head_idle_at(index, body_pos, SHOOT_BLEND_SECONDS))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+		if (_head_layer.get_playback_position(_head_anim) < 0.0f
+				&& !_play_head_idle(body_pos, SHOOT_BLEND_SECONDS))
+		{
+			return false;
+		}
+		return true;
 	}
 
 	/// <summary>
@@ -453,7 +912,27 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public bool _play_head_idle(float at_seconds, float blend_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:538");
+		if (_head_layer == null)
+		{
+			return false;
+		}
+		if (!_face_base_ready)
+		{
+			// 首次：必须先停在第 0 帧读挂点基准姿势，之后才谈得上切相位（这趟也没有上一段可混）
+			if (!_head_layer.play(_head_anim, true, _idle_speed))
+			{
+				return false;
+			}
+			_head_layer.seek_animation(_head_anim, 0.0f);
+			_face_base = _read_transform(_head_layer, FACE_TRACK);
+			_face_base_ready = true;
+			if (at_seconds > 0.0f)
+			{
+				_head_layer.seek_animation(_head_anim, at_seconds);
+			}
+			return true;
+		}
+		return _head_layer.play(_head_anim, true, _idle_speed, at_seconds, blend_seconds);
 	}
 
 	/// <summary>
@@ -461,7 +940,11 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public bool _play_back_idle(float at_seconds, float blend_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:555");
+		if (_back_layer == null)
+		{
+			return false;
+		}
+		return _back_layer.play(_back_anim, true, _idle_speed, at_seconds, blend_seconds);
 	}
 
 	/// <summary>
@@ -469,7 +952,17 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public bool play_back_shoot(float speed = 1.0f, float blend_seconds = SHOOT_BLEND_SECONDS)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:562");
+		if (!_split_pea || _back_layer == null)
+		{
+			return false;
+		}
+		if (!_back_layer.play(_back_shoot_anim, false, speed, 0.0f, blend_seconds))
+		{
+			Log.Warn($"PlantAnimator：{definition.id} 没有后脑射击动画 {_back_shoot_anim}");
+			return false;
+		}
+		_back_shooting = true;
+		return true;
 	}
 
 	/// <summary>
@@ -477,7 +970,28 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public bool _play_head_idle_at(int index, float at_seconds, float blend_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:574");
+		var layer = _head_layers[index];
+		if (layer == null)
+		{
+			return false;
+		}
+		var anim_name = _head_anims[index];
+		if (!_head_face_base_ready[index])
+		{
+			if (!layer.play(anim_name, true, _idle_speed))
+			{
+				return false;
+			}
+			layer.seek_animation(anim_name, 0.0f);
+			_head_face_bases[index] = _read_transform(layer, _face_tracks[index]);
+			_head_face_base_ready[index] = true;
+			if (at_seconds > 0.0f)
+			{
+				layer.seek_animation(anim_name, at_seconds);
+			}
+			return true;
+		}
+		return layer.play(anim_name, true, _idle_speed, at_seconds, blend_seconds);
 	}
 
 	/// <summary>
@@ -488,7 +1002,27 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public bool _play_shoot_layers(float speed, float blend_seconds = SHOOT_BLEND_SECONDS)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:595");
+		if (_multi)
+		{
+			return _play_shoot_heads(speed, blend_seconds);
+		}
+		if (_head_layer == null)
+		{
+			return false;
+		}
+		if (_blinking)
+		{
+			_blinking = false;
+			_blink_layer.stop();
+			_blink_layer.hide_sprites();
+		}
+		if (!_head_layer.play(_shoot_anim, false, speed, 0.0f, blend_seconds))
+		{
+			Log.Warn($"PlantAnimator：{definition.id} 没有射击动画 {_shoot_anim}");
+			return false;
+		}
+		_shooting = true;
+		return true;
 	}
 
 	/// <summary>
@@ -496,7 +1030,22 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public bool _play_shoot_heads(float speed, float blend_seconds)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:614");
+		_end_blink_layers();
+		_shots_left = 0;
+		for (int index = 0; index < _head_layers.Count; index++)
+		{
+			if (_head_layers[index].play(_shoot_anims[index], false, speed, 0.0f, blend_seconds))
+			{
+				_shots_left += 1;
+			}
+		}
+		if (_shots_left <= 0)
+		{
+			Log.Warn($"PlantAnimator：{definition.id} 三个头都没有射击动画");
+			return false;
+		}
+		_shooting = true;
+		return true;
 	}
 
 	/// <summary>
@@ -504,7 +1053,25 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public bool _play_blink_layer()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:629");
+		if (_multi)
+		{
+			return _play_blink_head();
+		}
+		if (_blink_layer == null)
+		{
+			return false;
+		}
+		if (_blinking)
+		{
+			return true;
+		}
+		if (!_blink_layer.play(_blink_anim, false, BLINK_FPS / REANIM_FPS))
+		{
+			return false;
+		}
+		_blink_layer.seek_animation(_blink_anim, 0.0f);
+		_blinking = true;
+		return true;
 	}
 
 	/// <summary>
@@ -512,7 +1079,23 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public bool _play_blink_head()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:644");
+		if (_blinking)
+		{
+			return true;
+		}
+		if (_blink_layers.Count == 0)
+		{
+			return false;
+		}
+		int index = _rng.RandiRange(0, _blink_layers.Count - 1);
+		if (!_blink_layers[index].play(_blink_anims[index], false, BLINK_FPS / REANIM_FPS))
+		{
+			return false;
+		}
+		_blink_layers[index].seek_animation(_blink_anims[index], 0.0f);
+		_blinking = true;
+		_blink_head = index;
+		return true;
 	}
 
 	/// <summary>
@@ -520,7 +1103,25 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public void _end_blink_layers()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:659");
+		if (!_blinking)
+		{
+			return;
+		}
+		_blinking = false;
+		if (_multi)
+		{
+			if (_blink_head >= 0 && _blink_head < _blink_layers.Count)
+			{
+				_blink_layers[_blink_head].stop();
+				_blink_layers[_blink_head].hide_sprites();
+			}
+			_blink_head = -1;
+		}
+		else if (_blink_layer != null)
+		{
+			_blink_layer.stop();
+			_blink_layer.hide_sprites();
+		}
 	}
 
 	/// <summary>
@@ -528,7 +1129,38 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public void _on_layer_animation_finished(StringName anim_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:674");
+		if (_multi)
+		{
+			_on_multi_layer_finished(anim_name);
+			return;
+		}
+		if (_split_pea && anim_name == _back_shoot_anim && _back_shooting)
+		{
+			_back_shooting = false;
+			float back_pos = _body_layer.get_playback_position(_body_anim);
+			if (!_play_back_idle(back_pos >= 0.0f ? back_pos : 0.0f, SHOOT_BLEND_SECONDS))
+			{
+				Log.Warn($"PlantAnimator：{definition.id} 后脑射击播完回不了待机");
+			}
+			return;
+		}
+		if (anim_name == _shoot_anim && _shooting)
+		{
+			_shooting = false;
+			float body_pos = _body_layer.get_playback_position(_body_anim);
+			if (!_play_head_idle(body_pos >= 0.0f ? body_pos : 0.0f, SHOOT_BLEND_SECONDS))
+			{
+				Log.Warn($"PlantAnimator：{definition.id} 射击播完回不了头待机");
+			}
+			EmitSignal("animation_finished", anim_name);
+		}
+		else if (anim_name == _blink_anim && _blinking)
+		{
+			_blinking = false;
+			_blink_layer.stop();
+			_blink_layer.hide_sprites();
+			EmitSignal("animation_finished", anim_name);
+		}
 	}
 
 	/// <summary>
@@ -536,7 +1168,34 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public void _on_multi_layer_finished(StringName anim_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:699");
+		if (_shooting && _shoot_anims.Contains(anim_name))
+		{
+			_shots_left -= 1;
+			if (_shots_left > 0)
+			{
+				return;
+			}
+			_shooting = false;
+			float body_pos = _body_layer.get_playback_position(_body_anim);
+			for (int index = 0; index < _head_layers.Count; index++)
+			{
+				if (!_play_head_idle_at(index, body_pos >= 0.0f ? body_pos : 0.0f, SHOOT_BLEND_SECONDS))
+				{
+					Log.Warn($"PlantAnimator：{definition.id} 射击播完回不了头待机");
+				}
+			}
+			EmitSignal("animation_finished", _shoot_anims[0]);
+			return;
+		}
+		if (_blinking && _blink_head >= 0 && _blink_head < _blink_anims.Count
+				&& anim_name == _blink_anims[_blink_head])
+		{
+			_blink_layers[_blink_head].stop();
+			_blink_layers[_blink_head].hide_sprites();
+			_blinking = false;
+			_blink_head = -1;
+			EmitSignal("animation_finished", anim_name);
+		}
 	}
 
 	/// <summary>
@@ -544,7 +1203,29 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public void _update_layer_attachment()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:723");
+		if (_multi)
+		{
+			_update_multi_attachment();
+			return;
+		}
+		if (_split_pea)
+		{
+			_update_split_pea_attachment();
+			return;
+		}
+		var stem = _body_layer.get_sprite(STEM_TRACK);
+		if (stem == null)
+		{
+			return;
+		}
+		var head_transform = stem.Transform * _stem_base.AffineInverse();
+		_head_layer.Transform = head_transform;
+		var face = _head_layer.get_sprite(FACE_TRACK);
+		if (face == null)
+		{
+			return;
+		}
+		_blink_layer.Transform = head_transform * face.Transform * _face_base.AffineInverse();
 	}
 
 	/// <summary>
@@ -553,7 +1234,30 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public void _update_multi_attachment()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:743");
+		if (_body_layer == null)
+		{
+			return;
+		}
+		for (int index = 0; index < _head_tracks.Count; index++)
+		{
+			var anchor = _body_layer.get_sprite(_head_tracks[index]);
+			if (anchor == null)
+			{
+				continue;
+			}
+			// 静态头：`Anim_head1..3` 是身体 idle 画的整颗头
+			anchor.Visible = false;
+			var head_transform = anchor.Transform * _head_bases[index].AffineInverse();
+			var head_layer = _head_layers[index];
+			head_layer.Transform = head_transform;
+			var face = head_layer.get_sprite(_face_tracks[index]);
+			if (face == null)
+			{
+				continue;
+			}
+			_blink_layers[index].Transform = head_transform * face.Transform
+					* _head_face_bases[index].AffineInverse();
+		}
 	}
 
 	/// <summary>
@@ -561,7 +1265,24 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public void _update_split_pea_attachment()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:763");
+		if (_body_layer == null || _head_layer == null || _back_layer == null)
+		{
+			return;
+		}
+		var anchor = _body_layer.get_sprite(_stem_track);
+		if (anchor == null)
+		{
+			return;
+		}
+		var head_transform = anchor.Transform * _stem_base.AffineInverse();
+		_head_layer.Transform = head_transform;
+		_back_layer.Transform = head_transform;
+		var face = _head_layer.get_sprite(FACE_TRACK);
+		if (face == null || _blink_layer == null)
+		{
+			return;
+		}
+		_blink_layer.Transform = head_transform * face.Transform * _face_base.AffineInverse();
 	}
 
 	/// <summary>
@@ -569,7 +1290,11 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public float _roll_blink_delay()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:779");
+		if (_rng == null)
+		{
+			_rng = new RandomNumberGenerator();
+		}
+		return _rng.RandiRange(BLINK_TICKS_MIN, BLINK_TICKS_MAX) / 100.0f;
 	}
 
 	/// <summary>
@@ -577,7 +1302,8 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public Transform2D _read_transform(ReanimAnimator layer, StringName track_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:784");
+		var sprite = layer.get_sprite(track_name);
+		return sprite != null ? sprite.Transform : Transform2D.Identity;
 	}
 
 	/// <summary>
@@ -585,7 +1311,14 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public bool _can_layer(PlantDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:790");
+		foreach (StringName suffix in new Godot.Collections.Array<StringName> { "idle", "head_idle", "shooting", "blink" })
+		{
+			if (!def.animations.Contains(suffix))
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/// <summary>
@@ -593,17 +1326,71 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public ReanimAnimator _create_layer(string layer_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:798");
+		var layer = new ReanimAnimator();
+		layer.Name = layer_name;
+		if (!layer.setup_scene(definition.scene_path, "PlantAnimator/" + layer_name, true))
+		{
+			layer.Free();
+			return null;
+		}
+		layer.Connect("animation_finished", Callable.From<StringName>(_on_layer_animation_finished));
+		AddChild(layer);
+		return layer;
 	}
 
 	public void _drop_layers()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:809");
+		foreach (ReanimAnimator layer in _all_layers())
+		{
+			if (layer == null)
+			{
+				continue;
+			}
+			var finished_cb = Callable.From<StringName>(_on_layer_animation_finished);
+			if (layer.IsConnected("animation_finished", finished_cb))
+			{
+				layer.Disconnect("animation_finished", finished_cb);
+			}
+			RemoveChild(layer);
+			layer.QueueFree();
+		}
+		_body_layer = null;
+		_head_layer = null;
+		_blink_layer = null;
+		_back_layer = null;
+		_back_shooting = false;
+		_head_layers.Clear();
+		_blink_layers.Clear();
+		_head_anims.Clear();
+		_shoot_anims.Clear();
+		_blink_anims.Clear();
+		_head_bases = new Godot.Collections.Array<Transform2D> { Transform2D.Identity, Transform2D.Identity, Transform2D.Identity };
+		_head_face_bases = new Godot.Collections.Array<Transform2D> { Transform2D.Identity, Transform2D.Identity, Transform2D.Identity };
+		_head_face_base_ready = new Godot.Collections.Array<bool> { false, false, false };
+		_face_base_ready = false;
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/plant_animator.gd:832");
+		if (!_layered)
+		{
+			base._Process(delta);
+			return;
+		}
+		// 子层（priority 0）已经推进完，这里再贴挂点
+		_update_layer_attachment();
+		if (_shooting || _blinking)
+		{
+			// 原版 `DoBlink()`：开火 / 眨眼期间不叠加新的眨眼
+			return;
+		}
+		_blink_countdown -= (float)delta;
+		if (_blink_countdown > 0.0f)
+		{
+			return;
+		}
+		_blink_countdown = _roll_blink_delay();
+		_play_blink_layer();
 	}
 
 	#endregion

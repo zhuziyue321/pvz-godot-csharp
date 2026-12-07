@@ -72,7 +72,25 @@ public partial class DeathMethods : RefCounted
 	/// </summary>
 	public static int register_into(ModRegistries registries)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/death_methods.gd:40");
+		if (registries == null)
+		{
+			Log.Error("DeathMethods：注册表集合不可用，死亡方法登记被跳过");
+			return 0;
+		}
+		var registered = 0;
+		foreach (var method in build_methods())
+		{
+			if (!method.is_valid())
+			{
+				Log.Error($"DeathMethods：死亡方法数据不完整，登记被跳过（{method.id}）");
+				continue;
+			}
+			if (registries.register(TABLE, method.id, method))
+			{
+				registered += 1;
+			}
+		}
+		return registered;
 	}
 
 	/// <summary>
@@ -80,7 +98,15 @@ public partial class DeathMethods : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<DeathMethod> build_methods()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/death_methods.gd:55");
+		return new Godot.Collections.Array<DeathMethod>
+		{
+			new DeathMethod(DEFAULT, "默认", "_play_default_death"),
+			new DeathMethod(ASH, "灰烬", "_play_ash_death"),
+			new DeathMethod(DEVOUR, "吞噬", "_play_devour_death"),
+			new DeathMethod(BURST, "爆胎", "_play_burst_death"),
+			new DeathMethod(SMASH, "砸击", "_play_smash_death"),
+			new DeathMethod(CRUSH, "碾压", "_play_crush_death"),
+		};
 	}
 
 	#endregion
@@ -92,7 +118,21 @@ public partial class DeathMethods : RefCounted
 	/// </summary>
 	public static DeathMethod find(ModRegistries registries, Variant method_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/death_methods.gd:69");
+		if (registries == null)
+		{
+			return null;
+		}
+		var table = registries.get_registry(TABLE);
+		if (table == null)
+		{
+			return null;
+		}
+		var entry = table.get_entry(method_id);
+		if (entry.VariantType != Variant.Type.Object)
+		{
+			return null;
+		}
+		return entry.AsGodotObject() as DeathMethod;
 	}
 
 	/// <summary>
@@ -100,7 +140,22 @@ public partial class DeathMethods : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<StringName> get_ids(ModRegistries registries)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/entity/death_methods.gd:79");
+		var ids = new Godot.Collections.Array<StringName>();
+		if (registries == null)
+		{
+			return ids;
+		}
+		var table = registries.get_registry(TABLE);
+		if (table == null)
+		{
+			Log.Warn($"DeathMethods：`{TABLE}` 表还不存在（核心内容没登记？）");
+			return ids;
+		}
+		foreach (var id in table.get_ids())
+		{
+			ids.Add(id);
+		}
+		return ids;
 	}
 
 	#endregion

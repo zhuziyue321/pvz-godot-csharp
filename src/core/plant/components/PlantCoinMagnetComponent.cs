@@ -51,12 +51,42 @@ public partial class PlantCoinMagnetComponent : PlantBehaviorComponent
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_coin_magnet_component.gd:28");
+		if (_rng == null)
+		{
+			_rng = new RandomNumberGenerator();
+		}
+		_rng.Randomize();
+		_scan_left = ticks_to_seconds(param("scan_ticks", 50).AsInt32());
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_coin_magnet_component.gd:33");
+		if (!is_active())
+		{
+			return;
+		}
+		var dt = (float)delta;
+		if (_suck_left > 0.0f)
+		{
+			_suck_left -= dt;
+			if (_suck_left <= 0.0f)
+			{
+				plant.play_idle(Plant.SHORT_BLEND_SECONDS);
+			}
+			return;
+		}
+		_scan_left -= dt;
+		if (_scan_left > 0.0f)
+		{
+			return;
+		}
+		_scan_left = ticks_to_seconds(_rng.RandiRange(NEXT_SCAN_MIN_TICKS, NEXT_SCAN_MAX_TICKS));
+		// 原版 `UpdateGoldMagnetShroom()`：先 `Rand(50) == 0` 掷一次，再确认场上没有别的吸金菇正在吸
+		if (_rng.RandiRange(0, 49) != 0 || _another_magnet_sucking())
+		{
+			return;
+		}
+		_try_suck();
 	}
 
 	/// <summary>
@@ -64,7 +94,23 @@ public partial class PlantCoinMagnetComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool _another_magnet_sucking()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_coin_magnet_component.gd:53");
+		var parent = plant != null ? plant.GetParent() : null;
+		if (parent == null)
+		{
+			return false;
+		}
+		foreach (Node child in parent.GetChildren())
+		{
+			if (child is not Plant other || other == plant)
+			{
+				continue;
+			}
+			if (other.behavior is PlantCoinMagnetComponent magnet && magnet._suck_left > 0.0f)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/// <summary>
@@ -72,6 +118,17 @@ public partial class PlantCoinMagnetComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _try_suck()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_coin_magnet_component.gd:68");
+		var payload = CoreEvents.emit(CoreEvents.BATTLE_COIN_MAGNET_REQUESTED, new GodotDictionary
+		{
+			{ (Variant)"position", (Variant)plant.Position },
+			{ (Variant)"plant", (Variant)plant },
+		});
+		if (payload == null || !payload.ContainsKey("found") || !payload["found"].AsBool())
+		{
+			return;
+		}
+		_suck_left = param("suck_seconds", 0.6f).AsSingle();
+		plant.play_animation(ATTRACT_ANIM, false, ATTRACT_FPS / Plant.REANIM_FPS,
+				Plant.SHORT_BLEND_SECONDS);
 	}
 }

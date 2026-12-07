@@ -28,12 +28,24 @@ public partial class PlantWakeComponent : PlantBehaviorComponent
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_wake_component.gd:17");
+		if (plant != null && plant.animator != null)
+		{
+			plant.animator.Connect("animation_finished", Callable.From<StringName>(_on_animation_finished));
+		}
+		Callable.From(_wake).CallDeferred();
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_wake_component.gd:23");
+		if (_done || !is_active())
+		{
+			return;
+		}
+		_fallback -= (float)delta;
+		if (_fallback <= 0.0f)
+		{
+			_finish();
+		}
 	}
 
 	#region 内部
@@ -43,17 +55,41 @@ public partial class PlantWakeComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _wake()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_wake_component.gd:33");
+		if (!is_active())
+		{
+			return;
+		}
+		var under = get_plant_under();
+		if (under != null && under.is_asleep())
+		{
+			under.wake_up();
+		}
+		if (!play_action("crumble", false, 1.0f, Plant.TRANSITION_BLEND_SECONDS))
+		{
+			_fallback = 0.0f;
+		}
 	}
 
 	public void _on_animation_finished(StringName anim_name)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_wake_component.gd:43");
+		if (definition == null || _done)
+		{
+			return;
+		}
+		if (anim_name == definition.get_animation_name("crumble"))
+		{
+			_finish();
+		}
 	}
 
 	public void _finish()
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_wake_component.gd:50");
+		if (_done || !is_active())
+		{
+			return;
+		}
+		_done = true;
+		plant.die();
 	}
 
 	/// <summary>
@@ -61,7 +97,16 @@ public partial class PlantWakeComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool play_action(StringName role, bool loop, float speed = 1.0f, float blend_seconds = 0.0f)
 	{
-		throw new NotImplementedException("TODO 移植 src/core/plant/components/plant_wake_component.gd:58");
+		if (definition == null || plant == null)
+		{
+			return false;
+		}
+		var anim_name = definition.get_animation_name(role);
+		if (anim_name == "")
+		{
+			return false;
+		}
+		return plant.play_animation(anim_name, loop, speed, blend_seconds);
 	}
 
 	#endregion
