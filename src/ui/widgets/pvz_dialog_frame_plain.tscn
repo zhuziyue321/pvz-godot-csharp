@@ -1,0 +1,157 @@
+[gd_scene format=3 uid="uid://dounexl2stkl4"]
+
+[ext_resource type="Texture2D" uid="uid://dau3u1sehwpfk" path="res://pak/images/dialog_topleft.png" id="1_top_left"]
+[ext_resource type="Texture2D" uid="uid://c1e28nuoipvry" path="res://pak/images/dialog_topmiddle.png" id="2_top_middle"]
+[ext_resource type="Texture2D" uid="uid://wi1o0rysinb8" path="res://pak/images/dialog_topright.png" id="3_top_right"]
+[ext_resource type="Texture2D" uid="uid://dujkq2he8mjmk" path="res://pak/images/dialog_centerleft.png" id="4_center_left"]
+[ext_resource type="Texture2D" uid="uid://ksqrt4mgv4mw" path="res://pak/images/dialog_centermiddle.png" id="5_center_middle"]
+[ext_resource type="Texture2D" uid="uid://cul66k5v2wf6b" path="res://pak/images/dialog_centerright.png" id="6_center_right"]
+[ext_resource type="Texture2D" uid="uid://k2iqjh2ajxoe" path="res://pak/images/dialog_bottomleft.png" id="7_bottom_left"]
+[ext_resource type="Texture2D" uid="uid://q65xaphmv73s" path="res://pak/images/dialog_bottommiddle.png" id="8_bottom_middle"]
+[ext_resource type="Texture2D" uid="uid://f0gat1nslhm2" path="res://pak/images/dialog_bottomright.png" id="9_bottom_right"]
+[ext_resource type="Texture2D" uid="uid://c77xu4tisgc1y" path="res://pak/images/dialog_header.png" id="10_header"]
+
+[node name="PvzDialogFramePlain" type="Control" unique_id=1723681558]
+layout_mode = 3
+anchors_preset = 0
+mouse_filter = 2
+
+[node name="TopLeft" type="TextureRect" parent="." unique_id=296499251]
+texture_filter = 1
+layout_mode = 0
+offset_top = 45.0
+offset_right = 107.0
+offset_bottom = 142.0
+mouse_filter = 2
+texture = ExtResource("1_top_left")
+expand_mode = 1
+
+[node name="TopMiddle" type="TextureRect" parent="." unique_id=579621574]
+texture_filter = 1
+layout_mode = 0
+anchor_right = 1.0
+offset_left = 107.0
+offset_top = 45.0
+offset_right = -120.0
+offset_bottom = 142.0
+grow_horizontal = 2
+mouse_filter = 2
+texture = ExtResource("2_top_middle")
+expand_mode = 1
+stretch_mode = 1
+
+[node name="TopRight" type="TextureRect" parent="." unique_id=54141118]
+texture_filter = 1
+layout_mode = 0
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -120.0
+offset_top = 45.0
+offset_bottom = 142.0
+grow_horizontal = 0
+mouse_filter = 2
+texture = ExtResource("3_top_right")
+expand_mode = 1
+
+[node name="CenterLeft" type="TextureRect" parent="." unique_id=32481290]
+texture_filter = 1
+layout_mode = 0
+anchor_bottom = 1.0
+offset_top = 142.0
+offset_right = 107.0
+offset_bottom = -112.0
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("4_center_left")
+expand_mode = 1
+stretch_mode = 1
+
+[node name="CenterMiddle" type="TextureRect" parent="." unique_id=1093649037]
+texture_filter = 1
+layout_mode = 0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 107.0
+offset_top = 142.0
+offset_right = -120.0
+offset_bottom = -112.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("5_center_middle")
+expand_mode = 1
+stretch_mode = 1
+
+[node name="CenterRight" type="TextureRect" parent="." unique_id=2078827327]
+texture_filter = 1
+layout_mode = 0
+anchor_left = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -120.0
+offset_top = 142.0
+offset_bottom = -112.0
+grow_horizontal = 0
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("6_center_right")
+expand_mode = 1
+stretch_mode = 1
+
+[node name="BottomLeft" type="TextureRect" parent="." unique_id=2019366073]
+texture_filter = 1
+layout_mode = 0
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_top = -112.0
+offset_right = 107.0
+grow_vertical = 0
+mouse_filter = 2
+texture = ExtResource("7_bottom_left")
+expand_mode = 1
+
+[node name="BottomMiddle" type="TextureRect" parent="." unique_id=568965848]
+texture_filter = 1
+layout_mode = 0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 107.0
+offset_top = -112.0
+offset_right = -120.0
+offset_bottom = 2.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+texture = ExtResource("8_bottom_middle")
+expand_mode = 1
+stretch_mode = 1
+
+[node name="BottomRight" type="TextureRect" parent="." unique_id=1754058344]
+texture_filter = 1
+layout_mode = 0
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -120.0
+offset_top = -112.0
+offset_bottom = 2.0
+grow_horizontal = 0
+grow_vertical = 0
+mouse_filter = 2
+texture = ExtResource("9_bottom_right")
+expand_mode = 1
+
+[node name="Header" type="TextureRect" parent="." unique_id=417929353]
+texture_filter = 1
+layout_mode = 0
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -98.5
+offset_right = 88.5
+offset_bottom = 64.0
+grow_horizontal = 2
+mouse_filter = 2
+texture = ExtResource("10_header")
+expand_mode = 1

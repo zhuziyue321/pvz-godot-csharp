@@ -1,0 +1,183 @@
+[gd_scene load_steps=13 format=3]
+
+[ext_resource type="Script" path="res://src/battle/card/seed_chooser_screen.gd" id="1_root"]
+[ext_resource type="Texture2D" path="res://pak/images/SeedChooser_Background.png" id="2_bg"]
+[ext_resource type="Texture2D" path="res://pak/images/SeedPacketSilhouette.png" id="3_shadow"]
+[ext_resource type="Texture2D" path="res://pak/images/SeedChooser_Button.png" id="4_start"]
+[ext_resource type="Texture2D" path="res://pak/images/SeedChooser_Button_Glow.png" id="5_start_glow"]
+[ext_resource type="Texture2D" path="res://pak/images/SeedChooser_Button_Disabled.png" id="6_start_off"]
+[ext_resource type="Texture2D" path="res://pak/images/SeedChooser_Button2.png" id="7_btn2"]
+[ext_resource type="Texture2D" path="res://pak/images/SeedChooser_Button2_Glow.png" id="8_btn2_glow"]
+[ext_resource type="FontFile" path="res://assets/fonts/方正少儿_GBK.ttf" id="9_font"]
+[ext_resource type="Texture2D" path="res://pak/images/button_left.png" id="10_menu_left"]
+[ext_resource type="Texture2D" path="res://pak/images/button_middle.png" id="11_menu_middle"]
+[ext_resource type="Texture2D" path="res://pak/images/button_right.png" id="12_menu_right"]
+
+[node name="SeedChooserScreen" type="Control"]
+custom_minimum_size = Vector2(800, 600)
+offset_right = 800.0
+offset_bottom = 600.0
+mouse_filter = 0
+script = ExtResource("1_root")
+
+[node name="Bg" type="TextureRect" parent="."]
+offset_top = 87.0
+offset_right = 465.0
+offset_bottom = 600.0
+mouse_filter = 2
+texture = ExtResource("2_bg")
+
+[node name="Title" type="Label" parent="."]
+offset_left = 22.0
+offset_top = 93.0
+offset_right = 443.0
+offset_bottom = 112.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 0.92, 0.35, 1)
+theme_override_colors/font_outline_color = Color(0.25, 0.12, 0.04, 1)
+theme_override_constants/outline_size = 2
+theme_override_fonts/font = ExtResource("9_font")
+theme_override_font_sizes/font_size = 18
+text = "选择你的植物"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="CardView" type="Control" parent="."]
+clip_contents = true
+offset_left = 22.0
+offset_top = 123.0
+offset_right = 465.0
+offset_bottom = 543.0
+mouse_filter = 1
+
+[node name="Shadows" type="Control" parent="CardView"]
+offset_right = 443.0
+offset_bottom = 420.0
+mouse_filter = 2
+
+[node name="Candidates" type="Control" parent="CardView"]
+offset_right = 443.0
+offset_bottom = 420.0
+mouse_filter = 2
+
+[node name="BankLayer" type="Control" parent="."]
+offset_right = 800.0
+offset_bottom = 600.0
+mouse_filter = 2
+
+[node name="Slots" type="Control" parent="BankLayer"]
+offset_right = 800.0
+offset_bottom = 87.0
+mouse_filter = 2
+
+[node name="FlyingLayer" type="Control" parent="."]
+offset_right = 800.0
+offset_bottom = 600.0
+mouse_filter = 2
+
+[node name="StartButton" type="TextureButton" parent="."]
+offset_left = 154.0
+offset_top = 545.0
+offset_right = 310.0
+offset_bottom = 587.0
+focus_mode = 0
+mouse_default_cursor_shape = 2
+texture_normal = ExtResource("4_start")
+texture_hover = ExtResource("4_start")
+texture_pressed = ExtResource("4_start")
+texture_disabled = ExtResource("6_start_off")
+
+[node name="Glow" type="TextureRect" parent="StartButton"]
+visible = false
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("5_start_glow")
+
+[node name="Label" type="Label" parent="StartButton"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.25, 0.25, 0.25, 1)
+theme_override_colors/font_outline_color = Color(0.16, 0.08, 0.03, 1)
+theme_override_constants/outline_size = 2
+theme_override_fonts/font = ExtResource("9_font")
+theme_override_font_sizes/font_size = 18
+text = "一起摇滚！"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="MenuButton" type="Control" parent="."]
+offset_left = 681.0
+offset_top = -10.0
+offset_right = 798.0
+offset_bottom = 36.0
+mouse_filter = 1
+
+[node name="Left" type="TextureRect" parent="MenuButton"]
+offset_right = 36.0
+offset_bottom = 46.0
+mouse_filter = 2
+texture = ExtResource("10_menu_left")
+
+[node name="Middle" type="TextureRect" parent="MenuButton"]
+offset_left = 36.0
+offset_right = 82.0
+offset_bottom = 46.0
+mouse_filter = 2
+texture = ExtResource("11_menu_middle")
+
+[node name="Right" type="TextureRect" parent="MenuButton"]
+offset_left = 82.0
+offset_right = 117.0
+offset_bottom = 46.0
+mouse_filter = 2
+texture = ExtResource("12_menu_right")
+
+[node name="Label" type="Label" parent="MenuButton"]
+offset_top = -4.0
+offset_right = 117.0
+offset_bottom = 42.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.62, 1, 0.5, 1)
+theme_override_colors/font_outline_color = Color(0.06, 0.14, 0.03, 1)
+theme_override_constants/outline_size = 1
+theme_override_fonts/font = ExtResource("9_font")
+theme_override_font_sizes/font_size = 18
+text = "菜单"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Click" type="Button" parent="MenuButton"]
+offset_right = 117.0
+offset_bottom = 46.0
+focus_mode = 0
+flat = true
+
+[node name="AlmanacButton" type="TextureButton" parent="."]
+offset_left = 560.0
+offset_top = 572.0
+offset_right = 671.0
+offset_bottom = 598.0
+focus_mode = 0
+mouse_default_cursor_shape = 2
+texture_normal = ExtResource("7_btn2")
+texture_hover = ExtResource("8_btn2_glow")
+texture_pressed = ExtResource("8_btn2_glow")
+
+[node name="Label" type="Label" parent="AlmanacButton"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.164706, 0.164706, 0.352941, 1)
+theme_override_fonts/font = ExtResource("9_font")
+theme_override_font_sizes/font_size = 12
+text = "图鉴"
+horizontal_alignment = 1
+vertical_alignment = 1

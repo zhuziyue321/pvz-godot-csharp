@@ -1,0 +1,86 @@
+[gd_scene load_steps=4 format=3 uid="uid://d1wg54ik53qhf"]
+
+[ext_resource type="Script" uid="uid://dwp6mayik17wu" path="res://src/menus/achievements/achievements_screen.gd" id="1_root"]
+[ext_resource type="Texture2D" uid="uid://dl6y8bpp47ka4" path="res://pak/images/acheesements_back_highlight.png" id="2_back_hl"]
+[ext_resource type="Texture2D" uid="uid://yi8rhw7lg2lt" path="res://pak/images/acheesements_more_rock.png" id="3_rock"]
+
+[node name="AchievementsScreen" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_root")
+
+[node name="Backdrop" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0, 0, 0, 1)
+
+[node name="View" type="Control" parent="."]
+clip_contents = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Wall" type="Control" parent="View"]
+layout_mode = 0
+offset_right = 1066.0
+offset_bottom = 16182.0
+mouse_filter = 2
+
+[node name="BackHighlight" type="TextureRect" parent="View/Wall"]
+visible = false
+layout_mode = 0
+offset_left = 261.0
+offset_top = 55.0
+offset_right = 354.0
+offset_bottom = 94.0
+mouse_filter = 2
+texture = ExtResource("2_back_hl")
+
+[node name="BackButton" type="TextureButton" parent="View/Wall"]
+layout_mode = 0
+offset_left = 253.0
+offset_top = 35.0
+offset_right = 383.0
+offset_bottom = 115.0
+focus_mode = 0
+mouse_default_cursor_shape = 2
+
+[node name="MoreRock" type="TextureRect" parent="."]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -100.0
+offset_top = 450.0
+offset_right = -8.0
+offset_bottom = 570.0
+grow_horizontal = 0
+mouse_filter = 2
+texture = ExtResource("3_rock")
+
+[node name="MoreButton" type="TextureButton" parent="."]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -100.0
+offset_top = 450.0
+offset_right = -8.0
+offset_bottom = 570.0
+grow_horizontal = 0
+focus_mode = 0
+mouse_default_cursor_shape = 2
+ignore_texture_size = true

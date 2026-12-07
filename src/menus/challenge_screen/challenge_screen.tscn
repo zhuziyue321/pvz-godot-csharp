@@ -1,0 +1,125 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://src/menus/challenge_screen/challenge_screen.gd" id="1_root"]
+[ext_resource type="FontFile" path="res://assets/fonts/方正少儿_GBK.ttf" id="2_font"]
+[ext_resource type="Texture2D" path="res://pak/images/Challenge_Background.jpg" id="3_bg"]
+[ext_resource type="Texture2D" path="res://pak/images/trophy.png" id="4_trophy"]
+[ext_resource type="Texture2D" path="res://pak/images/SeedChooser_Button2.png" id="5_back"]
+[ext_resource type="Texture2D" path="res://pak/images/SeedChooser_Button2_Glow.png" id="6_back_glow"]
+
+[node name="ChallengeScreen" type="Control"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_root")
+
+[node name="Backdrop" type="ColorRect" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0, 0, 0, 1)
+
+[node name="Stage" type="Control" parent="."]
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -400.0
+offset_top = -300.0
+offset_right = 400.0
+offset_bottom = 300.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="BG" type="TextureRect" parent="Stage"]
+offset_right = 800.0
+offset_bottom = 600.0
+mouse_filter = 2
+texture = ExtResource("3_bg")
+
+[node name="Title" type="Label" parent="Stage"]
+offset_top = 41.0
+offset_right = 800.0
+offset_bottom = 75.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.862745, 0.862745, 0.862745, 1)
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 28
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="TrophyIcon" type="TextureRect" parent="Stage"]
+offset_left = 718.0
+offset_top = 26.0
+offset_right = 801.0
+offset_bottom = 89.0
+scale = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = ExtResource("4_trophy")
+
+[node name="TrophyLabel" type="Label" parent="Stage"]
+offset_left = 689.0
+offset_top = 59.0
+offset_right = 789.0
+offset_bottom = 87.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 0.941176, 0, 1)
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 15
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="View" type="Control" parent="Stage"]
+clip_contents = true
+offset_left = 14.0
+offset_top = 91.0
+offset_right = 785.0
+offset_bottom = 567.0
+mouse_filter = 2
+
+[node name="Cards" type="Control" parent="Stage/View"]
+offset_left = -14.0
+offset_top = -91.0
+offset_right = 757.0
+offset_bottom = 385.0
+mouse_filter = 2
+
+[node name="Hint" type="Label" parent="Stage"]
+offset_left = 130.0
+offset_top = 568.0
+offset_right = 800.0
+offset_bottom = 594.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 0.941176, 0, 1)
+theme_override_colors/font_outline_color = Color(0.1, 0.1, 0.1, 1)
+theme_override_constants/outline_size = 3
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 15
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="BackButton" type="TextureButton" parent="Stage"]
+offset_left = 18.0
+offset_top = 568.0
+offset_right = 129.0
+offset_bottom = 594.0
+mouse_default_cursor_shape = 2
+texture_normal = ExtResource("5_back")
+texture_hover = ExtResource("6_back_glow")
+texture_pressed = ExtResource("6_back_glow")
+
+[node name="Label" type="Label" parent="Stage/BackButton"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.164706, 0.164706, 0.352941, 1)
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 12
+text = "返回菜单"
+horizontal_alignment = 1
+vertical_alignment = 1

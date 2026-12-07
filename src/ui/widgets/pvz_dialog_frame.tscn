@@ -1,0 +1,145 @@
+[gd_scene format=3]
+
+[ext_resource type="Texture2D" path="res://pak/images/dialog_topleft.png" id="1_top_left"]
+[ext_resource type="Texture2D" path="res://pak/images/dialog_topmiddle.png" id="2_top_middle"]
+[ext_resource type="Texture2D" path="res://pak/images/dialog_topright.png" id="3_top_right"]
+[ext_resource type="Texture2D" path="res://pak/images/dialog_centerleft.png" id="4_center_left"]
+[ext_resource type="Texture2D" path="res://pak/images/dialog_centermiddle.png" id="5_center_middle"]
+[ext_resource type="Texture2D" path="res://pak/images/dialog_centerright.png" id="6_center_right"]
+[ext_resource type="Texture2D" path="res://pak/images/dialog_bigbottomleft.png" id="7_bottom_left"]
+[ext_resource type="Texture2D" path="res://pak/images/dialog_bigbottommiddle.png" id="8_bottom_middle"]
+[ext_resource type="Texture2D" path="res://pak/images/dialog_bigbottomright.png" id="9_bottom_right"]
+[ext_resource type="Texture2D" path="res://pak/images/dialog_header.png" id="10_header"]
+
+[node name="PvzDialogFrame" type="Control"]
+mouse_filter = 2
+
+[node name="TopLeft" type="TextureRect" parent="."]
+offset_top = 45.0
+offset_right = 107.0
+offset_bottom = 142.0
+mouse_filter = 2
+texture_filter = 1
+texture = ExtResource("1_top_left")
+expand_mode = 1
+
+[node name="TopMiddle" type="TextureRect" parent="."]
+anchor_right = 1.0
+offset_left = 107.0
+offset_top = 45.0
+offset_right = -120.0
+offset_bottom = 142.0
+grow_horizontal = 2
+mouse_filter = 2
+texture_filter = 1
+texture = ExtResource("2_top_middle")
+expand_mode = 1
+stretch_mode = 1
+
+[node name="TopRight" type="TextureRect" parent="."]
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -120.0
+offset_top = 45.0
+offset_bottom = 142.0
+grow_horizontal = 0
+mouse_filter = 2
+texture_filter = 1
+texture = ExtResource("3_top_right")
+expand_mode = 1
+
+[node name="CenterLeft" type="TextureRect" parent="."]
+anchor_bottom = 1.0
+offset_top = 142.0
+offset_right = 107.0
+offset_bottom = -148.0
+grow_vertical = 2
+mouse_filter = 2
+texture_filter = 1
+texture = ExtResource("4_center_left")
+expand_mode = 1
+stretch_mode = 1
+
+[node name="CenterMiddle" type="TextureRect" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 107.0
+offset_top = 142.0
+offset_right = -120.0
+offset_bottom = -148.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture_filter = 1
+texture = ExtResource("5_center_middle")
+expand_mode = 1
+stretch_mode = 1
+
+[node name="CenterRight" type="TextureRect" parent="."]
+anchor_left = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -120.0
+offset_top = 142.0
+offset_bottom = -148.0
+grow_horizontal = 0
+grow_vertical = 2
+mouse_filter = 2
+texture_filter = 1
+texture = ExtResource("6_center_right")
+expand_mode = 1
+stretch_mode = 1
+
+[node name="BottomLeft" type="TextureRect" parent="."]
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_top = -148.0
+offset_right = 107.0
+grow_vertical = 0
+mouse_filter = 2
+texture_filter = 1
+texture = ExtResource("7_bottom_left")
+expand_mode = 1
+
+[node name="BottomMiddle" type="TextureRect" parent="."]
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 107.0
+offset_top = -148.0
+offset_right = -120.0
+offset_bottom = 2.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+texture_filter = 1
+texture = ExtResource("8_bottom_middle")
+expand_mode = 1
+stretch_mode = 1
+
+[node name="BottomRight" type="TextureRect" parent="."]
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -120.0
+offset_top = -148.0
+offset_bottom = 2.0
+grow_horizontal = 0
+grow_vertical = 0
+mouse_filter = 2
+texture_filter = 1
+texture = ExtResource("9_bottom_right")
+expand_mode = 1
+
+[node name="Header" type="TextureRect" parent="."]
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -98.5
+offset_right = 88.5
+offset_bottom = 64.0
+grow_horizontal = 2
+mouse_filter = 2
+texture_filter = 1
+texture = ExtResource("10_header")
+expand_mode = 1

@@ -1,0 +1,9 @@
+{
+	"id": "debug_mode",
+	"name": "调试模式",
+	"version": "0.4.0",
+	"entry": "main.gd",
+	"author": "PVZ-Dream-Refactor",
+	"description": "在设置面板注册「调试」页：创造模式开关 + 直接过关按钮 + 杀死所有僵尸按钮 + 按关卡注册名进关（仅用于调试）。",
+	"enabled": true
+}

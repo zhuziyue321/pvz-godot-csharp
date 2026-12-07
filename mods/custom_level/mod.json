@@ -1,0 +1,9 @@
+{
+	"id": "custom_level",
+	"name": "自制关卡",
+	"version": "0.1.0",
+	"entry": "main.gd",
+	"author": "PVZ-Dream-Refactor",
+	"description": "扫描 user://custom_level 与各已装载模组的 levels/，把关卡脚本登记成可玩的关卡；主菜单加入口 + 自制关卡选关页。",
+	"enabled": true
+}

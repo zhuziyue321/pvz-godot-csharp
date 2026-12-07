@@ -1,0 +1,193 @@
+[gd_scene load_steps=10 format=3]
+
+[ext_resource type="Script" path="res://src/battle/battle_screen.gd" id="1_root"]
+[ext_resource type="FontFile" path="res://assets/fonts/方正少儿_GBK.ttf" id="2_font"]
+[ext_resource type="PackedScene" path="res://src/menus/start_menu/options_dialog.tscn" id="3_pause"]
+[ext_resource type="Script" path="res://src/battle/sun/sky_sun_spawner.gd" id="4_sun_spawner"]
+[ext_resource type="Script" path="res://src/battle/battle_camera.gd" id="5_camera"]
+[ext_resource type="PackedScene" path="res://src/ui/widgets/pvz_dialog_frame_plain.tscn" id="6_game_over_frame"]
+[ext_resource type="PackedScene" path="res://src/ui/widgets/pvz_stone_button.tscn" id="7_stone_button"]
+[ext_resource type="PackedScene" path="res://src/ui/widgets/pvz_confirm_dialog.tscn" id="8_confirm"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_panel"]
+content_margin_left = 28.0
+content_margin_top = 22.0
+content_margin_right = 28.0
+content_margin_bottom = 22.0
+bg_color = Color(0.078, 0.098, 0.047, 0.88)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.62, 0.78, 0.4, 0.9)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[node name="BattleScreen" type="Control"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("1_root")
+
+[node name="BackdropLayer" type="CanvasLayer" parent="."]
+layer = -10
+
+[node name="Letterbox" type="ColorRect" parent="BackdropLayer"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.043, 0.059, 0.024, 1)
+
+[node name="MapSlot" type="Control" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="SunLayer" type="Control" parent="."]
+mouse_filter = 2
+
+[node name="SkySunSpawner" type="Node" parent="SunLayer"]
+script = ExtResource("4_sun_spawner")
+
+[node name="BattleCamera" type="Camera2D" parent="."]
+anchor_mode = 0
+position = Vector2(0, 0)
+script = ExtResource("5_camera")
+
+[node name="HudLayer" type="CanvasLayer" parent="."]
+layer = -1
+
+[node name="HudSlot" type="Control" parent="HudLayer"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="UILayer" type="CanvasLayer" parent="."]
+layer = 10
+
+[node name="Overlay" type="Control" parent="UILayer"]
+z_index = 4096
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="PauseDialog" parent="UILayer/Overlay" instance=ExtResource("3_pause")]
+visible = false
+process_mode = 3
+
+[node name="ConfirmDialog" parent="UILayer/Overlay" instance=ExtResource("8_confirm")]
+visible = false
+process_mode = 3
+
+[node name="ResultPanel" type="PanelContainer" parent="UILayer/Overlay"]
+visible = false
+process_mode = 3
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -280.0
+offset_top = -110.0
+offset_right = 280.0
+offset_bottom = 110.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
+
+[node name="VBox" type="VBoxContainer" parent="UILayer/Overlay/ResultPanel"]
+layout_mode = 2
+theme_override_constants/separation = 20
+alignment = 1
+
+[node name="ResultLabel" type="Label" parent="UILayer/Overlay/ResultPanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.95, 0.7, 1)
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 22
+text = "关卡完成！"
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="ResultButton" type="Button" parent="UILayer/Overlay/ResultPanel/VBox"]
+custom_minimum_size = Vector2(240, 56)
+layout_mode = 2
+size_flags_horizontal = 4
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 24
+text = "返回主菜单"
+
+[node name="GameOverDialog" parent="UILayer/Overlay" instance=ExtResource("6_game_over_frame")]
+visible = false
+process_mode = 3
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -160.0
+offset_top = -127.0
+offset_right = 160.0
+offset_bottom = 127.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Title" type="Label" parent="UILayer/Overlay/GameOverDialog"]
+offset_top = 88.0
+offset_right = 320.0
+offset_bottom = 120.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.878431, 0.733333, 0.384314, 1)
+theme_override_colors/font_outline_color = Color(0.14, 0.09, 0.05, 1)
+theme_override_constants/outline_size = 2
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 24
+text = "游戏结束"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Retry" parent="UILayer/Overlay/GameOverDialog" instance=ExtResource("7_stone_button")]
+offset_left = 49.0
+offset_top = 174.0
+offset_right = 258.0
+offset_bottom = 220.0
+focus_mode = 2
+label_text = "再次尝试"
+
+[node name="GameOverMenu" parent="UILayer/Overlay" instance=ExtResource("7_stone_button")]
+visible = false
+process_mode = 3
+offset_right = 163.0
+offset_bottom = 46.0
+label_text = "主菜单"
+
+[node name="AbortLabel" type="Label" parent="UILayer/Overlay"]
+visible = false
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -400.0
+offset_top = -48.0
+offset_right = 400.0
+offset_bottom = 48.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_colors/font_color = Color(1, 0.78, 0.72, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 8
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 24
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 2

@@ -1,0 +1,120 @@
+[gd_scene format=3 uid="uid://htrmscanlhj8"]
+
+[ext_resource type="Script" uid="uid://b3cnmuwekeb0x" path="res://src/menus/title_screen/title_screen.gd" id="1_script"]
+[ext_resource type="Texture2D" uid="uid://bkkqfv01yi6ap" path="res://assets/image/ui/ui_title_screen/title_background.png" id="2_bg"]
+[ext_resource type="Texture2D" uid="uid://cyvai7at85gth" path="res://assets/image/ui/ui_title_screen/PvZ_Logo.png" id="3_logo"]
+[ext_resource type="Texture2D" uid="uid://bk0j3buhkofri" path="res://pak/images/LoadBar_dirt.png" id="5_dirt"]
+[ext_resource type="Texture2D" uid="uid://b8eq6nbqcwxc1" path="res://pak/images/LoadBar_grass.png" id="6_grass"]
+[ext_resource type="Texture2D" uid="uid://c8ef54kjao3kl" path="res://pak/reanim/SodRollCap.png" id="7_sodroll"]
+[ext_resource type="FontFile" uid="uid://dqb8lum530s2f" path="res://assets/fonts/方正少儿_GBK.ttf" id="8_font"]
+
+; 背景是自制 1066x600 扩图（原版 titlescreen.jpg 只有 800x600，中心 800 保持 1:1、左右各补 133px）。
+; 尺寸与 Stage 画布完全一致，stretch_mode = 5（KEEP_ASPECT_CENTERED）下 1:1 铺满、不缩放不裁切。
+
+[node name="TitleScreen" type="Control" unique_id=557778858]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("1_script")
+
+[node name="Black" type="ColorRect" parent="." unique_id=1062857695]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0, 0, 0, 1)
+
+[node name="Stage" type="Control" parent="." unique_id=402390415]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -533.0
+offset_top = -300.0
+offset_right = 533.0
+offset_bottom = 300.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Bg" type="TextureRect" parent="Stage" unique_id=302283419]
+layout_mode = 0
+offset_right = 1066.0
+offset_bottom = 600.0
+mouse_filter = 2
+texture = ExtResource("2_bg")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Logo" type="TextureRect" parent="Stage" unique_id=1923324507]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -350.0
+offset_top = 10.0
+offset_right = 350.0
+offset_bottom = 126.0
+grow_horizontal = 2
+mouse_filter = 2
+texture = ExtResource("3_logo")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="LoadBar" type="Control" parent="Stage" unique_id=39755395]
+anchors_preset = 0
+offset_left = 372.5
+offset_top = 517.0
+offset_right = 693.5
+offset_bottom = 588.0
+mouse_filter = 2
+
+[node name="Dirt" type="TextureRect" parent="Stage/LoadBar" unique_id=1081531068]
+layout_mode = 0
+offset_top = 18.0
+offset_right = 321.0
+offset_bottom = 71.0
+mouse_filter = 2
+texture = ExtResource("5_dirt")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Grass" type="Sprite2D" parent="Stage/LoadBar" unique_id=2002701582]
+position = Vector2(1, 0)
+texture = ExtResource("6_grass")
+centered = false
+region_enabled = true
+region_rect = Rect2(1, 0, 314, 33)
+
+[node name="SodRollCap" type="Sprite2D" parent="Stage/LoadBar" unique_id=785164076]
+texture = ExtResource("7_sodroll")
+
+[node name="Sprouts" type="Node2D" parent="Stage" unique_id=310495880]
+
+[node name="Status" type="Button" parent="Stage" unique_id=1711003697]
+layout_mode = 0
+offset_left = 372.5
+offset_top = 534.0
+offset_right = 686.5
+offset_bottom = 584.0
+focus_mode = 0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.855, 0.722, 0.129, 1)
+theme_override_colors/font_pressed_color = Color(0.98, 0.353, 0.059, 1)
+theme_override_colors/font_hover_color = Color(0.98, 0.353, 0.059, 1)
+theme_override_colors/font_disabled_color = Color(0.855, 0.722, 0.129, 1)
+theme_override_fonts/font = ExtResource("8_font")
+theme_override_font_sizes/font_size = 16
+disabled = true
+text = "正在加载..."
+flat = true

@@ -1,0 +1,28 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+CoreBattleContent：核心战斗内容已登记（死亡方法 6 条 / 场景 7 条 / 流程 2 条 / 关卡 98 条 / 植物 53 条 / 僵尸 33 条 / 子弹 15 条 / 卡片 66 条 / 战利品 67 条）
+画面：屏幕比例 4:3，视口 800 × 600
+玩法：滑动收集 开 / 自动收阳光 关 / 自动收钱币 关 / 操作提示 开 / 显示僵尸受伤 开 / 快捷键（卡槽 开 / 铲子 开 / 一键收集 开）/ 调试显示（植物血 关 / 僵尸血 关 / 植物框 关 / 僵尸框 关）
+用户系统：已加载 1 个用户（当前：zzy）
+设置面板：已就绪（Ctrl + M 呼出）
+PROBE OK   普通僵尸能起翻滚
+PROBE OK   碾到立刻进 MOWERED
+PROBE OK   翻滚中还在场
+PROBE OK   演完 1.2 秒后消失
+PROBE OK   翻滚收尾甩出头 / 胳膊粒子
+PROBE OK   巨人被碾走白烟支路
+PROBE OK   白烟支路当帧消失
+PROBE OK   白烟支路播了 PUFF
+PROBE OK   白烟支路撒了灰云 / 部件
+PROBE OK   投石车被碾走爆炸支路
+PROBE OK   投石车当帧消失
+PROBE OK   投石车爆炸撒出云 / 碎渣 / 零件
+PROBE OK   冰车被碾走爆炸支路
+PROBE OK   冰车当帧消失
+PROBE OK   冰车爆炸撒出云 / 碎渣 / 零件
+PROBE OK   第 2 行僵尸被认成在水里
+PROBE OK   水里僵尸走白烟支路
+PROBE OK   水里僵尸当帧消失
+PROBE OK   自毁后推车收场
+PROBE OK   自毁时溅起水花
+PROBE done failures=0

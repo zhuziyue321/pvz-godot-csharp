@@ -1,0 +1,73 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/battle/dave/dave_sell_dialog.gd" id="1_root"]
+[ext_resource type="PackedScene" path="res://src/ui/widgets/pvz_dialog_frame_plain.tscn" id="2_frame"]
+[ext_resource type="PackedScene" path="res://src/ui/widgets/pvz_stone_button.tscn" id="3_button"]
+[ext_resource type="FontFile" path="res://assets/fonts/方正少儿_GBK.ttf" id="4_font"]
+
+[node name="DaveSellDialog" type="Control"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_root")
+
+[node name="Blocker" type="Control" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Panel" parent="." instance=ExtResource("2_frame")]
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -206.5
+offset_top = -154.0
+offset_right = 206.5
+offset_bottom = 154.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Title" type="Label" parent="Panel"]
+offset_top = 76.0
+offset_right = 413.0
+offset_bottom = 104.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.878431, 0.733333, 0.384314, 1)
+theme_override_colors/font_outline_color = Color(0.14, 0.09, 0.05, 1)
+theme_override_constants/outline_size = 2
+theme_override_fonts/font = ExtResource("4_font")
+theme_override_font_sizes/font_size = 24
+text = "买下这个物品？"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Prompt" type="Label" parent="Panel"]
+offset_left = 38.0
+offset_top = 112.0
+offset_right = 375.0
+offset_bottom = 210.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.921569, 0.882353, 0.705882, 1)
+theme_override_fonts/font = ExtResource("4_font")
+theme_override_font_sizes/font_size = 18
+text = "升级到 7 个卡片槽？\n价格：$750"
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+
+[node name="Yes" parent="Panel" instance=ExtResource("3_button")]
+offset_left = 31.0
+offset_top = 228.0
+offset_right = 194.0
+offset_bottom = 274.0
+label_text = "是"
+
+[node name="No" parent="Panel" instance=ExtResource("3_button")]
+offset_left = 207.0
+offset_top = 228.0
+offset_right = 370.0
+offset_bottom = 274.0
+label_text = "否"

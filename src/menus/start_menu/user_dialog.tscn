@@ -1,0 +1,182 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/menus/start_menu/user_dialog.gd" id="1_root"]
+[ext_resource type="PackedScene" path="res://src/ui/widgets/pvz_dialog_frame.tscn" id="2_frame"]
+[ext_resource type="PackedScene" path="res://src/ui/widgets/pvz_stone_button.tscn" id="3_button"]
+[ext_resource type="FontFile" path="res://assets/fonts/方正少儿_GBK.ttf" id="4_font"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_list"]
+content_margin_left = 2.0
+content_margin_top = 2.0
+content_margin_right = 2.0
+content_margin_bottom = 2.0
+bg_color = Color(0.0901961, 0.0941176, 0.137255, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0, 0, 0, 1)
+anti_aliasing = true
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_row"]
+content_margin_left = 8.0
+content_margin_top = 2.0
+content_margin_right = 8.0
+content_margin_bottom = 2.0
+bg_color = Color(0.0901961, 0.0941176, 0.137255, 1)
+anti_aliasing = true
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_row_hover"]
+content_margin_left = 8.0
+content_margin_top = 2.0
+content_margin_right = 8.0
+content_margin_bottom = 2.0
+bg_color = Color(0.16298, 0.166589, 0.206275, 1)
+anti_aliasing = true
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_row_pressed"]
+content_margin_left = 8.0
+content_margin_top = 2.0
+content_margin_right = 8.0
+content_margin_bottom = 2.0
+bg_color = Color(0.126588, 0.130353, 0.171765, 1)
+anti_aliasing = true
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_row_selected"]
+content_margin_left = 8.0
+content_margin_top = 2.0
+content_margin_right = 8.0
+content_margin_bottom = 2.0
+bg_color = Color(0.0784314, 0.705882, 0.0588235, 1)
+anti_aliasing = true
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_row_selected_hover"]
+content_margin_left = 8.0
+content_margin_top = 2.0
+content_margin_right = 8.0
+content_margin_bottom = 2.0
+bg_color = Color(0.152157, 0.729411, 0.134118, 1)
+anti_aliasing = true
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_row_selected_pressed"]
+content_margin_left = 8.0
+content_margin_top = 2.0
+content_margin_right = 8.0
+content_margin_bottom = 2.0
+bg_color = Color(0.115294, 0.717647, 0.0964706, 1)
+anti_aliasing = true
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_focus"]
+
+[node name="UserDialog" type="Control"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_root")
+row_style = SubResource("StyleBoxFlat_row")
+row_style_hover = SubResource("StyleBoxFlat_row_hover")
+row_style_pressed = SubResource("StyleBoxFlat_row_pressed")
+row_style_selected = SubResource("StyleBoxFlat_row_selected")
+row_style_selected_hover = SubResource("StyleBoxFlat_row_selected_hover")
+row_style_selected_pressed = SubResource("StyleBoxFlat_row_selected_pressed")
+row_text_color = Color(0.921569, 0.882353, 0.705882, 1)
+row_text_color_selected = Color(1, 1, 1, 1)
+
+[node name="Blocker" type="Control" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Panel" parent="." instance=ExtResource("2_frame")]
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -206.5
+offset_top = -253.0
+offset_right = 206.5
+offset_bottom = 253.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Title" type="Label" parent="Panel"]
+offset_top = 76.0
+offset_right = 413.0
+offset_bottom = 104.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.878431, 0.733333, 0.384314, 1)
+theme_override_colors/font_outline_color = Color(0.14, 0.09, 0.05, 1)
+theme_override_constants/outline_size = 2
+theme_override_fonts/font = ExtResource("4_font")
+theme_override_font_sizes/font_size = 24
+text = "你是谁？"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="ListView" type="VBoxContainer" parent="Panel"]
+offset_left = 66.0
+offset_top = 138.0
+offset_right = 337.0
+offset_bottom = 360.0
+theme_override_constants/separation = 2
+
+[node name="ListFrame" type="PanelContainer" parent="Panel/ListView"]
+custom_minimum_size = Vector2(271, 200)
+theme_override_styles/panel = SubResource("StyleBoxFlat_list")
+
+[node name="Scroll" type="ScrollContainer" parent="Panel/ListView/ListFrame"]
+horizontal_scroll_mode = 0
+
+[node name="Rows" type="VBoxContainer" parent="Panel/ListView/ListFrame/Scroll"]
+size_flags_horizontal = 3
+theme_override_constants/separation = 0
+
+[node name="CreateRow" type="Button" parent="Panel/ListView/ListFrame/Scroll/Rows"]
+custom_minimum_size = Vector2(0, 24)
+size_flags_horizontal = 3
+focus_mode = 0
+theme_override_colors/font_color = Color(0.921569, 0.882353, 0.705882, 1)
+theme_override_colors/font_hover_color = Color(0.921569, 0.882353, 0.705882, 1)
+theme_override_colors/font_pressed_color = Color(0.921569, 0.882353, 0.705882, 1)
+theme_override_colors/font_focus_color = Color(0.921569, 0.882353, 0.705882, 1)
+theme_override_fonts/font = ExtResource("4_font")
+theme_override_font_sizes/font_size = 16
+theme_override_styles/normal = SubResource("StyleBoxFlat_row")
+theme_override_styles/hover = SubResource("StyleBoxFlat_row_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_row_pressed")
+theme_override_styles/focus = SubResource("StyleBoxEmpty_focus")
+text = "（建立一位新用户）"
+alignment = 1
+
+[node name="ListError" type="Label" parent="Panel/ListView"]
+visible = false
+custom_minimum_size = Vector2(0, 20)
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 0.45, 0.35, 1)
+theme_override_fonts/font = ExtResource("4_font")
+theme_override_font_sizes/font_size = 16
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="ActionGrid" type="GridContainer" parent="Panel"]
+offset_left = 31.0
+offset_top = 385.0
+offset_right = 370.0
+offset_bottom = 477.0
+theme_override_constants/h_separation = 13
+theme_override_constants/v_separation = 0
+columns = 2
+
+[node name="Rename" parent="Panel/ActionGrid" instance=ExtResource("3_button")]
+label_text = "重命名"
+
+[node name="Delete" parent="Panel/ActionGrid" instance=ExtResource("3_button")]
+label_text = "删除"
+
+[node name="Ok" parent="Panel/ActionGrid" instance=ExtResource("3_button")]
+label_text = "好"
+
+[node name="Cancel" parent="Panel/ActionGrid" instance=ExtResource("3_button")]
+label_text = "取消"

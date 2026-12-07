@@ -1,0 +1,13 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API 3.3.0 - Build 32.0.101.8826 - Compatibility - Using Device: Intel - Intel(R) Graphics
+
+CoreBattleContent：核心战斗内容已登记（死亡方法 6 条 / 场景 7 条 / 流程 2 条 / 关卡 85 条 / 植物 52 条 / 僵尸 27 条 / 子弹 15 条 / 卡片 65 条 / 战利品 66 条）
+画面：屏幕比例 4:3，视口 800 × 600
+玩法：滑动收集 开 / 自动收阳光 关 / 自动收钱币 关 / 操作提示 开 / 显示僵尸受伤 开 / 快捷键（卡槽 开 / 铲子 开 / 一键收集 开）/ 调试显示（植物血 关 / 僵尸血 关 / 植物框 关 / 僵尸框 关）
+用户系统：已加载 1 个用户（当前：zzy）
+设置面板：已就绪（Ctrl + M 呼出）
+PROBE water=true material=true sparkly=true sparkles=0 ticks=0.0
+PROBE t1 ticks=110.696333333333 sparkles=82
+PROBE t2 ticks=221.229133333333 sparkles=85
+PROBE 水面变化像素=6171 / 7020  均值差=0.1085
+PROBE fog water=true sparkly=false

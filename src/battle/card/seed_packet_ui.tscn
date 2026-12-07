@@ -1,0 +1,61 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://src/battle/card/seed_packet_ui.gd" id="1_root"]
+[ext_resource type="Texture2D" path="res://pak/images/seeds.png" id="2_seeds"]
+[ext_resource type="FontFile" path="res://assets/fonts/方正少儿_GBK.ttf" id="3_font"]
+
+[node name="SeedPacket" type="Control"]
+custom_minimum_size = Vector2(50, 70)
+offset_right = 50.0
+offset_bottom = 70.0
+mouse_filter = 2
+clip_contents = true
+script = ExtResource("1_root")
+
+[node name="CardBg" type="TextureRect" parent="."]
+layout_mode = 0
+offset_right = 50.0
+offset_bottom = 70.0
+mouse_filter = 2
+expand_mode = 1
+texture = ExtResource("2_seeds")
+
+[node name="PlantLayer" type="Control" parent="."]
+layout_mode = 0
+offset_right = 50.0
+offset_bottom = 70.0
+mouse_filter = 2
+
+[node name="CooldownMask" type="ColorRect" parent="."]
+layout_mode = 0
+offset_right = 50.0
+offset_bottom = 70.0
+mouse_filter = 2
+color = Color(0, 0, 0, 0.5)
+
+[node name="CostLabel" type="Label" parent="."]
+layout_mode = 0
+offset_left = 0.0
+offset_top = 52.0
+offset_right = 32.0
+offset_bottom = 68.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0, 0, 0, 1)
+theme_override_fonts/font = ExtResource("3_font")
+theme_override_font_sizes/font_size = 13
+text = "100"
+horizontal_alignment = 2
+vertical_alignment = 0
+
+[node name="Button" type="Button" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+focus_mode = 0
+flat = true
+mouse_default_cursor_shape = 2
+
+[connection signal="pressed" from="Button" to="." method="_on_button_pressed"]

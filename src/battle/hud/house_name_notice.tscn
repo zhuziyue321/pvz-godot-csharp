@@ -1,0 +1,54 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://src/battle/hud/house_name_notice.gd" id="1_notice"]
+[ext_resource type="FontFile" path="res://assets/fonts/方正少儿_GBK.ttf" id="2_font"]
+
+[node name="HouseNameNotice" type="Control"]
+visible = false
+anchor_right = 1.0
+offset_bottom = 36.0
+grow_horizontal = 2
+mouse_filter = 2
+script = ExtResource("1_notice")
+
+[node name="Shadow" type="Label" parent="."]
+anchor_right = 1.0
+offset_top = 3.0
+offset_bottom = 39.0
+grow_horizontal = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0, 0, 0, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 3
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 28
+text = "玩家的房子"
+horizontal_alignment = 1
+
+[node name="Text" type="Label" parent="."]
+anchor_right = 1.0
+offset_bottom = 36.0
+grow_horizontal = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 3
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 28
+text = "玩家的房子"
+horizontal_alignment = 1
+
+[node name="Sub" type="Label" parent="."]
+visible = false
+anchor_right = 1.0
+offset_top = 30.0
+offset_bottom = 50.0
+grow_horizontal = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.878, 0.733, 0.243, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 1
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 16
+text = "1轮面旗帜完成"
+horizontal_alignment = 1

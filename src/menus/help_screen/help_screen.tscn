@@ -1,0 +1,84 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://src/menus/help_screen/help_screen.gd" id="1_root"]
+[ext_resource type="FontFile" path="res://assets/fonts/方正少儿_GBK.ttf" id="2_font"]
+[ext_resource type="Texture2D" path="res://pak/images/background1.jpg" id="3_bg"]
+[ext_resource type="Texture2D" path="res://assets/image/ui/ui_common/zombie_note.png" id="4_note"]
+[ext_resource type="Texture2D" path="res://assets/image/ui/ui_common/zombie_note_help.png" id="5_text"]
+[ext_resource type="Texture2D" path="res://pak/images/SeedChooser_Button.png" id="6_button"]
+
+[node name="HelpScreen" type="Control"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_root")
+
+[node name="Backdrop" type="ColorRect" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0, 0, 0, 1)
+
+[node name="Stage" type="Control" parent="."]
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -400.0
+offset_top = -300.0
+offset_right = 400.0
+offset_bottom = 300.0
+grow_horizontal = 2
+grow_vertical = 2
+clip_contents = true
+
+[node name="BG" type="TextureRect" parent="Stage"]
+offset_left = -700.0
+offset_top = -300.0
+offset_right = 100.0
+offset_bottom = 300.0
+scale = Vector2(3.5, 3.5)
+mouse_filter = 2
+texture = ExtResource("3_bg")
+
+[node name="Note" type="TextureRect" parent="Stage"]
+offset_left = 80.0
+offset_top = 80.0
+offset_right = 734.0
+offset_bottom = 507.0
+mouse_filter = 2
+texture = ExtResource("4_note")
+
+[node name="NoteText" type="TextureRect" parent="Stage"]
+offset_left = 131.0
+offset_top = 132.0
+offset_right = 660.0
+offset_bottom = 455.0
+mouse_filter = 2
+texture = ExtResource("5_text")
+
+[node name="MenuButton" type="TextureButton" parent="Stage"]
+offset_left = 324.0
+offset_top = 520.0
+offset_right = 480.0
+offset_bottom = 562.0
+mouse_default_cursor_shape = 2
+texture_normal = ExtResource("6_button")
+texture_pressed = ExtResource("6_button")
+
+[node name="Label" type="Label" parent="Stage/MenuButton"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_colors/font_color = Color(0.835294, 0.623529, 0.168627, 1)
+theme_override_colors/font_outline_color = Color(0.2, 0.15, 0.05, 1)
+theme_override_constants/outline_size = 3
+theme_override_fonts/font = ExtResource("2_font")
+theme_override_font_sizes/font_size = 20
+text = "主菜单"
+horizontal_alignment = 1
+vertical_alignment = 1

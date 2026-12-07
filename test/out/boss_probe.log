@@ -1,0 +1,83 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+CoreBattleContent：核心战斗内容已登记（死亡方法 6 条 / 场景 7 条 / 流程 2 条 / 关卡 98 条 / 植物 53 条 / 僵尸 33 条 / 子弹 15 条 / 卡片 66 条 / 战利品 67 条）
+画面：屏幕比例 4:3，视口 800 × 600
+玩法：滑动收集 开 / 自动收阳光 关 / 自动收钱币 关 / 操作提示 开 / 显示僵尸受伤 开 / 快捷键（卡槽 开 / 铲子 开 / 一键收集 开）/ 调试显示（植物血 关 / 僵尸血 关 / 植物框 关 / 僵尸框 关）
+用户系统：已加载 1 个用户（当前：zzy）
+设置面板：已就绪（Ctrl + M 呼出）
+PROBE OK   5-10 是第 50 关 / 最终 boss
+PROBE OK   5-10 用僵王场景（pvz:boss）
+PROBE OK   5-10 是传送带关、不选卡
+PROBE OK   5-10 无阳光账户 / 不掉天降阳光
+PROBE OK   5-10 出卡间隔 ×0.875
+PROBE OK   5-10 传送带 6 张卡
+PROBE OK   5-10 开局 4 张 / 首补 10 秒
+PROBE OK   第 9 列禁种
+PROBE OK   第 8 列能种
+PROBE OK   5-10 传送带 6 张卡都能解析
+PROBE OK   花盆权重 55
+PROBE OK   西瓜权重 10
+PROBE OK   辣椒权重 12
+PROBE OK   卷心菜权重 10
+PROBE OK   玉米权重 5
+PROBE OK   寒冰菇权重 8
+PROBE OK   僵王投放表 12 种（12）
+PROBE OK   投放表含巨人 / 冰车
+PROBE OK   5-10 首通是银向日葵
+PROBE OK   5-10 进关直接停草坪
+战斗管理器：就绪（pvz:adventure_05_10 / 场景 pvz:boss / 地图 5 行）
+僵王登场（血量 40000）
+PROBE OK   get_boss() 取得到
+PROBE OK   僵王站位 (0,0)
+PROBE OK   僵王在最高渲染层
+PROBE OK   驾驶员挂在 Boss_head2 上
+PROBE OK   僵王 40000 血（40000）
+PROBE OK   僵王没有攻击框
+PROBE OK   受击框 (700,80,90,430)，实际 [P: (700.0, 80.0), S: (90.0, 430.0)]
+PROBE OK   入场动作不吃伤害
+PROBE OK   非易伤窗口攻击全免
+PROBE OK   入场 3.25 秒后待机（1）
+PROBE OK   召唤落地放出一只僵尸
+PROBE OK   低头进入易伤相位（9）
+PROBE OK   低头时吃地面伤害
+PROBE OK   低头时正常扣血
+PROBE OK   扣到 35000（35000）
+PROBE OK   血 30000 → 第 1 阶段（1）
+PROBE OK   阶段 1 换上 head_damage1
+PROBE OK   冰球把眼发光换蓝
+PROBE OK   火球把眼发光换回红
+PROBE OK   陪葬僵尸生成
+PROBE OK   致命一击只扣到剩 1
+PROBE OK   血量封在 1（1）
+PROBE OK   血剩 1 立刻开死亡演出
+PROBE OK   死亡演出开场放爆炸粒子
+PROBE OK   死亡演出期间免疫
+僵王：头收回完毕，播放死亡动画 5.89 秒
+僵王：死亡动画播完，判胜
+PROBE OK   死亡动画播完判胜（phase=2）
+PROBE OK   死亡时烧掉全场僵尸
+PROBE OK   僵王本体停在 1 血不倒地
+战斗管理器：就绪（pvz:adventure_05_10 / 场景 pvz:boss / 地图 5 行）
+僵王登场（血量 40000）
+PROBE OK   空场没有空花盆
+PROBE OK   屋顶能摆花盆
+PROBE OK   场上空花盆 = 2（2）
+PROBE OK   踩踏压死第 6 列花盆
+PROBE OK   踩踏压死第 7 列花盆
+PROBE OK   第 4 列花盆摆上
+PROBE OK   火球从 x=455 出生
+PROBE OK   火球滚动带碎石 / 火星粒子
+PROBE OK   火球压死第 4 列植物
+PROBE OK   吐新球时销毁旧球
+PROBE OK   僵王蹦极能生成
+PROBE OK   蹦极落在目标列（(0, 2)）
+PROBE OK   僵王蹦极只从 30 px 起吊
+PROBE OK   第二只蹦极生成
+PROBE OK   第二只蹦极被黄油定住
+AnimationStateMachine：状态 die 的角色 die 没有动画
+PROBE OK   收队时被黄油的蹦极当场死
+战斗管理器：小推车就绪（5 辆 / 行 [0, 1, 2, 3, 4] / 清洁车 泳池 false·屋顶 true）
+PROBE OK   临时补一辆推车（LawnMower:<Node2D#283014860570>）
+PROBE OK   火球压到同格推车 → SQUISHED
+PROBE OK   压扁后缩放 0.85×0.22
+PROBE done failures=0

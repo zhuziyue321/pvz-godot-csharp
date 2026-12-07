@@ -1,0 +1,71 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/ui/widgets/pvz_stone_button.gd" id="1_root"]
+[ext_resource type="Texture2D" path="res://pak/images/button_left.png" id="2_left"]
+[ext_resource type="Texture2D" path="res://pak/images/button_middle.png" id="3_middle"]
+[ext_resource type="Texture2D" path="res://pak/images/button_right.png" id="4_right"]
+[ext_resource type="Texture2D" path="res://pak/images/button_down_left.png" id="5_down_left"]
+[ext_resource type="Texture2D" path="res://pak/images/button_down_middle.png" id="6_down_middle"]
+[ext_resource type="Texture2D" path="res://pak/images/button_down_right.png" id="7_down_right"]
+[ext_resource type="FontFile" path="res://assets/fonts/方正少儿_GBK.ttf" id="8_font"]
+
+[node name="PvzStoneButton" type="BaseButton"]
+custom_minimum_size = Vector2(163, 46)
+offset_right = 163.0
+offset_bottom = 46.0
+focus_mode = 0
+mouse_default_cursor_shape = 2
+texture_filter = 1
+script = ExtResource("1_root")
+down_left = ExtResource("5_down_left")
+down_middle = ExtResource("6_down_middle")
+down_right = ExtResource("7_down_right")
+
+[node name="Content" type="Control" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Left" type="TextureRect" parent="Content"]
+offset_right = 36.0
+offset_bottom = 46.0
+mouse_filter = 2
+texture = ExtResource("2_left")
+expand_mode = 1
+
+[node name="Middle" type="TextureRect" parent="Content"]
+anchor_right = 1.0
+offset_left = 36.0
+offset_right = -35.0
+offset_bottom = 46.0
+grow_horizontal = 2
+mouse_filter = 2
+texture = ExtResource("3_middle")
+expand_mode = 1
+stretch_mode = 1
+
+[node name="Right" type="TextureRect" parent="Content"]
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -35.0
+offset_bottom = 46.0
+grow_horizontal = 0
+mouse_filter = 2
+texture = ExtResource("4_right")
+expand_mode = 1
+
+[node name="Label" type="Label" parent="Content"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.62, 1, 0.5, 1)
+theme_override_colors/font_outline_color = Color(0.06, 0.14, 0.03, 1)
+theme_override_constants/outline_size = 1
+theme_override_fonts/font = ExtResource("8_font")
+theme_override_font_sizes/font_size = 18
+horizontal_alignment = 1
+vertical_alignment = 1

@@ -1,0 +1,10 @@
+{
+	"id": "example_dependent",
+	"name": "依赖示例模组",
+	"version": "0.1.0",
+	"entry": "main.gd",
+	"author": "PVZ-Dream-Refactor",
+	"description": "演示依赖机制：声明依赖 example_mod，装载时它的模组实例与登记内容都已就绪。",
+	"enabled": true,
+	"dependencies": ["example_mod@>=0.1.0"]
+}

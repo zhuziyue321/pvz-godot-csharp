@@ -1,0 +1,234 @@
+[gd_scene load_steps=17 format=3]
+
+[ext_resource type="Script" path="res://src/battle/hud/battle_hud.gd" id="1_hud"]
+[ext_resource type="Texture2D" path="res://pak/images/ShovelBank.png" id="2_shovel_bank"]
+[ext_resource type="Texture2D" path="res://pak/images/Shovel_hi_res.png" id="3_shovel"]
+[ext_resource type="Texture2D" path="res://pak/images/FlagMeter.png" id="4_meter"]
+[ext_resource type="Texture2D" path="res://pak/images/FlagMeterParts.png" id="5_meter_parts"]
+[ext_resource type="Texture2D" path="res://pak/images/FlagMeterLevelProgress.png" id="6_meter_sign"]
+[ext_resource type="Texture2D" path="res://pak/images/button_left.png" id="7_btn_left"]
+[ext_resource type="Texture2D" path="res://pak/images/button_middle.png" id="8_btn_middle"]
+[ext_resource type="Texture2D" path="res://pak/images/button_right.png" id="9_btn_right"]
+[ext_resource type="Texture2D" path="res://pak/images/APPROACHING.png" id="10_approach"]
+[ext_resource type="Texture2D" path="res://pak/images/FinalWave.png" id="11_final"]
+[ext_resource type="FontFile" path="res://assets/fonts/方正少儿_GBK.ttf" id="12_font"]
+[ext_resource type="Texture2D" path="res://pak/images/coinbank.png" id="13_coinbank"]
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_meter_under"]
+atlas = ExtResource("4_meter")
+region = Rect2(0, 0, 158, 27)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_meter_fill"]
+atlas = ExtResource("4_meter")
+region = Rect2(151, 27, 0, 27)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_meter_head"]
+atlas = ExtResource("5_meter_parts")
+region = Rect2(0, 0, 25, 25)
+
+[node name="BattleHud" type="Control"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("1_hud")
+
+[node name="Board" type="Control" parent="."]
+offset_right = 800.0
+offset_bottom = 600.0
+mouse_filter = 2
+
+[node name="SeedBankSlot" type="Control" parent="Board"]
+offset_right = 446.0
+offset_bottom = 87.0
+mouse_filter = 2
+
+[node name="ShovelButton" type="Control" parent="Board"]
+offset_left = 456.0
+offset_right = 526.0
+offset_bottom = 87.0
+mouse_filter = 1
+
+[node name="Bg" type="TextureRect" parent="Board/ShovelButton"]
+offset_right = 70.0
+offset_bottom = 72.0
+mouse_filter = 2
+texture = ExtResource("2_shovel_bank")
+
+[node name="Icon" type="TextureRect" parent="Board/ShovelButton"]
+layout_mode = 0
+offset_left = 5.0
+offset_top = 5.0
+offset_right = 63.0
+offset_bottom = 67.5
+mouse_filter = 2
+expand_mode = 1
+texture = ExtResource("3_shovel")
+
+[node name="Click" type="Button" parent="Board/ShovelButton"]
+offset_right = 70.0
+offset_bottom = 87.0
+focus_mode = 0
+flat = true
+
+[node name="CursorLayer" type="CanvasLayer" parent="."]
+layer = 10
+
+[node name="ShovelCursor" type="TextureRect" parent="CursorLayer"]
+visible = false
+offset_right = 58.0
+offset_bottom = 62.5
+mouse_filter = 2
+expand_mode = 1
+texture = ExtResource("3_shovel")
+
+[node name="MenuButton" type="Control" parent="Board"]
+offset_left = 681.0
+offset_top = -10.0
+offset_right = 798.0
+offset_bottom = 36.0
+mouse_filter = 1
+
+[node name="Left" type="TextureRect" parent="Board/MenuButton"]
+offset_right = 36.0
+offset_bottom = 46.0
+mouse_filter = 2
+texture = ExtResource("7_btn_left")
+
+[node name="Middle" type="TextureRect" parent="Board/MenuButton"]
+offset_left = 36.0
+offset_right = 82.0
+offset_bottom = 46.0
+mouse_filter = 2
+texture = ExtResource("8_btn_middle")
+
+[node name="Right" type="TextureRect" parent="Board/MenuButton"]
+offset_left = 82.0
+offset_right = 117.0
+offset_bottom = 46.0
+mouse_filter = 2
+texture = ExtResource("9_btn_right")
+
+[node name="Label" type="Label" parent="Board/MenuButton"]
+offset_left = -1.0
+offset_top = -6.0
+offset_right = 116.0
+offset_bottom = 40.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.62, 1, 0.5, 1)
+theme_override_colors/font_outline_color = Color(0.06, 0.14, 0.03, 1)
+theme_override_constants/outline_size = 1
+theme_override_fonts/font = ExtResource("12_font")
+theme_override_font_sizes/font_size = 18
+text = "菜单"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Click" type="Button" parent="Board/MenuButton"]
+offset_right = 117.0
+offset_bottom = 46.0
+focus_mode = 0
+flat = true
+
+[node name="TopHudLayer" type="CanvasLayer" parent="."]
+layer = 9
+
+[node name="CoinBank" type="Control" parent="TopHudLayer"]
+visible = false
+offset_left = 57.0
+offset_top = 568.0
+offset_right = 185.0
+offset_bottom = 599.0
+mouse_filter = 2
+
+[node name="Bg" type="TextureRect" parent="TopHudLayer/CoinBank"]
+offset_right = 128.0
+offset_bottom = 31.0
+mouse_filter = 2
+texture = ExtResource("13_coinbank")
+
+[node name="Amount" type="Label" parent="TopHudLayer/CoinBank"]
+offset_left = 36.0
+offset_top = 8.0
+offset_right = 116.0
+offset_bottom = 30.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.706, 1, 0.353, 1)
+theme_override_fonts/font = ExtResource("12_font")
+theme_override_font_sizes/font_size = 14
+text = "$0"
+horizontal_alignment = 2
+vertical_alignment = 1
+
+[node name="ProgressMeter" type="Control" parent="TopHudLayer"]
+visible = false
+offset_left = 600.0
+offset_top = 575.0
+offset_right = 758.0
+offset_bottom = 629.0
+mouse_filter = 2
+
+[node name="Under" type="TextureRect" parent="TopHudLayer/ProgressMeter"]
+offset_right = 158.0
+offset_bottom = 27.0
+mouse_filter = 2
+texture = SubResource("AtlasTexture_meter_under")
+
+[node name="Fill" type="TextureRect" parent="TopHudLayer/ProgressMeter"]
+offset_left = 151.0
+offset_bottom = 27.0
+mouse_filter = 2
+texture = SubResource("AtlasTexture_meter_fill")
+
+[node name="Flags" type="Control" parent="TopHudLayer/ProgressMeter"]
+offset_right = 158.0
+offset_bottom = 54.0
+mouse_filter = 2
+
+[node name="LevelSign" type="TextureRect" parent="TopHudLayer/ProgressMeter"]
+offset_left = 38.0
+offset_top = 14.0
+offset_right = 124.0
+offset_bottom = 25.0
+mouse_filter = 2
+texture = ExtResource("6_meter_sign")
+
+[node name="ZombieHead" type="TextureRect" parent="TopHudLayer/ProgressMeter"]
+offset_left = 138.0
+offset_top = -3.0
+offset_right = 163.0
+offset_bottom = 22.0
+mouse_filter = 2
+texture = SubResource("AtlasTexture_meter_head")
+
+[node name="LevelLabel" type="Label" parent="TopHudLayer"]
+visible = false
+offset_top = 578.0
+offset_right = 593.0
+offset_bottom = 596.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.878, 0.733, 0.384, 1)
+theme_override_fonts/font = ExtResource("12_font")
+theme_override_font_sizes/font_size = 16
+horizontal_alignment = 2
+
+[node name="ApproachImage" type="TextureRect" parent="TopHudLayer"]
+visible = false
+offset_left = 154.0
+offset_top = 276.0
+offset_right = 646.0
+offset_bottom = 356.0
+mouse_filter = 2
+texture = ExtResource("10_approach")
+
+[node name="FinalWaveImage" type="TextureRect" parent="TopHudLayer"]
+visible = false
+offset_left = 49.5
+offset_top = 250.0
+offset_right = 390.5
+offset_bottom = 330.0
+mouse_filter = 2
+texture = ExtResource("11_final")
+
+

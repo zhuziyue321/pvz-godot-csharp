@@ -1,0 +1,9 @@
+{
+	"id": "chat",
+	"name": "聊天",
+	"version": "1.0.0",
+	"entry": "main.gd",
+	"author": "PVZ-Dream-Refactor",
+	"description": "屏幕最下方一条半透明输入框：按聊天键（默认 T）打开、回车发送；消息在输入框上方停留几秒后自动隐藏。",
+	"enabled": true
+}

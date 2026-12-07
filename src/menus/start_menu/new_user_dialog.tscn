@@ -1,0 +1,125 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/menus/start_menu/new_user_dialog.gd" id="1_root"]
+[ext_resource type="PackedScene" path="res://src/ui/widgets/pvz_dialog_frame_plain.tscn" id="2_frame"]
+[ext_resource type="PackedScene" path="res://src/ui/widgets/pvz_stone_button.tscn" id="3_button"]
+[ext_resource type="FontFile" path="res://assets/fonts/方正少儿_GBK.ttf" id="4_font"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_edit"]
+content_margin_left = 8.0
+content_margin_top = 4.0
+content_margin_right = 8.0
+content_margin_bottom = 4.0
+bg_color = Color(0.04, 0.05, 0.08, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0, 0, 0, 1)
+anti_aliasing = true
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_edit_focus"]
+content_margin_left = 8.0
+content_margin_top = 4.0
+content_margin_right = 8.0
+content_margin_bottom = 4.0
+bg_color = Color(0.04, 0.05, 0.08, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.57098, 0.476667, 0.249804, 1)
+anti_aliasing = true
+
+[node name="NewUserDialog" type="Control"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_root")
+
+[node name="Blocker" type="Control" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Panel" parent="." instance=ExtResource("2_frame")]
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -206.5
+offset_top = -154.0
+offset_right = 206.5
+offset_bottom = 154.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Title" type="Label" parent="Panel"]
+offset_top = 76.0
+offset_right = 413.0
+offset_bottom = 104.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.878431, 0.733333, 0.384314, 1)
+theme_override_colors/font_outline_color = Color(0.14, 0.09, 0.05, 1)
+theme_override_constants/outline_size = 2
+theme_override_fonts/font = ExtResource("4_font")
+theme_override_font_sizes/font_size = 24
+text = "建立新用户"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Prompt" type="Label" parent="Panel"]
+offset_left = 38.0
+offset_top = 112.0
+offset_right = 365.0
+offset_bottom = 134.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.921569, 0.882353, 0.705882, 1)
+theme_override_fonts/font = ExtResource("4_font")
+theme_override_font_sizes/font_size = 18
+text = "请输入你的名字："
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="NameEdit" type="LineEdit" parent="Panel"]
+offset_left = 48.0
+offset_top = 153.0
+offset_right = 355.0
+offset_bottom = 181.0
+theme_override_colors/font_color = Color(0.941176, 0.941176, 1, 1)
+theme_override_colors/font_selected_color = Color(0, 0, 0, 1)
+theme_override_colors/caret_color = Color(1, 1, 1, 1)
+theme_override_colors/selection_color = Color(1, 1, 1, 1)
+theme_override_fonts/font = ExtResource("4_font")
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("StyleBoxFlat_edit")
+theme_override_styles/focus = SubResource("StyleBoxFlat_edit_focus")
+
+[node name="Error" type="Label" parent="Panel"]
+visible = false
+offset_left = 48.0
+offset_top = 185.0
+offset_right = 355.0
+offset_bottom = 203.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 0.45, 0.35, 1)
+theme_override_fonts/font = ExtResource("4_font")
+theme_override_font_sizes/font_size = 15
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="Ok" parent="Panel" instance=ExtResource("3_button")]
+offset_left = 31.0
+offset_top = 228.0
+offset_right = 194.0
+offset_bottom = 274.0
+label_text = "好"
+
+[node name="Cancel" parent="Panel" instance=ExtResource("3_button")]
+offset_left = 207.0
+offset_top = 228.0
+offset_right = 370.0
+offset_bottom = 274.0
+label_text = "取消"

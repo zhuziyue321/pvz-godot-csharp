@@ -1,0 +1,9 @@
+{
+	"id": "example_simple_mode",
+	"name": "简单模式示例",
+	"version": "0.1.0",
+	"entry": "main.gd",
+	"author": "PVZ-Dream-Refactor",
+	"description": "模组设置示例：在「模组」页打开「简单模式」后订阅 entity.damage，僵尸受到的伤害翻倍。",
+	"enabled": true
+}

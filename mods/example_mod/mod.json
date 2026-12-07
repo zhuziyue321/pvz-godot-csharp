@@ -1,0 +1,9 @@
+{
+	"id": "example_mod",
+	"name": "示例模组",
+	"version": "0.1.0",
+	"entry": "main.gd",
+	"author": "PVZ-Dream-Refactor",
+	"description": "演示模组生命周期与事件总线：监听核心事件、发出并接收自己的事件。",
+	"enabled": true
+}
