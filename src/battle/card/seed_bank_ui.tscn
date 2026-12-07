@@ -1,6 +1,6 @@
 [gd_scene load_steps=4 format=3]
 
-[ext_resource type="Script" path="res://src/battle/card/seed_bank_ui.gd" id="1_root"]
+[ext_resource type="Script" path="res://src/battle/card/SeedBankWidget.cs" id="1_root"]
 [ext_resource type="Texture2D" path="res://pak/images/SeedBank.png" id="2_bank"]
 [ext_resource type="FontFile" path="res://assets/fonts/方正少儿_GBK.ttf" id="3_font"]
 
