@@ -104,6 +104,13 @@ public partial class TutorialAdvice : Control
 
 	private Tween _pulse = null;
 
+	private PanelContainer _panel;
+	private Label _label;
+	private PanelContainer _fast_panel;
+	private Label _fast_label;
+	private Control _arrow;
+	private Sprite2D _tip;
+
 	/// <summary>
 	/// 底部小提示条的倒计时（`mDuration = 500` tick，到点自己收起）
 	/// </summary>
@@ -126,17 +133,35 @@ public partial class TutorialAdvice : Control
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_advice.gd:81");
+		_panel = GetNode<PanelContainer>("HintPanel");
+		_label = GetNode<Label>("HintPanel/HintLabel");
+		_fast_panel = GetNode<PanelContainer>("FastHintPanel");
+		_fast_label = GetNode<Label>("FastHintPanel/FastHintLabel");
+		_arrow = GetNode<Control>("Arrow");
+		_tip = GetNode<Sprite2D>("Arrow/Tip");
+
+		MouseFilter = MouseFilterEnum.Ignore;
+		_panel.Hide();
+		_fast_panel.Hide();
+		_arrow.Hide();
+		_tip.Modulate = ARROW_TINT;
+		SetProcess(false);
 	}
 
 	public override void _ExitTree()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_advice.gd:90");
+		_stop_pulse();
+		if (_fast_tween != null && _fast_tween.IsValid())
+		{
+			_fast_tween.Kill();
+		}
+		_fast_tween = null;
 	}
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_advice.gd:97");
+		_bob_elapsed += (float)delta;
+		_apply_pointer();
 	}
 
 	#region 提示条
@@ -146,12 +171,21 @@ public partial class TutorialAdvice : Control
 	/// </summary>
 	public void show_advice(string text)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_advice.gd:104");
+		if (string.IsNullOrEmpty(text))
+		{
+			hide_advice();
+			return;
+		}
+		_label.Text = text;
+		_panel.Show();
+		_start_pulse();
+		EmitSignal(SignalName.advice_changed, text);
 	}
 
 	public void hide_advice()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_advice.gd:114");
+		_panel.Hide();
+		_stop_pulse_if_idle();
 	}
 
 	/// <summary>
@@ -163,12 +197,33 @@ public partial class TutorialAdvice : Control
 	/// </summary>
 	public void show_fast_hint(string text, float seconds = FAST_HINT_SECONDS)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_advice.gd:124");
+		if (string.IsNullOrEmpty(text))
+		{
+			hide_fast_hint();
+			return;
+		}
+		if (_fast_tween != null && _fast_tween.IsValid())
+		{
+			_fast_tween.Kill();
+		}
+		_fast_label.Text = text;
+		_fast_panel.Show();
+		_start_pulse();
+		EmitSignal(SignalName.advice_changed, text);
+		_fast_tween = CreateTween();
+		_fast_tween.TweenInterval(Mathf.Max(seconds, 0.01f));
+		_fast_tween.TweenCallback(Callable.From(hide_fast_hint));
 	}
 
 	public void hide_fast_hint()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_advice.gd:139");
+		if (_fast_tween != null && _fast_tween.IsValid())
+		{
+			_fast_tween.Kill();
+		}
+		_fast_tween = null;
+		_fast_panel.Hide();
+		_stop_pulse_if_idle();
 	}
 
 	/// <summary>
@@ -176,27 +231,50 @@ public partial class TutorialAdvice : Control
 	/// </summary>
 	public bool is_fast_hint_visible()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_advice.gd:148");
+		return _fast_panel.Visible;
 	}
 
 	public void _start_pulse()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_advice.gd:152");
+		_stop_pulse();
+		_pulse = CreateTween().SetLoops();
+		_pulse.TweenMethod(Callable.From<float>(_apply_pulse), 0.0f, 1.0f, PULSE_SECONDS);
 	}
 
 	public void _stop_pulse_if_idle()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_advice.gd:158");
+		if (_panel.Visible || _fast_panel.Visible)
+		{
+			return;
+		}
+		_stop_pulse();
 	}
 
 	public void _stop_pulse()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_advice.gd:164");
+		if (_pulse != null && _pulse.IsValid())
+		{
+			_pulse.Kill();
+		}
+		_pulse = null;
+		_apply_pulse(0.5f);
 	}
 
 	public void _apply_pulse(float t)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_advice.gd:171");
+		if (!IsInstanceValid(_label) || !IsInstanceValid(_fast_label))
+		{
+			return;
+		}
+		var bounce = 1.0f - Mathf.Abs(2.0f * t - 1.0f);
+		var warped = 2.0f * bounce - bounce * bounce;
+		var alpha = Mathf.Lerp(ALPHA_MIN, ALPHA_MAX, warped) / 255.0f;
+		var label_modulate = _label.Modulate;
+		label_modulate.A = alpha;
+		_label.Modulate = label_modulate;
+		var fast_modulate = _fast_label.Modulate;
+		fast_modulate.A = alpha;
+		_fast_label.Modulate = fast_modulate;
 	}
 
 	#endregion
@@ -210,7 +288,9 @@ public partial class TutorialAdvice : Control
 	/// </summary>
 	public void point_at_seed_packet(Vector2 packet_top_left)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_advice.gd:186");
+		_enter_mode(Mode.CARD);
+		_anchor = packet_top_left;
+		_apply_pointer();
 	}
 
 	/// <summary>
@@ -218,7 +298,9 @@ public partial class TutorialAdvice : Control
 	/// </summary>
 	public void point_at_sun(Vector2 sun_center)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_advice.gd:193");
+		_enter_mode(Mode.SUN);
+		_anchor = sun_center;
+		_apply_pointer();
 	}
 
 	/// <summary>
@@ -227,7 +309,9 @@ public partial class TutorialAdvice : Control
 	/// </summary>
 	public void point_at_shovel(Vector2 arrow_origin)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_advice.gd:201");
+		_enter_mode(Mode.SHOVEL);
+		_anchor = arrow_origin;
+		_apply_pointer();
 	}
 
 	/// <summary>
@@ -237,17 +321,22 @@ public partial class TutorialAdvice : Control
 	/// </summary>
 	public void point_at_point(Vector2 center)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_advice.gd:210");
+		_enter_mode(Mode.POINT);
+		_anchor = center;
+		_apply_pointer();
 	}
 
 	public void hide_pointer()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_advice.gd:216");
+		_mode = Mode.NONE;
+		_bob_elapsed = 0.0f;
+		_arrow.Hide();
+		SetProcess(false);
 	}
 
 	public bool has_pointer()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_advice.gd:223");
+		return _mode != Mode.NONE;
 	}
 
 	/// <summary>
@@ -255,7 +344,18 @@ public partial class TutorialAdvice : Control
 	/// </summary>
 	public void _enter_mode(Mode mode)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_advice.gd:228");
+		if (_mode == mode)
+		{
+			return;
+		}
+		_mode = mode;
+		_bob_elapsed = 0.0f;
+		_arrow.Position = _anchor;
+		_arrow.Show();
+		// 原版贴图朝下 + `ParticleStretch = -1` 上下翻转 → 指种子包 / 铲子时箭尖朝上（顶指按钮）；
+		// 自加的指阳光那一步不翻，箭尖朝下对着阳光
+		_tip.FlipV = mode == Mode.CARD || mode == Mode.SHOVEL;
+		SetProcess(true);
 	}
 
 	/// <summary>
@@ -263,7 +363,14 @@ public partial class TutorialAdvice : Control
 	/// </summary>
 	public void _apply_pointer()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_advice.gd:242");
+		if (_mode == Mode.NONE)
+		{
+			return;
+		}
+		_arrow.Position = _anchor;
+		var points_up = _mode == Mode.CARD || _mode == Mode.SHOVEL;
+		var offset = points_up ? CARD_ARROW_OFFSET : new Vector2(0.0f, -SUN_ARROW_LIFT);
+		_tip.Position = offset + new Vector2(0.0f, _bob_offset());
 	}
 
 	/// <summary>
@@ -272,7 +379,9 @@ public partial class TutorialAdvice : Control
 	/// </summary>
 	public float _bob_offset()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_advice.gd:253");
+		var t = (_bob_elapsed % BOB_SECONDS) / BOB_SECONDS;
+		var curve = t <= 0.5f ? _tod_curve_s(t * 2.0f) : 1.0f - _tod_curve_s((t - 0.5f) * 2.0f);
+		return curve * BOB_DISTANCE;
 	}
 
 	/// <summary>
@@ -280,7 +389,8 @@ public partial class TutorialAdvice : Control
 	/// </summary>
 	public static float _tod_curve_s(float t)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/tutorial/tutorial_advice.gd:260");
+		var x = Mathf.Clamp(t, 0.0f, 1.0f);
+		return x * x * (3.0f - 2.0f * x);
 	}
 
 	#endregion

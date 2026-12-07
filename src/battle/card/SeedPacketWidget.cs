@@ -207,9 +207,33 @@ public partial class SeedPacketWidget : Control
 
 	private Tween _flash_tween = null;
 
+	private TextureRect _background;
+	private Control _plant_layer;
+	private ColorRect _cooldown_mask;
+	private Label _cost_label;
+	private Button _button;
+
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_packet_ui.gd:146");
+		_background = GetNode<TextureRect>("CardBg");
+		_plant_layer = GetNode<Control>("PlantLayer");
+		_cooldown_mask = GetNode<ColorRect>("CooldownMask");
+		_cost_label = GetNode<Label>("CostLabel");
+		_button = GetNode<Button>("Button");
+
+		// 原版 `FlashIfReady()` 的白闪粒子是 `IMAGE_SEEDPACKETFLASH`：一张 50x70 的整卡方形白光，
+		// 发射器偏移 (25,35) 正好压在卡片中心，所以这里按卡面矩形原尺寸铺一层贴图
+		_flash_overlay = new TextureRect
+		{
+			Name = "ReadyFlash",
+			Texture = AssetRegistry.get_texture(FLASH_TEXTURE),
+			Position = Vector2.Zero,
+			Size = CARD_SIZE,
+			Visible = false,
+			Modulate = Colors.White,
+			MouseFilter = MouseFilterEnum.Ignore,
+		};
+		AddChild(_flash_overlay);
 	}
 
 	/// <summary>
@@ -220,7 +244,20 @@ public partial class SeedPacketWidget : Control
 	/// </summary>
 	public bool setup(int packet_index, CardDef def, bool defer_thumbnail = false)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_packet_ui.gd:164");
+		index = packet_index;
+		card = def;
+		if (def == null)
+		{
+			Log.Error("SeedPacketWidget：卡片定义为空，卡面无法装配");
+			return false;
+		}
+		_background.Texture = _make_packet_texture(def.get_packet_style());
+		_cost_label.Text = def.sun_cost.ToString();
+		if (!defer_thumbnail)
+		{
+			_spawn_thumbnail(def);
+		}
+		return true;
 	}
 
 	/// <summary>
@@ -228,7 +265,16 @@ public partial class SeedPacketWidget : Control
 	/// </summary>
 	public void ensure_thumbnail()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_packet_ui.gd:178");
+		if (card == null)
+		{
+			return;
+		}
+		if ((_animator != null && IsInstanceValid(_animator))
+			|| (_zombie_animator != null && IsInstanceValid(_zombie_animator)))
+		{
+			return;
+		}
+		_spawn_thumbnail(card);
 	}
 
 	/// <summary>
@@ -238,7 +284,26 @@ public partial class SeedPacketWidget : Control
 	/// </summary>
 	public bool apply_card(CardDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_packet_ui.gd:190");
+		if (def == null)
+		{
+			return false;
+		}
+		if (_animator != null && IsInstanceValid(_animator))
+		{
+			_animator.QueueFree();
+			_animator = null;
+		}
+		if (_zombie_animator != null && IsInstanceValid(_zombie_animator))
+		{
+			_zombie_animator.QueueFree();
+			_zombie_animator = null;
+		}
+		card = def;
+		_slot_prize_style = 0;
+		_background.Texture = _make_packet_texture(def.get_packet_style());
+		_cost_label.Text = def.sun_cost.ToString();
+		_spawn_thumbnail(def);
+		return true;
 	}
 
 	/// <summary>
@@ -248,7 +313,10 @@ public partial class SeedPacketWidget : Control
 	/// </summary>
 	public void set_chooser_mode()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_packet_ui.gd:210");
+		_cooldown_mask.Visible = false;
+		Modulate = Colors.White;
+		_cost_label.Modulate = Colors.White;
+		SelfModulate = Colors.White;
 	}
 
 	/// <summary>
@@ -256,7 +324,35 @@ public partial class SeedPacketWidget : Control
 	/// </summary>
 	public void set_custom_face(string texture_path)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_packet_ui.gd:218");
+		var texture = AssetRegistry.get_texture(texture_path);
+		if (texture == null)
+		{
+			Log.Error($"SeedPacketWidget：自定义卡面缺失（{texture_path}）");
+			return;
+		}
+		if (_plant_layer.GetNodeOrNull<Control>("CustomFace") != null)
+		{
+			return;
+		}
+		if (_animator != null && IsInstanceValid(_animator))
+		{
+			_animator.Visible = false;
+		}
+		if (_zombie_animator != null && IsInstanceValid(_zombie_animator))
+		{
+			_zombie_animator.Visible = false;
+		}
+		var face = new TextureRect
+		{
+			Name = "CustomFace",
+			Texture = texture,
+			Position = Vector2.Zero,
+			Size = CARD_SIZE,
+			ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+			StretchMode = TextureRect.StretchModeEnum.Scale,
+			MouseFilter = MouseFilterEnum.Ignore,
+		};
+		_plant_layer.AddChild(face);
 	}
 
 	/// <summary>
@@ -265,7 +361,13 @@ public partial class SeedPacketWidget : Control
 	/// </summary>
 	public void set_conveyor_mode()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_packet_ui.gd:242");
+		_conveyor = true;
+		_cost_label.Visible = false;
+		_cooldown_mask.Visible = false;
+		Modulate = Colors.White;
+		SelfModulate = Colors.White;
+		// 传送带卡没有「刚能点」这一拍（钱那关本来就不判），先记成能点，免得第一帧刷出白闪
+		_pickable = true;
 	}
 
 	/// <summary>
@@ -276,7 +378,14 @@ public partial class SeedPacketWidget : Control
 	/// </summary>
 	public void set_slot_face_mode()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_packet_ui.gd:256");
+		_conveyor = true;
+		_slot_prize_style = 0;
+		_cost_label.Visible = false;
+		_cooldown_mask.Visible = false;
+		_button.MouseFilter = MouseFilterEnum.Ignore;
+		Modulate = Colors.White;
+		SelfModulate = Colors.White;
+		_pickable = true;
 	}
 
 	/// <summary>
@@ -287,7 +396,16 @@ public partial class SeedPacketWidget : Control
 	/// </summary>
 	public void setup_slot_prize(int style)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_packet_ui.gd:271");
+		_clear_thumbnail();
+		_slot_prize_style = style;
+		card = null;
+		_background.Texture = _make_packet_texture(style);
+		_cost_label.Visible = false;
+		_cooldown_mask.Visible = false;
+		_button.MouseFilter = MouseFilterEnum.Ignore;
+		Modulate = Colors.White;
+		SelfModulate = Colors.White;
+		_pickable = true;
 	}
 
 	/// <summary>
@@ -296,7 +414,9 @@ public partial class SeedPacketWidget : Control
 	/// </summary>
 	public void set_ghost_mode()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_packet_ui.gd:286");
+		set_chooser_mode();
+		Modulate = GHOST_TINT;
+		_button.MouseFilter = MouseFilterEnum.Ignore;
 	}
 
 	/// <summary>
@@ -305,7 +425,25 @@ public partial class SeedPacketWidget : Control
 	/// </summary>
 	public Texture2D _make_packet_texture(int style)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_packet_ui.gd:294");
+		if (style == PACKET_STYLE_NORMAL)
+		{
+			var larger = AssetRegistry.get_texture(LARGER_TEXTURE);
+			if (larger != null)
+			{
+				return larger;
+			}
+		}
+		var source = AssetRegistry.get_texture(SEEDS_TEXTURE);
+		if (source == null)
+		{
+			return null;
+		}
+		// `seeds.png` 是 9 帧横排图集，`TextureRect` 不支持区域，套 `AtlasTexture`
+		return new AtlasTexture
+		{
+			Atlas = source,
+			Region = new Rect2(style * CARD_SIZE.X, 0.0f, CARD_SIZE.X, CARD_SIZE.Y),
+		};
 	}
 
 	/// <summary>
@@ -314,7 +452,7 @@ public partial class SeedPacketWidget : Control
 	/// </summary>
 	public void set_tutorial_flash(bool active)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_packet_ui.gd:311");
+		_tutorial_flash = active;
 	}
 
 	/// <summary>
@@ -328,7 +466,67 @@ public partial class SeedPacketWidget : Control
 	/// </summary>
 	public void refresh(SeedPacketState packet, int available_sun, bool selected, float clock_seconds = 0.0f, bool ignore_limits = false)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_packet_ui.gd:322");
+		if (packet == null || card == null)
+		{
+			return;
+		}
+		var dark_ratio = packet.get_dark_ratio();
+		// 拿在手上 = 原版 `SeedPacket::MouseDown` 成功那拍调了 `Deactivate()`：
+		// `mActive = false` 且 `mRefreshTime = 0`，`Draw()` 里 `aPercentDark = 1.0` → 整卡压暗，
+		// 直到种下（`WasPlanted()`）或放下（`Activate()`）才恢复成正常卡面。
+		if (selected)
+		{
+			dark_ratio = 1.0f;
+		}
+		else if (ignore_limits)
+		{
+			dark_ratio = 0.0f;
+		}
+		var cooling = dark_ratio > 0.0f;
+		if (cooling)
+		{
+			_cooldown_mask.Visible = true;
+			// 原版 `int aDarknessHeight = FloatRoundToInt(68.0f * thePercentDark) + 2`
+			// 遮罩是黑 50%（见 `seed_packet_ui.tscn`）：叠在整卡那层 ×0.5 上正好是原版重画的 64
+			_cooldown_mask.Size = new Vector2(CARD_SIZE.X, (float)Mathf.RoundToInt(MASK_HEIGHT * dark_ratio) + 2.0f);
+		}
+		else
+		{
+			_cooldown_mask.Visible = false;
+		}
+		// 原版 `SeedPacket::Draw()`：`(!CanTakeSunMoney(aCost) && aDrawCost) || ...` —— 传送带
+		// （`aDrawCost = false`）不参与这一支，卡面保持正常亮度；被模组放行的卡同理（本来就能点）
+		var affordable = _conveyor || ignore_limits || available_sun >= card.sun_cost;
+		// 原版 `SeedPacket::CanPickUp()`：冷却完 + 阳光够（拿在手上 = `Deactivate()` 后不算）
+		var pickable = !cooling && affordable;
+		// 原版 `SeedPacket::FlashIfReady()`：卡从「不能点」变成「能点」那一拍贴一张白闪。
+		// `FlashIfReady()` 头一句就是 `if (!CanPickUp()) return;` —— 冷却中 / 阳光不足都不闪，
+		// 所以这里只看 `pickable` 的上升沿。
+		if (pickable && !_pickable)
+		{
+			flash_ready();
+		}
+		_pickable = pickable;
+		// 原版分支顺序：教程闪烁排在「阳光不足压暗」之前，而且闪烁时价格数字一起刷同一个灰度。
+		// 教程那张卡只在 `PICK_UP_*` 状态才闪；这个状态是 `FlashIfReady()` / `AddPlant()` 按
+		// `CanPickUp()` 切进来的（`TUTORIAL_LEVEL_2_REFRESH_SUNFLOWER` 期间不闪），所以这里同样要求 `pickable`。
+		if (_tutorial_flash && pickable)
+		{
+			Modulate = GlobalUtils.Instance.flashing_color_at(clock_seconds, TUTORIAL_FLASH_SECONDS);
+			_cost_label.Modulate = Colors.White;
+			return;
+		}
+		// 原版 `DrawSeedPacket()` 的取色顺序：
+		//   · `theGrayness != 255`（阳光不够 / 拿在手上被 `Board` 判灰）→ 整卡先按 128 画；
+		//   · 否则 `thePercentDark > 0`（冷却中 / 拿在手上）→ **整卡也先按 128 画**；
+		//   · 之后不论哪一支，只要 `thePercentDark > 0`，再在顶部
+		//     `round(68 * 剩余比例) + 2` 那一条里把底板 + 卡面植物重画成 64。
+		// 所以「整卡 ×0.5」= 阳光不够 **或** 冷却中（两者整卡亮度一样，冷却只多那条更暗的顶条）；
+		// 顶条由 `CooldownMask`（黑 50%）叠在这层 ×0.5 上 → 净 ×0.25。
+		Modulate = (!affordable || cooling) ? DISABLED_TINT : Colors.White;
+		// 原版冷却中价格数字也按 128 压暗（`else if (aPercentDark > 0)` 那一支）；
+		// 阳光不足时整卡已经压暗过，别叠第二次
+		_cost_label.Modulate = (cooling && affordable) ? DISABLED_TINT : Colors.White;
 	}
 
 	/// <summary>
@@ -336,7 +534,16 @@ public partial class SeedPacketWidget : Control
 	/// </summary>
 	public void _clear_thumbnail()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_packet_ui.gd:374");
+		if (_animator != null && IsInstanceValid(_animator))
+		{
+			_animator.QueueFree();
+		}
+		_animator = null;
+		if (_zombie_animator != null && IsInstanceValid(_zombie_animator))
+		{
+			_zombie_animator.QueueFree();
+			_zombie_animator = null;
+		}
 	}
 
 	/// <summary>
@@ -344,7 +551,7 @@ public partial class SeedPacketWidget : Control
 	/// </summary>
 	public PlantAnimator get_thumbnail()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_packet_ui.gd:384");
+		return _animator;
 	}
 
 	/// <summary>
@@ -352,7 +559,7 @@ public partial class SeedPacketWidget : Control
 	/// </summary>
 	public int get_slot_prize_style()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_packet_ui.gd:389");
+		return _slot_prize_style;
 	}
 
 	/// <summary>
@@ -360,7 +567,7 @@ public partial class SeedPacketWidget : Control
 	/// </summary>
 	public ZombieAnimator get_zombie_thumbnail()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_packet_ui.gd:394");
+		return _zombie_animator;
 	}
 
 	/// <summary>
@@ -368,12 +575,71 @@ public partial class SeedPacketWidget : Control
 	/// </summary>
 	public static GodotArray get_thumbnail_transform(StringName plant_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_packet_ui.gd:399");
+		var raw = plant_id.ToString();
+		var colon = raw.IndexOf(':');
+		var local = new StringName(colon >= 0 ? raw.Substring(colon + 1) : raw);
+		if (THUMBNAIL_TABLE.ContainsKey(local))
+		{
+			return THUMBNAIL_TABLE[local].AsGodotArray();
+		}
+		return new GodotArray { THUMBNAIL_DEFAULT_SCALE, THUMBNAIL_DEFAULT_OFFSET };
 	}
 
 	public void _spawn_thumbnail(CardDef def)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_packet_ui.gd:406");
+		if (string.IsNullOrEmpty(def.source_scene))
+		{
+			return;
+		}
+		// 我是僵尸：僵尸卡的卡面是僵尸 idle 首帧，缩放 / 落点来自原版 DrawSeedPacket 的僵尸表
+		if (def.is_zombie())
+		{
+			_zombie_animator = ZombieRegistry.create_animator(ModLoader.Instance.registries, def.zombie_id);
+			if (_zombie_animator == null)
+			{
+				return;
+			}
+			_zombie_animator.Name = "ZombieThumbnail";
+			_zombie_animator.Scale = new Vector2(def.zombie_thumbnail_scale, def.zombie_thumbnail_scale);
+			_zombie_animator.Position = def.zombie_thumbnail_offset;
+			_plant_layer.AddChild(_zombie_animator);
+			_zombie_animator.play_static(def.thumbnail_animation);
+			return;
+		}
+		if (def.plant_id == "")
+		{
+			return;
+		}
+		_animator = PlantRegistry.create_animator(ModLoader.Instance.registries, def.plant_id);
+		if (_animator == null)
+		{
+			return;
+		}
+		var transform = get_thumbnail_transform(def.plant_id);
+		var thumbnail_scale = transform[0].AsSingle();
+		var thumbnail_offset = transform[1].AsVector2();
+		_animator.Name = "Thumbnail";
+		_animator.Scale = new Vector2(thumbnail_scale, thumbnail_scale);
+		_animator.Position = thumbnail_offset;
+		// 坚果保龄球的爆炸坚果：原版是 Wallnut 叠一层红色滤镜，卡面同样要红
+		if (def.plant_id == "pvz:explode_o_nut")
+		{
+			_animator.Modulate = new Color(1.0f, 0.42f, 0.42f);
+		}
+		// 模仿者的复制卡：原版卡面按 `FILTERVARIATION_WASHED_OUT` 洗淡
+		// （迷糊菇 / 窝瓜 / 土豆雷 / 大蒜 / 莲叶按 `LESS_WASHED_OUT` 轻一档）
+		if (def.is_imitater_copy)
+		{
+			_animator.Modulate = Plant.IMITATER_WASHED_TINT;
+			if (Plant.IMITATER_LESS_WASHED_IDS.Contains(def.plant_id))
+			{
+				_animator.Modulate = Plant.IMITATER_LESS_WASHED_TINT;
+			}
+		}
+		_plant_layer.AddChild(_animator);
+		// 原版卡面是静态缓存图：播到该动作首帧后定格（默认 `anim_idle`；
+		// 土豆地雷是 `anim_armed`；豌豆系要 head_idle 一起，`def.thumbnail_animation` 已经优先取 `full_idle`）
+		_animator.play_static(def.thumbnail_animation);
 	}
 
 	/// <summary>
@@ -386,16 +652,31 @@ public partial class SeedPacketWidget : Control
 	/// </summary>
 	public void flash_ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_packet_ui.gd:452");
+		if (_flash_overlay == null || !IsInstanceValid(_flash_overlay))
+		{
+			return;
+		}
+		if (_flash_tween != null && _flash_tween.IsValid())
+		{
+			_flash_tween.Kill();
+		}
+		_flash_overlay.Visible = true;
+		_flash_overlay.Modulate = Colors.White;
+		_flash_tween = CreateTween();
+		_flash_tween.TweenProperty(_flash_overlay, "modulate:a", 0.0f, READY_FLASH_SECONDS);
+		_flash_tween.TweenCallback(Callable.From(_hide_flash));
 	}
 
 	public void _hide_flash()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_packet_ui.gd:464");
+		if (_flash_overlay != null && IsInstanceValid(_flash_overlay))
+		{
+			_flash_overlay.Visible = false;
+		}
 	}
 
 	public void _on_button_pressed()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/card/seed_packet_ui.gd:469");
+		EmitSignal(SignalName.clicked, index);
 	}
 }

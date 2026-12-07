@@ -220,7 +220,15 @@ public partial class AwardScreen : Control
 
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_screen.gd:113");
+		_build();
+		Visible = false;
+		// 按钮在这里自己接（独立场景时由本屏收尾；宿主叠层用法仍只发信号）
+		start_pressed += _on_start_pressed;
+		menu_pressed += _on_menu_pressed;
+		if (AwardLauncher.has_pending())
+		{
+			_apply_launch_payload(AwardLauncher.take());
+		}
 	}
 
 	#region 装配
@@ -230,7 +238,102 @@ public partial class AwardScreen : Control
 	/// </summary>
 	public void _build()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_screen.gd:125");
+		SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+		MouseFilter = MouseFilterEnum.Stop;
+
+		var letterbox = new ColorRect
+		{
+			Name = "Letterbox",
+			Color = Colors.Black,
+			MouseFilter = MouseFilterEnum.Ignore,
+		};
+		letterbox.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+		AddChild(letterbox);
+
+		_panel = new Control
+		{
+			Name = "Board",
+			MouseFilter = MouseFilterEnum.Ignore,
+		};
+		AddChild(_panel);
+		_panel.Size = BOARD_SIZE;
+		_center_panel();
+		Resized += _center_panel;
+
+		_back = _texture_rect(BACK_TEXTURE);
+		_back.Name = "Back";
+		_back.Size = BOARD_SIZE;
+		_panel.AddChild(_back);
+
+		_note_back = _texture_rect("");
+		_note_back.Name = "NoteBack";
+		_note_back.Size = BOARD_SIZE;
+		_note_back.Visible = false;
+		_panel.AddChild(_note_back);
+
+		_note_paper = _texture_rect(NOTE_PAPER_TEXTURE);
+		_note_paper.Name = "NotePaper";
+		_note_paper.Position = new Vector2(75.0f, 60.0f);
+		_note_paper.Visible = false;
+		_panel.AddChild(_note_paper);
+
+		_note_art = _texture_rect("");
+		_note_art.Name = "NoteArt";
+		_note_art.Visible = false;
+		_panel.AddChild(_note_art);
+
+		_title = UiStyle.label("", TITLE_FONT_SIZE, GOLD_COLOR);
+		_title.Name = "Title";
+		_title.HorizontalAlignment = HorizontalAlignment.Center;
+		_place_on_baseline(_title, TITLE_FONT_SIZE, TITLE_BASELINE);
+		_add_outline(_title, TITLE_OUTLINE, TITLE_OUTLINE_SIZE);
+		_panel.AddChild(_title);
+
+		_award = UiStyle.label("", AWARD_FONT_SIZE, GOLD_COLOR);
+		_award.Name = "Award";
+		_award.HorizontalAlignment = HorizontalAlignment.Center;
+		_place_on_baseline(_award, AWARD_FONT_SIZE, AWARD_BASELINE);
+		_add_outline(_award, AWARD_OUTLINE, AWARD_OUTLINE_SIZE);
+		_panel.AddChild(_award);
+
+		_message = UiStyle.label("", MESSAGE_FONT_SIZE, MESSAGE_COLOR);
+		_message.Name = "Message";
+		_message.Position = MESSAGE_RECT.Position;
+		_message.Size = MESSAGE_RECT.Size;
+		_message.HorizontalAlignment = HorizontalAlignment.Center;
+		_message.VerticalAlignment = VerticalAlignment.Center;
+		_message.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+		_panel.AddChild(_message);
+
+		_art = _texture_rect("");
+		_art.Name = "Art";
+		_art.Visible = false;
+		_panel.AddChild(_art);
+
+		_start = _make_button(START_RECT, BUTTON_TEXTURE, BUTTON_GLOW_TEXTURE);
+		_start.Name = "StartButton";
+		_start.Pressed += () => EmitSignal(SignalName.start_pressed);
+		_start_label = _start.GetNode<Label>("Label");
+		_panel.AddChild(_start);
+
+		_menu = _make_button(MENU_RECT, BUTTON2_TEXTURE, BUTTON2_GLOW_TEXTURE);
+		_menu.Name = "MenuButton";
+		_menu.Pressed += () => EmitSignal(SignalName.menu_pressed);
+		var menu_label = _menu.GetNode<Label>("Label");
+		menu_label.Text = "主菜单";
+		menu_label.AddThemeFontSizeOverride("font_size", 14);
+		menu_label.AddThemeColorOverride("font_color", new Color(0.165f, 0.165f, 0.353f));
+		_menu.Visible = false;
+		_panel.AddChild(_menu);
+
+		_fade = new ColorRect
+		{
+			Name = "Fade",
+			Color = Colors.White,
+			MouseFilter = MouseFilterEnum.Ignore,
+		};
+		_fade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+		AddChild(_fade);
 	}
 
 	/// <summary>
@@ -242,7 +345,20 @@ public partial class AwardScreen : Control
 	/// </summary>
 	public void present(LootDef loot, int level, bool adventure = true, int award_override = -1)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_screen.gd:222");
+		_loot = loot;
+		_level = level;
+		_adventure = adventure;
+		_kind = award_override >= 0
+			? award_override
+			: (loot != null ? (int)loot.award : (int)LootDef.Award.TROPHY);
+		_note_index = loot != null ? loot.note_index : 0;
+		if (_kind == (int)LootDef.Award.CREDITS_NOTE)
+		{
+			_note_index = 5;
+		}
+		_fill();
+		Visible = true;
+		_fade_in();
 	}
 
 	/// <summary>
@@ -250,7 +366,80 @@ public partial class AwardScreen : Control
 	/// </summary>
 	public void _fill()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_screen.gd:238");
+		if (_loot == null)
+		{
+			return;
+		}
+		_back.Visible = _kind != (int)LootDef.Award.NOTE && _kind != (int)LootDef.Award.CREDITS_NOTE;
+		_note_back.Visible = false;
+		_note_paper.Visible = false;
+		_note_art.Visible = false;
+		_art.Visible = false;
+		_fade.Color = Colors.White;
+		// 换版面时把纸条那套改过的文字位置 / 颜色复位
+		_place_on_baseline(_title, TITLE_FONT_SIZE, TITLE_BASELINE);
+		_title.AddThemeColorOverride("font_color", GOLD_COLOR);
+		_clear_packet();
+		switch ((LootDef.Award)_kind)
+		{
+			case LootDef.Award.SEED_PACKET:
+				_fill_seed();
+				break;
+			case LootDef.Award.TROPHY:
+				// [GOT_TROPHY] / [TROPHY]；原版第三行按模式与奖杯数在 [CHALLENGE_UNLOCKED] /
+				// [GET_MORE_TROPHIES] 之间选，本项目只有一条挑战关、通关后没有新迷你游戏解锁，固定用后者
+				_fill_item("你得到了一座奖杯！", "奖杯", "继续收集奖杯吧！",
+					LootRegistry.TROPHY_TEXTURE, 1.0f, ITEM_TOP);
+				break;
+			case LootDef.Award.SHOVEL:
+				_fill_item("你得到一把铁铲！", "铁铲", "让你挖出一株植物",
+					LootRegistry.SHOVEL_TEXTURE, 1.0f, ITEM_TOP);
+				break;
+			case LootDef.Award.ALMANAC:
+				_fill_item("你发现了大图鉴！", "大图鉴", "记载所有你遇到的植物和僵尸",
+					LootRegistry.ALMANAC_TEXTURE, 1.0f, SMALL_ITEM_TOP);
+				break;
+			case LootDef.Award.CAR_KEYS:
+				_fill_item("你发现了疯子戴夫的车钥匙！", "疯子戴夫的车钥匙",
+					"你现在可以访问\n疯子戴夫的商店了！",
+					LootRegistry.CAR_KEYS_TEXTURE, 1.0f, SMALL_ITEM_TOP);
+				break;
+			case LootDef.Award.TACO:
+				_fill_item("你发现了一个玉米卷！", "玉米卷", "这个玉米卷到底能做什么呢？",
+					LootRegistry.TACO_TEXTURE, 1.0f, SMALL_ITEM_TOP);
+				break;
+			case LootDef.Award.WATERING_CAN:
+				_fill_item("你发现了个洒水壶！", "洒水壶", "现在你可以玩\n花园模式了！",
+					LootRegistry.WATERING_CAN_TEXTURE, 1.0f, SMALL_ITEM_TOP);
+				break;
+			case LootDef.Award.NOTE:
+				_fill_note();
+				break;
+			case LootDef.Award.CREDITS_NOTE:
+				_fill_credits_note();
+				break;
+			case LootDef.Award.SILVER_SUNFLOWER:
+				_fill_item("你击败了僵尸之王！", "白银向日葵奖杯",
+					"祝贺！你成功地挡住了僵尸的进攻！现在，你的草坪安全了……不过这只是暂时的！",
+					LootRegistry.SUNFLOWER_TROPHY_TEXTURE, AWARD_SUNFLOWER_SCALE, 130.0f,
+					new Rect2(0.0f, 0.0f, LootRegistry.SUNFLOWER_TROPHY_CEL.Size.X,
+						LootRegistry.SUNFLOWER_TROPHY_CEL.Size.Y));
+				break;
+			case LootDef.Award.GOLD_SUNFLOWER:
+				_fill_item("你得到了黄金向日葵奖杯", "黄金向日葵奖杯",
+					"哇！你赢得了全部的奖杯！现在是时候挑战更多的无限模式了！还有，别忘了照顾你的花园！",
+					LootRegistry.SUNFLOWER_TROPHY_TEXTURE, AWARD_SUNFLOWER_SCALE, 130.0f,
+					new Rect2(LootRegistry.SUNFLOWER_TROPHY_CEL.Size.X, 0.0f,
+						LootRegistry.SUNFLOWER_TROPHY_CEL.Size.X,
+						LootRegistry.SUNFLOWER_TROPHY_CEL.Size.Y));
+				break;
+			case LootDef.Award.MONEY_BAG:
+				// 原版没有这一屏（重复通关只掉金币），文案是本项目自己补的
+				_fill_item("获得钱袋", "钱袋", "重打过的关卡只给一袋金币。",
+					LootRegistry.MONEY_BAG_TEXTURE, 1.0f, ITEM_TOP);
+				break;
+		}
+		_style_buttons();
 	}
 
 	/// <summary>
@@ -261,7 +450,43 @@ public partial class AwardScreen : Control
 	/// </summary>
 	public void _fill_seed()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_screen.gd:303");
+		_title.Text = "你得到一株新植物！";
+		var plant = PlantRegistry.find(ModLoader.Instance.registries, _loot.plant_id);
+		_award.Text = _loot.display_name;
+		if (plant == null)
+		{
+			_message.Text = "";
+		}
+		else if (!string.IsNullOrEmpty(plant.desc))
+		{
+			_message.Text = plant.desc;
+		}
+		else
+		{
+			_message.Text = $"阳光 {plant.sun_cost}　冷却 {_format_seconds(plant.refresh_seconds)} 秒";
+		}
+		_packet = AssetRegistry.instantiate(PACKET_SCENE) as Control;
+		if (_packet == null)
+		{
+			Log.Error($"颁奖屏：种子包卡面场景实例化失败（{PACKET_SCENE}）");
+			return;
+		}
+		_packet.Name = "Packet";
+		_packet.Position = new Vector2(350.0f, 129.0f);
+		_packet.Scale = new Vector2(2.0f, 2.0f);
+		_panel.AddChild(_packet);
+		var widget = _packet as SeedPacketWidget;
+		if (widget != null && plant != null)
+		{
+			widget.setup(0, CardDef.from_plant_def(plant));
+			widget.set_chooser_mode();
+		}
+		// 卡面在颁奖屏上只当画看，别抢按钮的点击
+		var button = _packet.GetNodeOrNull<Button>("Button");
+		if (button != null)
+		{
+			button.MouseFilter = MouseFilterEnum.Ignore;
+		}
 	}
 
 	/// <summary>
@@ -269,7 +494,24 @@ public partial class AwardScreen : Control
 	/// </summary>
 	public void _fill_note()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_screen.gd:333");
+		_note_back.Visible = true;
+		_note_paper.Visible = true;
+		_note_art.Visible = true;
+		_note_index = Mathf.Clamp(_note_index, 1, 5);
+		_note_back.Texture = AssetRegistry.get_texture(
+			_note_index % 2 == 0 ? "res://pak/images/background2.jpg" : "res://pak/images/background1.jpg");
+		_note_back.Size = BOARD_SIZE;
+		_note_paper.Position = new Vector2(80.0f, 80.0f);
+		// 正文图同样是烘过的 RGBA（颜色 = `ZombieNote*Black`，alpha = 同名的白字幕版）；
+		// pak 里 `ZombieNoteN.png` 只是**蒙版**（白字黑底），直接当贴图会铺一块黑底
+		var art_path = _note_index == 5
+			? "res://assets/image/ui/ui_common/zombie_note_final.png"
+			: $"res://assets/image/ui/ui_common/zombie_note_{_note_index}.png";
+		_note_art.Texture = AssetRegistry.get_texture(art_path);
+		_note_art.Position = _note_art_position(_note_index);
+		_note_art.Size = _note_art.Texture != null ? _note_art.Texture.GetSize() : Vector2.Zero;
+		_show_note_title();
+		_fade.Color = Colors.Black;
 	}
 
 	/// <summary>
@@ -277,7 +519,19 @@ public partial class AwardScreen : Control
 	/// </summary>
 	public void _fill_credits_note()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_screen.gd:354");
+		_note_back.Visible = true;
+		_note_paper.Visible = true;
+		_note_art.Visible = true;
+		_note_back.Texture = AssetRegistry.get_texture("res://pak/images/background6boss.jpg");
+		_note_back.Size = BOARD_SIZE;
+		_note_paper.Position = new Vector2(75.0f, 60.0f);
+		// 制作名单也是颜色 + alphagrid 两张（`Credits_ZombieNoteBlack` / `Credits_ZombieNote`），已烘成 RGBA
+		_note_art.Texture = AssetRegistry.get_texture(
+			"res://assets/image/ui/ui_common/credits_zombie_note.png");
+		_note_art.Position = new Vector2(149.0f, 103.0f);
+		_note_art.Size = new Vector2(475.0f, 325.0f);
+		_show_note_title();
+		_fade.Color = Colors.White;
 	}
 
 	/// <summary>
@@ -285,7 +539,11 @@ public partial class AwardScreen : Control
 	/// </summary>
 	public void _show_note_title()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_screen.gd:371");
+		_title.Text = "你发现了张纸条";
+		_title.AddThemeColorOverride("font_color", NOTE_TITLE_COLOR);
+		_place_on_baseline(_title, TITLE_FONT_SIZE, NOTE_TITLE_BASELINE);
+		_award.Text = "";
+		_message.Text = "";
 	}
 
 	/// <summary>
@@ -293,7 +551,19 @@ public partial class AwardScreen : Control
 	/// </summary>
 	public Vector2 _note_art_position(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_screen.gd:380");
+		switch (index)
+		{
+			case 1:
+				return new Vector2(131.0f, 132.0f);
+			case 2:
+				return new Vector2(133.0f, 127.0f);
+			case 3:
+				return new Vector2(120.0f, 117.0f);
+			case 4:
+				return new Vector2(102.0f, 117.0f);
+			default:
+				return new Vector2(114.0f, 138.0f);
+		}
 	}
 
 	/// <summary>
@@ -303,7 +573,34 @@ public partial class AwardScreen : Control
 	/// </summary>
 	public void _fill_item(string title, string award, string message, string texture_path, float scale_value, float top, Rect2 region = default)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_screen.gd:397");
+		_title.Text = title;
+		_award.Text = award;
+		_message.Text = message;
+		_art.Visible = true;
+		var texture = AssetRegistry.get_texture(texture_path);
+		if (texture == null)
+		{
+			Log.Error($"颁奖屏：贴图取不到（{texture_path}）");
+			_art.Visible = false;
+			return;
+		}
+		if (region.Size.X > 0.0f)
+		{
+			var atlas = new AtlasTexture
+			{
+				Atlas = texture,
+				Region = region,
+			};
+			_art.Texture = atlas;
+		}
+		else
+		{
+			_art.Texture = texture;
+		}
+		// `TextureRect` 只看 size，`scale` 不再叠乘
+		_art.Size = _art.Texture.GetSize() * scale_value;
+		var y = top >= 0.0f ? top : (BOARD_SIZE.Y - _art.Size.Y) * 0.5f;
+		_art.Position = new Vector2((BOARD_SIZE.X - _art.Size.X) * 0.5f, y);
 	}
 
 	#endregion
@@ -318,7 +615,32 @@ public partial class AwardScreen : Control
 	/// </summary>
 	public void _style_buttons()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_screen.gd:427");
+		if (!_adventure)
+		{
+			_start_label.Text = "主菜单";
+			_menu.Visible = false;
+			return;
+		}
+		var profile = UserManager.Instance.get_current_profile();
+		var finished = profile != null && profile.finished_adventure > 0;
+		var next_level = _level + 1;
+		if (_kind == (int)LootDef.Award.CREDITS_NOTE || finished)
+		{
+			_start_label.Text = "继续";
+			_menu.Visible = false;
+			return;
+		}
+		// 本项目没有图鉴屏：第 15 关那张（原版「查看图鉴」）也走「继续」
+		if (next_level == 15 || next_level == 25 || next_level == 35 || next_level == 45)
+		{
+			_start_label.Text = "继续";
+		}
+		else
+		{
+			_start_label.Text = "下一关！";
+		}
+		// 原版：`!HasFinishedAdventure() && aLevel <= 3` 时不给「主菜单」（前两关一路打下去）
+		_menu.Visible = next_level > 3;
 	}
 
 	/// <summary>
@@ -326,7 +648,15 @@ public partial class AwardScreen : Control
 	/// </summary>
 	public void _fade_in()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_screen.gd:449");
+		_fade.Visible = true;
+		_fade.Modulate = Colors.White;
+		if (_fade_tween != null && _fade_tween.IsValid())
+		{
+			_fade_tween.Kill();
+		}
+		_fade_tween = CreateTween();
+		_fade_tween.TweenProperty(_fade, "modulate:a", 0.0f, FADE_SECONDS);
+		_fade_tween.Finished += () => _fade.Visible = false;
 	}
 
 	#endregion
@@ -338,7 +668,20 @@ public partial class AwardScreen : Control
 	/// </summary>
 	public void _apply_launch_payload(GodotDictionary payload)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_screen.gd:462");
+		_next_level = payload.ContainsKey("next_level") ? payload["next_level"].AsInt32() : 0;
+		var loot_id = payload.ContainsKey("loot_id") ? payload["loot_id"].AsStringName() : new StringName("");
+		var loot = LootRegistry.find(ModLoader.Instance.registries, loot_id);
+		if (loot == null)
+		{
+			Log.Error($"颁奖屏：战利品「{loot_id}」取不到，回主菜单");
+			BattleLauncher.leave_to_start_menu();
+			return;
+		}
+		present(loot,
+			payload.ContainsKey("level") ? payload["level"].AsInt32() : 0,
+			!payload.ContainsKey("adventure") || payload["adventure"].AsBool(),
+			payload.ContainsKey("award_override") ? payload["award_override"].AsInt32() : -1);
+		Log.Info($"颁奖屏：展示 {loot.display_name}（第 {_level} 关 / 下一关 {_next_level}）");
 	}
 
 	/// <summary>
@@ -349,7 +692,32 @@ public partial class AwardScreen : Control
 	/// </summary>
 	public void _on_start_pressed()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_screen.gd:480");
+		if (_closing)
+		{
+			return;
+		}
+		if (_kind == (int)LootDef.Award.CREDITS_NOTE)
+		{
+			_leave_to_menu();
+			return;
+		}
+		if (_adventure && _level == 50)
+		{
+			present(_loot, _level, _adventure, (int)LootDef.Award.CREDITS_NOTE);
+			return;
+		}
+		if (_adventure && _next_level > 0)
+		{
+			_closing = true;
+			var entry = AdventureProgress.build_entry(_next_level);
+			if (entry.Count == 0 || !BattleLauncher.enter(entry))
+			{
+				Log.Error($"颁奖屏：下一关（第 {_next_level} 关）进不去，回主菜单");
+				BattleLauncher.leave_to_start_menu();
+			}
+			return;
+		}
+		_leave_to_menu();
 	}
 
 	/// <summary>
@@ -357,12 +725,21 @@ public partial class AwardScreen : Control
 	/// </summary>
 	public void _on_menu_pressed()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_screen.gd:500");
+		if (_closing)
+		{
+			return;
+		}
+		_leave_to_menu();
 	}
 
 	public void _leave_to_menu()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_screen.gd:506");
+		if (_closing)
+		{
+			return;
+		}
+		_closing = true;
+		BattleLauncher.leave_to_start_menu();
 	}
 
 	#endregion
@@ -374,7 +751,11 @@ public partial class AwardScreen : Control
 	/// </summary>
 	public void _center_panel()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_screen.gd:516");
+		if (_panel == null)
+		{
+			return;
+		}
+		_panel.Position = ((Size - BOARD_SIZE) * 0.5f).Round();
 	}
 
 	/// <summary>
@@ -384,7 +765,21 @@ public partial class AwardScreen : Control
 	/// </summary>
 	public TextureRect _texture_rect(string path)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_screen.gd:525");
+		var rect = new TextureRect
+		{
+			MouseFilter = MouseFilterEnum.Ignore,
+			ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+			StretchMode = TextureRect.StretchModeEnum.Scale,
+		};
+		if (!string.IsNullOrEmpty(path))
+		{
+			rect.Texture = AssetRegistry.get_texture(path);
+			if (rect.Texture != null)
+			{
+				rect.Size = rect.Texture.GetSize();
+			}
+		}
+		return rect;
 	}
 
 	/// <summary>
@@ -392,7 +787,32 @@ public partial class AwardScreen : Control
 	/// </summary>
 	public TextureButton _make_button(Rect2 rect, string texture_path, string glow_path)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_screen.gd:538");
+		var button = new TextureButton
+		{
+			Position = rect.Position,
+			Size = rect.Size,
+			FocusMode = FocusModeEnum.None,
+			MouseDefaultCursorShape = CursorShape.PointingHand,
+		};
+		var texture = AssetRegistry.get_texture(texture_path);
+		button.TextureNormal = texture;
+		button.TextureHover = texture;
+		button.TexturePressed = texture;
+		var glow = _texture_rect(glow_path);
+		glow.Name = "Glow";
+		glow.Visible = false;
+		glow.Size = rect.Size;
+		button.AddChild(glow);
+		var label = UiStyle.label("", 20, new Color(0.835f, 0.624f, 0.169f));
+		label.Name = "Label";
+		label.Size = rect.Size;
+		label.HorizontalAlignment = HorizontalAlignment.Center;
+		label.VerticalAlignment = VerticalAlignment.Center;
+		label.MouseFilter = MouseFilterEnum.Ignore;
+		button.AddChild(label);
+		button.MouseEntered += () => glow.Visible = true;
+		button.MouseExited += () => glow.Visible = false;
+		return button;
 	}
 
 	/// <summary>
@@ -400,7 +820,8 @@ public partial class AwardScreen : Control
 	/// </summary>
 	public void _add_outline(Label label, Color color, int size)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_screen.gd:566");
+		label.AddThemeColorOverride("font_outline_color", color);
+		label.AddThemeConstantOverride("outline_size", size);
 	}
 
 	/// <summary>
@@ -412,7 +833,17 @@ public partial class AwardScreen : Control
 	/// </summary>
 	public void _place_on_baseline(Label label, int font_size, float baseline)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_screen.gd:576");
+		var face = UiStyle.font();
+		var ascent = (float)font_size;
+		var descent = 0.0f;
+		if (face != null)
+		{
+			ascent = face.GetAscent(font_size);
+			descent = face.GetDescent(font_size);
+		}
+		label.VerticalAlignment = VerticalAlignment.Top;
+		label.Position = new Vector2(0.0f, baseline - ascent);
+		label.Size = new Vector2(BOARD_SIZE.X, ascent + descent);
 	}
 
 	/// <summary>
@@ -420,7 +851,11 @@ public partial class AwardScreen : Control
 	/// </summary>
 	public string _format_seconds(float seconds)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_screen.gd:589");
+		if (Mathf.IsEqualApprox(seconds, Mathf.Round(seconds)))
+		{
+			return $"{(int)Mathf.Round(seconds)}";
+		}
+		return seconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
 	}
 
 	/// <summary>
@@ -428,7 +863,11 @@ public partial class AwardScreen : Control
 	/// </summary>
 	public void _clear_packet()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/loot/award_screen.gd:596");
+		if (_packet != null && IsInstanceValid(_packet))
+		{
+			_packet.QueueFree();
+		}
+		_packet = null;
 	}
 
 	#endregion
