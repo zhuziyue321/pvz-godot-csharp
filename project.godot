@@ -24,6 +24,9 @@ SoundManager="*res://src/core/autoload/SoundManager.cs"
 DisplaySettings="*res://src/core/autoload/DisplaySettings.cs"
 KeyBindings="*res://src/core/autoload/KeyBindings.cs"
 GameplaySettings="*res://src/core/autoload/GameplaySettings.cs"
+UserManager="*res://src/core/autoload/UserManager.cs"
+ModLoader="*res://src/core/autoload/ModLoader.cs"
+SettingsPanel="*res://src/core/autoload/SettingsPanel.cs"
 
 [debug]
 
