@@ -501,9 +501,96 @@ public partial class BattleHud : Control
 	/// </summary>
 	private float _coin_bank_left = 0.0f;
 
+	private Control _board = null;
+	private Control _seed_bank_slot = null;
+	private Control _shovel_button = null;
+	private TextureRect _shovel_icon = null;
+	private Button _shovel_click = null;
+	private TextureRect _shovel_cursor = null;
+	private Control _menu_button = null;
+	private Button _menu_click = null;
+	private Godot.Collections.Array<TextureRect> _menu_segments = new();
+	private Label _menu_label = null;
+	private Control _progress = null;
+	private TextureRect _progress_fill = null;
+	private TextureRect _progress_head = null;
+	private Control _flag_layer = null;
+	private CanvasLayer _top_hud_layer = null;
+	private TextureRect _approach = null;
+	private TextureRect _final_wave = null;
+	private Label _level_label = null;
+	private Control _coin_bank = null;
+	private Label _coin_bank_amount = null;
+	private bool _boss_mode = false;
+	private float _boss_ratio = 0.0f;
+
 	public override void _Ready()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:256");
+		_board = GetNode<Control>("Board");
+		_seed_bank_slot = GetNode<Control>("Board/SeedBankSlot");
+		_shovel_button = GetNode<Control>("Board/ShovelButton");
+		_shovel_icon = GetNode<TextureRect>("Board/ShovelButton/Icon");
+		_shovel_click = GetNode<Button>("Board/ShovelButton/Click");
+		_shovel_cursor = GetNode<TextureRect>("CursorLayer/ShovelCursor");
+		_menu_button = GetNode<Control>("Board/MenuButton");
+		_menu_click = GetNode<Button>("Board/MenuButton/Click");
+		_menu_segments = new Godot.Collections.Array<TextureRect>
+		{
+			GetNode<TextureRect>("Board/MenuButton/Left"),
+			GetNode<TextureRect>("Board/MenuButton/Middle"),
+			GetNode<TextureRect>("Board/MenuButton/Right"),
+		};
+		_menu_label = GetNode<Label>("Board/MenuButton/Label");
+		_progress = GetNode<Control>("TopHudLayer/ProgressMeter");
+		_progress_fill = GetNode<TextureRect>("TopHudLayer/ProgressMeter/Fill");
+		_progress_head = GetNode<TextureRect>("TopHudLayer/ProgressMeter/ZombieHead");
+		_flag_layer = GetNode<Control>("TopHudLayer/ProgressMeter/Flags");
+		_top_hud_layer = GetNode<CanvasLayer>("TopHudLayer");
+		_approach = GetNode<TextureRect>("TopHudLayer/ApproachImage");
+		_final_wave = GetNode<TextureRect>("TopHudLayer/FinalWaveImage");
+		_level_label = GetNode<Label>("TopHudLayer/LevelLabel");
+		_coin_bank = GetNode<Control>("TopHudLayer/CoinBank");
+		_coin_bank_amount = GetNode<Label>("TopHudLayer/CoinBank/Amount");
+
+		_menu_click.Pressed += _on_menu_pressed;
+		_menu_click.ButtonDown += () => _set_menu_down(true);
+		_menu_click.ButtonUp += () => _set_menu_down(false);
+		_menu_click.MouseEntered += () => _set_menu_hover(true);
+		_menu_click.MouseExited += _on_menu_mouse_exited;
+		_shovel_click.Pressed += _on_shovel_clicked;
+		// 木牌按下态要整体挪 1 像素，先记下原位
+		_menu_base_positions.Clear();
+		foreach (var segment in _menu_segments)
+		{
+			_menu_base_positions.Add(segment.Position);
+		}
+		_menu_label_base = _menu_label.Position;
+		// 按钮上的铲子图标：原版 0.5 倍画在底板 (5,5)（116x125 → 58x62.5）
+		if (_shovel_icon.Texture != null)
+		{
+			_shovel_icon.Position = SHOVEL_ICON_OFFSET;
+			_shovel_icon.Size = _shovel_icon.Texture.GetSize() * SHOVEL_ICON_SCALE;
+		}
+		_shovel_cursor.Hide();
+		_approach.Hide();
+		_final_wave.Hide();
+		_level_label.Hide();
+		_progress.Hide();
+		_coin_bank.Position = new Vector2(COIN_BANK_X, COIN_BANK_BOTTOM - _coin_bank.Size.Y);
+		_coin_bank_amount.AddThemeColorOverride("font_color", COIN_BANK_TEXT_COLOR);
+		_place_coin_bank();
+		// 两张大字的基准位置：入场 / 出场动画都从这儿加减，别直接写死
+		_approach_base = _approach.Position;
+		_final_wave_base = _final_wave.Position;
+		_approach.PivotOffset = _approach.Size * 0.5f;
+		_final_wave.PivotOffset = _final_wave.Size * 0.5f;
+		_rng ??= new RandomNumberGenerator();
+		_rng.Randomize();
+		_layout_level_label();
+		hide_coin_bank();
+		// 过场里卡槽整条在屏幕上方，由宿主在对应时机 `introduce_seed_bank()` 放下来
+		hide_seed_bank();
+		SetProcess(true);
 	}
 
 	#region 装配
@@ -516,26 +603,72 @@ public partial class BattleHud : Control
 	/// </summary>
 	public bool setup(SeedBank bank)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:298");
+		if (_seed_bank_ui != null)
+		{
+			if (IsInstanceValid(_seed_bank_ui))
+			{
+				_seed_bank_slot.RemoveChild(_seed_bank_ui);
+				_seed_bank_ui.QueueFree();
+			}
+			_seed_bank_ui = null;
+		}
+		_bank = bank;
+		var count = bank != null ? bank.get_count() : 0;
+		if (bank != null && count > 0)
+		{
+			var instance = AssetRegistry.instantiate(SEED_BANK_SCENE);
+			_seed_bank_ui = instance as SeedBankWidget;
+			if (_seed_bank_ui == null)
+			{
+				Log.Error($"战斗 HUD：卡槽栏场景实例化失败（{SEED_BANK_SCENE}）");
+				if (instance != null)
+				{
+					instance.Free();
+				}
+				return false;
+			}
+			_seed_bank_slot.AddChild(_seed_bank_ui);
+			_seed_bank_ui.setup(bank);
+			_seed_bank_ui.packet_selected += _on_packet_selected;
+			_seed_bank_ui.packet_deselected += () => EmitSignal(SignalName.packet_deselected);
+			_seed_bank_ui.packet_rejected += (int index, string reason) =>
+				EmitSignal(SignalName.packet_rejected, index, reason);
+		}
+		else
+		{
+			Log.Warn("战斗 HUD：本关没有可用卡片，卡槽栏只占位");
+		}
+		_shovel_button.Position = new Vector2(
+			SHOVEL_BANK_X + SeedBankWidget.get_extra_width(bank != null ? bank.get_slot_count() : 0),
+			_shovel_button.Position.Y);
+		// 卡槽栏重建后是新节点，选卡界面还占着屏时要按当前状态重贴一次
+		_apply_chooser_state();
+		return true;
 	}
 
 	/// <summary>
 	/// 选卡界面打开 / 关闭：卡片 / 铲子 / 菜单木牌都由选卡界面自己画在同一批位置上，
 	/// HUD 这边先藏起来（原版过场 `CutScene::StartLevelIntro()`：`mShowShovel = false`、
-	/// Board 的 `mMenuButton-&gt;mBtnNoDraw = true`；底板与阳光数仍留在屏幕上）
+	/// Board 的 `mMenuButton->mBtnNoDraw = true`；底板与阳光数仍留在屏幕上）
 	/// </summary>
 	public void set_chooser_mode(bool active)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:332");
+		_chooser_mode = active;
+		_apply_chooser_state();
 	}
 
 	/// <summary>
-	/// 失败过场（原版 `CutScene::StartZombiesWon()`）：`mMenuButton-&gt;mBtnNoDraw = true`、
+	/// 失败过场（原版 `CutScene::StartZombiesWon()`）：`mMenuButton->mBtnNoDraw = true`、
 	/// `mShowShovel = false`，卡槽与阳光数照画 —— 与选卡那种「卡片一起收」不同
 	/// </summary>
 	public void set_zombies_won_mode(bool active)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:339");
+		if (_zombies_won_mode == active)
+		{
+			return;
+		}
+		_zombies_won_mode = active;
+		_apply_chooser_state();
 	}
 
 	/// <summary>
@@ -543,7 +676,15 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void _apply_chooser_state()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:347");
+		if (_seed_bank_ui != null && IsInstanceValid(_seed_bank_ui))
+		{
+			_seed_bank_ui.set_packets_visible(!_chooser_mode);
+		}
+		if (_menu_button != null)
+		{
+			_menu_button.Visible = !_chooser_mode && !_zombies_won_mode;
+		}
+		_sync_shovel_visible();
 	}
 
 	/// <summary>
@@ -554,7 +695,8 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void place_at(Vector2 origin)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:359");
+		_board.Position = origin;
+		_top_hud_layer.Offset = origin;
 	}
 
 	#endregion
@@ -563,7 +705,7 @@ public partial class BattleHud : Control
 
 	public SeedBankWidget get_seed_bank_widget()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:366");
+		return _seed_bank_ui;
 	}
 
 	/// <summary>
@@ -571,7 +713,10 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void set_tutorial_flash(StringName plant_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:371");
+		if (_seed_bank_ui != null && IsInstanceValid(_seed_bank_ui))
+		{
+			_seed_bank_ui.set_tutorial_flash(plant_id);
+		}
 	}
 
 	/// <summary>
@@ -579,7 +724,11 @@ public partial class BattleHud : Control
 	/// </summary>
 	public Rect2 get_card_rect(StringName plant_id)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:377");
+		if (_seed_bank_ui == null || !IsInstanceValid(_seed_bank_ui))
+		{
+			return new Rect2();
+		}
+		return _seed_bank_ui.get_card_rect(plant_id);
 	}
 
 	/// <summary>
@@ -589,12 +738,19 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void activate_packet(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:386");
+		if (_chooser_mode || !_seed_bank_revealed)
+		{
+			return;
+		}
+		if (_seed_bank_ui != null && IsInstanceValid(_seed_bank_ui))
+		{
+			_seed_bank_ui.activate_packet(index);
+		}
 	}
 
 	/// <summary>
 	/// 卡槽条整块在**视口坐标**里的矩形；还没建返回空矩形
-	/// 阳光判定「这一下点击算卡槽的」（原版 `Board::MouseHitTest()` 里 `mSeedBank-&gt;MouseHitTest()`
+	/// 阳光判定「这一下点击算卡槽的」（原版 `Board::MouseHitTest()` 里 `mSeedBank->MouseHitTest()`
 	/// 排在 Coin 之前，整条木条都算卡槽区，不只是卡片本身）。
 	///
 	/// 必须用 `get_global_transform_with_canvas()` 而不是 `get_global_rect()`：本栏在 `HudLayer`，
@@ -603,7 +759,12 @@ public partial class BattleHud : Control
 	/// </summary>
 	public Rect2 get_seed_bank_rect()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:400");
+		if (_seed_bank_ui == null || !IsInstanceValid(_seed_bank_ui))
+		{
+			return new Rect2();
+		}
+		var xform = _seed_bank_ui.GetGlobalTransformWithCanvas();
+		return new Rect2(xform * Vector2.Zero, Vector2.Zero).Expand(xform * _seed_bank_ui.Size);
 	}
 
 	/// <summary>
@@ -614,7 +775,16 @@ public partial class BattleHud : Control
 	/// </summary>
 	public Rect2 get_shovel_rect()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:411");
+		if (_shovel_button == null || !IsInstanceValid(_shovel_button))
+		{
+			return new Rect2();
+		}
+		if (!_shovel_button.Visible)
+		{
+			return new Rect2();
+		}
+		var xform = _shovel_button.GetGlobalTransformWithCanvas();
+		return new Rect2(xform * Vector2.Zero, Vector2.Zero).Expand(xform * _shovel_button.Size);
 	}
 
 	/// <summary>
@@ -626,7 +796,23 @@ public partial class BattleHud : Control
 	/// </summary>
 	public Godot.Collections.Array<Rect2> get_storm_blackout_rects()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:425");
+		var rects = new Godot.Collections.Array<Rect2>();
+		var bank = get_seed_bank_rect();
+		if (bank.Size.X > 0.0f)
+		{
+			rects.Add(bank);
+		}
+		var shovel = get_shovel_rect();
+		if (shovel.Size.X > 0.0f)
+		{
+			rects.Add(shovel);
+		}
+		if (_menu_button != null && IsInstanceValid(_menu_button) && _menu_button.Visible)
+		{
+			var xform = _menu_button.GetGlobalTransformWithCanvas();
+			rects.Add(new Rect2(xform * Vector2.Zero, Vector2.Zero).Expand(xform * _menu_button.Size));
+		}
+		return rects;
 	}
 
 	/// <summary>
@@ -634,7 +820,10 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void hide_seed_bank()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:440");
+		_kill_seed_bank_tween();
+		_seed_bank_revealed = false;
+		_seed_bank_slot.Position = new Vector2(_seed_bank_slot.Position.X, SEED_BANK_HIDDEN_Y);
+		_sync_shovel_visible();
 	}
 
 	/// <summary>
@@ -643,7 +832,25 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void introduce_seed_bank()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:449");
+		if (_seed_bank_revealed)
+		{
+			return;
+		}
+		_kill_seed_bank_tween();
+		_seed_bank_revealed = true;
+		// 卡槽一露面就回到常规显隐：教学期那面「单独画的铲子」不再抢戏
+		_shovel_independent = false;
+		if (SEED_BANK_SLIDE_TIME <= 0.0f)
+		{
+			_seed_bank_slot.Position = new Vector2(_seed_bank_slot.Position.X, 0.0f);
+		}
+		else
+		{
+			_seed_bank_tween = CreateTween();
+			_seed_bank_tween.TweenProperty(_seed_bank_slot, "position:y", 0.0f, SEED_BANK_SLIDE_TIME)
+				.SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
+		}
+		_sync_shovel_visible();
 	}
 
 	/// <summary>
@@ -651,7 +858,7 @@ public partial class BattleHud : Control
 	/// </summary>
 	public bool is_seed_bank_revealed()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:466");
+		return _seed_bank_revealed;
 	}
 
 	/// <summary>
@@ -659,7 +866,10 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void set_packet_visible(int index, bool value)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:471");
+		if (_seed_bank_ui != null)
+		{
+			_seed_bank_ui.set_packet_visible(index, value);
+		}
 	}
 
 	/// <summary>
@@ -667,33 +877,29 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void set_packet_face(int index, string texture_path)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:477");
+		if (_seed_bank_ui != null)
+		{
+			_seed_bank_ui.set_packet_face(index, texture_path);
+		}
 	}
 
 	public void _kill_seed_bank_tween()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:482");
+		if (_seed_bank_tween != null && GodotObject.IsInstanceValid(_seed_bank_tween))
+		{
+			_seed_bank_tween.Kill();
+		}
+		_seed_bank_tween = null;
 	}
 
 	public void _on_packet_selected(int index, CardDef card)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:488");
+		EmitSignal(SignalName.packet_selected, index, card);
 	}
 
 	#endregion
 
 	#region 进度条（原版 `Board::DrawProgressMeter`）
-
-	/// <summary>
-	/// 僵王模式（5-10）：进度条变血条，常显、不画僵尸头与旗帜
-	/// </summary>
-	private bool _boss_mode = false;
-
-	/// <summary>
-	/// 僵王血条填充比（原版 `Board::UpdateProgressMeter()`：`150 * (max - cur) / max`，
-	/// 所以是**从空往右涨**的「已打掉多少」，满格 = 僵王已倒地）
-	/// </summary>
-	private float _boss_ratio = 0.0f;
 
 	/// <summary>
 	/// 切成僵王血条（进关时由宿主按 `is_final_boss` 给）
@@ -704,7 +910,21 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void set_boss_mode(bool active)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:506");
+		_boss_mode = active;
+		if (active)
+		{
+			_progress_enabled = true;
+			_progress_head.Hide();
+			_flag_layer.Hide();
+			// 等 `set_boss_health()` 拿到真实血量再画，避免开战前闪一条空槽
+			_progress.Hide();
+			return;
+		}
+		_sync_progress_visible();
+		if (_progress.Visible)
+		{
+			_refresh_progress();
+		}
 	}
 
 	/// <summary>
@@ -714,7 +934,20 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void set_boss_health(int current, int maximum)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:523");
+		if (maximum <= 0)
+		{
+			// 还没登场 / 已经退场：整条不画（原版 `mProgressMeterWidth` 为 0）
+			_progress.Hide();
+			return;
+		}
+		_boss_ratio = Mathf.Clamp(1.0f - (float)current / maximum, 0.0f, 1.0f);
+		if (!_boss_mode)
+		{
+			return;
+		}
+		_progress_enabled = true;
+		_sync_progress_visible();
+		_refresh_progress();
 	}
 
 	/// <summary>
@@ -722,7 +955,16 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void set_wave(int wave, int total)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:537");
+		var previous_wave = _wave;
+		_wave = Mathf.Max(wave, 0);
+		_wave_total = Mathf.Max(total, 0);
+		// 波数变了要重建旗帜；波号往回跳（生存换阶）时旗子得重新躺下
+		if (_flags_built_for != _wave_total || _wave < previous_wave)
+		{
+			_rebuild_flags();
+		}
+		_sync_progress_visible();
+		_refresh_progress();
 	}
 
 	/// <summary>
@@ -733,7 +975,16 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void set_meter_ratio(float ratio)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:552");
+		var value = Mathf.Clamp(ratio, 0.0f, 1.0f);
+		if (Mathf.IsEqualApprox(value, _meter_ratio))
+		{
+			return;
+		}
+		_meter_ratio = value;
+		if (_progress.Visible && !_boss_mode)
+		{
+			_refresh_progress();
+		}
 	}
 
 	/// <summary>
@@ -741,7 +992,13 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void set_flags_enabled(bool enabled)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:562");
+		if (_flags_enabled == enabled)
+		{
+			return;
+		}
+		_flags_enabled = enabled;
+		_rebuild_flags();
+		_refresh_progress();
 	}
 
 	/// <summary>
@@ -749,7 +1006,12 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void set_progress_visible(bool value)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:571");
+		_progress_enabled = value;
+		_sync_progress_visible();
+		if (_progress.Visible)
+		{
+			_refresh_progress();
+		}
 	}
 
 	/// <summary>
@@ -757,7 +1019,12 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void set_progress_forced(bool forced)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:579");
+		_progress_forced = forced;
+		_sync_progress_visible();
+		if (_progress.Visible)
+		{
+			_refresh_progress();
+		}
 	}
 
 	/// <summary>
@@ -765,12 +1032,28 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void _sync_progress_visible()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:587");
+		_progress.Visible = _progress_enabled && (_wave > 0 || _boss_mode || _progress_forced);
+		_place_level_label();
 	}
 
 	public void _refresh_progress()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:592");
+		var ratio = _boss_mode ? _boss_ratio : Mathf.Clamp(_meter_ratio, 0.0f, 1.0f);
+		var clip = METER_FILL_MAX * ratio;
+		_progress_fill.Visible = clip >= 0.5f;
+		_progress_fill.Position = new Vector2(METER_FILL_RIGHT - clip, _progress_fill.Position.Y);
+		_progress_fill.Size = new Vector2(clip, _progress_fill.Size.Y);
+		if (_progress_fill.Texture is AtlasTexture atlas)
+		{
+			atlas.Region = new Rect2(METER_FILL_RIGHT - clip, METER_FRAME_HEIGHT, clip, METER_FRAME_HEIGHT);
+		}
+		if (_boss_mode)
+		{
+			return;
+		}
+		_progress_head.Position = new Vector2(Mathf.Lerp(METER_HEAD_RIGHT, METER_HEAD_LEFT, ratio),
+			_progress_head.Position.Y);
+		_apply_flag_heights();
 	}
 
 	/// <summary>
@@ -778,7 +1061,15 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void _apply_flag_heights()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:608");
+		foreach (var entry in _flags)
+		{
+			var flag = entry["flag"].As<TextureRect>();
+			if (flag == null)
+			{
+				continue;
+			}
+			flag.Position = new Vector2(flag.Position.X, -3.0f - FLAG_RAISE * entry["rise"].AsSingle());
+		}
 	}
 
 	/// <summary>
@@ -786,12 +1077,57 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void _rebuild_flags()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:617");
+		foreach (var entry in _flags)
+		{
+			var pole = entry["pole"].As<Node>();
+			if (IsInstanceValid(pole))
+			{
+				pole.QueueFree();
+			}
+		}
+		_flags.Clear();
+		_flags_built_for = _wave_total;
+		if (!_flags_enabled || _wave_total < WAVES_PER_FLAG)
+		{
+			return;
+		}
+		var texture = AssetRegistry.get_texture("res://pak/images/FlagMeterParts.png");
+		if (texture == null)
+		{
+			return;
+		}
+		for (var mark = WAVES_PER_FLAG; mark <= _wave_total; mark += WAVES_PER_FLAG)
+		{
+			var x = Mathf.Lerp(METER_FLAG_RIGHT, METER_FLAG_LEFT,
+				Mathf.Clamp((float)mark / _wave_total, 0.0f, 1.0f));
+			var pole = _make_flag_part(texture, 1, new Vector2(x, -4.0f));
+			var flag = _make_flag_part(texture, 2, new Vector2(x, -3.0f));
+			// `rise` 0→1 对应旗子从 0 升到 14（已经在后面的波直接立好）
+			var rise = mark <= _wave ? 1.0f : 0.0f;
+			_flags.Add(new GodotDictionary
+			{
+				{ "pole", pole }, { "flag", flag }, { "wave", mark }, { "rise", rise },
+			});
+		}
+		_apply_flag_heights();
 	}
 
 	public TextureRect _make_flag_part(Texture2D texture, int cel, Vector2 pos)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:640");
+		var atlas = new AtlasTexture
+		{
+			Atlas = texture,
+			Region = new Rect2(cel * 25.0f, 0.0f, 25.0f, 25.0f),
+		};
+		var rect = new TextureRect
+		{
+			Texture = atlas,
+			Position = pos,
+			Size = new Vector2(25.0f, 25.0f),
+			MouseFilter = Control.MouseFilterEnum.Ignore,
+		};
+		_flag_layer.AddChild(rect);
+		return rect;
 	}
 
 	/// <summary>
@@ -803,7 +1139,9 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void set_level_name(string text)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:658");
+		_level_label.Text = text;
+		_level_label.Visible = !string.IsNullOrEmpty(text);
+		_place_level_label();
 	}
 
 	/// <summary>
@@ -811,7 +1149,11 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void _layout_level_label()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:665");
+		_level_font = _level_label.GetThemeFont("font");
+		_level_font_size = _level_label.GetThemeFontSize("font_size");
+		_level_label.HorizontalAlignment = HorizontalAlignment.Right;
+		_level_label.AddThemeColorOverride("font_color", LEVEL_TEXT_COLOR);
+		_place_level_label();
 	}
 
 	/// <summary>
@@ -819,7 +1161,16 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void _place_level_label()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:674");
+		if (_level_font == null)
+		{
+			return;
+		}
+		var right = _progress.Visible ? LEVEL_TEXT_RIGHT : LEVEL_TEXT_RIGHT_NO_METER;
+		var top = LEVEL_TEXT_BASELINE - _level_font.GetAscent(_level_font_size);
+		_level_label.OffsetLeft = 0.0f;
+		_level_label.OffsetRight = right;
+		_level_label.OffsetTop = top;
+		_level_label.OffsetBottom = top + _level_font.GetHeight(_level_font_size);
 	}
 
 	#endregion
@@ -831,7 +1182,11 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void set_coins(int amount, bool show = true)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:688");
+		_coin_bank_amount.Text = format_money(amount);
+		if (show)
+		{
+			show_coin_bank();
+		}
 	}
 
 	/// <summary>
@@ -840,12 +1195,14 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void set_dave_talking(bool active)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:696");
+		_dave_talking = active;
+		_place_coin_bank();
 	}
 
 	public void _place_coin_bank()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:701");
+		var x = _dave_talking ? COIN_BANK_DAVE_X : COIN_BANK_X;
+		_coin_bank.Position = new Vector2(x, COIN_BANK_BOTTOM - _coin_bank.Size.Y);
 	}
 
 	/// <summary>
@@ -853,22 +1210,25 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void show_coin_bank(float seconds = COIN_BANK_SHOW_SECONDS)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:707");
+		_coin_bank_left = Mathf.Max(seconds, COIN_BANK_FADE_SECONDS);
+		_coin_bank.Visible = true;
+		_apply_coin_bank_alpha(255);
 	}
 
 	public void hide_coin_bank()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:713");
+		_coin_bank_left = 0.0f;
+		_coin_bank.Visible = false;
 	}
 
 	public bool is_coin_bank_visible()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:718");
+		return _coin_bank.Visible;
 	}
 
 	public string get_coin_bank_amount_text()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:722");
+		return _coin_bank_amount.Text;
 	}
 
 	/// <summary>
@@ -876,7 +1236,9 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void _apply_coin_bank_alpha(int alpha)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:727");
+		var color = _coin_bank.Modulate;
+		color.A = Mathf.Clamp((float)alpha / 255.0f, 0.0f, 1.0f);
+		_coin_bank.Modulate = color;
 	}
 
 	/// <summary>
@@ -884,7 +1246,18 @@ public partial class BattleHud : Control
 	/// </summary>
 	public static string format_money(int coins)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:732");
+		var digits = (Mathf.Max(coins, 0) * 10).ToString();
+		var output = "";
+		for (var i = digits.Length - 1; i >= 0; i--)
+		{
+			output = digits[i] + output;
+			var placed = digits.Length - i;
+			if (placed % 3 == 0 && i > 0)
+			{
+				output = "," + output;
+			}
+		}
+		return "$" + output;
 	}
 
 	#endregion
@@ -904,7 +1277,10 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void show_huge_wave_warning(float seconds = HUGE_WAVE_WARNING_TIME)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:754");
+		_kill_final_wave_tween();
+		_final_wave.Hide();
+		_approach.Show();
+		_play_banner_motion(_approach, _approach_base, seconds);
 	}
 
 	/// <summary>
@@ -916,7 +1292,30 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void show_final_wave(float seconds = FINAL_WAVE_TIME)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:766");
+		_kill_banner_tween();
+		_approach.Hide();
+		_final_wave.Show();
+		_final_wave.Scale = Vector2.One;
+		var scale = FINAL_WAVE_FRAMES[0]["s"].AsSingle();
+		_final_wave.Scale = new Vector2(scale, scale);
+		_final_wave.Modulate = new Color(1.0f, 1.0f, 1.0f, FINAL_WAVE_FRAMES[0]["a"].AsSingle());
+		_final_wave.Position = _final_wave_center(0) - _final_wave.Size * 0.5f;
+		_final_wave_tween = CreateTween();
+		for (var i = 1; i < FINAL_WAVE_FRAMES.Count; i++)
+		{
+			var next_scale = FINAL_WAVE_FRAMES[i]["s"].AsSingle();
+			_final_wave_tween.SetParallel(true);
+			_final_wave_tween.TweenProperty(_final_wave, "position",
+				_final_wave_center(i) - _final_wave.Size * 0.5f, FINAL_WAVE_FRAME_TIME);
+			_final_wave_tween.TweenProperty(_final_wave, "scale",
+				new Vector2(next_scale, next_scale), FINAL_WAVE_FRAME_TIME);
+			_final_wave_tween.TweenProperty(_final_wave, "modulate:a",
+				FINAL_WAVE_FRAMES[i]["a"].AsSingle(), FINAL_WAVE_FRAME_TIME);
+		}
+		_final_wave_tween.SetParallel(false);
+		_final_wave_tween.TweenInterval(Mathf.Max(seconds
+			- FINAL_WAVE_FRAME_TIME * (FINAL_WAVE_FRAMES.Count - 1), 0.0f));
+		_final_wave_tween.TweenCallback(Callable.From(() => _final_wave.Hide()));
 	}
 
 	/// <summary>
@@ -924,7 +1323,8 @@ public partial class BattleHud : Control
 	/// </summary>
 	public Vector2 _final_wave_center(int index)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:794");
+		var frame = FINAL_WAVE_FRAMES[Mathf.Clamp(index, 0, FINAL_WAVE_FRAMES.Count - 1)];
+		return FINAL_WAVE_ORIGIN + new Vector2(frame["x"].AsSingle(), frame["y"].AsSingle());
 	}
 
 	/// <summary>
@@ -932,17 +1332,78 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void _play_banner_motion(Control node, Vector2 @base, float seconds)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:800");
+		_kill_banner_tween();
+		node.PivotOffset = node.Size * 0.5f;
+		node.Scale = Vector2.One;
+		node.Position = @base;
+		node.Modulate = new Color(1.0f, 1.0f, 1.0f, 1.0f);
+		var motion = _rng.RandiRange(0, 2);
+		var intro = Mathf.Min(BANNER_INTRO_SECONDS, seconds * 0.5f);
+		var outro = Mathf.Min(BANNER_OUTRO_SECONDS, seconds * 0.5f);
+		var hold = Mathf.Max(seconds - intro - outro, 0.0f);
+		_banner_tween = CreateTween();
+		switch (motion)
+		{
+			case 0:
+				// 原版 REANIM_TEXT_FADE_ON：淡入 + 从中间横向张开
+				node.Modulate = new Color(1.0f, 1.0f, 1.0f, 0.0f);
+				node.Scale = new Vector2(0.2f, 1.0f);
+				_banner_tween.SetParallel(true);
+				_banner_tween.TweenProperty(node, "modulate:a", 1.0f, intro);
+				_banner_tween.TweenProperty(node, "scale", Vector2.One, intro);
+				break;
+			case 1:
+				// 原版 REANIM_TEXT_SLIDE_ON：从下方升上来
+				node.Position = @base + new Vector2(0.0f, 46.0f);
+				_banner_tween.TweenProperty(node, "position", @base, intro)
+					.SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.Out);
+				break;
+			default:
+				// 原版 REANIM_TEXT_SLIDE_DOWN：从上方落下来
+				node.Position = @base - new Vector2(0.0f, 46.0f);
+				_banner_tween.TweenProperty(node, "position", @base, intro)
+					.SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.In);
+				break;
+		}
+		_banner_tween.SetParallel(false);
+		_banner_tween.TweenInterval(hold);
+		switch (motion)
+		{
+			case 0:
+				_banner_tween.TweenProperty(node, "modulate:a", 0.0f, outro);
+				break;
+			case 1:
+				_banner_tween.TweenProperty(node, "position", @base - new Vector2(0.0f, 40.0f), outro);
+				break;
+			default:
+				_banner_tween.TweenProperty(node, "position", @base + new Vector2(0.0f, 40.0f), outro);
+				break;
+		}
+		_banner_tween.TweenCallback(Callable.From(() =>
+		{
+			node.Position = @base;
+			node.Scale = Vector2.One;
+			node.Modulate = new Color(1.0f, 1.0f, 1.0f, 1.0f);
+			node.Hide();
+		}));
 	}
 
 	public void _kill_banner_tween()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:845");
+		if (_banner_tween != null && GodotObject.IsInstanceValid(_banner_tween))
+		{
+			_banner_tween.Kill();
+		}
+		_banner_tween = null;
 	}
 
 	public void _kill_final_wave_tween()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:851");
+		if (_final_wave_tween != null && GodotObject.IsInstanceValid(_final_wave_tween))
+		{
+			_final_wave_tween.Kill();
+		}
+		_final_wave_tween = null;
 	}
 
 	#endregion
@@ -954,26 +1415,52 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void set_shovel_enabled(bool enabled)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:860");
+		if (_shovel_enabled == enabled)
+		{
+			return;
+		}
+		_shovel_enabled = enabled;
+		if (!_shovel_enabled && _shovel_held)
+		{
+			// 锁上时手上还拿着铲子：一并放下，别留一个看不见的按钮在手里
+			_shovel_held = false;
+			_sync_shovel_visual();
+			EmitSignal(SignalName.shovel_toggled, false);
+		}
+		_sync_shovel_visible();
 	}
 
 	public bool is_shovel_held()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:872");
+		return _shovel_held;
 	}
 
 	/// <summary>
 	/// 铲子教学期：图标按原版 `Board::DrawShovel()` 里的 `GetFlashingColor()` 刷灰闪
-	/// （`mChallenge-&gt;mChallengeState == 15` 那一段；箭头指向铲子时由教程导演开）。
+	/// （`mChallenge->mChallengeState == 15` 那一段；箭头指向铲子时由教程导演开）。
 	/// </summary>
 	public void set_shovel_flashing(bool active)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:878");
+		if (_shovel_flashing == active)
+		{
+			return;
+		}
+		_shovel_flashing = active;
+		if (!active)
+		{
+			_shovel_icon.Modulate = new Color(1.0f, 1.0f, 1.0f, 1.0f);
+		}
 	}
 
 	public void clear_shovel()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:886");
+		if (!_shovel_held)
+		{
+			return;
+		}
+		_shovel_held = false;
+		_sync_shovel_visual();
+		EmitSignal(SignalName.shovel_toggled, false);
 	}
 
 	/// <summary>
@@ -981,12 +1468,23 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void set_shovel_independent(bool independent)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:895");
+		if (_shovel_independent == independent)
+		{
+			return;
+		}
+		_shovel_independent = independent;
+		_sync_shovel_visible();
 	}
 
 	public void _on_shovel_clicked()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:902");
+		if (!_shovel_enabled)
+		{
+			return;
+		}
+		_shovel_held = !_shovel_held;
+		_sync_shovel_visual();
+		EmitSignal(SignalName.shovel_toggled, _shovel_held);
 	}
 
 	/// <summary>
@@ -997,7 +1495,11 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void toggle_shovel()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:914");
+		if (!_shovel_button.Visible)
+		{
+			return;
+		}
+		_on_shovel_clicked();
 	}
 
 	/// <summary>
@@ -1007,7 +1509,8 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void _sync_shovel_visible()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:923");
+		_shovel_button.Visible = _shovel_enabled && !_chooser_mode
+			&& !_zombies_won_mode && (_seed_bank_revealed || _shovel_independent);
 	}
 
 	/// <summary>
@@ -1015,26 +1518,33 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void _sync_shovel_visual()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:929");
+		_shovel_cursor.Visible = _shovel_held;
+		_shovel_icon.Visible = !_shovel_held;
+		if (_shovel_held)
+		{
+			_shovel_cursor.GlobalPosition = GetGlobalMousePosition() + SHOVEL_CURSOR_OFFSET;
+		}
 	}
 
 	public void _on_menu_pressed()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:936");
+		EmitSignal(SignalName.menu_pressed);
 	}
 
 	/// <summary>
 	/// 悬停换亮绿字；拖出按钮时同时复位按下态
-	/// （原版 `GameButton::IsButtonDown()` 要求 `mIsDown &amp;&amp; mIsOver`，移出就回到抬起外观）
+	/// （原版 `GameButton::IsButtonDown()` 要求 `mIsDown && mIsOver`，移出就回到抬起外观）
 	/// </summary>
 	public void _on_menu_mouse_exited()
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:942");
+		_set_menu_hover(false);
+		_set_menu_down(false);
 	}
 
 	public void _set_menu_hover(bool hover)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:947");
+		_menu_label.AddThemeColorOverride("font_color",
+			hover ? MENU_TEXT_HOVER : MENU_TEXT_COLOR);
 	}
 
 	/// <summary>
@@ -1042,13 +1552,69 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void _set_menu_down(bool down)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:953");
+		var paths = down ? MENU_DOWN_TEXTURES : MENU_NORMAL_TEXTURES;
+		var offset = down ? MENU_PRESS_OFFSET : Vector2.Zero;
+		for (var i = 0; i < _menu_segments.Count; i++)
+		{
+			if (i < paths.Count)
+			{
+				_menu_segments[i].Texture = AssetRegistry.get_texture(paths[i]);
+			}
+			if (i < _menu_base_positions.Count)
+			{
+				_menu_segments[i].Position = _menu_base_positions[i] + offset;
+			}
+		}
+		_menu_label.Position = _menu_label_base + offset;
 	}
 
 	#endregion
 
 	public override void _Process(double delta)
 	{
-		throw new NotImplementedException("TODO 移植 src/battle/hud/battle_hud.gd:965");
+		var dt = (float)delta;
+		if (_shovel_held)
+		{
+			_shovel_cursor.GlobalPosition = GetGlobalMousePosition() + SHOVEL_CURSOR_OFFSET;
+		}
+		// 插旗那一波：旗子按 100 tick 从 0 升到 14（原版 `mFlagRaiseCounter` 100 → 0）
+		if (_flags.Count > 0)
+		{
+			var rise_step = dt / FLAG_RAISE_SECONDS;
+			foreach (var entry in _flags)
+			{
+				if (entry["rise"].AsSingle() >= 1.0f)
+				{
+					continue;
+				}
+				if (entry["wave"].AsInt32() <= _wave)
+				{
+					entry["rise"] = Mathf.Min(entry["rise"].AsSingle() + rise_step, 1.0f);
+				}
+			}
+			_apply_flag_heights();
+		}
+		// 铲子教学：图标按原版 `GetFlashingColor(mMainCounter, 75)` 刷灰
+		if (_shovel_flashing)
+		{
+			_flash_seconds += dt;
+			var age = (int)(_flash_seconds * 100.0f) % SHOVEL_FLASH_TICKS;
+			var half = SHOVEL_FLASH_TICKS / 2;
+			var gray = Mathf.Clamp(55.0f + 200.0f * Mathf.Abs(half - age) / half, 0.0f, 255.0f);
+			_shovel_icon.Modulate = new Color(gray / 255.0f, gray / 255.0f, gray / 255.0f, 1.0f);
+		}
+		if (_coin_bank_left > 0.0f)
+		{
+			_coin_bank_left = Mathf.Max(_coin_bank_left - dt, 0.0f);
+			if (_coin_bank_left <= 0.0f)
+			{
+				hide_coin_bank();
+			}
+			else
+			{
+				_apply_coin_bank_alpha((int)Mathf.Clamp(
+					255.0f * _coin_bank_left / COIN_BANK_FADE_SECONDS, 0.0f, 255.0f));
+			}
+		}
 	}
 }
