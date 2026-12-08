@@ -2058,6 +2058,14 @@ public partial class BattleScreen : Control
 	}
 
 	/// <summary>
+	/// 场上现在有没有墓碑（2-5 的流程在戴夫最后一句立碑，跳过台词时要靠它兜底）
+	/// </summary>
+	public bool has_graves()
+	{
+		return _manager != null && _manager.get_graves().Count > 0;
+	}
+
+	/// <summary>
 	/// 选卡：弹原版 `SeedChooserScreen`，等玩家填满卡槽后确认；
 	/// 收尾照 `CutScene`：确认后停 0.24 秒，再面板滑出与镜头左移并行
 	/// </summary>
@@ -2714,19 +2722,37 @@ public partial class BattleScreen : Control
 		{
 			return;
 		}
+		// 打僵尸：任何死亡路径（锤 / 樱桃 / 土豆雷）都先走原版 `DropLootPiece()` 的阳光支；
+		// 掷不中再落到普通金币那一段（原版同一个 aDropHit 接着算，不是二选一）
+		if (_level_def != null && _level_def.is_whack_a_zombie)
+		{
+			if (zombie.has_dropped_loot())
+			{
+				return;
+			}
+			if (_whack != null && _whack.drop_sun_for(zombie))
+			{
+				return;
+			}
+			_drop_zombie_coin(zombie, reason, true);
+			return;
+		}
 		_drop_zombie_coin(zombie, reason);
 	}
 
 	/// <summary>
 	/// 僵尸倒地掉钱（原版 `Zombie::DropLoot()` → `Board::DropLootPiece()`）
+	///
+	/// [param ignore_marker] 打僵尸关的阳光支已经先 `mark_loot_dropped()`（原版先置
+	/// `mDroppedLoot` 再判阳光），阳光没掷中时还要接着走钱这一段，所以这里要放行。
 	/// </summary>
-	private void _drop_zombie_coin(Zombie zombie, StringName reason = default)
+	private void _drop_zombie_coin(Zombie zombie, StringName reason = default, bool ignore_marker = false)
 	{
 		if (_leaving)
 		{
 			return;
 		}
-		if (zombie.has_dropped_loot())
+		if (!ignore_marker && zombie.has_dropped_loot())
 		{
 			return;
 		}
@@ -2949,9 +2975,9 @@ public partial class BattleScreen : Control
 			var origin = _manager.get_map()?.get_battle_origin() ?? Vector2.Zero;
 			var at = origin + mower.Position + MOWER_COIN_OFFSET;
 			// 原版 `FadeOutLevel()`：`AdjustPitch(ClampFloat(6 - CountUntriggerLawnMowers(), 0, 6))`
-			// —— 每折一辆音高升 1%，所以要在 `die()` 之前数（这一辆还挂在场上）
+			// —— 每折一辆音高升 1%，所以要在 `retire()` 之前数（这一辆还挂在场上）
 			var pitch = Mathf.Clamp(6 - _manager.count_untriggered_mowers(), 0.0f, 6.0f);
-			mower.die();
+			mower.retire();
 			var coin = _spawn_coin(kind, at, bank);
 			coin?.collect_now();
 			_play_sfx(SFX_POINTS, pitch);
@@ -3233,10 +3259,24 @@ public partial class BattleScreen : Control
 		{
 			_play_sfx(SFX_AWOOGA);
 		}
-		else if (is_flag)
+		else if (is_flag || _is_whack_final_wave(wave))
 		{
+			// 打僵尸没有旗帜波，原版靠 `mCurrentWave == mNumWaves - 1` 单独放这一声警报
 			_play_sfx(SFX_SIREN);
 		}
+	}
+
+	/// <summary>
+	/// 打僵尸关的最后一波（原版 `Board::NextWaveComing()` 的 `IsWhackAZombieLevel() &amp;&amp;
+	/// mCurrentWave == mNumWaves - 1` 一支：预告的是最后一波，照样响 SIREN）
+	/// </summary>
+	private bool _is_whack_final_wave(int wave)
+	{
+		if (_level_def == null || !_level_def.is_whack_a_zombie || _flow == null)
+		{
+			return false;
+		}
+		return wave >= _flow.wave_count;
 	}
 
 	private void _on_final_wave_incoming()
@@ -4536,6 +4576,16 @@ public partial class BattleScreen : Control
 		if (event_name == "show_bowling_stripe")
 		{
 			show_bowling_stripe(true);
+			return;
+		}
+		// 2-5：原版 `CRAZY_DAVE_406` 那句 `AdvanceCrazyDaveDialog()` 里
+		// `mEnableGraveStones = true` + `AddGraveStoneParticles()` —— 碑在戴夫说完最后一句时升起来
+		if (event_name == "spawn_whack_graves")
+		{
+			if (_level_def != null && _level_def.grave_stones.Count > 0)
+			{
+				spawn_graves(_level_def.grave_stones);
+			}
 			return;
 		}
 		Log.Warn($"战斗场景：戴夫台词事件未处理（{event_name}）");

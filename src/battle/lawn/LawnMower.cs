@@ -30,8 +30,12 @@ namespace Pvz;
 ///     它只改画法（落点 / 影子 / 播放倍率），碾僵尸、速度、chomp 减速与草坪车完全一致。
 ///
 /// 移植自 `src/battle/lawn/lawn_mower.gd`（`extends Node2D`）；签名由 C0 契约波次冻结，实现层只改函数体。
+///
+/// **有意偏离移植源**：这里继承 `Entity`（战斗实体基类）而不是裸 `Node2D` —— 层级 / 身份 /
+/// 影子 / 动画装配 / `id` 都复用基类那套（原版小推车本身也是 `GameObject`）。
+/// 不进 `get_zombies()` 之类的地图循环，也不会被子弹 / 僵尸主动找上，只享受基础设施。
 /// </summary>
-public partial class LawnMower : Node2D
+public partial class LawnMower : Entity
 {
 	/// <summary>
 	/// 触发（传入行号；宿主据此标记该行推车已用）
@@ -336,11 +340,6 @@ public partial class LawnMower : Node2D
 	public const float ANIM_SPEED = 3.5f;
 
 	/// <summary>
-	/// 本车负责的行
-	/// </summary>
-	public int lane = 0;
-
-	/// <summary>
 	/// 当前状态
 	/// </summary>
 	public State state = State.ROLLING_IN;
@@ -404,38 +403,136 @@ public partial class LawnMower : Node2D
 
 	private float _intro_start_x = 0.0f;
 
-	/// <summary>
-	/// 动画播放器（R2GA 烘焙场景）
-	/// </summary>
-	private ReanimAnimator _animator = null;
-
-	/// <summary>
-	/// 影子（清洁车下水后要藏起来）
-	/// </summary>
-	private ShadowSprite _shadow = null;
+	/// 动画播放器 / 影子用的是基类 `Entity.animator` / `Entity.shadow`（不另存一份，红线 6）：
+	/// 清洁车的播放器还挂在 `SinkClip` 这个裁剪容器里，见 `_build_pool_animator()`。
 
 	public override void _Ready()
 	{
-		// 压在同一行的僵尸(30)之上、子弹(45)之下（Dream：`lane * 50 + 40`）
-		ZIndex = lane * Entity.Z_INDEX_STEP + 40;
+		// 基类：领 `entity_id` + 按行刷 `z_index`（`_z_index_offset()` = 40，压在同排僵尸(30)之上、子弹(45)之下）
+		base._Ready();
+		// 兜底：模组直接摆 `lawn_mower.tscn` 没走 `setup()` 时也要有车样子（基类装配自己防重复）
+		_ensure_entity_setup();
 		Position = new Vector2(get_offscreen_x(), Position.Y);
-		// `pool_cleaner` / `roof_cleaner` 在源版是按 `kind` 现算的属性，D0 收成了 Variant 字段，
-		// 这里在装配时写一次，后面统一用 `.AsBool()` 读
-		pool_cleaner = kind == Kind.POOL;
-		roof_cleaner = kind == Kind.ROOF;
+	}
+
+	/// <summary>
+	/// 同一行内的层级偏移：原版小推车 `RENDER_LAYER_LAWN_MOWER` 在僵尸之上、子弹之下
+	/// </summary>
+	public override int _z_index_offset()
+	{
+		return 40;
+	}
+
+	/// <summary>
+	/// 装配成实体（原版 `LawnMowerInitialize()`）：身份 + 血量 + 影子 + 动画
+	///
+	/// 走基类 `_setup_entity()`：`id` / `display_name` 按车种给，血量只是个占位（小推车没有
+	/// 「被打掉」这条玩法，僵王火球压车走 `squish_by_ball()` 自己的演出）。
+	/// 装配是幂等的（基类见 `health != null` 直接返回）。
+	/// </summary>
+	public void _ensure_entity_setup()
+	{
+		if (health != null)
+		{
+			// 已经装过（`setup()` 与 `_ready()` 各会调一次）
+			return;
+		}
+		var key = new StringName("pvz:lawn_mower");
+		var name_text = "小推车";
 		if (pool_cleaner.AsBool())
 		{
-			_setup_pool_animator();
+			key = "pvz:pool_cleaner";
+			name_text = "泳池清洁车";
 		}
 		else if (roof_cleaner.AsBool())
 		{
-			_setup_roof_animator();
+			key = "pvz:roof_cleaner";
+			name_text = "屋顶清洁车";
+		}
+		_setup_entity(key, name_text, 1);
+	}
+
+	/// <summary>
+	/// 按车种建播放器（基类 `_setup_entity()` 会调；池车的还套在 `SinkClip` 里，返回时已有父节点）
+	/// </summary>
+	public override ReanimAnimator _create_animator()
+	{
+		if (pool_cleaner.AsBool())
+		{
+			return _build_pool_animator();
+		}
+		if (roof_cleaner.AsBool())
+		{
+			return _build_roof_animator();
+		}
+		return _build_animator();
+	}
+
+	/// <summary>
+	/// 待命定格：原版 `mAnimRate = 0`（轮子 / 刷子不转），三种车各定格自己的首帧
+	/// </summary>
+	public override void _setup_animation_states()
+	{
+		if (animator == null)
+		{
+			return;
+		}
+		if (pool_cleaner.AsBool())
+		{
+			animator.play_static(POOL_ANIM_LAND);
+		}
+		else if (roof_cleaner.AsBool())
+		{
+			animator.play_static(ROOF_ANIM_ALL);
 		}
 		else
 		{
-			_setup_animator();
+			animator.play_static(ANIM_NORMAL);
 		}
-		_setup_shadow();
+	}
+
+	/// <summary>
+	/// 影子：原版 `LawnMower::Draw()` 先画 `IMAGE_PLANTSHADOW` 再画车，夜里换 `IMAGE_PLANTSHADOW2`；
+	/// 车体 0.85 缩放不影响影子（原版影子 `aScale` 保持 1.0，只有屋顶车 `ScaleY` 多 1.2）
+	/// </summary>
+	public override ShadowProfile _shadow_profile()
+	{
+		var profile = new ShadowProfile();
+		if (pool_cleaner.AsBool())
+		{
+			profile.offset = POOL_SHADOW_OFFSET;
+		}
+		else if (roof_cleaner.AsBool())
+		{
+			profile.offset = ROOF_SHADOW_OFFSET;
+			profile.scale_y_factor = ROOF_SHADOW_SCALE_Y;
+		}
+		else
+		{
+			profile.offset = SHADOW_OFFSET;
+		}
+		return profile;
+	}
+
+	/// <summary>
+	/// 报废（原地消失，不 `queue_free`）：过关时没用掉的车逐辆折金币、压扁超时都走这里
+	/// </summary>
+	public void retire()
+	{
+		if (state == State.DONE)
+		{
+			return;
+		}
+		_finish(false);
+	}
+
+	/// <summary>
+	/// 万一被当成普通实体打死（目前没有伤害源能打到它）：同样收成「报废」，
+	/// 不走基类的 `_dispose()` / `queue_free()` —— `BattleManager` 还按行数着这辆车
+	/// </summary>
+	public override void _play_default_death()
+	{
+		_finish(false);
 	}
 
 	/// <summary>
@@ -454,29 +551,27 @@ public partial class LawnMower : Node2D
 	}
 
 	/// <summary>
-	/// 装 R2GA 场景：待命 / 入场时原版 `mAnimRate = 0`（轮子不转），先定格在首帧
+	/// 草坪车：`LawnMower.tscn`（R2GA 烘焙），落点 `(6, 18)`、缩放 0.85
 	/// </summary>
-	public void _setup_animator()
+	public ReanimAnimator _build_animator()
 	{
-		_animator = new ReanimAnimator();
-		_animator.Name = "Animator";
-		_animator.Position = ANIM_OFFSET;
-		_animator.Scale = new Vector2(ANIM_SCALE, ANIM_SCALE);
-		if (!_animator.setup_scene(ANIM_SCENE, "LawnMower"))
+		var built = new ReanimAnimator();
+		built.Name = "Animator";
+		built.Position = ANIM_OFFSET;
+		built.Scale = new Vector2(ANIM_SCALE, ANIM_SCALE);
+		if (!built.setup_scene(ANIM_SCENE, "LawnMower"))
 		{
-			_animator.Free();
-			_animator = null;
-			return;
+			built.Free();
+			return null;
 		}
-		AddChild(_animator);
-		_animator.play_static(ANIM_NORMAL);
+		return built;
 	}
 
 	/// <summary>
 	/// 清洁车：`PoolCleaner.reanim`，待命定格 `anim_land`，缩放 0.8、原点比草坪车再抬 33 px
 	/// （原版 `LawnMowerInitialize()` 的 `OverrideScale(0.8)` + `Draw()` 的 `mTransY -= 33`）
 	/// </summary>
-	public void _setup_pool_animator()
+	public ReanimAnimator _build_pool_animator()
 	{
 		// 裁剪容器：原版 `Draw()` 对清洁车在「下沉 / 上浮」两档 `SetClipRect(-50, -50, 150, 132 + mAltitude)`，
 		// 水面以下那截切掉。Godot 侧没有 Sexy 的 SetClipRect，用 `Control.clip_contents` 等价：
@@ -490,80 +585,40 @@ public partial class LawnMower : Node2D
 			MouseFilter = Control.MouseFilterEnum.Ignore,
 		};
 		AddChild(_sink_clip);
-		_animator = new ReanimAnimator();
-		_animator.Name = "Animator";
+		var built = new ReanimAnimator();
+		built.Name = "Animator";
 		// 容器原点比 reanim 原点多让了 (50, 50)，子节点补回来才落在原版的局部原点上
-		_animator.Position = POOL_CLIP_CHILD_OFFSET;
-		_animator.Scale = new Vector2(POOL_ANIM_SCALE, POOL_ANIM_SCALE);
-		if (!_animator.setup_scene(POOL_ANIM_SCENE, "PoolCleaner"))
+		built.Position = POOL_CLIP_CHILD_OFFSET;
+		built.Scale = new Vector2(POOL_ANIM_SCALE, POOL_ANIM_SCALE);
+		if (!built.setup_scene(POOL_ANIM_SCENE, "PoolCleaner"))
 		{
-			_animator.Free();
-			_animator = null;
+			built.Free();
 			_sink_clip.QueueFree();
 			_sink_clip = null;
-			return;
+			return null;
 		}
-		_sink_clip.AddChild(_animator);
+		// 已经有父节点：基类 `_setup_entity()` 不会再把它挂到车身上
+		_sink_clip.AddChild(built);
 		_place_pool_anim(POOL_READY_OFFSET);
-		_animator.play_static(POOL_ANIM_LAND);
+		return built;
 	}
 
 	/// <summary>
 	/// 屋顶清洁车：`RoofCleaner.reanim` 没有命名动作（整轴 9 帧一条循环），待命定格首帧；
 	/// 缩放仍是草坪车的 0.85（原版只在 POOL 分支 `OverrideScale(0.8)`），落点比草坪车再抬 40 px
 	/// </summary>
-	public void _setup_roof_animator()
+	public ReanimAnimator _build_roof_animator()
 	{
-		_animator = new ReanimAnimator();
-		_animator.Name = "Animator";
-		_animator.Position = ROOF_READY_OFFSET;
-		_animator.Scale = new Vector2(ANIM_SCALE, ANIM_SCALE);
-		if (!_animator.setup_scene(ROOF_ANIM_SCENE, "RoofCleaner"))
+		var built = new ReanimAnimator();
+		built.Name = "Animator";
+		built.Position = ROOF_READY_OFFSET;
+		built.Scale = new Vector2(ANIM_SCALE, ANIM_SCALE);
+		if (!built.setup_scene(ROOF_ANIM_SCENE, "RoofCleaner"))
 		{
-			_animator.Free();
-			_animator = null;
-			return;
+			built.Free();
+			return null;
 		}
-		AddChild(_animator);
-		_animator.play_static(ROOF_ANIM_ALL);
-	}
-
-	/// <summary>
-	/// 影子：原版 `LawnMower::Draw()` 先画 `IMAGE_PLANTSHADOW` 再画车，夜里换 `IMAGE_PLANTSHADOW2`；
-	/// 车体 0.85 缩放不影响影子（原版影子 `aScale` 保持 1.0）
-	/// </summary>
-	public void _setup_shadow()
-	{
-		var profile = new ShadowProfile();
-		if (pool_cleaner.AsBool())
-		{
-			profile.offset = POOL_SHADOW_OFFSET;
-		}
-		else if (roof_cleaner.AsBool())
-		{
-			profile.offset = ROOF_SHADOW_OFFSET;
-			profile.scale_y_factor = ROOF_SHADOW_SCALE_Y;
-		}
-		else
-		{
-			profile.offset = SHADOW_OFFSET;
-		}
-		var shadow = new ShadowSprite();
-		shadow.Name = "Shadow";
-		AddChild(shadow);
-		// 影子排在 Body 之前（同层兄弟按子节点顺序绘制，先加的是下面那层）
-		MoveChild(shadow, 0);
-		shadow.apply(profile);
-		_shadow = shadow;
-		// 原版 `StageIsNight()` 选 `IMAGE_PLANTSHADOW2`；地图在推车之前装配好，这里直接问它
-		if (manager != null)
-		{
-			var map = manager.get_map();
-			if (map != null)
-			{
-				shadow.set_night(map.is_night());
-			}
-		}
+		return built;
 	}
 
 	public override void _Process(double delta)
@@ -685,11 +740,20 @@ public partial class LawnMower : Node2D
 	{
 		manager = battle_manager;
 		lane = row;
+		col = -1;
 		kind = as_kind;
 		pool_cleaner = kind == Kind.POOL;
 		roof_cleaner = kind == Kind.ROOF;
+		// 原版 `StageIsNight()` 选 `IMAGE_PLANTSHADOW2`：影子要在建之前定好，之后不再变
+		var map = manager != null ? manager.get_map() : null;
+		if (map != null)
+		{
+			set_shadow_night(map.is_night());
+		}
 		Position = new Vector2(get_offscreen_x(), y);
 		state = State.ROLLING_IN;
+		// 身份 / 血量 / 影子 / 动画一次装齐（`_ready()` 里还会兜一次，基类防重复）
+		_ensure_entity_setup();
 		SetProcess(true);
 	}
 
@@ -836,9 +900,9 @@ public partial class LawnMower : Node2D
 				{
 					_altitude = 0.0f;
 					_pool_height = PoolHeight.IN_POOL;
-					if (_animator != null)
+					if (animator != null)
 					{
-						_animator.play(POOL_ANIM_WATER, true, POOL_ANIM_SPEED);
+						animator.play(POOL_ANIM_WATER, true, POOL_ANIM_SPEED);
 					}
 				}
 				break;
@@ -849,9 +913,9 @@ public partial class LawnMower : Node2D
 					_pool_height = PoolHeight.UP;
 					_spawn_pool_splash();
 					_play_pool_splash(POOL_EXIT_SOUND);
-					if (_animator != null)
+					if (animator != null)
 					{
-						_animator.play(POOL_ANIM_LAND, true, POOL_ANIM_SPEED);
+						animator.play(POOL_ANIM_LAND, true, POOL_ANIM_SPEED);
 					}
 				}
 				break;
@@ -868,9 +932,9 @@ public partial class LawnMower : Node2D
 		if (_pool_suck_left > 0.0f)
 		{
 			_pool_suck_left = Mathf.Max(_pool_suck_left - delta, 0.0f);
-			if (_pool_suck_left <= 0.0f && _pool_height == PoolHeight.IN_POOL && _animator != null)
+			if (_pool_suck_left <= 0.0f && _pool_height == PoolHeight.IN_POOL && animator != null)
 			{
-				_animator.play(POOL_ANIM_WATER, true, POOL_ANIM_SPEED);
+				animator.play(POOL_ANIM_WATER, true, POOL_ANIM_SPEED);
 			}
 		}
 		_apply_pool_draw();
@@ -882,16 +946,16 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public void _place_pool_anim(Vector2 base_pos)
 	{
-		if (_animator == null)
+		if (animator == null)
 		{
 			return;
 		}
 		if (_sink_clip == null)
 		{
-			_animator.Position = base_pos;
+			animator.Position = base_pos;
 			return;
 		}
-		_animator.Position = POOL_CLIP_CHILD_OFFSET;
+		animator.Position = POOL_CLIP_CHILD_OFFSET;
 		_sink_clip.Position = base_pos + POOL_CLIP_POSITION;
 	}
 
@@ -901,7 +965,7 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public void _apply_pool_draw()
 	{
-		if (_animator == null)
+		if (animator == null)
 		{
 			return;
 		}
@@ -914,10 +978,10 @@ public partial class LawnMower : Node2D
 			_sink_clip.ClipContents = _altitude < 0.0f;
 			_sink_clip.Size = new Vector2(POOL_CLIP_SIZE.X, POOL_CLIP_SIZE.Y + _altitude);
 		}
-		if (_shadow != null)
+		if (shadow != null)
 		{
 			// 原版 `Draw()`：`UP_TO_LAND` / `DOWN_TO_POOL` / `IN_POOL` 三档都不画影子
-			_shadow.Visible = _pool_height == PoolHeight.LAND;
+			shadow.Visible = _pool_height == PoolHeight.LAND;
 		}
 	}
 
@@ -986,14 +1050,14 @@ public partial class LawnMower : Node2D
 		state = State.SQUISHED;
 		_squish_left = SQUISH_SECONDS;
 		_chomp_left = 0.0f;
-		if (_animator != null)
+		if (animator != null)
 		{
-			_animator.Scale = SQUISH_SCALE;
+			animator.Scale = SQUISH_SCALE;
 			_place_pool_anim(SQUISH_OFFSET);
 		}
-		if (_shadow != null)
+		if (shadow != null)
 		{
-			_shadow.Visible = false;
+			shadow.Visible = false;
 		}
 		AudioStream stream = AssetRegistry.get_audio(SQUISH_SOUND);
 		if (stream != null)
@@ -1017,18 +1081,6 @@ public partial class LawnMower : Node2D
 		return true;
 	}
 
-	/// <summary>
-	/// 原地报废（原版 `LawnMower::Die()`）：过关时没用掉的车逐辆折金币，走的就是这一下
-	/// </summary>
-	public void die()
-	{
-		if (state == State.DONE)
-		{
-			return;
-		}
-		_finish(false);
-	}
-
 	public void _begin_trigger()
 	{
 		state = State.TRIGGERED;
@@ -1038,10 +1090,10 @@ public partial class LawnMower : Node2D
 		{
 			// 原版 `StartMower()`：清洁车 `mAnimRate = 35` + `FOLEY_POOL_CLEANER`；
 			// Draw 里冲刺帧再往左下挪 `(-10,-7)`
-			if (_animator != null)
+			if (animator != null)
 			{
 				_place_pool_anim(POOL_TRIGGERED_OFFSET);
-				_animator.play(POOL_ANIM_LAND, true, POOL_ANIM_SPEED);
+				animator.play(POOL_ANIM_LAND, true, POOL_ANIM_SPEED);
 			}
 			AudioStream cleaner_stream = AssetRegistry.get_audio("res://pak/sounds/pool_cleaner.ogg");
 			if (cleaner_stream != null)
@@ -1053,14 +1105,14 @@ public partial class LawnMower : Node2D
 		{
 			// 原版 `StartMower()` 对非泳池车都走这一支：`mAnimRate = 70` + FOLEY_LAWNMOWER。
 			// 屋顶车的轮子 / 刷子从这一拍开始转；影子同时落回地面那一档（`aShadowY += 36`）
-			if (_animator != null)
+			if (animator != null)
 			{
-				_animator.Position = ROOF_TRIGGERED_OFFSET;
-				_animator.play(ROOF_ANIM_ALL, true, ROOF_ANIM_SPEED);
+				animator.Position = ROOF_TRIGGERED_OFFSET;
+				animator.play(ROOF_ANIM_ALL, true, ROOF_ANIM_SPEED);
 			}
-			if (_shadow != null)
+			if (shadow != null)
 			{
-				_shadow.set_shadow_offset(ROOF_SHADOW_TRIGGERED_OFFSET);
+				shadow.set_shadow_offset(ROOF_SHADOW_TRIGGERED_OFFSET);
 			}
 			AudioStream roof_stream = AssetRegistry.get_audio("res://pak/sounds/lawnmower.ogg");
 			if (roof_stream != null)
@@ -1071,9 +1123,9 @@ public partial class LawnMower : Node2D
 		else
 		{
 			// 原版 `StartMower()`：`mAnimRate = 70`（轮子飞转）+ FOLEY_LAWNMOWER
-			if (_animator != null)
+			if (animator != null)
 			{
-				_animator.play(ANIM_NORMAL, true, ANIM_SPEED);
+				animator.play(ANIM_NORMAL, true, ANIM_SPEED);
 			}
 			AudioStream stream = AssetRegistry.get_audio("res://pak/sounds/lawnmower.ogg");
 			if (stream != null)
@@ -1208,13 +1260,13 @@ public partial class LawnMower : Node2D
 		{
 			SoundManager.Instance.play_sfx_with_pool(suck_stream);
 		}
-		if (_animator == null)
+		if (animator == null)
 		{
 			return;
 		}
 		StringName anim = _pool_height == PoolHeight.IN_POOL ? POOL_ANIM_SUCK : POOL_ANIM_LANDSUCK;
-		_animator.play(anim, false, POOL_ANIM_SPEED);
-		float length = _animator.get_animation_length(anim);
+		animator.play(anim, false, POOL_ANIM_SPEED);
+		float length = animator.get_animation_length(anim);
 		_pool_suck_left = length > 0.0f ? length / POOL_ANIM_SPEED : 0.0f;
 	}
 
