@@ -61,7 +61,8 @@ public partial class Adventure0101 : BattleLevel
 		await preview_zombie(zombie_list);
 		// 首周目 1-1~1-7 没有选卡：卡槽由关卡直接设定，等铺完草皮再落下
 		await camera_back();
-		// 铺草皮：原版镜头归位与起卷同时刻，2 秒铺完再让推车 / 教程继续
+		// 铺草皮：原版 `TimeRollSodStart`(6000) 正好是镜头左移落地（`TimePanLeftEnd`）的时刻，
+		// 2 秒铺完再让推车 / 教程继续
 		await roll_sod();
 		// 铺完草皮才把卡槽放下来（固定卡组关的 TimeSeedBankOnStart 后移到 aTimePrepareEnd）
 		await set_seed_bank();

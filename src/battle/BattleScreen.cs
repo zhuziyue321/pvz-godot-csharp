@@ -2018,13 +2018,23 @@ public partial class BattleScreen : Control
 		Log.Info($"战斗场景：展示僵尸预览（{count} 只 / 出怪表 {ids.Count} 只）");
 	}
 
-	public async void move_camera_look_zombie()
+	/// <summary>
+	/// 镜头右移看预览僵尸：等补间落地才返回（源版 `await _camera.move_look_zombie()`）
+	///
+	/// 补间被掐掉时不发 `finished`，所以按**时长**等，不去 await 补间；本来就停在预览位则立即返回。
+	/// 少了这一段，流程会在右移只走了半路时就进「相机归位」，预览看着没播完就被拉回去了。
+	/// </summary>
+	public async Task move_camera_look_zombie()
 	{
 		if (_leaving || _camera == null)
 		{
 			return;
 		}
-		_camera.move_look_zombie();
+		if (!_camera.move_look_zombie())
+		{
+			return;
+		}
+		await _wait(BattleCamera.MOVE_SECONDS);
 	}
 
 	private void _clear_zombie_preview()
@@ -4517,13 +4527,19 @@ public partial class BattleScreen : Control
 	}
 
 	/// <summary>
-	/// 相机归位：先 2 秒移回归位点，镜头停稳后再收掉预览僵尸
+	/// 相机归位：先 1.5 秒移回归位点，镜头停稳后再收掉预览僵尸（源版 `await _camera.move_back_ori()`）
+	///
+	/// 归位补间没跑起来（本来就在原位）时立即返回，选卡之后的这次调用不会白等。
 	/// </summary>
 	public async Task play_camera_back()
 	{
-		if (!_leaving && _camera != null)
+		if (!_leaving && _camera != null && _camera.move_back_ori())
 		{
-			_camera.move_back_ori();
+			await _wait(BattleCamera.BACK_SECONDS);
+		}
+		if (!GodotObject.IsInstanceValid(this))
+		{
+			return;
 		}
 		_clear_zombie_preview();
 	}
@@ -4564,13 +4580,22 @@ public partial class BattleScreen : Control
 		return _entry_int("round", 1) <= 1;
 	}
 
-	public async void play_sod_reveal()
+	/// <summary>
+	/// 铺草皮：等草皮从左往右滚满 2 秒才返回（源版 `await _map.play_sod_reveal()`）
+	///
+	/// 没有揭示层的关（非 1-1 首周目）立即返回，不占流程时间。
+	/// </summary>
+	public async Task play_sod_reveal()
 	{
 		if (_leaving || _map == null || !IsInstanceValid(_map))
 		{
 			return;
 		}
-		_map.play_sod_reveal();
+		if (!_map.play_sod_reveal())
+		{
+			return;
+		}
+		await _wait(BattleMap.DEFAULT_SOD_SECONDS);
 	}
 
 	/// <summary>

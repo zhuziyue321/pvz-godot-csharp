@@ -22,7 +22,7 @@ public partial class BattleEventRollSod : BattleTimelineEvent
 	public override async Task run(Node host)
 	{
 		if (host is BattleScreen screen)
-			screen.play_sod_reveal();
+			await screen.play_sod_reveal();
 		else
 			await wait_seconds(host, 0.0f);
 	}

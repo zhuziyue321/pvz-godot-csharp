@@ -19,7 +19,7 @@ public partial class BattleEventCameraBack : BattleTimelineEvent
 	public override async Task run(Node host)
 	{
 		if (host is BattleScreen screen)
-			screen.play_camera_back();
+			await screen.play_camera_back();
 		else
 			await wait_seconds(host, 0.0f);
 	}

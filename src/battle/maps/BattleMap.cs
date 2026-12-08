@@ -683,12 +683,14 @@ public partial class BattleMap : Control
 	///
 	/// 起卷的同一刻撒泥 + 响 digger（`SodRollEffect`），铺满即返回；没有揭示层的关直接返回。
 	/// 铺满时长固定 [constant DEFAULT_SOD_SECONDS]（2 秒）。
+	///
+	/// 返回是否真的起卷：`false` = 本关没有揭示层 / 已经铺过，调用方不用白等 2 秒。
 	/// </summary>
-	public void play_sod_reveal()
+	public bool play_sod_reveal()
 	{
 		if (_sod_played || _sod_reveal_clips.Count == 0)
 		{
-			return;
+			return false;
 		}
 		_sod_played = true;
 		Tween tween = CreateTween();
@@ -711,7 +713,8 @@ public partial class BattleMap : Control
 			_sod_roll_effects.Add(
 				SodRollEffect.spawn(roll_parent, DEFAULT_SOD_SECONDS, offset, particle));
 		}
-		// 源版是 `await _sod_tween.finished`，签名冻结成 void，这里用同一个回调收尾
+		// 源版是 `await _sod_tween.finished`：C# 版只报「起没起卷」，等铺满由调用方按
+		// `DEFAULT_SOD_SECONDS` 计时（补间被掐不发 finished，await 会挂死协程）
 		_sod_tween = tween;
 		tween.Finished += () =>
 		{
@@ -720,6 +723,7 @@ public partial class BattleMap : Control
 				_sod_tween = null;
 			}
 		};
+		return true;
 	}
 
 	/// <summary>

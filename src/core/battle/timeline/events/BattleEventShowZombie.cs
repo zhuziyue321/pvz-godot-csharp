@@ -43,6 +43,10 @@ public partial class BattleEventShowZombie : BattleTimelineEvent
 		await wait_seconds(host, preview_seconds);
 		if (!_is_host_alive(host))
 			return;
-		screen.move_camera_look_zombie();
-		await wait_seconds(host, hold_seconds);	}
+		// 右移要等落地（2 秒）再算「停一会儿」：不等的话流程会在半路上就进下一步
+		await screen.move_camera_look_zombie();
+		if (!_is_host_alive(host))
+			return;
+		await wait_seconds(host, hold_seconds);
+	}
 }

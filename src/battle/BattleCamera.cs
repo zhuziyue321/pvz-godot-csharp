@@ -203,35 +203,48 @@ public partial class BattleCamera : Camera2D
 
 	/// <summary>
 	/// 看僵尸：事件里摆好预览僵尸、停一会儿再调本方法
-	/// （源版 `await move_to(...)` 要等落地；C# 冻结签名是 void，等落地的一方自己收 tween）
+	/// （源版 `await move_to(...)` 要等落地，C# 版把「等」交给调用方，见 `move_to()`）
+	///
+	/// 返回是否真的起了补间：`false` = 本来就在这个停靠点，调用方不用白等一轮。
 	/// </summary>
-	public void move_look_zombie()
+	public bool move_look_zombie()
 	{
 		_dock = Dock.LOOK_ZOMBIE;
-		move_to(get_look_zombie_position());
+		return move_to(get_look_zombie_position());
 	}
 
 	/// <summary>
 	/// 归位：已在原点就直接返回，1-1 的 CameraBack 事件不会白等一轮；不在就 1.5 秒滑回去
+	///
+	/// 返回值同 `move_look_zombie()`
 	/// </summary>
-	public void move_back_ori()
+	public bool move_back_ori()
 	{
 		_dock = Dock.HOME;
-		move_to(get_home_position(), BACK_SECONDS);
+		return move_to(get_home_position(), BACK_SECONDS);
 	}
 
 	/// <summary>
 	/// 失败过场：镜头右移回「拍房子」停靠点（原版 `AnimateBoard()` 1500→3500 把棋盘推到
 	/// `BOARD_OFFSET`，`CutScene::UpdateZombiesWon()` 那一段）。与 `move_back_ori()` 对称：
 	/// 先把停靠点改掉，补间跑完（或中途被掐）都停在 ENTRY。
+	///
+	/// 返回值同 `move_look_zombie()`
 	/// </summary>
-	public void move_entry()
+	public bool move_entry()
 	{
 		_dock = Dock.ENTRY;
-		move_to(get_entry_position());
+		return move_to(get_entry_position());
 	}
 
-	public void move_to(Vector2 target, float duration = MOVE_SECONDS)
+	/// <summary>
+	/// 补间横移到 [param target]；返回是否真的起了补间（已经在位上 = `false`，立即返回）
+	///
+	/// 源版这里 `await _move_tween.finished`，但 `Tween.Kill()` 不发 `finished`：
+	/// 中途被另一趟横移掐掉时协程会永久挂住，所以 C# 版只报「跑没跑起来」，
+	/// 等落地由调用方按 `BattleCamera.MOVE_SECONDS` / `BACK_SECONDS` 计时。
+	/// </summary>
+	public bool move_to(Vector2 target, float duration = MOVE_SECONDS)
 	{
 		if (_move_tween != null && _move_tween.IsValid())
 		{
@@ -241,13 +254,13 @@ public partial class BattleCamera : Camera2D
 		if (duration <= 0.0f || GlobalPosition.IsEqualApprox(target))
 		{
 			GlobalPosition = target;
-			return;
+			return false;
 		}
 		_move_tween = CreateTween();
 		_move_tween.TweenProperty(this, "global_position", target, duration)
 			.SetTrans(Tween.TransitionType.Sine)
 			.SetEase(Tween.EaseType.InOut);
-		// 源版 `await _move_tween.finished`：签名冻结成 void，落地后的补吸附改走回调
+		// 源版 `await _move_tween.finished`：落地后的补吸附改走回调（等落地的一方自己计时）
 		Tween tween = _move_tween;
 		tween.Finished += () =>
 		{
@@ -258,6 +271,7 @@ public partial class BattleCamera : Camera2D
 				GlobalPosition = _dock_position((int)_dock);
 			}
 		};
+		return true;
 	}
 
 	/// <summary>
