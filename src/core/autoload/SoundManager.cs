@@ -31,6 +31,8 @@ public partial class SoundManager : Node
     private int _next;
     /// <summary>限流键 → 上次播放的毫秒时间（play_foley() 用）</summary>
     private readonly System.Collections.Generic.Dictionary<StringName, ulong> _foleyLastPlayed = new();
+    /// <summary>命名声道 → 独占播放器（play_sfx_channel() 用）</summary>
+    private readonly System.Collections.Generic.Dictionary<StringName, AudioStreamPlayer> _channels = new();
 
     public override void _EnterTree()
     {
@@ -108,6 +110,46 @@ public partial class SoundManager : Node
         }
         _foleyLastPlayed[key] = now;
         play_sfx_with_pool(stream, volumeDb);
+    }
+
+    /// <summary>
+    /// 用一条**命名声道**播音效：同一条声道再播会顶掉上一发（原版一个 `FoleyType` 只留一路实例）。
+    ///
+    /// `play_sfx_with_pool()` 是轮转池，连点会叠成两条；需要「同一角色同时只一句话」的地方
+    /// （戴夫的台词）走这里，`stop_sfx_channel()` 负责收尾。
+    /// </summary>
+    public void play_sfx_channel(StringName channel, AudioStream stream, float volumeDb = 0.0f)
+    {
+        if (stream == null || GlobalUtils.is_empty_name(channel))
+        {
+            play_sfx_with_pool(stream, volumeDb);
+            return;
+        }
+        if (!_channels.TryGetValue(channel, out var player) || player == null || !IsInstanceValid(player))
+        {
+            player = new AudioStreamPlayer { Bus = "Master" };
+            AddChild(player);
+            _channels[channel] = player;
+        }
+        player.Stop();
+        player.PitchScale = 1.0f;
+        player.Stream = stream;
+        player.VolumeDb = volumeDb + VolumeDb(sfx_volume);
+        player.Play();
+        EmitSoundPlayed(player, stream);
+    }
+
+    /// <summary>停掉某条命名声道上正在播的音效；这条声道没播过 / 已经停了都安全</summary>
+    public void stop_sfx_channel(StringName channel)
+    {
+        if (GlobalUtils.is_empty_name(channel))
+        {
+            return;
+        }
+        if (_channels.TryGetValue(channel, out var player) && player != null && IsInstanceValid(player))
+        {
+            player.Stop();
+        }
     }
 
     /// <summary>循环播一段音效，返回播放器句柄，调用方用 stop_sfx_looped() 停</summary>

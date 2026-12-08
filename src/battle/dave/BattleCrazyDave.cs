@@ -35,9 +35,10 @@ namespace Pvz;
 ///   · 台词里的 `{...}` 是控制词（`{SCREAM}` / `{SHOW_WALLNUT}` / `{MOUTH_*}` …）：
 ///     显示时整段丢掉（原版 `TodDrawStringWrapped` 跳过花括号），这里按词换动作 / 音效；
 ///     `{SHAKE}` 另外每帧把文字框抖 1 像素（原版 `DrawCrazyDave()` 的 `rand() % 2`）；
-///     `{SHOW_WALLNUT}` 会把坚果举到手里（原版 `AttachReanim(手部轨道, 坚果, 100, 393)`，缩放 1.2）。
-///     唯一例外是 `{PLAYER_NAME}`（原版 `TodReplaceString` 的替换项，2-1 的问候句用），
-///     显示时换成当前用户名。
+///     `{SHOW_*}`（坚果 / 锤子 / 肥料 / 树肥 / 钱袋）会把对应道具举到手里（原版
+///     `AttachReanim(Dave_handinghand, ...)`），同一时刻只留一只。
+///     唯一例外是 `{PLAYER_NAME}` / `{MONEY}` / `{UPGRADE_COST}`（原版 `TodReplaceString` 的替换项），
+///     显示时换成当前用户名 / 钱串。
 ///
 /// 本节点挂在**棋盘原点**（`BattleScreen.play_dave_dialog()` 把 `position` 设成
 /// `BattleMap.get_battle_origin()`），所以上面全部用原版 800x600 棋盘坐标；
@@ -85,6 +86,61 @@ public partial class BattleCrazyDave : Node2D
 	public static readonly Vector2 WALLNUT_POSITION = new Vector2(100.0f, 393.0f);
 
 	public const float WALLNUT_SCALE = 1.2f;
+
+	/// <summary>
+	/// 原版 `{SHOW_HAMMER}` 举在手里的锤子：`AttachReanim(手部轨道, REANIM_HAMMER, 62, 445)`，
+	/// `PlayReanim("anim_whack_zombie", PLAY_ONCE_AND_HOLD, 0, 24)` 后把 `mAnimTime` 定在 1.0
+	/// （举锤定格，和打僵尸锤子光标同一段动画，见 `HammerCursor`）
+	/// </summary>
+	public const string HAMMER_SCENE = "res://assets/reanim/battle/hammer/Hammer.tscn";
+
+	public static readonly StringName HAMMER_ANIM = "Hammer_whack_zombie";
+
+	/// <summary>
+	/// 原版 `mAnimRate = 24`、该段 9 帧 → 烘焙场景的播放倍率（与 `HammerCursor.ANIM_SPEED` 同源）
+	/// </summary>
+	public const float HAMMER_SPEED = 1.78f;
+
+	public static readonly Vector2 HAMMER_POSITION = new Vector2(62.0f, 445.0f);
+
+	public const float HAMMER_SCALE = 1.5f;
+
+	/// <summary>
+	/// 原版 `{SHOW_FERTILIZER}` / `{SHOW_TREE_FOOD}`：`REANIM_ZENGARDEN_FERTILIZER` /
+	/// `REANIM_TREEOFWISDOM_TREEFOOD` 的 `anim_bag`，`mAnimRate` 立刻压成 0（定格在包装那一帧），
+	/// 都挂在手部轨道 `(102, 412)`
+	/// </summary>
+	public const string FERTILIZER_SCENE = "res://assets/reanim/garden/fertilizer/Fertilizer.tscn";
+
+	public const string TREE_FOOD_SCENE = "res://assets/reanim/garden/tree_food/TreeFood.tscn";
+
+	/// <summary>
+	/// 这两只 reanim 只有一段连播，R2GA 烘出来就叫 `ALL_ANIMS`（见 `docs/架构.md` §5.2）
+	/// </summary>
+	public static readonly StringName BAG_ANIM = "ALL_ANIMS";
+
+	public static readonly Vector2 BAG_POSITION = new Vector2(102.0f, 412.0f);
+
+	/// <summary>
+	/// 原版 `{SHOW_MONEYBAG}`：同一只肥料袋 reanim，`SetImageOverride("bag", IMAGE_MONEYBAG)`
+	/// 换成钱袋贴图，挂 `(90, 405)`
+	/// </summary>
+	public static readonly StringName BAG_TRACK = "Bag";
+
+	public static readonly Vector2 MONEYBAG_POSITION = new Vector2(90.0f, 405.0f);
+
+	public const string MONEYBAG_TEXTURE = "res://pak/images/moneybag.png";
+
+	/// <summary>
+	/// 戴夫台词专用的音效声道：原版 `CrazyDaveStopSound()` 在每句开头停掉戴夫那四路 foley，
+	/// 换成命名声道后「新的一句顶掉上一句」是同一条口径
+	/// </summary>
+	public static readonly StringName VOICE_CHANNEL = "crazy_dave_voice";
+
+	/// <summary>
+	/// 原版 `CrazyDaveEnter()` 的风雨夜染色：`mColorOverride = Color(64, 64, 64)`（4-10 那条线）
+	/// </summary>
+	public const float STORMY_TINT = 64.0f / 255.0f;
 
 	/// <summary>
 	/// 表情覆盖：原版 `UpdateCrazyDave()` 在 idle 时给 `Dave_mouths` 换的图（嘴型编号同原版枚举）
@@ -212,9 +268,20 @@ public partial class BattleCrazyDave : Node2D
 	private Control _press_panel = null;
 
 	/// <summary>
-	/// `{SHOW_WALLNUT}` 举在手里的坚果（只在那一句存在）
+	/// 举手道具（`{SHOW_WALLNUT}` / `{SHOW_HAMMER}` / `{SHOW_FERTILIZER}` / `{SHOW_TREE_FOOD}` /
+	/// `{SHOW_MONEYBAG}` 共用一只）：原版是挂到手部轨道上的附件，同一时刻只有一个
 	/// </summary>
-	private ReanimAnimator _wallnut = null;
+	private ReanimAnimator _prop = null;
+
+	/// <summary>
+	/// 当前举着的是哪一种（`""` = 空手，取值见 `PROP_KINDS`）
+	/// </summary>
+	private string _prop_kind = "";
+
+	/// <summary>
+	/// 这一关是不是风雨夜：原版 `CrazyDaveEnter()` 的 `IsStormyNightLevel()` 染色（宿主在 `start()` 前写）
+	/// </summary>
+	public bool stormy_night = false;
 
 	private GodotArray _lines = new GodotArray {  };
 
@@ -288,6 +355,12 @@ public partial class BattleCrazyDave : Node2D
 		// 锅（`Dave_pot`）翻起来那一截全在这 0.708 秒的烘帧里，代码不另做任何演出）
 		_animator.sleeping = true;
 		_animator.set_base_pose(ANIM_IDLE_HANDING);
+		// 原版 `CrazyDaveEnter()`：`mGameScene == SCENE_LEVEL_INTRO && IsStormyNightLevel()` 时
+		// 整只压成 `Color(64,64,64)`（进关时暴雨夜还没打闪，戴夫得是暗的）
+		if (stormy_night)
+		{
+			_animator.set_body_tint(new Color(STORMY_TINT, STORMY_TINT, STORMY_TINT));
+		}
 		if (!_animator.play(ANIM_ENTER, false, RATE_ENTER / REANIM_FPS))
 		{
 			// 没有出场动画时直接站到 idle，别让整段对话卡住
@@ -499,16 +572,34 @@ public partial class BattleCrazyDave : Node2D
 		// `hold` 不加 `_waiting_press`：点击 / 空格都推不动，等宿主调 `resume_after_hold()`
 		_waiting_press = !hold;
 		_hold_index = hold ? index : -1;
-		// `{SHOW_WALLNUT}`：这一句才把坚果举到手里，下一句收掉（原版 `CrazyDaveDoneHanding()`）
-		if (_line.ContainsKey("wallnut") && (bool)_line["wallnut"])
+		// 原版 `CrazyDaveTalkMessage()` 一进函数就 `SetImageOverride("Dave_mouths", nullptr)`（3953 行），
+		// 不管这一句有没有 `{NO_SOUND}`、走不走动作分支
+		_set_mouth_override(false);
+		// `doHanding` 只看 `{HANDING}`：上一句还举着东西、这一句既没 `{HANDING}` 也没 `{SHOW_*}` 时
+		// `CrazyDaveDoneHanding()` 收掉；`{HANDING}` 单独出现则继续举着。收手不在「动作门」里。
+		var prop = _line.ContainsKey("prop") ? _line["prop"].AsString() : "";
+		var handing_only = _line.ContainsKey("handing_only") && (bool)_line["handing_only"];
+		var no_sound = _line.ContainsKey("no_sound") && (bool)_line["no_sound"];
+		// 原版 `if (mCrazyDaveState != CRAZY_DAVE_TALKING || doSound)`：已经在「说话」状态、
+		// 这一句又标了 `{NO_SOUND}` 时**整段动作分支都跳过**（连 `{SHOW_*}` 抬手也不做），只换文字
+		// （`anim_talk_handing` 不算 TALKING，照常重播）
+		var skip_motion = no_sound && _animator != null
+			&& TALK_ANIMS.Contains(_animator.get_current_animation());
+		if (prop != "")
 		{
-			_show_wallnut();
+			if (!skip_motion)
+			{
+				_show_prop(prop);
+			}
 		}
-		else
+		else if (!handing_only)
 		{
-			_hide_wallnut();
+			_hide_prop();
 		}
-		_play_talk();
+		if (!skip_motion)
+		{
+			_play_talk();
+		}
 		_play_voice();
 		var event_name = raw.ContainsKey("event") ? new StringName(raw["event"].AsString()) : new StringName("");
 		if (!string.IsNullOrEmpty(event_name.ToString()))
@@ -577,6 +668,16 @@ public partial class BattleCrazyDave : Node2D
 					shown += user_name;
 					count += user_name.Length;
 				}
+				else if (tag == "MONEY" || tag == "UPGRADE_COST")
+				{
+					// 原版 `GetCrazyDaveText()`：`{MONEY}` → `GetMoneyString(mPlayerInfo->mCoins)`、
+					// `{UPGRADE_COST}` → `GetMoneyString(GetItemCost(STORE_ITEM_PACKET_UPGRADE))`。
+					// 都是「×10 + `$` + 千分位」的显示串（`BattleHud.format_money()` 同口径），
+					// 替换完按显示串长度算进字数档
+					var number = BattleHud.format_money(tag == "MONEY" ? _wallet_coins() : _card_slot_upgrade_cost());
+					shown += number;
+					count += number.Length;
+				}
 				else
 				{
 					tags.Add(tag);
@@ -608,9 +709,28 @@ public partial class BattleCrazyDave : Node2D
 					break;
 				case "HANDING":
 					parsed["handing"] = true;
+					// 只有 `{HANDING}` 这一档是「继续举着上一句的东西」（`doHanding`）；
+					// `{SHOW_*}` 自带道具，不靠这条
+					parsed["handing_only"] = true;
 					break;
 				case "SHOW_WALLNUT":
-					parsed["wallnut"] = true;
+					parsed["prop"] = "wallnut";
+					parsed["handing"] = true;
+					break;
+				case "SHOW_HAMMER":
+					parsed["prop"] = "hammer";
+					parsed["handing"] = true;
+					break;
+				case "SHOW_FERTILIZER":
+					parsed["prop"] = "fertilizer";
+					parsed["handing"] = true;
+					break;
+				case "SHOW_TREE_FOOD":
+					parsed["prop"] = "tree_food";
+					parsed["handing"] = true;
+					break;
+				case "SHOW_MONEYBAG":
+					parsed["prop"] = "moneybag";
 					parsed["handing"] = true;
 					break;
 				case "NO_SOUND":
@@ -643,6 +763,25 @@ public partial class BattleCrazyDave : Node2D
 	}
 
 	/// <summary>
+	/// 原版 `{MONEY}` 的取值：`mPlayerInfo->mCoins`
+	/// </summary>
+	public int _wallet_coins()
+	{
+		var profile = UserManager.Instance.get_current_profile();
+		return profile != null ? profile.coins : 0;
+	}
+
+	/// <summary>
+	/// 原版 `{UPGRADE_COST}` 的取值：`GetItemCost(STORE_ITEM_PACKET_UPGRADE)` ——
+	/// 本作对应 `PlayerProfile.get_card_slot_upgrade_price()`（四档价格表，买满后为 0）
+	/// </summary>
+	public int _card_slot_upgrade_cost()
+	{
+		var profile = UserManager.Instance.get_current_profile();
+		return profile != null ? profile.get_card_slot_upgrade_price() : 0;
+	}
+
+	/// <summary>
 	/// 按原版口径挑说话动作：带手持 → `anim_talk_handing` 循环；`{SHAKE}` → `anim_crazy`；
 	/// `{SCREAM}` → smalltalk、`{SCREAM2}` → mediumtalk；其余按字数档 —— 都「播一次停在末帧」
 	/// </summary>
@@ -653,8 +792,6 @@ public partial class BattleCrazyDave : Node2D
 			return;
 		}
 		var speed = RATE_TALK / REANIM_FPS;
-		// 原版 `CrazyDaveTalkMessage()` 开头就 `SetImageOverride("Dave_mouths", nullptr)`
-		_set_mouth_override(false);
 		if (_line.ContainsKey("handing") && (bool)_line["handing"])
 		{
 			// 原版手持说话是 `REANIM_LOOP`：这里播一圈（`loop = false`），
@@ -694,8 +831,12 @@ public partial class BattleCrazyDave : Node2D
 
 	/// <summary>
 	/// 音效照原版 `CrazyDaveTalkMessage()` 的分支：`{SHOW_WALLNUT}` → scream2，
+	/// `{SHOW_HAMMER}` / `{SHOW_FERTILIZER}` / `{SHOW_TREE_FOOD}` / `{SHOW_MONEYBAG}` → long，
 	/// `{HANDING}` 里 `{SHORT_SOUND}` / `{SCREAM}` / 默认 long，`{SHAKE}` → crazy，
-	/// 其余按字数档在 short / long / extralong 三套里随机挑一条（原版 foley 各带 3 个变体）
+	/// 其余按字数档在 short / long / extralong 三套里随机挑一条（原版 foley 各带 3 个变体）。
+	///
+	/// 每句开头先 `CrazyDaveStopSound()`（原版 3932 行）——走命名声道，新的一句顶掉上一句；
+	/// `{NO_SOUND}` 那一支原版**不**停音（只闭嘴），这里同样直接返回。
 	/// </summary>
 	public void _play_voice()
 	{
@@ -703,10 +844,17 @@ public partial class BattleCrazyDave : Node2D
 		{
 			return;
 		}
+		SoundManager.Instance.stop_sfx_channel(VOICE_CHANNEL);
 		AudioStream stream = null;
-		if (_line.ContainsKey("wallnut") && (bool)_line["wallnut"])
+		var prop = _line.ContainsKey("prop") ? _line["prop"].AsString() : "";
+		if (prop == "wallnut")
 		{
 			stream = AssetRegistry.get_audio("res://pak/sounds/crazydavescream2.ogg");
+		}
+		else if (prop != "")
+		{
+			// 锤子 / 肥料 / 树肥 / 钱袋：原版都念 `FOLEY_CRAZY_DAVE_LONG`
+			stream = AssetRegistry.get_audio($"res://pak/sounds/crazydavelong{GD.RandRange(1, 3)}.ogg");
 		}
 		else if (_line.ContainsKey("handing") && (bool)_line["handing"])
 		{
@@ -745,7 +893,7 @@ public partial class BattleCrazyDave : Node2D
 		}
 		if (stream != null)
 		{
-			SoundManager.Instance.play_sfx_with_pool(stream);
+			SoundManager.Instance.play_sfx_channel(VOICE_CHANNEL, stream);
 		}
 	}
 
@@ -763,40 +911,115 @@ public partial class BattleCrazyDave : Node2D
 	}
 
 	/// <summary>
-	/// 举起坚果（原版 `{SHOW_WALLNUT}` 分支：`anim_talk_handing` + 手部轨道挂坚果，缩放 1.2）
+	/// 举起道具（原版 `CrazyDaveTalkMessage()` 的 `{SHOW_*}` 分支）：同一时刻只留一只，换一种就顶掉前一只
+	///
+	/// 五种道具都按原版挂点 / 缩放 / 定格口径摆：
+	///   · 坚果 = `anim_idle` 循环、12 fps、缩放 1.2、`(100, 393)`；
+	///   · 锤子 = `REANIM_HAMMER` 的 `anim_whack_zombie`，播完停在举锤那一帧，缩放 1.5、`(62, 445)`；
+	///   · 肥料 / 树肥 = 各自的 `anim_bag`，`mAnimRate = 0` 定格在第一帧、`(102, 412)`；
+	///   · 钱袋 = 同一只肥料袋，`Bag` 轨道换成 `IMAGE_MONEYBAG`、`(90, 405)`。
 	/// </summary>
-	public void _show_wallnut()
+	public void _show_prop(string kind)
 	{
-		if (_wallnut != null)
+		if (_prop != null && _prop_kind == kind)
 		{
 			return;
 		}
-		_wallnut = new ReanimAnimator { Name = "HeldWallnut" };
-		AddChild(_wallnut);
-		if (!_wallnut.setup_scene(WALLNUT_SCENE, "Wallnut"))
+		_hide_prop();
+		var prop = new ReanimAnimator { Name = "HeldProp" };
+		AddChild(prop);
+		var built = kind switch
 		{
-			_wallnut.QueueFree();
-			_wallnut = null;
+			"wallnut" => _build_wallnut(prop),
+			"hammer" => _build_hammer(prop),
+			"fertilizer" => _build_bag(prop, FERTILIZER_SCENE, "Fertilizer", BAG_POSITION, false),
+			"tree_food" => _build_bag(prop, TREE_FOOD_SCENE, "TreeFood", BAG_POSITION, false),
+			"moneybag" => _build_bag(prop, FERTILIZER_SCENE, "Fertilizer", MONEYBAG_POSITION, true),
+			_ => false,
+		};
+		if (!built)
+		{
+			Log.Warn($"BattleCrazyDave：手势道具 {kind} 没建起来");
+			prop.QueueFree();
 			return;
 		}
-		_wallnut.Position = WALLNUT_POSITION;
-		_wallnut.Scale = Vector2.One * WALLNUT_SCALE;
-		// 原版举着坚果时坚果 `anim_idle` 走 12 fps
-		if (!_wallnut.play(WALLNUT_ANIM, true, RATE_TALK / REANIM_FPS))
-		{
-			_wallnut.QueueFree();
-			_wallnut = null;
-		}
+		// 画在戴夫身上、气泡之下（原版是挂在 `Dave_handinghand` 轨道上的附件）
+		MoveChild(prop, _animator.GetIndex() + 1);
+		_prop = prop;
+		_prop_kind = kind;
 	}
 
-	public void _hide_wallnut()
+	/// <summary>
+	/// 收掉手里的道具（原版 `CrazyDaveDoneHanding()`）
+	/// </summary>
+	public void _hide_prop()
 	{
-		if (_wallnut == null)
+		if (_prop != null)
 		{
-			return;
+			_prop.QueueFree();
 		}
-		_wallnut.QueueFree();
-		_wallnut = null;
+		_prop = null;
+		_prop_kind = "";
+	}
+
+	private bool _build_wallnut(ReanimAnimator prop)
+	{
+		if (!prop.setup_scene(WALLNUT_SCENE, "Wallnut"))
+		{
+			return false;
+		}
+		prop.Position = WALLNUT_POSITION;
+		prop.Scale = Vector2.One * WALLNUT_SCALE;
+		// 原版举着坚果时坚果 `anim_idle` 走 12 fps
+		return prop.play(WALLNUT_ANIM, true, RATE_TALK / REANIM_FPS);
+	}
+
+	private bool _build_hammer(ReanimAnimator prop)
+	{
+		if (!prop.setup_scene(HAMMER_SCENE, "Hammer"))
+		{
+			return false;
+		}
+		prop.Position = HAMMER_POSITION;
+		prop.Scale = Vector2.One * HAMMER_SCALE;
+		if (!prop.play(HAMMER_ANIM, false, HAMMER_SPEED))
+		{
+			return false;
+		}
+		// 原版 `mAnimTime = 1.0`：直接定在挥完那一帧，不在这里演一遍挥击
+		var length = prop.get_animation_length(HAMMER_ANIM);
+		if (length > 0.0f)
+		{
+			prop.seek_animation(HAMMER_ANIM, length);
+		}
+		prop.set_frozen(true);
+		return true;
+	}
+
+	private bool _build_bag(ReanimAnimator prop, string scene, string label, Vector2 position, bool moneybag)
+	{
+		if (!prop.setup_scene(scene, label))
+		{
+			return false;
+		}
+		prop.Position = position;
+		// 原版 `mAnimRate = 0`：定格在包装那一帧
+		if (!prop.play_static(BAG_ANIM))
+		{
+			return false;
+		}
+		if (!moneybag)
+		{
+			return true;
+		}
+		var texture = AssetRegistry.get_texture(MONEYBAG_TEXTURE);
+		if (texture == null)
+		{
+			Log.Warn($"BattleCrazyDave：钱袋贴图缺失（{MONEYBAG_TEXTURE}）");
+			return true;
+		}
+		prop.set_sprite_texture(BAG_TRACK, texture);
+		return true;
 	}
 
 	public void _on_press_gui_input(InputEvent @event)
@@ -853,7 +1076,9 @@ public partial class BattleCrazyDave : Node2D
 		_leaving = true;
 		_waiting_press = false;
 		_hold_index = -1;
-		_hide_wallnut();
+		_hide_prop();
+		// 原版 `CrazyDaveLeave()` 末尾 `CrazyDaveStopSound()`：余音跟着一起收
+		SoundManager.Instance.stop_sfx_channel(VOICE_CHANNEL);
 		if (_bubble != null)
 		{
 			_bubble.Hide();
@@ -864,9 +1089,18 @@ public partial class BattleCrazyDave : Node2D
 		}
 		// 离场：原版 `CrazyDaveLeave()`：`PlayReanim("anim_leave", PLAY_ONCE_AND_HOLD, 20, 24.0)`
 		// + `SetImageOverride("Dave_mouths", nullptr)`
-		_set_mouth_override(false);
+		// 离场这 0.583 秒原版**不数眨眼计时**（`UpdateCrazyDave()` 只认 IDLING / TALKING / HANDING_*），
+		// 这里把眼睑计时停掉，免得戴夫走开时眨一下
 		_mouth_texture = null;
-		if (_animator == null || !_animator.play(ANIM_LEAVE, false, RATE_LEAVE / REANIM_FPS, 0.0f, IDLE_BLEND_SECONDS))
+		if (_animator == null)
+		{
+			EmitSignal(SignalName.finished);
+			QueueFree();
+			return;
+		}
+		_animator.sleeping = true;
+		_set_mouth_override(false);
+		if (!_animator.play(ANIM_LEAVE, false, RATE_LEAVE / REANIM_FPS, 0.0f, IDLE_BLEND_SECONDS))
 		{
 			EmitSignal(SignalName.finished);
 			QueueFree();

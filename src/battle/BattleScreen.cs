@@ -4542,6 +4542,8 @@ public partial class BattleScreen : Control
 		{
 			Name = "CrazyDave",
 			Position = _manager?.get_map()?.get_battle_origin() ?? Vector2.Zero,
+			// 原版 `CrazyDaveEnter()`：进关是风雨夜（冒险 4-10）时整只压成 `Color(64,64,64)`
+			stormy_night = _manager != null && _manager.level != null && _manager.level.has_storm,
 		};
 		_ui_layer.AddChild(dave);
 		dave.talk_event += _on_dave_talk_event;

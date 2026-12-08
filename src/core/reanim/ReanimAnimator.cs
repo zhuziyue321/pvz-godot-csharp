@@ -582,6 +582,24 @@ void fragment() {
 	}
 
 	/// <summary>
+	/// 原版 `Reanimation::SetImageOverride(theTrackName, theImage)`：把某条轨道的贴图换成指定图
+	///
+	/// 只在**定格**的实例上站得住：动画没停的时候每帧都会把 `texture` 轨道写回来，覆盖会被冲掉。
+	/// 用法见戴夫手里的钱袋 —— 肥料袋场景 `play_static()` 停在第 0 帧，再把 `Bag` 换成
+	/// `IMAGE_MONEYBAG`（`BattleCrazyDave._show_prop()`）。
+	/// </summary>
+	public void set_sprite_texture(StringName node_name, Texture2D texture)
+	{
+		Sprite2D sprite = get_sprite(node_name);
+		if (sprite == null)
+		{
+			Log.Warn($"{_log_name}：场景里没有部件 {node_name}，贴图覆盖跳过");
+			return;
+		}
+		sprite.Texture = texture;
+	}
+
+	/// <summary>
 	/// 某段动画现在的播放位置（秒）；没在播返回 -1
 	/// </summary>
 	public float get_playback_position(StringName anim_name)
