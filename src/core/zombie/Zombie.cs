@@ -383,7 +383,13 @@ public partial class Zombie : Entity
 	public const float RISE_SECONDS = 1.5f;
 
 	/// <summary>
-	/// 爬出时的起始下沉量（原版 `mAltitude` 从 -200 线性抬到 0）
+	/// 抬升占用的时长（原版 `TodAnimateCurve(50, 0, mPhaseCounter, -200, 0)`：
+	/// 只有最后 50 tick 在动，前面 100 tick 一直埋在 -200）
+	/// </summary>
+	public const float RISE_SPAN_SECONDS = 0.5f;
+
+	/// <summary>
+	/// 爬出时的起始下沉量（原版 `mAltitude` 从 -200 抬到 0）
 	/// </summary>
 	public const float RISE_DEPTH = 200.0f;
 
@@ -894,9 +900,14 @@ public partial class Zombie : Entity
 	private float _rise_left = 0.0f;
 
 	/// <summary>
-	/// 从墓碑升起的总时长（算高度曲线用）
+	/// 抬升前先埋着的秒数（= 总时长 - 0.5 秒；打僵尸关 0）
 	/// </summary>
-	private float _rise_total = 0.0f;
+	private float _rise_hold = 0.0f;
+
+	/// <summary>
+	/// 本次抬升占用时长（0.5 秒，打僵尸关只有 0.5 秒时就是全长）
+	/// </summary>
+	private float _rise_span = 0.0f;
 
 	/// <summary>
 	/// 出土时画面下沉量（原版 `mAltitude` 的负值，即 `GetDrawPos().mBodyY`）：碰撞框跟着走
@@ -2606,12 +2617,16 @@ public partial class Zombie : Entity
 	/// 从墓碑里爬出来（原版 `Zombie::RiseFromGrave()` 的陆地分支）
 	///
 	/// 落点由调用方给（原版 `mPosX = GridToPixelX(col, row) - 25`、`mPosY = GetPosYBasedOnRow(row)`）；
-	/// 画面整体从地下 200 px 抬到原位（原版 `mAltitude` 从 -200 线性到 0），
+	/// 画面整体从地下 200 px 抬到原位（原版 `mAltitude = TodAnimateCurve(50, 0, mPhaseCounter, -200, 0)`：
+	/// **前 1 秒一直埋在 -200，最后 0.5 秒才线性抬上来**），
 	/// 期间播正常走路动画但**不推进位移 / 不啃**（`can_walk()` / `can_eat()` 都挡着）。
 	/// 画面按「脚底那条线」裁掉地面以下半截，影子不画（原版 `HasShadow()` 对 `PHASE_RISING_FROM_GRAVE` 返回 false）。
-	/// [param seconds] 出土时长；0 = 普通关的 1.5 秒。打僵尸原版是 0.5 秒（`mPhaseCounter = 50`）
+	/// [param seconds] 出土总时长；0 = 普通关的 1.5 秒。打僵尸原版是 0.5 秒（`mPhaseCounter = 50`，
+	/// 这时整段都在抬升）。
+	/// [param hold_underground] 普通关的墓碑僵尸先埋 1 秒再抬（原版 `TodAnimateCurve(50, 0, ...)`）；
+	/// 伴舞是另一条曲线（`TodAnimateCurve(150, 0, ...)`，全程线性），传 false。
 	/// </summary>
-	public void rise_from_grave(Vector2 at, float seconds = 0.0f)
+	public void rise_from_grave(Vector2 at, float seconds = 0.0f, bool hold_underground = true)
 	{
 		if (state == State.DIE || !is_alive())
 		{
@@ -2619,8 +2634,9 @@ public partial class Zombie : Entity
 		}
 		float duration = seconds > 0.0f ? seconds : RISE_SECONDS;
 		Position = at;
-		_rise_total = duration;
 		_rise_left = duration;
+		_rise_span = hold_underground ? Mathf.Min(duration, RISE_SPAN_SECONDS) : duration;
+		_rise_hold = Mathf.Max(duration - _rise_span, 0.0f);
 		play_walk(0.0f);
 		state = State.RISE;
 		if (shadow != null)
@@ -2640,12 +2656,14 @@ public partial class Zombie : Entity
 	}
 
 	/// <summary>
-	/// 推进升起：按剩余时间把画面往下压回去，爬完回走路
+	/// 推进升起：前 `_rise_hold` 秒埋在土里不动，最后 0.5 秒把画面线性抬回来，爬完回走路
 	/// </summary>
 	public void _advance_rise(float delta)
 	{
 		_rise_left = Mathf.Max(_rise_left - delta, 0.0f);
-		float progress = _rise_left / Mathf.Max(_rise_total, 0.001f);
+		// 原版 `TodAnimateCurve(50, 0, mPhaseCounter, -200, 0)`：counter > 50 时钳在起点
+		var span_left = Mathf.Clamp(_rise_left - _rise_hold, 0.0f, _rise_span);
+		var progress = span_left / Mathf.Max(_rise_span, 0.001f);
 		_apply_rise_offset(RISE_DEPTH * progress);
 		_apply_rise_clip();
 		if (_rise_left <= 0.0f)

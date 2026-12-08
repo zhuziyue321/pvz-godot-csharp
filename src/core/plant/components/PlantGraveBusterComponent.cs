@@ -101,6 +101,16 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 	/// </summary>
 	public static readonly StringName GRAVESTONE_GROUP = "pvz:gravestone";
 
+	/// <summary>
+	/// 落地那一下的音效（原版 `Plant::Plant()` 的 `FOLEY_GRAVEBUSTERCHOMP`）
+	/// </summary>
+	public const string CHOMP_FOLEY = "res://pak/sounds/gravebusterchomp.ogg";
+
+	/// <summary>
+	/// 啃食期间本体最多往下沉多少（原版 `Plant::Draw()`：`aOffsetY += TodAnimateCurve(400, 0, countdown, 0, 30)`）
+	/// </summary>
+	public const float EAT_SINK = 30.0f;
+
 	public enum GraveState
 	{
 		LANDING,
@@ -112,6 +122,11 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 	private float _countdown = EAT_SECONDS;
 
 	private bool _chomping = false;
+
+	/// <summary>
+	/// 本格的墓碑（啃食时每帧把进度写回去，让碑顶越啃越矮）
+	/// </summary>
+	private GraveStone _grave = null;
 
 	public override void _Ready()
 	{
@@ -129,6 +144,8 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 			return;
 		}
 		_countdown -= (float)delta;
+		var progress = Mathf.Clamp(1.0f - _countdown / EAT_SECONDS, 0.0f, 1.0f);
+		_update_eat_visual(progress);
 		if (_countdown <= 0.0f)
 		{
 			_finish();
@@ -138,7 +155,7 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 	#region 内部
 
 	/// <summary>
-	/// 落地：`anim_land` 播完再开始啃（缺动画就直接啃）
+	/// 落地：`anim_land` 播完再开始啃（缺动画就直接啃）；原版在种下这一拍就播咬的音效
 	/// </summary>
 	public void _start_landing()
 	{
@@ -147,6 +164,7 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 			return;
 		}
 		_state = GraveState.LANDING;
+		SoundManager.Instance.play_foley(AssetRegistry.get_audio(CHOMP_FOLEY));
 		if (!play_action("land", false, 1.0f))
 		{
 			_start_eating();
@@ -179,6 +197,8 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 		_chomping = true;
 		// 原版 `PlayBodyReanim("anim_idle", LOOP, 10, 12.0f)`：落地姿势 → 低头啃，混 10 tick
 		play_action("idle", true, IDLE_FPS / REANIM_FPS, Plant.SHORT_BLEND_SECONDS);
+		_grave = _find_gravestone();
+		_update_eat_visual(0.0f);
 		_spawn_particle(GRAVE_BUSTER_PARTICLE);
 	}
 
@@ -193,6 +213,7 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 		}
 		_chomping = false;
 		_eat_gravestone();
+		_reset_eat_visual();
 		_spawn_particle(GRAVE_BUSTER_DIE);
 		// 原版 `mBoard->DropLootPiece(mX + 40, mY, 12)`：咬完在顶上掉一颗 12 阳光
 		CoreEvents.emit(CoreEvents.BATTLE_SUN_SPAWN_REQUESTED, new GodotDictionary
@@ -206,10 +227,70 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 	}
 
 	/// <summary>
+	/// 啃食进度写回：本体往下沉最多 30 px（原版 `Plant::Draw()` 的 `aOffsetY`），
+	/// 同时把进度交给墓碑（碑顶 10→40 px 被啃掉）
+	/// </summary>
+	public void _update_eat_visual(float progress)
+	{
+		if (plant == null)
+		{
+			return;
+		}
+		var clamped = Mathf.Clamp(progress, 0.0f, 1.0f);
+		if (plant.animator != null)
+		{
+			plant.animator.Position = new Vector2(plant.animator.Position.X, EAT_SINK * clamped);
+		}
+		if (_grave != null && IsInstanceValid(_grave) && !_grave.is_dying())
+		{
+			_grave.set_eat_progress(clamped);
+		}
+	}
+
+	public void _reset_eat_visual()
+	{
+		if (plant != null && plant.animator != null)
+		{
+			plant.animator.Position = new Vector2(plant.animator.Position.X, 0.0f);
+		}
+	}
+
+	/// <summary>
+	/// 找本格的墓碑（节点组 + 同一格）；没有就是咬空
+	/// </summary>
+	public GraveStone _find_gravestone()
+	{
+		var parent = plant != null ? plant.GetParent() : null;
+		if (parent == null)
+		{
+			return null;
+		}
+		foreach (Node node in GetTree().GetNodesInGroup(GRAVESTONE_GROUP))
+		{
+			var grave = node as GraveStone;
+			if (grave == null || grave.GetParent() != parent || grave.is_dying())
+			{
+				continue;
+			}
+			if (_same_cell(grave))
+			{
+				return grave;
+			}
+		}
+		return null;
+	}
+
+	/// <summary>
 	/// 找本格的墓碑节点并移除（节点组 + 同一格；没有就是咬空）
 	/// </summary>
 	public void _eat_gravestone()
 	{
+		var known = _grave != null && IsInstanceValid(_grave) ? _grave : null;
+		if (known != null)
+		{
+			known.remove_grave();
+			return;
+		}
 		var parent = plant.GetParent();
 		if (parent == null)
 		{

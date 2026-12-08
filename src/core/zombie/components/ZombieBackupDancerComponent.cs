@@ -61,7 +61,9 @@ public partial class ZombieBackupDancerComponent : Node
 		{
 			return;
 		}
-		_zombie.rise_from_grave(_zombie.Position);
+		// 伴舞原版是 `TodAnimateCurve(150, 0, mPhaseCounter, -200, 0, LINEAR)`：1.5 秒全程匀速，
+		// 不像墓碑僵尸那样先埋 1 秒（`hold_underground = false`）
+		_zombie.rise_from_grave(_zombie.Position, 0.0f, false);
 		// 原版升起时 `SetAnimRate(0)`：冻在 `anim_armraise` 第 0 帧
 		_zombie.state = Zombie.State.RISE;
 		_zombie.play_state(Zombie.ANIM_ARMRAISE, false, true, 0.0f, 0.0f);

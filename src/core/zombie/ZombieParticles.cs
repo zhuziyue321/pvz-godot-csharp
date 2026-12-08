@@ -251,8 +251,132 @@ public partial class ZombieParticles : RefCounted
 	}
 
 	/// <summary>
-	/// `particles/TallNutBlock.xml` 逐字段翻译（撑杆跳撞高坚果那一下的星星）
+	/// 从墓碑里爬出来：`particles/ZombieRise.xml` 的「土块飞溅」一支（`SpawnRate 50→70`、撒到 90 tick）
+	///
+	/// 原版同一系统还有一簇 `DIRTBIG` 大土块；这里按原版位置（`EmitterBoxX [5 15]`、
+	/// `EmitterBoxY [-18 -12]`、6 颗、2 秒、`ParticleScale 0 → [.7 .9]`）补一把，
+	/// 但省掉 `Position` 轨道（本作粒子只支持速度 / 加速度），用 0 速度落定。
 	/// </summary>
+	public static readonly GodotDictionary GRAVE_RISE_SPLASH = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/images/dirtsmall.png" },
+		{ (Variant)"cols", (Variant)8 },
+		{ (Variant)"rows", (Variant)2 },
+		{ (Variant)"row", (Variant)1 },
+		{ (Variant)"frames", (Variant)8 },
+		{ (Variant)"spawn_rate", (Variant)50.0f },
+		{ (Variant)"spawn_rate_end", (Variant)70.0f },
+		{ (Variant)"duration_min", (Variant)30.0f },
+		{ (Variant)"duration_max", (Variant)40.0f },
+		{ (Variant)"system_duration", (Variant)200 },
+		{ (Variant)"box_x", (Variant)new GodotArray { (Variant)(-25.0f), (Variant)25.0f } },
+		{ (Variant)"box_y", (Variant)new GodotArray { (Variant)(-30.0f), (Variant)0.0f } },
+		{ (Variant)"speed_min", (Variant)100.0f },
+		{ (Variant)"speed_max", (Variant)200.0f },
+		{ (Variant)"random_angle", (Variant)true },
+		{ (Variant)"angle_min", (Variant)120.0f },
+		{ (Variant)"angle_max", (Variant)240.0f },
+		{ (Variant)"friction_x", (Variant)0.02f },
+		{ (Variant)"friction_y", (Variant)0.02f },
+		{ (Variant)"accel_y", (Variant)5.0f },
+		{ (Variant)"random_launch_spin", (Variant)true },
+		{ (Variant)"spin_min", (Variant)(-1720.0f) },
+		{ (Variant)"spin_max", (Variant)1720.0f },
+		{ (Variant)"scale_min", (Variant)0.7f },
+		{ (Variant)"scale_max", (Variant)0.9f },
+		{ (Variant)"particle_alpha_fade_from", (Variant)0.7f },
+		{ (Variant)"alpha_fade_from", (Variant)0.92f },
+	};
+
+	/// <summary>
+	/// `ZombieRise.xml` 的 `DirtClumps`：6 颗大土块、2 秒、从 0 长到 [.7 .9]
+	/// </summary>
+	public static readonly GodotDictionary GRAVE_RISE_CLUMPS = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/images/dirtbig.png" },
+		{ (Variant)"cols", (Variant)4 },
+		{ (Variant)"rows", (Variant)2 },
+		{ (Variant)"row", (Variant)1 },
+		{ (Variant)"frames", (Variant)4 },
+		{ (Variant)"count", (Variant)6 },
+		{ (Variant)"duration", (Variant)200 },
+		{ (Variant)"system_duration", (Variant)200 },
+		{ (Variant)"box_x", (Variant)new GodotArray { (Variant)5.0f, (Variant)15.0f } },
+		{ (Variant)"box_y", (Variant)new GodotArray { (Variant)(-18.0f), (Variant)(-12.0f) } },
+		{ (Variant)"speed_min", (Variant)0.0f },
+		{ (Variant)"speed_max", (Variant)0.0f },
+		{ (Variant)"scale_start_min", (Variant)0.0f },
+		{ (Variant)"scale_start_max", (Variant)0.0f },
+		{ (Variant)"scale_min", (Variant)0.7f },
+		{ (Variant)"scale_max", (Variant)0.9f },
+		{ (Variant)"scale_ramp_ticks", (Variant)10.0f },
+		{ (Variant)"alpha_fade_from", (Variant)0.94f },
+	};
+
+	/// <summary>
+	/// 打僵尸关从墓碑冒出来的土（原版 `PARTICLE_WHACK_A_ZOMBIE_RISE`，`WhackAZombieRise.xml`）
+	/// </summary>
+	public static readonly GodotDictionary WHACK_RISE = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/images/dirtsmall.png" },
+		{ (Variant)"cols", (Variant)8 },
+		{ (Variant)"rows", (Variant)2 },
+		{ (Variant)"row", (Variant)1 },
+		{ (Variant)"frames", (Variant)8 },
+		{ (Variant)"spawn_rate", (Variant)50.0f },
+		{ (Variant)"spawn_rate_end", (Variant)60.0f },
+		{ (Variant)"duration_min", (Variant)30.0f },
+		{ (Variant)"duration_max", (Variant)40.0f },
+		{ (Variant)"system_duration", (Variant)100 },
+		{ (Variant)"box_x", (Variant)new GodotArray { (Variant)(-25.0f), (Variant)25.0f } },
+		{ (Variant)"box_y", (Variant)new GodotArray { (Variant)(-30.0f), (Variant)0.0f } },
+		{ (Variant)"speed_min", (Variant)100.0f },
+		{ (Variant)"speed_max", (Variant)200.0f },
+		{ (Variant)"random_angle", (Variant)true },
+		{ (Variant)"angle_min", (Variant)120.0f },
+		{ (Variant)"angle_max", (Variant)240.0f },
+		{ (Variant)"friction_x", (Variant)0.02f },
+		{ (Variant)"friction_y", (Variant)0.02f },
+		{ (Variant)"accel_y", (Variant)5.0f },
+		{ (Variant)"random_launch_spin", (Variant)true },
+		{ (Variant)"spin_min", (Variant)(-1720.0f) },
+		{ (Variant)"spin_max", (Variant)1720.0f },
+		{ (Variant)"scale_min", (Variant)0.7f },
+		{ (Variant)"scale_max", (Variant)0.9f },
+		{ (Variant)"particle_alpha_fade_from", (Variant)0.7f },
+		{ (Variant)"alpha_fade_from", (Variant)0.92f },
+	};
+
+	/// <summary>
+	/// 原版 `FOLEY_DIRT_RISE`（打僵尸关从墓碑冒出来时播）
+	/// </summary>
+	public const string DIRT_RISE_FOLEY = "res://pak/sounds/dirt_rise.ogg";
+
+	/// <summary>
+	/// 从墓碑里爬出来的一拍：脚下撒土 + 播对应 foley（原版 `Zombie::RiseFromGrave()` 的地面分支）
+	///
+	/// [param whack] 打僵尸关换 `WhackAZombieRise` + `FOLEY_DIRT_RISE`；普通关走
+	/// `ZombieRise` + `FOLEY_GRAVESTONE_RUMBLE`。
+	/// </summary>
+	public static void grave_rise(Node parent, Vector2 at, int z_index_, bool whack = false)
+	{
+		if (parent == null)
+		{
+			return;
+		}
+		var splash = (GodotDictionary)(whack ? WHACK_RISE : GRAVE_RISE_SPLASH).Duplicate();
+		splash["z_index"] = z_index_ - 1;
+		TodParticle.spawn(parent, at, splash, whack ? DIRT_RISE_FOLEY : GRAVESTONE_RUMBLE_FOLEY);
+		if (!whack)
+		{
+			var clumps = (GodotDictionary)GRAVE_RISE_CLUMPS.Duplicate();
+			clumps["z_index"] = z_index_ - 1;
+			TodParticle.spawn(parent, at, clumps);
+		}
+	}
+
+	/// <summary>
+	/// `particles/TallNutBlock.xml` 逐字段翻译（撑杆跳撞高坚果那一下的星星）	/// </summary>
 	public static readonly GodotDictionary TALL_NUT_BLOCK = new GodotDictionary
 	{
 		{ (Variant)"texture", (Variant)"res://pak/particles/Star40.png" },

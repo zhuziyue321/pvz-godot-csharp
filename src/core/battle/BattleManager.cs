@@ -341,6 +341,7 @@ public partial class BattleManager : Node
 		_zombies.Clear();
 		_plant_cells.Clear();
 		_graves.Clear();
+		graves_cleared = 0;
 		_ladders.Clear();
 		_brains.Clear();
 		_brains_eaten = 0;
@@ -1801,10 +1802,16 @@ public partial class BattleManager : Node
 	#region 墓碑（夜晚关）
 
 	/// <summary>
+	/// 本场被咬咬碑啃掉的墓碑数（原版 `Board::mGravesCleared`，成就用；本作只留计数）
+	/// </summary>
+	public int graves_cleared = 0;
+
+	/// <summary>
 	/// 按关卡配置摆墓碑（原版 `Board::AddGraveStones()`）
 	///
 	/// [param entries] 每项 = `{col, count}`：这一列随机挑 [param count] 个空格立墓碑
 	/// （行由 `_spawn_rng` 挑，同一列不会重叠；行不可用 / 已有墓碑的格子跳过）。
+	/// 原版先按「这一列还能放几行」把数量收一下，再循环随机行直到放满（没有次数上限）。
 	/// 摆出来只是**开始升起**（原版 `mEnableGraveStones` 那一拍），升起动画自己走。
 	/// 返回实际立起来的数量。
 	/// </summary>
@@ -1823,11 +1830,18 @@ public partial class BattleManager : Node
 			{
 				continue;
 			}
-			var placed = 0;
-			var attempts = 0;
-			while (placed < count && attempts < 60)
+			var capacity = 0;
+			for (var lane = 0; lane < get_row_count(); lane++)
 			{
-				attempts += 1;
+				if (_can_add_grave(lane, col))
+				{
+					capacity += 1;
+				}
+			}
+			var placed = 0;
+			var want = Mathf.Min(count, capacity);
+			while (placed < want)
+			{
 				var lane = _spawn_rng.RandiRange(0, get_row_count() - 1);
 				if (!_can_add_grave(lane, col))
 				{
@@ -1847,7 +1861,10 @@ public partial class BattleManager : Node
 	}
 
 	/// <summary>
-	/// 这一格现在能不能立墓碑（原版 `Board::CanAddGraveStoneAt()`：草皮 / 高台 + 没被占）
+	/// 这一格现在能不能立墓碑（原版 `Board::CanAddGraveStoneAt()`：草皮 / 高台 + 同格没有墓碑）
+	///
+	/// 原版**不查植物**：Grave Danger 那类中途冒碑的关会在植物脚下立碑，这里同样不挡；
+	/// 弹坑 / 梯子本作还没有独立层，暂时只查墓碑。
 	/// </summary>
 	public bool _can_add_grave(int lane, int col)
 	{
@@ -1855,21 +1872,21 @@ public partial class BattleManager : Node
 		{
 			return false;
 		}
-		return get_grave_at(lane, col) == null && get_plant_at(lane, col) == null;
+		return get_grave_at(lane, col) == null;
 	}
 
 	/// <summary>
 	/// 原版 `Board::PickSpecialGraveStone()`：从已有墓碑里随机挑一座换成第 0 行带字的贴图。
 	///
-	/// 顶行（`lane == 0`）不参与：原版 `DrawGraveStone()` 先判 `mGridY == 0`，顶行永远画第 1 行。
-	/// 没有可挑的（全在顶行 / 一座都没有）就跳过，只是外观差异，不影响占格与吐僵尸。
+	/// **顶行也参与抽取**（原版就是从全部墓碑里挑）：抽到顶行时 `DrawGraveStone()` 仍按第 1 行画，
+	/// 画面上看不出特殊碑 —— 这是原版行为，不在这里修正。没有墓碑就跳过。
 	/// </summary>
 	public void _pick_special_grave()
 	{
 		var candidates = new Godot.Collections.Array<GraveStone>();
 		foreach (var raw_key in _graves.Keys)
 		{
-			if (_graves[raw_key].As<GraveStone>() is GraveStone grave && IsInstanceValid(grave) && grave.lane > 0)
+			if (_graves[raw_key].As<GraveStone>() is GraveStone grave && IsInstanceValid(grave))
 			{
 				candidates.Add(grave);
 			}
@@ -1883,10 +1900,15 @@ public partial class BattleManager : Node
 
 	public GraveStone _create_grave(int lane, int col)
 	{
+		// 原版 `mGridCelOffset` 是逐格随机的 ±5 px，碑 / 土包 / 土粒共用同一个偏移
+		var cel_offset = new Vector2(
+			_spawn_rng.RandiRange(-GraveStone.CEL_OFFSET_RANGE, GraveStone.CEL_OFFSET_RANGE - 1),
+			_spawn_rng.RandiRange(-GraveStone.CEL_OFFSET_RANGE, GraveStone.CEL_OFFSET_RANGE - 1));
 		var grave = new GraveStone
 		{
 			Name = "GraveStone",
-			Position = map.get_plant_anchor(col, lane) + GraveStone.DRAW_OFFSET,
+			Position = map.get_plant_anchor(col, lane) + GraveStone.DRAW_OFFSET + cel_offset,
+			cel_offset = cel_offset,
 			// 原版 RenderLayer::RENDER_LAYER_GROUND + 5：压在地面上、垫在植物(10)下面
 			ZIndex = lane * Entity.Z_INDEX_STEP + 5,
 		};
@@ -1941,6 +1963,10 @@ public partial class BattleManager : Node
 
 	public void _on_grave_removed(GraveStone grave)
 	{
+		if (grave != null && grave.was_eaten())
+		{
+			graves_cleared += 1;
+		}
 		var key = cell_key(grave.lane, grave.col);
 		if (_graves.ContainsKey(key) && _graves[key].As<GraveStone>() == grave)
 		{
@@ -2000,6 +2026,10 @@ public partial class BattleManager : Node
 			return null;
 		}
 		zombie.rise_from_grave(zombie.Position, rise_seconds);
+		// 原版 `Zombie::RiseFromGrave()`：脚下 (mPosX + 60, mPosY + 110) 撒 `ZombieRise` 土粒 +
+		// `FOLEY_GRAVESTONE_RUMBLE`（打僵尸关换成 `WhackAZombieRise` + `FOLEY_DIRT_RISE`）
+		ZombieParticles.grave_rise(get_battlefield(), zombie.Position + new Vector2(60.0f, 110.0f),
+			zombie.ZIndex - 1, level != null && level.is_whack_a_zombie);
 		return zombie;
 	}
 
