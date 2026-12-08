@@ -88,20 +88,48 @@ public partial class Adventure0205 : BattleLevel
 	}
 
 	/// <summary>
+	/// 原版 `CutScene.cpp` 的 `TimeEarlyDaveEnterStart = 2000`（毫秒）：进关 2 秒戴夫才进场，
+	/// 前面那两秒只有草坪（墓碑要到第 6 句才露头）
+	/// </summary>
+	public const float DAVE_ENTER_DELAY_SECONDS = 2.0f;
+
+	/// <summary>
+	/// 戴夫那段收尾后到卡槽落下的间隔：原版非滚动过场在 `TimeEarlyDaveLeaveEnd = 4000` 把
+	/// `mCutsceneTime` 直接跳到 `aTimePanLeftEnd`（`TimePanLeftEnd 6000 + mCrazyDaveTime 2500` = 8500），
+	/// 卡槽在 `aTimeSeedBankOnStart = 8500` 同一拍开始落 —— 也就是**最后一句话点完之后 1.25 秒**。
+	/// 离场动画（`anim_leave` 0.583 秒）已经吃掉了这段，`dave_dialog()` 返回时只剩 0.67 秒要补。
+	/// </summary>
+	public const float CARD_DROP_DELAY_SECONDS = 0.67f;
+
+	/// <summary>
+	/// 卡槽落完（`aTimeSeedBankOnEnd = 8750`）到开战（`aTimeStart = TimeIntroEnd + mLawnMowerTime + mCrazyDaveTime = 9050`）
+	/// 之间的 0.3 秒
+	/// </summary>
+	public const float BATTLE_DELAY_SECONDS = 0.3f;
+
+	/// <summary>
 	/// 流程（原版这一关没有「看僵尸」和「选卡」，也没有「准备…安放…植物」）：
-	/// 卡槽落下 → 戴夫开场（原版不判周目，重打 / 二周目都讲）→ 最后一句起墓碑 → 小推车 → 开打 → 结算
+	/// 空场 2 秒 → 戴夫开场（原版不判周目，重打 / 二周目都讲）→ 第 6 句起墓碑
+	/// → 1.25 秒后卡槽落下 → 0.3 秒 → 小推车 → 开打 → 结算
+	///
+	/// 卡槽在**戴夫之后**才落：原版 `aTimeSeedBankOnStart` 已经加上 `mCrazyDaveTime`，
+	/// 非滚动过场又在戴夫那段结束时把时钟跳到卡槽那一拍（见 `CutScene::AnimateBoard()`）。
 	/// </summary>
 	public override async Task run_flow(Node host)
 	{
 				bind_host(host);
-		// 卡槽在过场里落下（原版 `TimeSeedBankStart`），戴夫说话时三张卡已经挂在那儿
-		await show_seed_bank();
+		// 原版 `AnimateBoard()`：`mCutsceneTime == TimeEarlyDaveEnterStart` 才 `CrazyDaveEnter()`
+		await wait_seconds(DAVE_ENTER_DELAY_SECONDS);
 		// 原版 `CutScene.cpp` 的 `IsWhackAZombieLevel() && IsAdventureMode()` 支**不查首周目**，
 		// 第二周目 / 重打一样演；墓碑由第 6 句的 `spawn_whack_graves` 触发升起
 		await dave_dialog(DAVE_OPENING);
 		// 台词被取消 / 跳过时兜底：碑还没立就先补上（原版过场结束也会 `mEnableGraveStones = true`）
 		if (!has_graves())
 			await spawn_graves();
+		// 戴夫那段结束 → 过场时钟跳到卡槽那一拍
+		await wait_seconds(CARD_DROP_DELAY_SECONDS);
+		await show_seed_bank();
+		await wait_seconds(BATTLE_DELAY_SECONDS);
 		await init_lawn_mover();
 		await start_battle();
 		await gain();

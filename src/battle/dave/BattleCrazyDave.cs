@@ -23,11 +23,18 @@ namespace Pvz;
 /// 动作口径照原版 `LawnApp::CrazyDave*()`（见 `docs/模块/关卡1-5~1-9.md` §2）：
 ///   · reanim 自带 fps=24，原版 `mAnimRate` 是「帧/秒」，所以 Godot 倍速 = 原版速率 / 24：
 ///     出场 / 离场 24（1.0 倍）、待机 / 说话 12（0.5 倍）、眨眼 15（0.625 倍）；
+///   · 出场前先 `SetBasePoseFromAnim("anim_idle_handing")` 铺一遍基准姿势（`CrazyDaveEnter()`）；
+///   · 换动作的混合时长照原版 `theBlendTime`：出场 0、说话 50 tick（0.5 秒）、
+///     出场 / 说话 → 待机、离场 20 tick（0.2 秒）；
 ///   · 说话动作按「花括号之外的字符数」选：&lt; 23 smalltalk / &lt; 52 mediumtalk / 其余 blahblah，
-///     且**播一次就停在末帧**（原版 `REANIM_PLAY_ONCE_AND_HOLD`），不是循环；
-///   · 说话 / 待机时随机眨眼（原版 400~800 tick ≈ 4~8 秒一次，`anim_blink` 15 fps）；
+///     且**播一次就停在末帧**（原版 `REANIM_PLAY_ONCE_AND_HOLD`），不是循环；手持说话
+///     （`anim_talk_handing`）也按原版「转一圈」处理：播完换 `anim_idle_handing` 继续举着；
+///   · 待机 / 说话时随机眨眼（原版 400~800 tick ≈ 4~8 秒一次，`anim_blink` 15 fps），
+///     眨眼期间藏掉 `Dave_eye`（原版 `AssignRenderGroupToTrack("Dave_eye", HIDDEN)`）；
+///   · 待机时按 `{MOUTH_*}` 给 `Dave_mouths` 贴表情，且每帧重贴（idle 自己也会写这张图）；
 ///   · 台词里的 `{...}` 是控制词（`{SCREAM}` / `{SHOW_WALLNUT}` / `{MOUTH_*}` …）：
 ///     显示时整段丢掉（原版 `TodDrawStringWrapped` 跳过花括号），这里按词换动作 / 音效；
+///     `{SHAKE}` 另外每帧把文字框抖 1 像素（原版 `DrawCrazyDave()` 的 `rand() % 2`）；
 ///     `{SHOW_WALLNUT}` 会把坚果举到手里（原版 `AttachReanim(手部轨道, 坚果, 100, 393)`，缩放 1.2）。
 ///     唯一例外是 `{PLAYER_NAME}`（原版 `TodReplaceString` 的替换项，2-1 的问候句用），
 ///     显示时换成当前用户名。
@@ -137,6 +144,8 @@ public partial class BattleCrazyDave : Node2D
 
 	public static readonly StringName ANIM_TALK_HANDING = "CrazyDave_talk_handing";
 
+	public static readonly StringName ANIM_IDLE_HANDING = "CrazyDave_idle_handing";
+
 	public static readonly StringName ANIM_CRAZY = "CrazyDave_crazy";
 
 	/// <summary>
@@ -177,6 +186,12 @@ public partial class BattleCrazyDave : Node2D
 	/// 原版 `PlayReanim(..., theBlendTime = 50)`：50 tick ≈ 0.5 秒的姿势混合
 	/// </summary>
 	public const float TALK_BLEND_SECONDS = 0.5f;
+
+	/// <summary>
+	/// 原版 `PlayReanim(..., theBlendTime = 20)`：20 tick ≈ 0.2 秒 —— 出场 / 说话播完转待机、
+	/// 手持说话转 `anim_idle_handing`、离场，全走这一档（`UpdateCrazyDave()` / `CrazyDaveLeave()`）
+	/// </summary>
+	public const float IDLE_BLEND_SECONDS = 0.2f;
 
 	/// <summary>
 	/// 原版眨眼：`mCrazyDaveBlinkCounter = RandRangeInt(400, 800)` tick（100 tick/秒）
@@ -232,6 +247,11 @@ public partial class BattleCrazyDave : Node2D
 	/// </summary>
 	private Texture2D _mouth_texture = null;
 
+	/// <summary>
+	/// 当前这句带 `{SHAKE}`：原版 `DrawCrazyDave()` 每帧把文字框抖 `rand() % 2` 像素
+	/// </summary>
+	private bool _shake_line = false;
+
 	public override void _Ready()
 	{
 		ZIndex = 4090;
@@ -263,8 +283,11 @@ public partial class BattleCrazyDave : Node2D
 			EmitSignal(SignalName.finished);
 			return;
 		}
-		// 出场动画（原版 `PlayReanim("anim_enter", PLAY_ONCE_AND_HOLD, 0, 24.0)`）
+		// 出场动画（原版 `CrazyDaveEnter()`：先 `SetBasePoseFromAnim("anim_idle_handing")` 铺底，
+		// 再 `PlayReanim("anim_enter", PLAY_ONCE_AND_HOLD, 0, 24.0)`。
+		// 锅（`Dave_pot`）翻起来那一截全在这 0.708 秒的烘帧里，代码不另做任何演出）
 		_animator.sleeping = true;
+		_animator.set_base_pose(ANIM_IDLE_HANDING);
 		if (!_animator.play(ANIM_ENTER, false, RATE_ENTER / REANIM_FPS))
 		{
 			// 没有出场动画时直接站到 idle，别让整段对话卡住
@@ -377,7 +400,8 @@ public partial class BattleCrazyDave : Node2D
 	{
 		if (anim_name == ANIM_ENTER)
 		{
-			// 出场结束：原版进 `anim_idle` 循环（12 fps），这时才开始眨眼
+			// 出场结束：原版 `UpdateCrazyDave()` 的 ENTERING 支 → `anim_idle` 循环（12 fps、混 20 tick），
+			// 这时才开始眨眼
 			_animator.sleeping = false;
 			_play_idle();
 			_show_line(0);
@@ -387,19 +411,51 @@ public partial class BattleCrazyDave : Node2D
 			EmitSignal(SignalName.finished);
 			QueueFree();
 		}
+		else if (anim_name == ANIM_TALK_HANDING)
+		{
+			// 原版手持说话是 `REANIM_LOOP`：转完一圈（`mLoopCount > 0`）就换 `anim_idle_handing` 待机，
+			// 手里的坚果继续举着（见 `UpdateCrazyDave()` 的 HANDING_TALKING 支）
+			_play_idle_handing();
+		}
 		else if (TALK_ANIMS.Contains(anim_name))
 		{
-			// 说话播一次停在末帧，这时才贴表情（原版 idle 分支里的 `Dave_mouths` 覆盖）
-			_apply_mouth_override();
+			// 原版 `UpdateCrazyDave()`：TALKING 播完 → `anim_idle`（20 tick 混合），
+			// 表情覆盖等进了 IDLING 才由 `UpdateCrazyDave()` 每帧重贴（`_set_mouth_override()`）
+			_play_idle();
 		}
 	}
 
 	/// <summary>
-	/// 待机：原版 `PlayReanim("anim_idle", REANIM_LOOP, 20, 12.0)`（12 / 24 = 0.5 倍速）
+	/// 待机：原版 `PlayReanim("anim_idle", REANIM_LOOP, 20, 12.0)`（12 / 24 = 0.5 倍速、混 0.2 秒）
 	/// </summary>
 	public void _play_idle()
 	{
-		_animator.play(ANIM_IDLE, true, RATE_IDLE / REANIM_FPS);
+		_animator.play(ANIM_IDLE, true, RATE_IDLE / REANIM_FPS, 0.0f, IDLE_BLEND_SECONDS);
+		_set_mouth_override(true);
+	}
+
+	/// <summary>
+	/// 举着东西待机：原版 `PlayReanim("anim_idle_handing", REANIM_LOOP, 20, 12.0)`
+	/// </summary>
+	public void _play_idle_handing()
+	{
+		_animator.play(ANIM_IDLE_HANDING, true, RATE_IDLE / REANIM_FPS, 0.0f, IDLE_BLEND_SECONDS);
+		_set_mouth_override(true);
+	}
+
+	/// <summary>
+	/// 原版 `Reanimation::SetImageOverride("Dave_mouths", ...)`：**只有待机时才贴**，
+	/// 而且 idle / idle_handing 自己每帧都会写 `Dave_mouths:texture`，所以要压在推进之后重贴
+	/// （见 `DaveAnimator._apply_mouth_texture()`）；换台词（`CrazyDaveTalkMessage()` 开头）
+	/// 与离场（`CrazyDaveLeave()`）都置 null。
+	/// </summary>
+	public void _set_mouth_override(bool enabled)
+	{
+		if (_animator == null)
+		{
+			return;
+		}
+		_animator.mouth_texture = enabled ? _mouth_texture : null;
 	}
 
 	public void _show_line(int index)
@@ -419,9 +475,12 @@ public partial class BattleCrazyDave : Node2D
 		{
 			_mouth_texture = AssetRegistry.get_texture(MOUTH_TEXTURES[mouth_tag].AsString());
 		}
+		_shake_line = _line.ContainsKey("shake") && (bool)_line["shake"];
 		if (_label != null)
 		{
 			_label.Text = _line["text"].AsString();
+			// `{SHAKE}` 的抖动在 `_Process()` 里加，换句时先把位移归零
+			_label.Position = TEXT_RECT.Position;
 		}
 		// `{NO_CLICK}`：原版不画「点击继续」（1-5 用不到，留给后面的关卡）；
 		// `hold` 那几句由宿主接管（报价框），同样不画
@@ -594,9 +653,13 @@ public partial class BattleCrazyDave : Node2D
 			return;
 		}
 		var speed = RATE_TALK / REANIM_FPS;
+		// 原版 `CrazyDaveTalkMessage()` 开头就 `SetImageOverride("Dave_mouths", nullptr)`
+		_set_mouth_override(false);
 		if (_line.ContainsKey("handing") && (bool)_line["handing"])
 		{
-			_animator.play(ANIM_TALK_HANDING, true, speed);
+			// 原版手持说话是 `REANIM_LOOP`：这里播一圈（`loop = false`），
+			// 播完由 `_on_anim_finished()` 换 `anim_idle_handing`
+			_animator.play(ANIM_TALK_HANDING, false, speed, 0.0f, TALK_BLEND_SECONDS);
 			return;
 		}
 		if (_line.ContainsKey("shake") && (bool)_line["shake"])
@@ -687,19 +750,16 @@ public partial class BattleCrazyDave : Node2D
 	}
 
 	/// <summary>
-	/// 说话播完才贴表情：原版 idle 时按 `{MOUTH_*}` 给 `Dave_mouths` 设置覆盖图
+	/// `{SHAKE}`：原版 `DrawCrazyDave()` 每帧把文字框 `+= rand() % 2`（1 像素抖动），气泡底图不动。
+	/// 换句时 `_show_line()` 已经把位移归零。
 	/// </summary>
-	public void _apply_mouth_override()
+	public override void _Process(double delta)
 	{
-		if (_mouth_texture == null || _animator == null)
+		if (_label == null || !_shake_line || _bubble == null || !_bubble.Visible)
 		{
 			return;
 		}
-		var mouths = _animator.get_sprite("Dave_mouths");
-		if (mouths != null)
-		{
-			mouths.Texture = _mouth_texture;
-		}
+		_label.Position = TEXT_RECT.Position + new Vector2(GD.RandRange(0, 1), GD.RandRange(0, 1));
 	}
 
 	/// <summary>
@@ -802,8 +862,11 @@ public partial class BattleCrazyDave : Node2D
 		{
 			_press_panel.Hide();
 		}
-		// 离场：原版 `PlayReanim("anim_leave", PLAY_ONCE_AND_HOLD, 20, 24.0)`
-		if (_animator == null || !_animator.play(ANIM_LEAVE, false, RATE_LEAVE / REANIM_FPS))
+		// 离场：原版 `CrazyDaveLeave()`：`PlayReanim("anim_leave", PLAY_ONCE_AND_HOLD, 20, 24.0)`
+		// + `SetImageOverride("Dave_mouths", nullptr)`
+		_set_mouth_override(false);
+		_mouth_texture = null;
+		if (_animator == null || !_animator.play(ANIM_LEAVE, false, RATE_LEAVE / REANIM_FPS, 0.0f, IDLE_BLEND_SECONDS))
 		{
 			EmitSignal(SignalName.finished);
 			QueueFree();
@@ -857,6 +920,25 @@ public partial class BattleCrazyDave : Node2D
 		private Sprite2D _blink = null;
 
 		/// <summary>
+		/// `Dave_mouths` 与 `Dave_eye`（原版 `SetImageOverride("Dave_mouths", ...)` /
+		/// `AssignRenderGroupToTrack("Dave_eye", RENDER_GROUP_HIDDEN)` 那两层）
+		/// </summary>
+		private Sprite2D _mouths = null;
+
+		private Sprite2D _eye = null;
+
+		/// <summary>
+		/// 上一帧有没有把 `Dave_eye` 藏起来（恢复时只写一次，见 `_set_eye_hidden()`）
+		/// </summary>
+		private bool _eye_hidden = false;
+
+		/// <summary>
+		/// 原版 `SetImageOverride("Dave_mouths", ...)` 的当前值：非空就每帧压在动画写的贴图之上
+		/// （只有 idle / idle_handing 状态由 `BattleCrazyDave` 挂上，说话 / 离场时为 null）
+		/// </summary>
+		public Texture2D mouth_texture = null;
+
+		/// <summary>
 		/// 取出眨眼动画的贴图 / 可见性 / 眼睑坐标关键帧，并让眼睑节点压到 `Dave_head` 之上
 		///
 		/// 原版 `anim_blink` 只动 `dave_blink` 一条轨道（盖住头贴图里那只眼），挂在 `Dave_head`
@@ -868,6 +950,8 @@ public partial class BattleCrazyDave : Node2D
 			blink_wait = first_wait;
 			_head = get_sprite("Dave_head");
 			_blink = get_sprite("Dave_blink");
+			_mouths = get_sprite("Dave_mouths");
+			_eye = get_sprite("Dave_eye");
 			if (_head == null || _blink == null)
 			{
 				Log.Warn("BattleCrazyDave：角色里没有头 / 眼睑节点，跳过眨眼");
@@ -930,7 +1014,48 @@ public partial class BattleCrazyDave : Node2D
 		public override void _Process(double delta)
 		{
 			base._Process(delta);
+			_apply_mouth_texture();
 			_tick_blink((float)delta);
+		}
+
+		/// <summary>
+		/// 原版 `SetImageOverride("Dave_mouths", ...)`：idle / idle_handing 每帧都会自己写一次嘴型贴图，
+		/// 覆盖必须压在 `base._Process()`（推进 + 遮罩 + `_after_advance()`）之后
+		/// </summary>
+		public void _apply_mouth_texture()
+		{
+			if (mouth_texture == null || _mouths == null || !IsInstanceValid(_mouths))
+			{
+				return;
+			}
+			_mouths.Texture = mouth_texture;
+		}
+
+		/// <summary>
+		/// 原版 `AssignRenderGroupToTrack("Dave_eye", RENDER_GROUP_HIDDEN)`：眨眼时把白眼球那一层藏掉，
+		/// 只留眼睑贴图；不藏的话闭眼那两帧会看到眼白从眼睑底下透出来。
+		///
+		/// 藏的时候**每帧都要写**（动画每帧都会把 `Dave_eye:visible` 写回来）；
+		/// 恢复只在「上一帧是藏着的」时写一次，别每帧强推，免得盖掉动画自己的可见性。
+		/// </summary>
+		public void _set_eye_hidden(bool hidden)
+		{
+			if (_eye == null || !IsInstanceValid(_eye))
+			{
+				return;
+			}
+			if (hidden)
+			{
+				_eye.Visible = false;
+				_eye_hidden = true;
+				return;
+			}
+			if (!_eye_hidden)
+			{
+				return;
+			}
+			_eye.Visible = true;
+			_eye_hidden = false;
 		}
 
 		public void _tick_blink(float delta)
@@ -945,6 +1070,7 @@ public partial class BattleCrazyDave : Node2D
 				{
 					_blink.Visible = false;
 				}
+				_set_eye_hidden(false);
 				return;
 			}
 			if (blink_time >= 0.0f)
@@ -955,6 +1081,7 @@ public partial class BattleCrazyDave : Node2D
 					blink_time = -1.0f;
 					blink_wait = (float)GD.RandRange(BLINK_MIN_SECONDS, BLINK_MAX_SECONDS);
 					_blink.Visible = false;
+					_set_eye_hidden(false);
 					return;
 				}
 				_apply_blink_frame(blink_time);
@@ -1002,6 +1129,7 @@ public partial class BattleCrazyDave : Node2D
 			_blink.Skew = _head.Skew;
 			_blink.SelfModulate = _head.SelfModulate;
 			_blink.Visible = shown;
+			_set_eye_hidden(shown);
 		}
 	}
 }

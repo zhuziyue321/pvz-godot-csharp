@@ -120,6 +120,15 @@ void fragment() {
 	private StringName _current_name = "";
 
 	/// <summary>
+	/// 本实例有没有被动画写过姿势（混合起点要不要抓，看它而不是 `_current_name`）
+	///
+	/// 一次性动画播完时 `_on_player_animation_finished()` 会把 `_current_name` 清空，
+	/// 但画面还停在末帧（原版 `PLAY_ONCE_AND_HOLD`）。「播完 → 切待机」这一拍原版照样混 20 tick，
+	/// 用 `_current_name` 判会把这档混合吞掉（戴夫的锅落定那一下就会跳）。
+	/// </summary>
+	private bool _posed = false;
+
+	/// <summary>
 	/// 是否手动推进（遮罩用）
 	/// </summary>
 	private bool _manual_advance = false;
@@ -380,6 +389,7 @@ void fragment() {
 			/* 定格期间换动作也保持静止（原版 `mAnimRate = 0` 是挂在 reanim 上的，换层也不解除） */
 			player.Play(anim_name, -1.0f, _frozen ? 0.0f : speed);
 			_current_name = anim_name;
+			_posed = true;
 			_speed = speed;
 			if (start_time > 0.0f && animation != null && animation.Length > 0.0)
 			{
@@ -647,6 +657,40 @@ void fragment() {
 			}
 			player.Seek(seconds, update);
 		}
+	}
+
+	/// <summary>
+	/// 原版 `Reanimation::SetBasePoseFromAnim(theTrackName)`：把某段动画的**第 0 帧**写进所有轨道，
+	/// 当作接下来那段动画的基准姿势（原版只有空帧 —— `&lt;t&gt;&lt;/t&gt;` —— 会继承它）。
+	///
+	/// 原版每次 `CrazyDaveEnter()` 都先铺 `anim_idle_handing`，再播 `anim_enter`；转成场景后
+	/// R2GA 已经把空帧填成具体值，这一步在数据上多半是空操作，保留它是为了跟原版同口径
+	/// （见 `BattleCrazyDave._begin()`）。
+	///
+	/// 播到 0 秒就 `Pause()` 而不是 `Stop()`：`Stop()` 会把属性退回挂场景时的初始值，
+	/// `Pause()` 把这一帧留在场上。
+	/// </summary>
+	public bool set_base_pose(StringName anim_name)
+	{
+		if (anim_name == "")
+		{
+			return false;
+		}
+		foreach (AnimationPlayer player in _players)
+		{
+			if (!player.HasAnimation(anim_name))
+			{
+				continue;
+			}
+			player.Play(anim_name, -1.0f, 0.0f);
+			player.Seek(0.0f, true);
+			player.Pause();
+			/* 姿态是「铺底」不是「在播」：清掉当前名，后面 `play()` 的混合起点按没有上一条处理 */
+			_current_name = "";
+			return true;
+		}
+		Log.Warn($"{_log_name}：场景里没有动画 {anim_name}，基准姿势跳过");
+		return false;
 	}
 
 	/// <summary>
@@ -1000,7 +1044,7 @@ void fragment() {
 		_blend_pose.Clear();
 		_blend_total = 0.0f;
 		_blend_left = 0.0f;
-		if (seconds <= 0.0f || !_manual_advance || _current_name == "")
+		if (seconds <= 0.0f || !_manual_advance || !_posed)
 		{
 			return;
 		}
