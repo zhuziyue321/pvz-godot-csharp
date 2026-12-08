@@ -1,6 +1,6 @@
 [gd_scene load_steps=7 format=3]
 
-[ext_resource type="Script" path="res://src/menus/challenge_screen/challenge_screen.gd" id="1_root"]
+[ext_resource type="Script" path="res://src/menus/challenge_screen/ChallengeScreen.cs" id="1_root"]
 [ext_resource type="FontFile" path="res://assets/fonts/方正少儿_GBK.ttf" id="2_font"]
 [ext_resource type="Texture2D" path="res://pak/images/Challenge_Background.jpg" id="3_bg"]
 [ext_resource type="Texture2D" path="res://pak/images/trophy.png" id="4_trophy"]

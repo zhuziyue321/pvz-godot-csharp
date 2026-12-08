@@ -2,7 +2,7 @@
 	"id": "command",
 	"name": "指令",
 	"version": "1.0.0",
-	"entry": "main.gd",
+	"entry": "Main.cs",
 	"author": "PVZ-Dream-Refactor",
 	"description": "在聊天框里敲 /sun、/kill、/spawn、/win、/mod 这类指令，直接做出效果（按 / 直接唤出指令输入框）。",
 	"enabled": true,

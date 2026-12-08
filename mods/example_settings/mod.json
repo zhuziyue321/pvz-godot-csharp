@@ -2,7 +2,7 @@
 	"id": "example_settings",
 	"name": "设置示例",
 	"version": "0.1.0",
-	"entry": "main.gd",
+	"entry": "Main.cs",
 	"author": "PVZ-Dream-Refactor",
 	"description": "设置面板示例：开关 / 滑条 / 下拉 / 文本四类设置项各一个，只记日志、不实现具体功能。",
 	"enabled": true

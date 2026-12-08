@@ -1,6 +1,6 @@
 [gd_scene load_steps=18 format=3]
 
-[ext_resource type="Script" path="res://src/menus/almanac_screen/almanac_screen.gd" id="1_root"]
+[ext_resource type="Script" path="res://src/menus/almanac_screen/AlmanacScreen.cs" id="1_root"]
 [ext_resource type="FontFile" path="res://assets/fonts/方正少儿_GBK.ttf" id="2_font"]
 [ext_resource type="Texture2D" path="res://pak/images/Almanac_IndexBack.jpg" id="3_index_back"]
 [ext_resource type="Texture2D" path="res://pak/images/Almanac_PlantBack.jpg" id="4_plant_back"]

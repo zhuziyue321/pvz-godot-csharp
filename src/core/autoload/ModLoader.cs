@@ -40,9 +40,10 @@ public partial class ModLoader : Node
     /// <summary>
     /// 清单未写 entry 时的入口脚本
     ///
-    /// 差异：源版是 `main.gd`；本仓库的模组脚本是 C#，同名入口为 `main.cs`。
+    /// 差异：源版是 `main.gd`；本仓库的模组脚本是 C#，同名入口为 `Main.cs`
+    /// （`res://` 区分大小写，写 `main.cs` 会「资源不存在」）。
     /// </summary>
-    public const string DEFAULT_ENTRY = "main.cs";
+    public const string DEFAULT_ENTRY = "Main.cs";
     /// <summary>启用状态覆盖表（设置面板写这里；与 KeyBindings 的 `user://settings.cfg` 分开存，避免互相覆盖段）</summary>
     public const string OVERRIDE_PATH = "user://mods.cfg";
     /// <summary>覆盖表的段名：一条 `id = true/false`</summary>

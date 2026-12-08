@@ -1,0 +1,1577 @@
+using Godot;
+using GodotArray = Godot.Collections.Array;
+using GodotDictionary = Godot.Collections.Dictionary;
+using System;
+using System.Collections.Generic;
+
+namespace Pvz;
+
+/// <summary>
+/// 禅境花园（原版 `Board` 的 `GAMEMODE_ZEN_GARDEN`，界面逻辑集中在 `Lawn/ZenGarden.cpp`）。
+///
+/// 现在能玩的一圈：
+///   · 四个花园页：阳光房 32 盆 / 蘑菇园 8 盆 / 水族馆 8 盆 / 智慧树；
+///   · 盆栽：幼苗 → 小 → 中 → 成熟（浇水 3~5 次 + 肥料），需求气泡 / 夜行植物 /
+///     每日需求（杀虫剂 / 留声机）；
+///   · 工具：水壶（金水壶范围浇水）、肥料、杀虫剂、留声机、巧克力、手套（搬盆）、
+///     卖钱牌、独轮车（跨页搬盆）、树肥料；
+///   · 钱：浇水 / 成长 / 满足需求 / 成熟产币，点一下飞进右上角钱袋；
+///   · 蜗牛臭臭：在阳光房捡钱、点醒、吃巧克力加速；
+///   · 商店两页（工具 / 背景与树），存档在 `user://users/&lt;id&gt;/garden.json`。
+///
+/// 场景只有 `zen_garden_screen.tscn` 里的 `Stage`（800×600 居中画布）+ `BG`；
+/// 其余节点（世界层 / 工具栏 / 钱袋 / 翻页 / 弹窗 / 提示）全部由本文件代码创建——
+/// `src/garden/` 下**没有任何 .tscn**，盆栽 / 蜗牛 / 智慧树 / 钱都是纯代码节点，
+/// 这条口径与源版一致，别为了省事新增场景文件（收口的场景对账会对不上）。
+///
+/// 与原版的差异（也写进 `docs/模块/禅境花园.md`）：
+///   · 智慧树用 10 档静态贴图 + 缩放脉冲，没有 51 档生长动画；
+///   · 蜗牛用四张部件贴图做简易爬行，没有 `Stinky.reanim` 的转向 / 进出壳动画；
+///   · 翻页 / 离开花园时把地上的钱统一收走（原版会丢掉没捡的）；
+///   · 盆栽来源目前只有「首次进园送 2 盆金盏花」+ 商店金盏花幼苗，冒险掉盆栽还没接。
+///
+/// 移植自 `src/menus/zen_garden/zen_garden_screen.gd`（`extends Control`）。
+/// 商店路径只认常量 `STORE_SCENE`（同批 E1 落地的 `StoreScreen`），不依赖它的类。
+/// </summary>
+public partial class ZenGardenScreen : Control
+{
+    //region 常量
+
+    public const string START_MENU_SCENE = "res://src/menus/start_menu/start_menu.tscn";
+    /// <summary>商店场景（同批 E1 的 `StoreScreen`；这里只用路径，不引类）</summary>
+    public const string STORE_SCENE = "res://src/menus/store_screen/store_screen.tscn";
+    public const string SELF_SCENE = "res://src/menus/zen_garden/zen_garden_screen.tscn";
+    public const string UI_FONT = "res://assets/fonts/方正少儿_GBK.ttf";
+    public const string DIALOG_BG = "res://assets/image/ui/ui_common/dialog_BG.png";
+    public const string BUTTON_BG = "res://assets/image/ui/ui_common/button_BG.png";
+
+    public const string SFX_TAP = "res://pak/sounds/tap.ogg";
+    public const string SFX_BLEEP = "res://pak/sounds/bleep.ogg";
+    public const string SFX_GRAVE = "res://pak/sounds/gravebutton.ogg";
+    public const string SFX_COIN = "res://pak/sounds/coin.ogg";
+    public const string SFX_POINTS = "res://pak/sounds/points.ogg";
+    public const string SFX_WATER = "res://pak/sounds/watering.ogg";
+    public const string SFX_FERTILIZER = "res://pak/sounds/fertilizer.ogg";
+    public const string SFX_BUG = "res://pak/sounds/bugspray.ogg";
+    public const string SFX_PHONOGRAPH = "res://pak/sounds/phonograph.ogg";
+    public const string SFX_GROW = "res://pak/sounds/plantgrow.ogg";
+    public const string SFX_PLANT = "res://pak/sounds/plant.ogg";
+    public const string SFX_CHIME = "res://pak/sounds/chime.ogg";
+    public const string SFX_SHOVEL = "res://pak/sounds/shovel.ogg";
+
+    public static readonly Vector2 TOOLBAR_SLOT = new(64.0f, 66.0f);
+    public static readonly Vector2 TOOLBAR_ORIGIN = new(0.0f, 0.0f);
+    public static readonly Vector2 MONEY_POS = new(604.0f, 4.0f);
+    public static readonly Vector2 NEXT_POS = new(742.0f, 2.0f);
+    public static readonly Vector2 STORE_POS = new(684.0f, 64.0f);
+    public static readonly Vector2 MENU_POS = new(694.0f, 538.0f);
+    public static readonly Vector2 WHEELBARROW_POS = new(18.0f, 498.0f);
+    public static readonly Vector2 MONEY_TARGET = new(674.0f, 20.0f);
+
+    //endregion
+
+    private Control _stage = null;
+    private TextureRect _bg = null;
+
+    private GardenSave _save = null;
+    private PlayerProfile _profile = null;
+    private GardenDefs.Area _area = GardenDefs.Area.GREENHOUSE;
+    private int _page = 0;
+    private Godot.Collections.Array<int> _owned_areas = new();
+
+    private Node2D _world = null;
+    private Node2D _plant_layer = null;
+    private Node2D _decor_layer = null;
+    private Node2D _coin_layer = null;
+    private readonly Dictionary<int, GardenPlant> _plants = new();
+    private readonly List<Rect2> _cell_rects = new();
+    private readonly List<GardenCoin> _coins = new();
+    private GardenStinky _stinky = null;
+    private GardenTree _tree = null;
+    private Sprite2D _wheelbarrow = null;
+
+    private Control _ui = null;
+    private Control _toolbar = null;
+    private readonly Dictionary<int, ToolSlot> _tool_slots = new();
+    private Label _money_label = null;
+    private Label _area_label = null;
+    private Label _advice_label = null;
+    private TextureButton _next_button = null;
+    private TextureButton _store_button = null;
+    private TextureButton _menu_button = null;
+    private TextureRect _cursor = null;
+
+    private int _tool = -1;
+    private GodotDictionary _carried = new();
+    private int _carried_from_area = -1;
+    private int _carried_from_cell = -1;
+    private GardenPlant _carry_preview = null;
+
+    private Control _dialog = null;
+    private ColorRect _dialog_dim = null;
+    private Label _dialog_title = null;
+    private Label _dialog_body = null;
+    private TextureButton _dialog_ok = null;
+    private TextureButton _dialog_yes = null;
+    private TextureButton _dialog_no = null;
+    private Action _dialog_yes_action = null;
+
+    private float _advice_left = 0.0f;
+    private float _save_left = 0.0f;
+    private bool _money_dirty = false;
+    private bool _leaving = false;
+
+    /// <summary>工具栏一格：底图 / 图标 / 数量 / 点击按钮</summary>
+    private sealed class ToolSlot
+    {
+        public Control root = null;
+        public TextureRect icon = null;
+        public Label count = null;
+        public Button button = null;
+    }
+
+    //region 生命周期
+
+    public override void _Ready()
+    {
+        _stage = GetNodeOrNull<Control>("Stage");
+        _bg = GetNodeOrNull<TextureRect>("Stage/BG");
+        if (_stage == null || _bg == null)
+        {
+            // 场景里缺 Stage / BG（例如场景还没接线）时兜底：自己搭一个 800×600 画布，别整页空白
+            Log.Error("禅境花园：场景缺 Stage / BG，改用代码画布");
+            _stage = new Control
+            {
+                Name = "Stage",
+                Size = new Vector2(800, 600),
+                MouseFilter = MouseFilterEnum.Ignore,
+            };
+            AddChild(_stage);
+            _bg = new TextureRect
+            {
+                Name = "BG",
+                Size = new Vector2(800, 600),
+                MouseFilter = MouseFilterEnum.Ignore,
+            };
+            _stage.AddChild(_bg);
+        }
+
+        _profile = UserManager.Instance != null ? UserManager.Instance.get_current_profile() : null;
+        var user_dir = UserManager.Instance != null ? UserManager.Instance.get_current_user_dir() : "";
+        _save = GardenSave.load_from_dir(user_dir);
+        _owned_areas = GardenDefs.get_owned_areas(_save);
+        _build_stage();
+        _build_ui();
+        _build_dialog();
+        _grant_first_visit();
+        _area = _owned_areas.Count > 0 ? (GardenDefs.Area)_owned_areas[0] : GardenDefs.Area.GREENHOUSE;
+        _page = 0;
+        _rebuild_area();
+        _refresh_toolbar();
+        _refresh_money();
+        Log.Info($"禅境花园：进入（{_owned_areas.Count} 个花园页 / {_count_plants()} 盆植物 / 余额 "
+            + $"{(_profile != null ? BattleHud.format_money(_profile.coins) : "$0")}）");
+    }
+
+    private int _count_plants()
+    {
+        var total = 0;
+        foreach (var area_int in _owned_areas)
+        {
+            var area = (GardenDefs.Area)area_int;
+            var count = GardenDefs.get_cell_count(area);
+            for (var i = 0; i < count; i++)
+            {
+                if (_save.has_plant(area, i))
+                {
+                    total += 1;
+                }
+            }
+        }
+        return total;
+    }
+
+    //endregion
+
+    //region 场景搭建
+
+    private void _build_stage()
+    {
+        _bg.MouseFilter = MouseFilterEnum.Ignore;
+        _bg.Size = new Vector2(800, 600);
+        _world = new Node2D { Name = "World" };
+        _stage.AddChild(_world);
+        _plant_layer = new Node2D { Name = "Plants", ZIndex = 10 };
+        _world.AddChild(_plant_layer);
+        _decor_layer = new Node2D { Name = "Decor" };
+        _world.AddChild(_decor_layer);
+        _coin_layer = new Node2D { Name = "Coins", ZIndex = 60 };
+        _world.AddChild(_coin_layer);
+    }
+
+    private void _build_ui()
+    {
+        _ui = new Control
+        {
+            Name = "UI",
+            Size = new Vector2(800, 600),
+            MouseFilter = MouseFilterEnum.Ignore,
+            ZIndex = 100,
+        };
+        _stage.AddChild(_ui);
+
+        _toolbar = new Control
+        {
+            Name = "Toolbar",
+            Size = new Vector2(TOOLBAR_SLOT.X * 9.0f, TOOLBAR_SLOT.Y),
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        _ui.AddChild(_toolbar);
+        for (var i = 0; i < GardenDefs.TOOLBAR.Length; i++)
+        {
+            _build_tool_slot(i, GardenDefs.TOOLBAR[i]);
+        }
+
+        _money_label = _make_label(_ui, MONEY_POS, new Vector2(128, 34), 22, new Color(1.0f, 0.95f, 0.55f));
+        _money_label.HorizontalAlignment = HorizontalAlignment.Right;
+
+        _area_label = _make_label(_ui, new Vector2(604, 36), new Vector2(132, 26), 18, new Color(1, 1, 1));
+        _area_label.HorizontalAlignment = HorizontalAlignment.Left;
+
+        _next_button = new TextureButton
+        {
+            TextureNormal = AssetRegistry.get_texture("res://pak/images/Zen_NextGarden.png"),
+            Position = NEXT_POS,
+            Size = new Vector2(56, 56),
+            IgnoreTextureSize = true,
+            StretchMode = TextureButton.StretchModeEnum.Scale,
+            FocusMode = FocusModeEnum.None,
+            MouseDefaultCursorShape = CursorShape.PointingHand,
+        };
+        _next_button.Pressed += _on_next_pressed;
+        _next_button.MouseEntered += () => _play_sfx(SFX_BLEEP);
+        _ui.AddChild(_next_button);
+
+        _store_button = new TextureButton
+        {
+            TextureNormal = AssetRegistry.get_texture("res://pak/images/zenshopbutton.png"),
+            Position = STORE_POS,
+            Size = new Vector2(100, 52),
+            IgnoreTextureSize = true,
+            StretchMode = TextureButton.StretchModeEnum.Scale,
+            FocusMode = FocusModeEnum.None,
+            MouseDefaultCursorShape = CursorShape.PointingHand,
+        };
+        _store_button.Pressed += _on_store_pressed;
+        _store_button.MouseEntered += () => _play_sfx(SFX_BLEEP);
+        _ui.AddChild(_store_button);
+
+        _menu_button = new TextureButton
+        {
+            TextureNormal = AssetRegistry.get_texture("res://pak/images/Store_MainMenuButton.png"),
+            Position = MENU_POS,
+            Size = new Vector2(96, 56),
+            IgnoreTextureSize = true,
+            StretchMode = TextureButton.StretchModeEnum.Scale,
+            FocusMode = FocusModeEnum.None,
+            MouseDefaultCursorShape = CursorShape.PointingHand,
+        };
+        _menu_button.Pressed += _on_back_pressed;
+        _menu_button.MouseEntered += () => _play_sfx(SFX_BLEEP);
+        _ui.AddChild(_menu_button);
+
+        _advice_label = _make_label(_ui, new Vector2(12, 552), new Vector2(560, 40), 17, new Color(0.85f, 1.0f, 0.6f));
+        _advice_label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+
+        _cursor = new TextureRect
+        {
+            Name = "ToolCursor",
+            Size = new Vector2(64, 64),
+            MouseFilter = MouseFilterEnum.Ignore,
+            ZIndex = 200,
+            Visible = false,
+        };
+        _ui.AddChild(_cursor);
+    }
+
+    private void _build_tool_slot(int index, int tool)
+    {
+        var slot = new ToolSlot();
+        slot.root = new Control
+        {
+            Name = $"Slot{index}",
+            Position = TOOLBAR_ORIGIN + new Vector2(TOOLBAR_SLOT.X * index, 0.0f),
+            Size = TOOLBAR_SLOT,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        _toolbar.AddChild(slot.root);
+
+        var bg = new TextureRect
+        {
+            Texture = AssetRegistry.get_texture("res://pak/images/ShovelBank.png"),
+            Position = Vector2.Zero,
+            Size = TOOLBAR_SLOT,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        slot.root.AddChild(bg);
+
+        slot.icon = new TextureRect
+        {
+            Position = new Vector2(7, 7),
+            Size = new Vector2(50, 50),
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            Texture = AssetRegistry.get_texture(GardenDefs.TOOL_TEXTURES[tool]),
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        slot.root.AddChild(slot.icon);
+
+        slot.count = new Label
+        {
+            Position = new Vector2(34, 42),
+            Size = new Vector2(28, 22),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        slot.count.AddThemeFontOverride("font", AssetRegistry.get_font(UI_FONT));
+        slot.count.AddThemeFontSizeOverride("font_size", 16);
+        slot.count.AddThemeColorOverride("font_color", new Color(1, 1, 1));
+        slot.count.AddThemeColorOverride("font_outline_color", new Color(0, 0, 0));
+        slot.count.AddThemeConstantOverride("outline_size", 3);
+        slot.root.AddChild(slot.count);
+
+        slot.button = new Button
+        {
+            Flat = true,
+            Size = TOOLBAR_SLOT,
+            FocusMode = FocusModeEnum.None,
+            MouseDefaultCursorShape = CursorShape.PointingHand,
+        };
+        slot.button.Pressed += () => _on_tool_slot_pressed(tool);
+        slot.button.MouseEntered += () => _play_sfx(SFX_BLEEP);
+        slot.root.AddChild(slot.button);
+
+        _tool_slots[tool] = slot;
+    }
+
+    //endregion
+
+    //region 花园页
+
+    private void _rebuild_area()
+    {
+        _collect_all_coins();
+        _clear_area_nodes();
+        _cell_rects.Clear();
+        _bg.Texture = AssetRegistry.get_texture(GardenDefs.AREA_BACKGROUNDS[(int)_area]);
+        _area_label.Text = GardenDefs.AREA_NAMES[(int)_area];
+        _next_button.Visible = _owned_areas.Count > 1;
+        _store_button.Visible = _area != GardenDefs.Area.TREE;
+        _tool = -1;
+        _update_cursor();
+        if (_area == GardenDefs.Area.TREE)
+        {
+            _build_tree();
+        }
+        else
+        {
+            _build_cells_and_plants();
+            if (_area != GardenDefs.Area.GREENHOUSE)
+            {
+                _build_wheelbarrow();
+            }
+            if (_area == GardenDefs.Area.GREENHOUSE && _save.is_tool_bought(GardenDefs.Tool.SNAIL))
+            {
+                _build_stinky();
+            }
+        }
+        _refresh_toolbar();
+        _refresh_advice_default();
+    }
+
+    private void _clear_area_nodes()
+    {
+        foreach (var child in _plant_layer.GetChildren())
+        {
+            child.QueueFree();
+        }
+        _plants.Clear();
+        foreach (var child in _decor_layer.GetChildren())
+        {
+            child.QueueFree();
+        }
+        _wheelbarrow = null;
+        if (_stinky != null && IsInstanceValid(_stinky))
+        {
+            _stinky.QueueFree();
+        }
+        _stinky = null;
+        if (_tree != null && IsInstanceValid(_tree))
+        {
+            _tree.QueueFree();
+        }
+        _tree = null;
+    }
+
+    private void _build_cells_and_plants()
+    {
+        var cells = GardenDefs.get_cells(_area);
+        for (var i = 0; i < cells.Length; i++)
+        {
+            _cell_rects.Add(new Rect2(cells[i], GardenDefs.CELL_SIZE));
+            var data = _save.get_plant(_area, i);
+            if (data.Count > 0)
+            {
+                _spawn_plant(i, data);
+            }
+        }
+    }
+
+    private GardenPlant _spawn_plant(int cell, GodotDictionary data)
+    {
+        var plant = new GardenPlant
+        {
+            Position = GardenDefs.get_cells(_area)[cell],
+            Name = $"Plant{cell}",
+        };
+        _plant_layer.AddChild(plant);
+        plant.setup(_area, cell, data);
+        plant.coin_requested += _on_plant_coin_requested;
+        plant.visual_changed += _on_plant_visual_changed;
+        _plants[cell] = plant;
+        return plant;
+    }
+
+    private void _remove_plant_node(int cell)
+    {
+        if (_plants.TryGetValue(cell, out var plant))
+        {
+            _plants.Remove(cell);
+            if (IsInstanceValid(plant))
+            {
+                plant.QueueFree();
+            }
+        }
+    }
+
+    private void _build_wheelbarrow()
+    {
+        _wheelbarrow = new Sprite2D
+        {
+            Texture = AssetRegistry.get_texture("res://pak/images/Zen_WheelBarrow.png"),
+            Centered = false,
+            Position = WHEELBARROW_POS,
+            ZIndex = 3,
+            Name = "Wheelbarrow",
+        };
+        _decor_layer.AddChild(_wheelbarrow);
+    }
+
+    private void _build_stinky()
+    {
+        _stinky = new GardenStinky { Name = "Stinky" };
+        _stinky.setup(_save.stinky_pos, _get_coins, MONEY_TARGET);
+        _world.AddChild(_stinky);
+    }
+
+    private void _build_tree()
+    {
+        _tree = new GardenTree { Name = "TreeOfWisdom" };
+        _tree.setup(_save.tree_height);
+        _world.AddChild(_tree);
+        _world.MoveChild(_tree, 0);
+    }
+
+    /// <summary>蜗牛找钱用：只交还活着的钱币</summary>
+    private List<GardenCoin> _get_coins()
+    {
+        var alive = new List<GardenCoin>();
+        foreach (var coin in _coins)
+        {
+            if (IsInstanceValid(coin))
+            {
+                alive.Add(coin);
+            }
+        }
+        return alive;
+    }
+
+    //endregion
+
+    //region 输入
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (_dialog != null && _dialog.Visible)
+        {
+            return;
+        }
+        if (@event is InputEventMouseButton mouse)
+        {
+            if (!mouse.Pressed)
+            {
+                return;
+            }
+            if (mouse.ButtonIndex == MouseButton.Right)
+            {
+                _cancel_tool();
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+            if (mouse.ButtonIndex == MouseButton.Left)
+            {
+                _handle_left_click(_stage.GetLocalMousePosition());
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+        }
+        if (@event is InputEventKey key && key.Pressed && !key.Echo && key.Keycode == Key.Escape)
+        {
+            _cancel_tool();
+            GetViewport().SetInputAsHandled();
+        }
+    }
+
+    public override void _Process(double delta)
+    {
+        var d = (float)delta;
+        _follow_cursor();
+        _prune_coins();
+        if (_advice_left > 0.0f)
+        {
+            _advice_left -= d;
+            if (_advice_left <= 0.0f)
+            {
+                _refresh_advice_default();
+            }
+        }
+        _save_left -= d;
+        if (_save_left <= 0.0f)
+        {
+            _save_left = 8.0f;
+            _save_now();
+        }
+        if (_money_dirty)
+        {
+            _money_dirty = false;
+            UserManager.Instance.save_users();
+        }
+    }
+
+    private void _follow_cursor()
+    {
+        if (_cursor.Visible)
+        {
+            _cursor.Position = _stage.GetLocalMousePosition() - _cursor.Size * 0.5f;
+        }
+        if (_carry_preview != null && IsInstanceValid(_carry_preview))
+        {
+            var mouse = _stage.GetLocalMousePosition();
+            _carry_preview.Position = mouse - new Vector2(GardenDefs.CELL_SIZE.X * 0.5f, GardenDefs.PLANT_SOIL_Y);
+        }
+    }
+
+    private void _handle_left_click(Vector2 point)
+    {
+        for (var i = _coins.Count - 1; i >= 0; i--)
+        {
+            var coin = _coins[i];
+            if (IsInstanceValid(coin) && coin.contains_point(point))
+            {
+                coin.collect_to(MONEY_TARGET);
+                _play_sfx(SFX_COIN);
+                return;
+            }
+        }
+        if (_area == GardenDefs.Area.TREE)
+        {
+            _handle_tree_click(point);
+            return;
+        }
+        if (_stinky != null && IsInstanceValid(_stinky) && point.DistanceTo(_stinky.Position) < 56.0f)
+        {
+            if (_tool == (int)GardenDefs.Tool.CHOCOLATE
+                && _save.get_tool_num(GardenDefs.Tool.CHOCOLATE) > 0)
+            {
+                _save.use_tool_num(GardenDefs.Tool.CHOCOLATE);
+                _stinky.feed_chocolate();
+                _play_sfx(SFX_CHIME);
+                _refresh_toolbar();
+                return;
+            }
+            _stinky.wake_up();
+            _save_advice("臭臭醒了，它会自己捡地上的钱。");
+            return;
+        }
+        if (_area != GardenDefs.Area.GREENHOUSE
+            && point.DistanceTo(WHEELBARROW_POS + GardenDefs.CELL_SIZE * 0.5f) < 52.0f)
+        {
+            _handle_wheelbarrow_click();
+            return;
+        }
+        var cell = _cell_at(point);
+        if (cell < 0)
+        {
+            if (_carried.Count > 0 && _area != GardenDefs.Area.TREE)
+            {
+                _save_advice("把植物放在花盆格子里面。");
+            }
+            return;
+        }
+        if (_carried.Count == 0 && !_plants.ContainsKey(cell) && !_save.has_plant(_area, cell))
+        {
+            return;
+        }
+        if (_plants.TryGetValue(cell, out var plant) && IsInstanceValid(plant))
+        {
+            if (_tool == (int)GardenDefs.Tool.GLOVE)
+            {
+                _pick_up_plant(plant);
+                return;
+            }
+            if (_tool == (int)GardenDefs.Tool.MONEY_SIGN)
+            {
+                _confirm_sell(plant);
+                return;
+            }
+            if (_tool == (int)GardenDefs.Tool.CHOCOLATE)
+            {
+                if (plant.feed_chocolate())
+                {
+                    _save.use_tool_num(GardenDefs.Tool.CHOCOLATE);
+                    _play_sfx(SFX_CHIME);
+                    _refresh_toolbar();
+                    _save_now();
+                }
+                else
+                {
+                    _save_advice("只有成熟又开心的植物才吃巧克力。");
+                }
+                return;
+            }
+            if (_tool == (int)GardenDefs.Tool.WATERING_CAN || _tool == (int)GardenDefs.Tool.GOLD_WATERING_CAN)
+            {
+                _water_plant(plant, _tool == (int)GardenDefs.Tool.GOLD_WATERING_CAN);
+                return;
+            }
+            if (_tool == (int)GardenDefs.Tool.FERTILIZER)
+            {
+                _apply_consumable(plant, GardenDefs.Tool.FERTILIZER, SFX_FERTILIZER);
+                return;
+            }
+            if (_tool == (int)GardenDefs.Tool.BUG_SPRAY)
+            {
+                _apply_consumable(plant, GardenDefs.Tool.BUG_SPRAY, SFX_BUG);
+                return;
+            }
+            if (_tool == (int)GardenDefs.Tool.PHONOGRAPH)
+            {
+                if (plant.satisfy(GardenDefs.Tool.PHONOGRAPH))
+                {
+                    _play_sfx(SFX_PHONOGRAPH);
+                    _save_now();
+                }
+                else
+                {
+                    plant.flash_bubble();
+                    _save_advice("它现在不想听音乐。");
+                }
+                return;
+            }
+            plant.flash_bubble();
+            _save_advice(_plant_status_text(plant));
+            return;
+        }
+        if (_carried.Count > 0)
+        {
+            _place_carried((int)_area, cell);
+        }
+    }
+
+    private int _cell_at(Vector2 point)
+    {
+        for (var i = 0; i < _cell_rects.Count; i++)
+        {
+            if (_cell_rects[i].HasPoint(point))
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private void _handle_wheelbarrow_click()
+    {
+        if (_carried.Count > 0)
+        {
+            if (_save.get_wheelbarrow().Count == 0)
+            {
+                _save.set_wheelbarrow(_carried);
+                _carried = new GodotDictionary();
+                _carried_from_area = -1;
+                _carried_from_cell = -1;
+                _clear_carry_preview();
+                _set_tool(-1);
+                _save_now();
+                _save_advice("植物放进独轮车里了，可以翻页后再拿出来。");
+            }
+            else
+            {
+                _save_advice("独轮车已经有一盆植物了。");
+            }
+            return;
+        }
+        var stored = _save.get_wheelbarrow();
+        if (stored.Count == 0)
+        {
+            _save_advice("独轮车是空的。用手套把植物搬过来，或者把手里这盆放进去。");
+            return;
+        }
+        _save.set_wheelbarrow(new GodotDictionary());
+        _start_carry(stored, -1, -1);
+        _set_tool((int)GardenDefs.Tool.GLOVE);
+        _save_now();
+    }
+
+    private void _handle_tree_click(Vector2 point)
+    {
+        if (_tree == null || !_tree.can_hit(point))
+        {
+            return;
+        }
+        if (_tool == (int)GardenDefs.Tool.TREE_FOOD)
+        {
+            if (_save.get_tool_num(GardenDefs.Tool.TREE_FOOD) <= 0)
+            {
+                _save_advice("没有树肥料了，去商店买一袋。");
+                return;
+            }
+            _save.use_tool_num(GardenDefs.Tool.TREE_FOOD);
+            _tree.grow();
+            _save.tree_height = _tree.height;
+            _play_sfx(SFX_GROW);
+            _refresh_toolbar();
+            _save_now();
+            return;
+        }
+        _tree.talk();
+    }
+
+    //endregion
+
+    //region 工具
+
+    private void _on_tool_slot_pressed(int tool)
+    {
+        _play_sfx(SFX_TAP);
+        if (!_tool_available(tool))
+        {
+            _save_advice(_tool_unavailable_text(tool));
+            return;
+        }
+        if (tool == (int)GardenDefs.Tool.WHEELBARROW)
+        {
+            _handle_wheelbarrow_click();
+            return;
+        }
+        if (tool == (int)GardenDefs.Tool.GLOVE && _carried.Count > 0 && _tool == tool)
+        {
+            _cancel_tool();
+            return;
+        }
+        _set_tool(_tool != tool ? tool : -1);
+    }
+
+    private void _set_tool(int tool)
+    {
+        _tool = tool;
+        _refresh_toolbar();
+        _update_cursor();
+    }
+
+    private void _cancel_tool()
+    {
+        if (_tool == (int)GardenDefs.Tool.GLOVE && _carried.Count > 0)
+        {
+            _return_carried();
+        }
+        _set_tool(-1);
+    }
+
+    private bool _tool_available(int tool)
+    {
+        if (tool == (int)GardenDefs.Tool.WHEELBARROW)
+        {
+            return _area != GardenDefs.Area.GREENHOUSE && _area != GardenDefs.Area.TREE;
+        }
+        if (tool == (int)GardenDefs.Tool.TREE_FOOD)
+        {
+            return _area == GardenDefs.Area.TREE;
+        }
+        if (tool == (int)GardenDefs.Tool.MONEY_SIGN)
+        {
+            return _area != GardenDefs.Area.TREE;
+        }
+        if (_area == GardenDefs.Area.TREE)
+        {
+            return false;
+        }
+        if (tool == (int)GardenDefs.Tool.WATERING_CAN)
+        {
+            return true;
+        }
+        if (tool == (int)GardenDefs.Tool.FERTILIZER)
+        {
+            return _save.get_tool_num(GardenDefs.Tool.FERTILIZER) > 0;
+        }
+        if (tool == (int)GardenDefs.Tool.BUG_SPRAY)
+        {
+            return _save.get_tool_num(GardenDefs.Tool.BUG_SPRAY) > 0;
+        }
+        if (tool == (int)GardenDefs.Tool.CHOCOLATE)
+        {
+            return _save.get_tool_num(GardenDefs.Tool.CHOCOLATE) > 0;
+        }
+        if (tool == (int)GardenDefs.Tool.PHONOGRAPH)
+        {
+            return _save.is_tool_bought(GardenDefs.Tool.PHONOGRAPH);
+        }
+        if (tool == (int)GardenDefs.Tool.GLOVE)
+        {
+            return _save.is_tool_bought(GardenDefs.Tool.GLOVE);
+        }
+        return false;
+    }
+
+    private string _tool_unavailable_text(int tool)
+    {
+        switch ((GardenDefs.Tool)tool)
+        {
+            case GardenDefs.Tool.FERTILIZER:
+                return "肥料用完了，去商店买一包吧。";
+            case GardenDefs.Tool.BUG_SPRAY:
+                return "杀虫剂用完了，去商店买一瓶吧。";
+            case GardenDefs.Tool.CHOCOLATE:
+                return "没有巧克力。";
+            case GardenDefs.Tool.PHONOGRAPH:
+                return "还没有留声机，去商店买一台。";
+            case GardenDefs.Tool.GLOVE:
+                return "还没有手套，去商店买一副。";
+            case GardenDefs.Tool.TREE_FOOD:
+                return "树肥料要在商店买。";
+            default:
+                return "现在用不了这个工具。";
+        }
+    }
+
+    private void _refresh_toolbar()
+    {
+        var gold = _save.is_tool_bought(GardenDefs.Tool.GOLD_WATERING_CAN);
+        foreach (var kv in _tool_slots)
+        {
+            var tool = kv.Key;
+            var slot = kv.Value;
+            var available = _tool_available(tool);
+            slot.button.Disabled = false;
+            slot.root.Modulate = available ? new Color(1, 1, 1, 1.0f) : new Color(0.55f, 0.55f, 0.55f, 0.72f);
+            slot.icon.Texture = AssetRegistry.get_texture(
+                tool == (int)GardenDefs.Tool.WATERING_CAN && gold
+                    ? GardenDefs.TOOL_TEXTURES[(int)GardenDefs.Tool.GOLD_WATERING_CAN]
+                    : GardenDefs.TOOL_TEXTURES[tool]);
+            var show_count = tool == (int)GardenDefs.Tool.FERTILIZER || tool == (int)GardenDefs.Tool.BUG_SPRAY
+                || tool == (int)GardenDefs.Tool.CHOCOLATE || tool == (int)GardenDefs.Tool.TREE_FOOD;
+            if (show_count)
+            {
+                slot.count.Text = $"x{_save.get_tool_num((GardenDefs.Tool)tool)}";
+                slot.count.Visible = true;
+            }
+            else
+            {
+                slot.count.Visible = false;
+            }
+            if (tool == _tool)
+            {
+                slot.root.Modulate = new Color(1.0f, 0.94f, 0.55f, 1.0f);
+                slot.icon.Scale = new Vector2(1.08f, 1.08f);
+            }
+            else
+            {
+                slot.icon.Scale = Vector2.One;
+            }
+        }
+    }
+
+    private void _update_cursor()
+    {
+        if (_tool < 0)
+        {
+            _cursor.Visible = false;
+            return;
+        }
+        if (!GardenDefs.TOOL_TEXTURES.TryGetValue(_tool, out var texture_path))
+        {
+            _cursor.Visible = false;
+            return;
+        }
+        if (_tool == (int)GardenDefs.Tool.WATERING_CAN && _save.is_tool_bought(GardenDefs.Tool.GOLD_WATERING_CAN))
+        {
+            texture_path = GardenDefs.TOOL_TEXTURES[(int)GardenDefs.Tool.GOLD_WATERING_CAN];
+        }
+        _cursor.Texture = AssetRegistry.get_texture(texture_path);
+        _cursor.Visible = true;
+    }
+
+    private void _water_plant(GardenPlant target, bool gold)
+    {
+        var ok = target.satisfy(GardenDefs.Tool.WATERING_CAN);
+        if (!ok)
+        {
+            target.flash_bubble();
+            _save_advice("它现在不需要浇水。");
+            return;
+        }
+        _play_sfx(SFX_WATER);
+        _spawn_water_effect(target);
+        if (gold)
+        {
+            foreach (var other in _plants.Values)
+            {
+                if (IsInstanceValid(other) && other != target
+                    && other.GlobalPosition.DistanceTo(target.GlobalPosition) < 140.0f)
+                {
+                    other.satisfy(GardenDefs.Tool.WATERING_CAN);
+                }
+            }
+        }
+        _save_now();
+        _tutorial_on_water();
+    }
+
+    private void _apply_consumable(GardenPlant target, GardenDefs.Tool tool, string sfx)
+    {
+        if (_save.get_tool_num(tool) <= 0)
+        {
+            _save_advice(_tool_unavailable_text((int)tool));
+            return;
+        }
+        if (!target.satisfy(tool))
+        {
+            target.flash_bubble();
+            _save_advice("它现在不需要这个。");
+            return;
+        }
+        _save.use_tool_num(tool);
+        _play_sfx(sfx);
+        _refresh_toolbar();
+        _save_now();
+        if (tool == GardenDefs.Tool.FERTILIZER)
+        {
+            _tutorial_on_fertilizer();
+        }
+    }
+
+    //endregion
+
+    //region 搬盆 / 卖盆
+
+    private void _pick_up_plant(GardenPlant plant)
+    {
+        _start_carry(plant.get_data(), (int)_area, plant.cell);
+        _save.erase_plant(_area, plant.cell);
+        _remove_plant_node(plant.cell);
+        _save_now();
+    }
+
+    private void _start_carry(GodotDictionary data, int from_area, int from_cell)
+    {
+        _carried = data.Duplicate(true);
+        _carried_from_area = from_area;
+        _carried_from_cell = from_cell;
+        _clear_carry_preview();
+        _carry_preview = new GardenPlant();
+        _world.AddChild(_carry_preview);
+        _carry_preview.setup((GardenDefs.Area)(-1), -1, _carried);
+        _carry_preview.Modulate = new Color(1, 1, 1, 0.78f);
+        _carry_preview.ZIndex = 80;
+        _carry_preview.SetProcess(false);
+        _save_advice("拿着这盆植物，翻页或点空花盆放下；右键放回原处。");
+    }
+
+    private void _clear_carry_preview()
+    {
+        if (_carry_preview != null && IsInstanceValid(_carry_preview))
+        {
+            _carry_preview.QueueFree();
+        }
+        _carry_preview = null;
+    }
+
+    private void _place_carried(int area_int, int cell)
+    {
+        if (_carried.Count == 0)
+        {
+            return;
+        }
+        var area = (GardenDefs.Area)area_int;
+        var species = new StringName(gd_str(_carried.GetValueOrDefault("species", "")));
+        if (!GardenDefs.area_accepts(area, species))
+        {
+            _save_advice(_area_reject_text(area_int, species));
+            return;
+        }
+        if (_save.has_plant(area, cell))
+        {
+            _save_advice("这个花盆已经有植物了。");
+            return;
+        }
+        _save.set_plant(area, cell, _carried);
+        _carried = new GodotDictionary();
+        _carried_from_area = -1;
+        _carried_from_cell = -1;
+        _clear_carry_preview();
+        _set_tool(-1);
+        _spawn_plant(cell, _save.get_plant(area, cell));
+        _play_sfx(SFX_PLANT);
+        _save_now();
+    }
+
+    private string _area_reject_text(int area_int, StringName species)
+    {
+        var area = (GardenDefs.Area)area_int;
+        if (area == GardenDefs.Area.AQUARIUM)
+        {
+            return "水族馆只能放水生植物。";
+        }
+        if (area == GardenDefs.Area.MUSHROOM)
+        {
+            return "蘑菇园只收蘑菇和夜行植物。";
+        }
+        if (GardenDefs.is_aquatic(species))
+        {
+            return "水生植物要放到水族馆里。";
+        }
+        return "这盆植物不能放在这里。";
+    }
+
+    private void _return_carried()
+    {
+        if (_carried.Count == 0)
+        {
+            return;
+        }
+        if (_carried_from_area >= 0 && _carried_from_cell >= 0
+            && !_save.has_plant((GardenDefs.Area)_carried_from_area, _carried_from_cell))
+        {
+            var area = (GardenDefs.Area)_carried_from_area;
+            var cell = _carried_from_cell;
+            _save.set_plant(area, cell, _carried);
+            if (area == _area)
+            {
+                _spawn_plant(cell, _save.get_plant(area, cell));
+            }
+            _carried = new GodotDictionary();
+            _carried_from_area = -1;
+            _carried_from_cell = -1;
+            _clear_carry_preview();
+            _save_now();
+            return;
+        }
+        if (_save.get_wheelbarrow().Count == 0)
+        {
+            _save.set_wheelbarrow(_carried);
+            _carried = new GodotDictionary();
+            _carried_from_area = -1;
+            _carried_from_cell = -1;
+            _clear_carry_preview();
+            _save_now();
+            return;
+        }
+        foreach (var area_int in _owned_areas)
+        {
+            var area = (GardenDefs.Area)area_int;
+            if (area == GardenDefs.Area.TREE)
+            {
+                continue;
+            }
+            if (GardenDefs.area_accepts(area, new StringName(gd_str(_carried.GetValueOrDefault("species", "")))))
+            {
+                var cell = _save.find_empty_cell(area);
+                if (cell >= 0)
+                {
+                    _save.set_plant(area, cell, _carried);
+                    _carried = new GodotDictionary();
+                    _clear_carry_preview();
+                    _save_now();
+                    return;
+                }
+            }
+        }
+        _save_advice("没有地方放这盆植物了。");
+    }
+
+    private void _confirm_sell(GardenPlant plant)
+    {
+        var price = GardenDefs.sell_price(plant.get_data());
+        var species_name = _species_display_name(new StringName(gd_str(plant.get_data().GetValueOrDefault("species", ""))));
+        var cell = plant.cell;
+        _show_confirm("卖掉这盆植物？",
+            $"戴夫愿意用 {BattleHud.format_money(price)} 买下这盆{species_name}。\n卖掉之后就找不回来了。",
+            () => _do_sell(cell, price));
+    }
+
+    private void _do_sell(int cell, int price)
+    {
+        if (!_plants.TryGetValue(cell, out var plant) || !IsInstanceValid(plant))
+        {
+            return;
+        }
+        _save.erase_plant(_area, cell);
+        _remove_plant_node(cell);
+        if (_profile != null)
+        {
+            _profile.add_coins(price);
+            _money_dirty = true;
+        }
+        _refresh_money();
+        _play_sfx(SFX_POINTS);
+        _save_advice($"卖出去了，+{BattleHud.format_money(price)}。");
+        _save_now();
+    }
+
+    private string _species_display_name(StringName species)
+    {
+        var def = PlantRegistry.find(ModLoader.Instance.registries, species);
+        return def != null ? def.display_name : species.ToString();
+    }
+
+    //endregion
+
+    //region 钱 / 蜗牛 / 树
+
+    private void _on_plant_coin_requested(int kind, Vector2 world_position)
+    {
+        var coin = new GardenCoin();
+        coin.setup(kind, world_position + new Vector2((float)GD.RandRange(-16, 16), (float)GD.RandRange(-6, 6)));
+        coin.scored += _on_coin_scored;
+        _coin_layer.AddChild(coin);
+        _coins.Add(coin);
+    }
+
+    private void _on_coin_scored(int value)
+    {
+        if (_profile == null)
+        {
+            return;
+        }
+        _profile.add_coins(value);
+        _money_dirty = true;
+        _refresh_money();
+        _play_sfx(SFX_COIN);
+    }
+
+    /// <summary>翻页 / 离开花园时把地上没点的钱直接收进账（原版会丢掉）</summary>
+    private void _collect_all_coins()
+    {
+        foreach (var coin in _coins)
+        {
+            if (!IsInstanceValid(coin) || coin.is_picked)
+            {
+                continue;
+            }
+            if (_profile != null)
+            {
+                _profile.add_coins(coin.value);
+                _money_dirty = true;
+            }
+            coin.QueueFree();
+        }
+        _coins.Clear();
+        _refresh_money();
+    }
+
+    private void _prune_coins()
+    {
+        for (var i = _coins.Count - 1; i >= 0; i--)
+        {
+            if (!IsInstanceValid(_coins[i]))
+            {
+                _coins.RemoveAt(i);
+            }
+        }
+    }
+
+    private void _refresh_money()
+    {
+        if (_money_label == null)
+        {
+            return;
+        }
+        _money_label.Text = _profile != null ? BattleHud.format_money(_profile.coins) : "$0";
+    }
+
+    private void _on_plant_visual_changed()
+    {
+        _save_now();
+    }
+
+    //endregion
+
+    //region 页 / 商店 / 返回
+
+    private void _on_next_pressed()
+    {
+        if (_owned_areas.Count <= 1)
+        {
+            return;
+        }
+        _play_sfx(SFX_TAP);
+        _save_plant_nodes();
+        if (_stinky != null && IsInstanceValid(_stinky))
+        {
+            _save.stinky_pos = _stinky.Position;
+        }
+        _page = (_page + 1) % _owned_areas.Count;
+        _area = (GardenDefs.Area)_owned_areas[_page];
+        _rebuild_area();
+        _save_now();
+    }
+
+    private void _on_store_pressed()
+    {
+        _play_sfx(SFX_TAP);
+        _save_now();
+        GardenDefs.store_return_scene = SELF_SCENE;
+        GlobalUtils.Instance.change_scene(STORE_SCENE);
+    }
+
+    private void _on_back_pressed()
+    {
+        _play_sfx(SFX_GRAVE);
+        _leave_garden();
+    }
+
+    private void _leave_garden()
+    {
+        if (_leaving)
+        {
+            return;
+        }
+        _leaving = true;
+        if (_carried.Count > 0)
+        {
+            _return_carried();
+        }
+        _save_plant_nodes();
+        if (_stinky != null && IsInstanceValid(_stinky))
+        {
+            _save.stinky_pos = _stinky.Position;
+        }
+        _collect_all_coins();
+        _save_now();
+        GlobalUtils.Instance.change_scene(START_MENU_SCENE);
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationWMCloseRequest || what == NotificationPredelete)
+        {
+            if (_save != null && !_leaving)
+            {
+                _save_plant_nodes();
+                _save.save();
+            }
+        }
+    }
+
+    //endregion
+
+    //region 存档
+
+    private void _save_plant_nodes()
+    {
+        foreach (var kv in _plants)
+        {
+            if (IsInstanceValid(kv.Value))
+            {
+                _save.set_plant(_area, kv.Key, kv.Value.get_data());
+            }
+        }
+    }
+
+    private void _save_now()
+    {
+        if (_save == null)
+        {
+            return;
+        }
+        _save_plant_nodes();
+        if (_stinky != null && IsInstanceValid(_stinky))
+        {
+            _save.stinky_pos = _stinky.Position;
+        }
+        _save.save();
+        if (_money_dirty)
+        {
+            _money_dirty = false;
+            UserManager.Instance.save_users();
+        }
+    }
+
+    //endregion
+
+    //region 新手引导 / 提示
+
+    private void _grant_first_visit()
+    {
+        if (_save.first_visit)
+        {
+            if (!_save.tutorial_done)
+            {
+                _save_advice("拿起左上角的水壶，给金盏花浇水。");
+            }
+            return;
+        }
+        var free_left = 2;
+        for (var cell = 0; cell < 32; cell++)
+        {
+            if (free_left <= 0)
+            {
+                break;
+            }
+            if (!_save.has_plant(GardenDefs.Area.GREENHOUSE, cell))
+            {
+                _save.set_plant(GardenDefs.Area.GREENHOUSE, cell, GardenSave.make_new_plant("pvz:marigold"));
+                free_left -= 1;
+            }
+        }
+        _save.first_visit = true;
+        _save.save();
+        _show_message("欢迎来到禅境花园！",
+            "这两盆金盏花送给你。\n先拿左上角的水壶给它们浇水，\n等它们想要肥料时，去商店买一包肥料。\n\n成熟以后，它们会自己掉钱。");
+    }
+
+    private void _tutorial_on_water()
+    {
+        if (_save.tutorial_done)
+        {
+            return;
+        }
+        _save_advice("继续浇水，浇到它头顶的气泡变成肥料袋为止。");
+    }
+
+    private void _tutorial_on_fertilizer()
+    {
+        if (_save.tutorial_done)
+        {
+            return;
+        }
+        _save.tutorial_done = true;
+        _save.save();
+        _show_message("干得好！",
+            "这株植物长大了。\n继续照顾它，它会给你掉金币和钻石。\n花园里的钱点一下就能收进钱袋。");
+    }
+
+    private string _plant_status_text(GardenPlant plant)
+    {
+        switch (plant.get_need())
+        {
+            case GardenDefs.Need.WATER:
+                return $"{_species_display_name(new StringName(gd_str(plant.data.GetValueOrDefault("species", ""))))}想喝水了。";
+            case GardenDefs.Need.FERTILIZER:
+                return "它想要肥料。";
+            case GardenDefs.Need.BUG_SPRAY:
+                return "它有虫了，需要杀虫剂。";
+            case GardenDefs.Need.PHONOGRAPH:
+                return "它想听点音乐。";
+            default:
+                return "它现在很满足。";
+        }
+    }
+
+    private void _save_advice(string text)
+    {
+        _advice_label.Text = text;
+        _advice_left = 4.0f;
+    }
+
+    private void _refresh_advice_default()
+    {
+        if (_area == GardenDefs.Area.TREE)
+        {
+            _advice_label.Text = "选树肥料点树，可以让它长高。点树它会说话。";
+            return;
+        }
+        if (!_save.tutorial_done && !_save.first_visit)
+        {
+            return;
+        }
+        if (!_save.tutorial_done)
+        {
+            _advice_label.Text = _save.get_tool_num(GardenDefs.Tool.FERTILIZER) > 0
+                ? "选肥料，撒在想要肥料的那盆植物上。"
+                : "拿左上角的水壶浇水；气泡变肥料袋后去商店买肥料。";
+            return;
+        }
+        _advice_label.Text = "水壶浇水 / 肥料催长 / 气泡里的虫子用杀虫剂 / 音符用留声机。";
+    }
+
+    //endregion
+
+    //region 弹窗
+
+    private void _build_dialog()
+    {
+        _dialog = new Control
+        {
+            Name = "GardenDialog",
+            Size = new Vector2(800, 600),
+            MouseFilter = MouseFilterEnum.Stop,
+            ZIndex = 300,
+            Visible = false,
+        };
+        _ui.AddChild(_dialog);
+
+        _dialog_dim = new ColorRect
+        {
+            Color = new Color(0, 0, 0, 0.45f),
+            Size = new Vector2(800, 600),
+            MouseFilter = MouseFilterEnum.Stop,
+        };
+        _dialog.AddChild(_dialog_dim);
+
+        var frame = new TextureRect
+        {
+            Texture = AssetRegistry.get_texture(DIALOG_BG),
+            Position = new Vector2(238.5f, 145.0f),
+            Size = new Vector2(323, 310),
+            MouseFilter = MouseFilterEnum.Stop,
+            Name = "Frame",
+        };
+        _dialog.AddChild(frame);
+
+        _dialog_title = _make_label(frame, new Vector2(30, 16), new Vector2(263, 34), 18, new Color(1.0f, 0.93f, 0.45f));
+        _dialog_body = _make_label(frame, new Vector2(34, 56), new Vector2(255, 188), 16, new Color(0.96f, 0.94f, 0.82f));
+        _dialog_body.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+
+        _dialog_ok = _make_dialog_button(frame, new Vector2(101, 258), "确定");
+        _dialog_ok.Pressed += _close_dialog;
+        _dialog_yes = _make_dialog_button(frame, new Vector2(24, 258), "是");
+        _dialog_yes.Pressed += _on_dialog_yes;
+        _dialog_no = _make_dialog_button(frame, new Vector2(178, 258), "否");
+        _dialog_no.Pressed += _close_dialog;
+    }
+
+    private TextureButton _make_dialog_button(Control parent, Vector2 pos, string text)
+    {
+        var button = new TextureButton
+        {
+            TextureNormal = AssetRegistry.get_texture(BUTTON_BG),
+            Position = pos,
+            Size = new Vector2(120, 40),
+            FocusMode = FocusModeEnum.None,
+        };
+        parent.AddChild(button);
+        var label = _make_label(button, Vector2.Zero, button.Size, 18, new Color(0.15f, 0.42f, 0.12f));
+        label.Text = text;
+        label.HorizontalAlignment = HorizontalAlignment.Center;
+        label.VerticalAlignment = VerticalAlignment.Center;
+        return button;
+    }
+
+    private void _show_message(string title, string body)
+    {
+        _dialog_title.Text = title;
+        _dialog_body.Text = body;
+        _dialog_ok.Visible = true;
+        _dialog_yes.Visible = false;
+        _dialog_no.Visible = false;
+        _dialog.Visible = true;
+    }
+
+    private void _show_confirm(string title, string body, Action on_yes)
+    {
+        _dialog_title.Text = title;
+        _dialog_body.Text = body;
+        _dialog_ok.Visible = false;
+        _dialog_yes.Visible = true;
+        _dialog_no.Visible = true;
+        _dialog_yes_action = on_yes;
+        _dialog.Visible = true;
+    }
+
+    private void _on_dialog_yes()
+    {
+        var action = _dialog_yes_action;
+        _dialog_yes_action = null;
+        _close_dialog();
+        action?.Invoke();
+    }
+
+    private void _close_dialog()
+    {
+        _dialog.Visible = false;
+    }
+
+    //endregion
+
+    //region 小件
+
+    private Label _make_label(Control parent, Vector2 pos, Vector2 size, int font_size, Color color)
+    {
+        var label = new Label
+        {
+            Position = pos,
+            Size = size,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        label.AddThemeFontOverride("font", AssetRegistry.get_font(UI_FONT));
+        label.AddThemeFontSizeOverride("font_size", font_size);
+        label.AddThemeColorOverride("font_color", color);
+        label.AddThemeColorOverride("font_outline_color", new Color(0.05f, 0.05f, 0.05f));
+        label.AddThemeConstantOverride("outline_size", 4);
+        parent.AddChild(label);
+        return label;
+    }
+
+    private void _play_sfx(string path)
+    {
+        SoundManager.Instance.play_sfx_with_pool(AssetRegistry.get_audio(path));
+    }
+
+    private void _spawn_water_effect(GardenPlant target)
+    {
+        for (var i = 0; i < 5; i++)
+        {
+            var drop = new Sprite2D
+            {
+                Texture = AssetRegistry.get_texture("res://pak/images/waterdrop.png"),
+                Position = target.Position + new Vector2((float)GD.RandRange(18, 56), 14.0f + i * 3.0f),
+                Modulate = new Color(0.8f, 0.9f, 1.0f, 0.9f),
+                ZIndex = 70,
+            };
+            _world.AddChild(drop);
+            var tween = CreateTween();
+            tween.TweenProperty(drop, new NodePath("position:y"), drop.Position.Y - 26.0f, 0.35)
+                .SetTrans(Tween.TransitionType.Quad)
+                .SetEase(Tween.EaseType.Out);
+            tween.Parallel().TweenProperty(drop, new NodePath("modulate:a"), 0.0f, 0.45);
+            tween.TweenCallback(Callable.From(drop.QueueFree));
+        }
+    }
+
+    /// <summary>等价 GDScript `str(value)`：字符串 / StringName 原样，其余走 Variant 的文本形式</summary>
+    private static string gd_str(Variant value)
+    {
+        if (value.VariantType == Variant.Type.Nil)
+        {
+            return "";
+        }
+        if (value.VariantType == Variant.Type.String || value.VariantType == Variant.Type.StringName)
+        {
+            return value.AsString();
+        }
+        return value.ToString();
+    }
+
+    //endregion
+}

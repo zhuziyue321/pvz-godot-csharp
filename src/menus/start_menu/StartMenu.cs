@@ -130,17 +130,12 @@ public partial class StartMenu : Control
         { "BG_Right/Item/TextureButton3", STORE_SCREEN_SCENE },
     };
 
-    /// <summary>选关界面的页号（原版 `ChallengeDefs.PAGE_*`；待核对：ChallengeDefs 属波次 E，尚未移植）</summary>
-    private const int PAGE_CHALLENGE = 0;
-    private const int PAGE_PUZZLE = 1;
-    private const int PAGE_SURVIVAL = 2;
-
     /// <summary>模式按钮 → 选关界面的页号（原版 `GameSelector_MiniGame/Puzzle/Survival` 的 `ChallengePage`）</summary>
     public static readonly Dictionary<string, int> MODE_PAGES = new()
     {
-        { "BG_Right/Menu/Button2", PAGE_CHALLENGE },
-        { "BG_Right/Menu/Button3", PAGE_PUZZLE },
-        { "BG_Right/Menu/Button4", PAGE_SURVIVAL },
+        { "BG_Right/Menu/Button2", ChallengeDefs.PAGE_CHALLENGE },
+        { "BG_Right/Menu/Button3", ChallengeDefs.PAGE_PUZZLE },
+        { "BG_Right/Menu/Button4", ChallengeDefs.PAGE_SURVIVAL },
     };
 
     /// <summary>僵尸手破土过场（R2Ga 从 `pak/reanim/Zombie_hand.reanim` 转出的场景，动画名 `ALL_ANIMS`）</summary>
@@ -643,9 +638,9 @@ public partial class StartMenu : Control
             _show_tip(MODE_UNLOCK_TIP.GetValueOrDefault(button_path, ""));
             return;
         }
-        var page = MODE_PAGES.GetValueOrDefault(button_path, PAGE_CHALLENGE);
-        // 待核对 / CONTRACT-REQUEST：原版写 `ChallengeScreen.requested_page`（静态字段），
-        // 该类属波次 E 尚未移植；选关页脚本缺席时只切场景，页号先落日志。
+        var page = MODE_PAGES.GetValueOrDefault(button_path, ChallengeDefs.PAGE_CHALLENGE);
+        // 三页共用 challenge_screen.tscn，页号走静态字段带过去（原版同）
+        ChallengeScreen.requested_page = page;
         Log.Info($"主菜单：打开选关页（requested_page={page}）");
         GlobalUtils.Instance.change_scene(CHALLENGE_SCREEN_SCENE);
     }
@@ -787,14 +782,29 @@ public partial class StartMenu : Control
     /// <summary>
     /// 进关：冒险进度 → 进关参数 → 战斗场景
     ///
-    /// 待核对 / CONTRACT-REQUEST：`AdventureProgress.build_entry()`、`BattleScenes.find()`、
-    /// `BattleLauncher.enter()` 都属波次 C/D，尚未移植；这里按 `docs/模块/主菜单.md` §3 的裁剪口径
-    /// 收手回菜单并给提示，等战斗系统落地后按源版补回这段。
+    /// 取参数失败（没有用户 / 关卡脚本坏了）就留在主菜单提示，不硬切（原版同）。
     /// </summary>
     private void _enter_adventure_level()
     {
-        Log.Warn("主菜单：冒险进关组件（AdventureProgress / BattleLauncher）尚未移植，本次不进关");
-        _show_tip("关卡玩法尚未移植\n（战斗系统仍在移植中）");
+        var entry = AdventureProgress.build_entry();
+        if (entry.Count == 0)
+        {
+            _show_tip("没有可用的冒险存档\n（先建立一位用户）");
+            return;
+        }
+        var scene_name = entry["scene_id"].AsString();
+        var scene = BattleScenes.find(ModLoader.Instance.registries, entry["scene_id"]);
+        if (scene != null)
+        {
+            scene_name = scene.display_name;
+        }
+        Log.Info(string.Format("主菜单：进入第 {0} 关 / 周目 {1} / {2} / {3} 波 / 首波 {4:0} 秒",
+            entry["level"].AsInt32(), entry["round"].AsInt32(), scene_name,
+            entry["wave_count"].AsInt32(), entry["first_wave_delay"].AsDouble()));
+        if (!BattleLauncher.enter(entry))
+        {
+            _show_tip("进关失败\n（关卡参数不可用，详见日志）");
+        }
     }
 
     /// <summary>过场期间整屏按钮不可点（原版 `DisableButtons(true)`）</summary>

@@ -1,0 +1,793 @@
+using Godot;
+using GodotArray = Godot.Collections.Array;
+using GodotDictionary = Godot.Collections.Dictionary;
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+
+namespace Pvz;
+
+/// <summary>
+/// 花盆里的一株植物：外观（花盆 / 幼苗 / 成株）+ 成长 / 需求 / 产币。
+///
+/// 口径对齐原版 `ZenGarden.cpp` 的 `PottedPlantUpdate` / `GetPlantsNeed` /
+/// `PlantWatered` / `PlantFertilized` / `PlantFulfillNeed` / `PlantUpdateProduction`，
+/// 与 `../Dream` 的 `GardenComponent` 同一套数值。
+///
+/// 节点结构（**没有 .tscn，全靠代码建**）：
+///   GardenPlant（落在格子左上角）
+///     Shadow           花盆影子
+///     Visual           底边中点 = 盆口土面，成长缩放绕这里
+///       Pot            `Pot_zengarden` / `Pot_waterplants`
+///       Sprout         `ZenGarden_sprout_idle`
+///       Plant          成株 `PlantAnimator`
+///     Bubble           50×50 气泡 + 需求图标
+///
+/// 时间戳全部是 unix 秒，落盘后关游戏也照常推进。
+///
+/// 移植自 `src/garden/garden_plant.gd`（`extends Node2D`）。源版的 `await get_tree().process_frame`
+/// 在这里是 `await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame)`；每次 await 之后补
+/// `IsInsideTree()` 判空，避免节点在等帧期间被 `queue_free()` 掉还继续摸它。
+/// </summary>
+public partial class GardenPlant : Node2D
+{
+    /// <summary>掉钱：`kind` 0 银 / 1 金 / 2 钻，`world_position` 是世界坐标（界面换算后交给 GardenCoin）</summary>
+    [Signal]
+    public delegate void coin_requestedEventHandler(int kind, Vector2 world_position);
+
+    /// <summary>外观变了（成长换模型），界面据此立即落盘</summary>
+    [Signal]
+    public delegate void visual_changedEventHandler();
+
+    public const string SHADOW_TEXTURE = "res://pak/images/plantshadow.png";
+    public const string BUBBLE_TEXTURE = "res://pak/images/plantspeechbubble.png";
+    public const string NEED_ICONS_TEXTURE = "res://pak/images/zen_need_icons.png";
+    public const string WATER_DROP_TEXTURE = "res://pak/images/waterdrop.png";
+
+    public GodotDictionary data = new();
+    public GardenDefs.Area area = GardenDefs.Area.GREENHOUSE;
+    public int cell = 0;
+
+    private Node2D _visual = null;
+    private Sprite2D _shadow = null;
+    private Node2D _pot = null;
+    private Node2D _sprout = null;
+    private PlantAnimator _plant = null;
+    private Node2D _bubble = null;
+    private Sprite2D _bubble_sprite = null;
+    private Sprite2D _need_icon = null;
+    private Sprite2D _water_icon = null;
+    private StringName _built_species = "";
+    private int _built_stage = -1;
+    private float _plant_height = 60.0f;
+    private GardenDefs.Need _need = GardenDefs.Need.NONE;
+    private float _refresh_left = 0.0f;
+    private float _bubble_hide_left = 0.0f;
+
+    //region 装配
+
+    public void setup(GardenDefs.Area p_area, int p_cell, GodotDictionary p_data)
+    {
+        area = p_area;
+        cell = p_cell;
+        data = p_data.Duplicate(true);
+        _build();
+        _refresh_need(true);
+    }
+
+    private async void _build()
+    {
+        _visual = new Node2D { Name = "Visual" };
+        var aquatic = gd_int(data.GetValueOrDefault("condition", 2)) == 0;
+        var soil_y = aquatic ? GardenDefs.PLANT_SOIL_Y_WATER : GardenDefs.PLANT_SOIL_Y;
+        _visual.Position = new Vector2(GardenDefs.CELL_SIZE.X * 0.5f, soil_y);
+        AddChild(_visual);
+
+        _shadow = new Sprite2D
+        {
+            Texture = AssetRegistry.get_texture(SHADOW_TEXTURE),
+            Position = new Vector2(0, GardenDefs.POT_BOTTOM_Y - soil_y - 4.0f),
+            Scale = new Vector2(0.78f, 0.55f),
+            Modulate = new Color(1, 1, 1, 0.42f),
+        };
+        _visual.AddChild(_shadow);
+
+        _pot = _make_pot();
+        _visual.AddChild(_pot);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (!IsInsideTree())
+        {
+            return;
+        }
+        _play_scene_anim(_pot, aquatic ? "Pot_waterplants" : "Pot_zengarden", true);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (!IsInsideTree())
+        {
+            return;
+        }
+        _fit_node(_pot, GardenDefs.POT_BOTTOM_Y - soil_y);
+        _pot.Position = new Vector2(_pot.Position.X + GardenDefs.POT_X_NUDGE, _pot.Position.Y);
+
+        _bubble = new Node2D { Name = "Bubble", ZIndex = 20 };
+        AddChild(_bubble);
+        _bubble_sprite = new Sprite2D { Texture = AssetRegistry.get_texture(BUBBLE_TEXTURE) };
+        _bubble.AddChild(_bubble_sprite);
+        _need_icon = new Sprite2D
+        {
+            Texture = AssetRegistry.get_texture(NEED_ICONS_TEXTURE),
+            RegionEnabled = true,
+            RegionRect = new Rect2(0, 0, 30, 30),
+            Position = new Vector2(11, 6),
+        };
+        _bubble.AddChild(_need_icon);
+        _water_icon = new Sprite2D
+        {
+            Texture = AssetRegistry.get_texture(WATER_DROP_TEXTURE),
+            Position = new Vector2(17, 8),
+        };
+        _bubble.AddChild(_water_icon);
+        _bubble.Visible = false;
+
+        await _build_body();
+    }
+
+    private Node2D _make_pot()
+    {
+        var pot = AssetRegistry.instantiate(GardenDefs.POT_SCENE) as Node2D;
+        if (pot == null)
+        {
+            Log.Error("花园：花盆场景实例化失败");
+            return new Node2D();
+        }
+        return pot;
+    }
+
+    private async Task _build_body()
+    {
+        _visual.Scale = Vector2.One;
+        if (_sprout != null)
+        {
+            _sprout.QueueFree();
+            _sprout = null;
+        }
+        if (_plant != null)
+        {
+            _plant.QueueFree();
+            _plant = null;
+        }
+        var stage = gd_int(data.GetValueOrDefault("stage", (int)GardenDefs.Stage.SPROUT));
+        var species = new StringName(gd_str(data.GetValueOrDefault("species", "")));
+        _built_stage = stage;
+        _built_species = species;
+        if (stage == (int)GardenDefs.Stage.SPROUT)
+        {
+            _sprout = AssetRegistry.instantiate(GardenDefs.SPROUT_SCENE) as Node2D;
+            if (_sprout == null)
+            {
+                Log.Error("花园：幼苗场景实例化失败");
+                return;
+            }
+            _visual.AddChild(_sprout);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (!IsInsideTree())
+            {
+                return;
+            }
+            _play_scene_anim(_sprout, "ZenGarden_sprout_idle");
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (!IsInsideTree())
+            {
+                return;
+            }
+            _fit_node(_sprout, 0.0f);
+            if (gd_int(data.GetValueOrDefault("direction", 1)) < 0)
+            {
+                _visual.Scale = new Vector2(-1.0f, _visual.Scale.Y);
+            }
+            _plant_height = _content_height(_sprout);
+            EmitSignal(SignalName.visual_changed);
+            return;
+        }
+        _plant = PlantRegistry.create_animator(ModLoader.Instance.registries, species);
+        if (_plant == null)
+        {
+            Log.Error($"花园：植物 {species} 动画建不起来，退回幼苗");
+            _sprout = AssetRegistry.instantiate(GardenDefs.SPROUT_SCENE) as Node2D;
+            if (_sprout != null)
+            {
+                _visual.AddChild(_sprout);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                if (!IsInsideTree())
+                {
+                    return;
+                }
+                _play_scene_anim(_sprout, "ZenGarden_sprout_idle");
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                if (!IsInsideTree())
+                {
+                    return;
+                }
+                _fit_node(_sprout, 0.0f);
+            }
+            _plant_height = 30.0f;
+            return;
+        }
+        _visual.AddChild(_plant);
+        _plant.play_role(PlantDef.ROLE_IDLE, true);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (!IsInsideTree())
+        {
+            return;
+        }
+        _fit_node(_plant, 0.0f);
+        _plant_height = _content_height(_plant);
+        var scale_factor = 1.0f;
+        switch ((GardenDefs.Stage)stage)
+        {
+            case GardenDefs.Stage.SMALL:
+                scale_factor = 0.5f;
+                break;
+            case GardenDefs.Stage.MEDIUM:
+                scale_factor = 0.75f;
+                break;
+        }
+        _visual.Scale = new Vector2(scale_factor, scale_factor);
+        if (gd_int(data.GetValueOrDefault("direction", 1)) < 0)
+        {
+            _visual.Scale = new Vector2(_visual.Scale.X * -1.0f, _visual.Scale.Y);
+        }
+        EmitSignal(SignalName.visual_changed);
+    }
+
+    //endregion
+
+    //region 包围盒
+
+    /// <summary>场景里所有可见 Sprite 拼出来的包围盒（以 root 的父节点坐标为原点）</summary>
+    private Rect2 _content_rect(Node root)
+    {
+        var rect = new Rect2();
+        var has = false;
+        var parent = root.GetParent();
+        var basis = parent is Node2D parent_node
+            ? parent_node.GetGlobalTransform().AffineInverse()
+            : Transform2D.Identity;
+        foreach (var sprite in _all_sprites(root))
+        {
+            if (sprite.Texture == null || !sprite.Visible || sprite.Modulate.A <= 0.01f)
+            {
+                continue;
+            }
+            var xform = basis * sprite.GetGlobalTransform();
+            var r_local = _sprite_content_rect(sprite);
+            if (r_local.Size.X <= 0.0f || r_local.Size.Y <= 0.0f)
+            {
+                continue;
+            }
+            var p0 = xform * r_local.Position;
+            var p1 = xform * r_local.End;
+            var r = new Rect2(p0, Vector2.Zero).Expand(p1);
+            rect = has ? rect.Merge(r) : r;
+            has = true;
+        }
+        return rect;
+    }
+
+    /// <summary>贴图实际不透明内容的局部矩形（去掉透明留白，避免盆栽悬空）</summary>
+    private Rect2 _sprite_content_rect(Sprite2D sprite)
+    {
+        var tex = sprite.Texture;
+        var size = tex.GetSize();
+        var rect = sprite.Centered ? new Rect2(-size * 0.5f, size) : new Rect2(Vector2.Zero, size);
+        if (sprite.RegionEnabled)
+        {
+            var region = sprite.RegionRect.Size;
+            return sprite.Centered ? new Rect2(-region * 0.5f, region) : new Rect2(Vector2.Zero, region);
+        }
+        var img = tex.GetImage();
+        if (img == null || img.IsEmpty())
+        {
+            return rect;
+        }
+        var used = img.GetUsedRect();
+        if (used.Size.X <= 0 || used.Size.Y <= 0)
+        {
+            return new Rect2();
+        }
+        var origin = new Vector2(used.Position.X, used.Position.Y);
+        if (sprite.Centered)
+        {
+            origin -= size * 0.5f;
+        }
+        return new Rect2(origin, new Vector2(used.Size.X, used.Size.Y));
+    }
+
+    private List<Sprite2D> _all_sprites(Node node)
+    {
+        var result = new List<Sprite2D>();
+        foreach (var child in node.GetChildren())
+        {
+            if (child is Sprite2D sprite)
+            {
+                result.Add(sprite);
+            }
+            result.AddRange(_all_sprites(child));
+        }
+        return result;
+    }
+
+    private float _content_height(Node root)
+    {
+        return Math.Max(_content_rect(root).Size.Y, 20.0f);
+    }
+
+    /// <summary>把 root 摆到「底边中点 = 父节点原点」</summary>
+    private void _fit_node(Node2D root, float bottom, bool center_x = true)
+    {
+        var rect = _content_rect(root);
+        var x = center_x ? -rect.GetCenter().X : 0.0f;
+        root.Position = new Vector2(x, -(rect.End.Y - bottom));
+    }
+
+    private void _play_scene_anim(Node root, StringName anim_name, bool settle = false)
+    {
+        foreach (var child in root.GetChildren())
+        {
+            if (child is not AnimationPlayer player || !player.HasAnimation(anim_name))
+            {
+                continue;
+            }
+            player.Play(anim_name);
+            if (settle)
+            {
+                // 花盆有“冒出”动画；先落到末帧再量包围盒，否则会按动画起始帧错位
+                player.Seek(Math.Max(player.CurrentAnimationLength - 0.001, 0.0), true);
+                player.Pause();
+            }
+            return;
+        }
+    }
+
+    //endregion
+
+    //region 推进
+
+    public override void _Process(double delta)
+    {
+        if (data.Count == 0)
+        {
+            return;
+        }
+        var d = (float)delta;
+        _reset_future_timers();
+        _refresh_left -= d;
+        if (_refresh_left <= 0.0f)
+        {
+            _refresh_left = 0.25f;
+            _refresh_need(false);
+        }
+        if (_bubble_hide_left > 0.0f)
+        {
+            _bubble_hide_left -= d;
+            if (_bubble_hide_left <= 0.0f && _bubble != null)
+            {
+                _bubble.Visible = false;
+            }
+        }
+        _tick_production(d);
+    }
+
+    private void _tick_production(float delta)
+    {
+        if (gd_int(data.GetValueOrDefault("stage", 0)) != (int)GardenDefs.Stage.FULL)
+        {
+            return;
+        }
+        if (!is_need_fulfilled_today())
+        {
+            return;
+        }
+        var speed = is_high_on_chocolate() ? 2.0f : 1.0f;
+        var counter = gd_float(data.GetValueOrDefault("launch_counter", 0.0)) - delta * speed;
+        if (counter > 0.0)
+        {
+            data["launch_counter"] = counter;
+            return;
+        }
+        _reset_launch_counter();
+        var minutes = get_minutes_since_happy();
+        var ratio = Mathf.Clamp((minutes - GardenDefs.PRODUCTION_SLOW_START_MINUTES)
+            / (GardenDefs.PRODUCTION_SLOW_FULL_MINUTES - GardenDefs.PRODUCTION_SLOW_START_MINUTES), 0.0f, 1.0f);
+        var hit = (int)GD.RandRange(0, 999) + (int)Mathf.Lerp(0.0f, 80.0f, ratio);
+        _drop_coin(hit < 100 ? 1 : 0);
+    }
+
+    private void _reset_launch_counter()
+    {
+        var minutes = get_minutes_since_happy();
+        var ratio = Mathf.Clamp((minutes - GardenDefs.PRODUCTION_SLOW_START_MINUTES)
+            / (GardenDefs.PRODUCTION_SLOW_FULL_MINUTES - GardenDefs.PRODUCTION_SLOW_START_MINUTES), 0.0f, 1.0f);
+        var max_seconds = Mathf.Lerp(GardenDefs.PRODUCTION_MIN_SECONDS, GardenDefs.PRODUCTION_MAX_SECONDS, ratio);
+        data["launch_counter"] = GD.RandRange((double)GardenDefs.PRODUCTION_MIN_SECONDS, (double)max_seconds);
+    }
+
+    //endregion
+
+    //region 需求
+
+    public int get_now()
+    {
+        return GardenSave.now();
+    }
+
+    /// <summary>这株植物现在想被怎么照顾（原版 `GetPlantsNeed` 的移植）</summary>
+    public GardenDefs.Need get_need()
+    {
+        if (data.Count == 0)
+        {
+            return GardenDefs.Need.NONE;
+        }
+        var stage = gd_int(data.GetValueOrDefault("stage", 0));
+        var species = new StringName(gd_str(data.GetValueOrDefault("species", "")));
+        if (stage != (int)GardenDefs.Stage.SPROUT && GardenDefs.is_nocturnal(species)
+            && area == GardenDefs.Area.GREENHOUSE)
+        {
+            return GardenDefs.Need.NONE;
+        }
+        if (was_fertilized_in_last_hour() || is_need_fulfilled_today())
+        {
+            return GardenDefs.Need.NONE;
+        }
+        var now = get_now();
+        var last_watered = gd_int(data.GetValueOrDefault("last_watered", 0));
+        var too_long = now - last_watered > GardenDefs.WATER_NEED_INTERVAL;
+        var too_short = now - last_watered < GardenDefs.WATER_MIN_INTERVAL;
+        var aquatic = gd_int(data.GetValueOrDefault("condition", 2)) == 0;
+        if (aquatic && stage != (int)GardenDefs.Stage.SPROUT)
+        {
+            if (stage == (int)GardenDefs.Stage.FULL)
+            {
+                if (should_refresh_need())
+                {
+                    return GardenDefs.Need.NONE;
+                }
+                return (GardenDefs.Need)gd_int(data.GetValueOrDefault("daily_need", 0));
+            }
+            if (area != GardenDefs.Area.AQUARIUM)
+            {
+                return GardenDefs.Need.NONE;
+            }
+            return GardenDefs.Need.FERTILIZER;
+        }
+        if (!too_long)
+        {
+            return GardenDefs.Need.NONE;
+        }
+        if (gd_int(data.GetValueOrDefault("times_fed", 0))
+            < gd_int(data.GetValueOrDefault("feedings_per_grow", 5)))
+        {
+            return GardenDefs.Need.WATER;
+        }
+        if (too_short)
+        {
+            return GardenDefs.Need.NONE;
+        }
+        if (stage != (int)GardenDefs.Stage.FULL)
+        {
+            return GardenDefs.Need.FERTILIZER;
+        }
+        if (should_refresh_need())
+        {
+            return GardenDefs.Need.NONE;
+        }
+        var daily = gd_int(data.GetValueOrDefault("daily_need", 0));
+        if (daily != (int)GardenDefs.Need.NONE)
+        {
+            return (GardenDefs.Need)daily;
+        }
+        return GardenDefs.Need.WATER;
+    }
+
+    public bool is_need_fulfilled_today()
+    {
+        var now = get_now();
+        var last = gd_int(data.GetValueOrDefault("last_fulfilled", 0));
+        if (last > 0 && now - last < GardenDefs.HAPPY_LASTS)
+        {
+            return true;
+        }
+        if (last <= 0)
+        {
+            return false;
+        }
+        return _day_key(now) <= _day_key(last);
+    }
+
+    public bool should_refresh_need()
+    {
+        var now = get_now();
+        var last_watered = gd_int(data.GetValueOrDefault("last_watered", 0));
+        if (now - last_watered < GardenDefs.HAPPY_LASTS)
+        {
+            return false;
+        }
+        return _day_key(now) > _day_key(last_watered);
+    }
+
+    public bool was_fertilized_in_last_hour()
+    {
+        return get_now() - gd_int(data.GetValueOrDefault("last_fertilized", 0)) < GardenDefs.FERTILIZED_LASTS;
+    }
+
+    public bool is_high_on_chocolate()
+    {
+        return get_now() - gd_int(data.GetValueOrDefault("last_chocolate", 0)) < GardenDefs.CHOCOLATE_LASTS;
+    }
+
+    public bool can_have_chocolate()
+    {
+        return gd_int(data.GetValueOrDefault("stage", 0)) == (int)GardenDefs.Stage.FULL
+            && is_need_fulfilled_today() && !is_high_on_chocolate();
+    }
+
+    public int get_minutes_since_happy()
+    {
+        if (is_high_on_chocolate())
+        {
+            return 0;
+        }
+        var minutes = (get_now() - gd_int(data.GetValueOrDefault("last_fulfilled", 0))) / 60;
+        return Math.Max(minutes, 0);
+    }
+
+    /// <summary>`YYYYMMDD` 的整数形式（跨自然日判定）</summary>
+    private static int _day_key(int unix_time)
+    {
+        var text = Time.GetDatetimeStringFromUnixTime(unix_time, true);
+        var head = text.Length >= 10 ? text.Substring(0, 10) : text;
+        return head.Replace("-", "").ToInt();
+    }
+
+    private void _reset_future_timers()
+    {
+        var now = get_now();
+        foreach (var key in new[] { "last_watered", "last_fulfilled", "last_fertilized", "last_chocolate" })
+        {
+            if (gd_int(data.GetValueOrDefault(key, 0)) > now)
+            {
+                data[key] = 0;
+            }
+        }
+    }
+
+    private void _refresh_need(bool force)
+    {
+        if (_bubble == null)
+        {
+            return;
+        }
+        var need = get_need();
+        if (!force && need == _need)
+        {
+            return;
+        }
+        _need = need;
+        _bubble.Visible = need != GardenDefs.Need.NONE;
+        if (!_bubble.Visible)
+        {
+            return;
+        }
+        _need_icon.Visible = need == GardenDefs.Need.BUG_SPRAY || need == GardenDefs.Need.PHONOGRAPH;
+        _water_icon.Visible = need == GardenDefs.Need.WATER;
+        if (_need_icon.Visible)
+        {
+            var index = GardenDefs.NEED_ICONS.GetValueOrDefault((int)need, 0);
+            _need_icon.RegionRect = new Rect2(index * 30, 0, 30, 30);
+        }
+        var height = _plant_height * Mathf.Abs(_visual.Scale.Y);
+        _bubble.Position = new Vector2(2.0f, _visual.Position.Y - height - 40.0f);
+        _bubble_hide_left = 0.0f;
+    }
+
+    /// <summary>点中时把需求气泡再亮一下（原版气泡常驻；这里给一个 2 秒的提示）</summary>
+    public void flash_bubble()
+    {
+        if (_need == GardenDefs.Need.NONE || _bubble == null)
+        {
+            return;
+        }
+        _bubble.Visible = true;
+        _bubble_hide_left = 2.0f;
+    }
+
+    //endregion
+
+    //region 照顾
+
+    /// <summary>用工具满足需求；工具不匹配返回 false（不扣库存由调用方判断）</summary>
+    public bool satisfy(GardenDefs.Tool need_tool)
+    {
+        var need = get_need();
+        if (need == GardenDefs.Need.NONE)
+        {
+            return false;
+        }
+        switch (need_tool)
+        {
+            case GardenDefs.Tool.WATERING_CAN:
+            case GardenDefs.Tool.GOLD_WATERING_CAN:
+                if (need != GardenDefs.Need.WATER)
+                {
+                    return false;
+                }
+                _water();
+                break;
+            case GardenDefs.Tool.FERTILIZER:
+                if (need != GardenDefs.Need.FERTILIZER)
+                {
+                    return false;
+                }
+                _fertilize();
+                break;
+            case GardenDefs.Tool.BUG_SPRAY:
+                if (need != GardenDefs.Need.BUG_SPRAY)
+                {
+                    return false;
+                }
+                _fulfill();
+                break;
+            case GardenDefs.Tool.PHONOGRAPH:
+                if (need != GardenDefs.Need.PHONOGRAPH)
+                {
+                    return false;
+                }
+                _fulfill();
+                break;
+            default:
+                return false;
+        }
+        _refresh_need(true);
+        return true;
+    }
+
+    private void _water()
+    {
+        data["times_fed"] = gd_int(data.GetValueOrDefault("times_fed", 0)) + 1;
+        data["last_watered"] = get_now() - (int)GD.RandRange(0, 8);
+        _drop_coin(0);
+        if (gd_int(data.GetValueOrDefault("stage", 0)) == (int)GardenDefs.Stage.FULL
+            && gd_int(data.GetValueOrDefault("daily_need", 0)) == (int)GardenDefs.Need.NONE)
+        {
+            var pool = new[] { (int)GardenDefs.Need.BUG_SPRAY, (int)GardenDefs.Need.PHONOGRAPH };
+            data["daily_need"] = pool[(int)GD.RandRange(0, pool.Length - 1)];
+        }
+    }
+
+    private void _fertilize()
+    {
+        data["last_fertilized"] = get_now();
+        data["daily_need"] = (int)GardenDefs.Need.NONE;
+        data["times_fed"] = 0;
+        var stage = gd_int(data.GetValueOrDefault("stage", 0));
+        if (stage < (int)GardenDefs.Stage.FULL)
+        {
+            stage += 1;
+            data["stage"] = stage;
+        }
+        switch ((GardenDefs.Stage)stage)
+        {
+            case GardenDefs.Stage.SMALL:
+                _drop_coin(1);
+                break;
+            case GardenDefs.Stage.MEDIUM:
+                _drop_coin(1);
+                _drop_coin(1);
+                break;
+            case GardenDefs.Stage.FULL:
+                _drop_coin(2);
+                if (new StringName(gd_str(data.GetValueOrDefault("species", ""))) != "pvz:marigold")
+                {
+                    _drop_coin(2);
+                }
+                break;
+        }
+        if (stage != _built_stage || (stage == (int)GardenDefs.Stage.SMALL && _plant == null))
+        {
+            _ = _build_body();
+        }
+        EmitSignal(SignalName.visual_changed);
+    }
+
+    private void _fulfill()
+    {
+        data["last_fulfilled"] = get_now();
+        data["daily_need"] = (int)GardenDefs.Need.NONE;
+        data["times_fed"] = 0;
+        _drop_coin(0);
+        if (gd_int(data.GetValueOrDefault("condition", 2)) == 0
+            || GardenDefs.is_nocturnal(new StringName(gd_str(data.GetValueOrDefault("species", "")))))
+        {
+            _drop_coin(0);
+            _drop_coin(0);
+        }
+    }
+
+    public bool feed_chocolate()
+    {
+        if (!can_have_chocolate())
+        {
+            return false;
+        }
+        data["last_chocolate"] = get_now();
+        data["launch_counter"] = 1.0;
+        return true;
+    }
+
+    private void _drop_coin(int kind)
+    {
+        var world = GlobalPosition + new Vector2(GardenDefs.CELL_SIZE.X * 0.5f, 26.0f);
+        EmitSignal(SignalName.coin_requested, kind, world);
+    }
+
+    //endregion
+
+    /// <summary>植物数据副本（落盘 / 搬盆时用，绝不把内部字典交出去）</summary>
+    public GodotDictionary get_data()
+    {
+        return data.Duplicate(true);
+    }
+
+    //region 宽松取值（GDScript `int() / float() / str()` 的等价物）
+
+    private static int gd_int(Variant value)
+    {
+        switch (value.VariantType)
+        {
+            case Variant.Type.Bool:
+                return value.AsBool() ? 1 : 0;
+            case Variant.Type.Int:
+                return (int)value.AsInt64();
+            case Variant.Type.Float:
+                return (int)value.AsDouble();
+            case Variant.Type.String:
+            case Variant.Type.StringName:
+                return value.AsString().ToInt();
+            default:
+                return 0;
+        }
+    }
+
+    private static double gd_float(Variant value)
+    {
+        switch (value.VariantType)
+        {
+            case Variant.Type.Bool:
+                return value.AsBool() ? 1.0 : 0.0;
+            case Variant.Type.Int:
+                return value.AsInt64();
+            case Variant.Type.Float:
+                return value.AsDouble();
+            case Variant.Type.String:
+            case Variant.Type.StringName:
+                return value.AsString().ToFloat();
+            default:
+                return 0.0;
+        }
+    }
+
+    private static string gd_str(Variant value)
+    {
+        if (value.VariantType == Variant.Type.Nil)
+        {
+            return "";
+        }
+        if (value.VariantType == Variant.Type.String || value.VariantType == Variant.Type.StringName)
+        {
+            return value.AsString();
+        }
+        return value.ToString();
+    }
+
+    //endregion
+}
