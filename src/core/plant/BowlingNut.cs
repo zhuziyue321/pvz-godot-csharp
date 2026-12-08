@@ -29,9 +29,12 @@ namespace Pvz;
 /// 表现（照原版 `Plant::PlantInitialize()` 的保龄球分支 + `UpdateBowling()`）：
 /// 身体层切成 `_ground`（`SetFramesForLayer("_ground")`），滚速就是
 /// `GetTrackVelocity("_ground")` —— `_ground` 是条**没有贴图的空轨道**，它的逐帧横坐标差
-/// 就是「地滚过去多少」，`mX -= aSpeed` 把坚果往前推。所以原版坚果**姿势不转**（还是 idle 的
-/// 那张图），看着是贴着地滑过去；每颗的动画速率是随机的（普通 / 爆炸 `RandRangeFloat(12,18)`、
-/// 巨型 `RandRangeFloat(6,10)`），滚速跟着变；巨型再 `aSpeed *= 2`。
+/// 就是「地滚过去多少」，`mX -= aSpeed` 把坚果往前推。
+/// **坚果确实在转**：切成 `_ground` 之后时间轴只剩那 13 帧，这 13 帧里 `anim_face` 的
+/// `kx / ky` 从 0 扫到 360°（reanim 没有旋转通道，PopCap 用等值 skew 当旋转）、
+/// 位置绕一圈，看着就是「圆滚滚地滚过去」。R2GA 把这一层拆成了 `Wallnut_face`，本作直接播它。
+/// 每颗动画速率随机（普通 / 爆炸 `RandRangeFloat(12,18)`、巨型 `RandRangeFloat(6,10)`），
+/// 它同时决定转多快和滚多远；巨型再 `aSpeed *= 2`。
 ///
 /// 移植自 `src/core/plant/bowling_nut.gd`（`extends Node2D`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>
@@ -73,6 +76,11 @@ public partial class BowlingNut : Node2D
 	/// 场景里 `_ground` 轨道的位置轨道（原版 `GetTrackVelocity("_ground")` 读的就是它）
 	/// </summary>
 	public static readonly NodePath GROUND_TRACK = new NodePath("_ground:position");
+
+	/// <summary>
+	/// `_ground` 这一层的可见轨道：原版 `SetFramesForLayer("_ground")` 就是照它切时间轴
+	/// </summary>
+	public static readonly NodePath GROUND_VISIBLE = new NodePath("_ground:visible");
 
 	/// <summary>
 	/// 上下换行速度（px/s；原版每 tick 2 px = 200 px/s）
@@ -179,6 +187,12 @@ public partial class BowlingNut : Node2D
 	private float _anim_rate = REANIM_FPS;
 
 	/// <summary>
+	/// 这一颗要播的「滚动层」：带 `_ground` 位移的那条动画（R2GA 把它拆成了 `Wallnut_face`），
+	/// 里面 `anim_face` 的 skew 从 0 扫到 360°、位置绕一圈 —— 坚果就是靠它转的
+	/// </summary>
+	private StringName _roll_anim = "";
+
+	/// <summary>
 	/// 这一颗的滚速（px/s）：由 `_ground` 轨道的逐帧位移 × `_anim_rate` 折算（原版
 	/// `GetTrackVelocity("_ground")`），巨型再 ×2
 	/// </summary>
@@ -233,7 +247,6 @@ public partial class BowlingNut : Node2D
 		}
 		_animator = animator;
 		AddChild(_animator);
-		_animator.play_idle();
 		if (giant)
 		{
 			// 原版 `Plant::Draw()`：巨型坚果 2 倍体型，落点左移 / 上移让开格子的左上角
@@ -253,13 +266,16 @@ public partial class BowlingNut : Node2D
 	}
 
 	/// <summary>
-	/// 定这一颗的动画速率与滚速（原版 `Plant::PlantInitialize()` + `UpdateBowling()`）
+	/// 定这一颗的动画速率、滚速，并开播「滚动那一层」（原版
+	/// `Plant::PlantInitialize()` 的 `SetFramesForLayer("_ground")` + `UpdateBowling()`）
 	///
-	/// 速率（`mAnimRate`，帧/秒）：普通 / 爆炸 `RandRangeFloat(12,18)`、巨型 `RandRangeFloat(6,10)`；
-	/// 滚速：`_ground` 轨道相邻两帧的横坐标差 × 速率
-	/// （原版 `aSpeed = 帧差 × SECONDS_PER_UPDATE × mAnimRate`，每 update 0.01 秒，
-	/// 换成 px/s 就是 `帧差 × mAnimRate`），巨型再 `aSpeed *= 2`。
-	/// 场景里没有这条轨道（理论上不会）就退回 `ROLL_SPEED`。
+	/// 速率（`mAnimRate`，帧/秒）：普通 / 爆炸 `RandRangeFloat(12,18)`、巨型 `RandRangeFloat(6,10)`，
+	/// 它同时驱动两件事：动画播多快（`speed = mAnimRate / 12`）和滚多远
+	/// （`aSpeed = 帧差 × 0.01 × mAnimRate`，换成 px/s 就是 `帧差 × mAnimRate`），巨型再 `aSpeed *= 2`。
+	///
+	/// 「滚动那一层」= 带 `_ground` 位移动画的那条：原版把时间轴切成 `_ground` 可见的那 13 帧，
+	/// 这 13 帧里 `anim_face` 的 `kx / ky` 从 0 扫到 360°、位置绕一圈 —— 坚果就是这么转起来的
+	/// （reanim 没有旋转通道，PopCap 用等值的 skew 当旋转用）。
 	/// </summary>
 	public void _resolve_roll()
 	{
@@ -268,30 +284,47 @@ public partial class BowlingNut : Node2D
 		_anim_rate = giant
 				? rng.RandfRange(GIANT_ROLL_RATE_MIN, GIANT_ROLL_RATE_MAX)
 				: rng.RandfRange(ROLL_RATE_MIN, ROLL_RATE_MAX);
-		float delta = _ground_step();
+		float delta = _ground_step(out var roll_anim);
+		_roll_anim = roll_anim;
 		if (Mathf.Abs(delta) < 0.001f)
 		{
 			_speed = ROLL_SPEED * (giant ? GIANT_SPEED_SCALE : 1.0f);
-			return;
 		}
-		_speed = Mathf.Abs(delta) * _anim_rate * (giant ? GIANT_SPEED_SCALE : 1.0f);
+		else
+		{
+			_speed = Mathf.Abs(delta) * _anim_rate * (giant ? GIANT_SPEED_SCALE : 1.0f);
+		}
+		if (_roll_anim != "")
+		{
+			_animator.play(_roll_anim, true, _anim_rate / REANIM_FPS);
+		}
+		else
+		{
+			_animator.play_idle();
+		}
 	}
 
 	/// <summary>
-	/// `_ground` 轨道「每帧滚过去多少」（负值 = 往右滚）
+	/// `_ground` 轨道「每帧滚过去多少」（负值 = 往右滚），并通过 [param anim_name]
+	/// 传出**原版 `SetFramesForLayer("_ground")` 会选中的那条动画**
 	///
-	/// 只取**同一方向连续在动**的那一段的平均：R2GA 把整段 reanim 烤成一条 `ALL_ANIMS`，
-	/// `_ground:position` 前面一大截是 0，轮到这条层时先跳一次 `0 → 44.8`（不是滚，是「层入场」），
-	/// 再一帧帧往回走 —— 原版 `GetTrackVelocity()` 读的正是后面这段相邻帧的差。
-	/// 逐动作的 `.tres` 里只有 `Wallnut_face` 留着完整那段，所以这里按「连续同向最长」挑。
+	/// 原版这一步是把时间轴切成「`_ground` 可见」的那 13 帧，所以优先挑 `_ground:visible`
+	/// 从第一帧起就是 true 的那条（R2GA 按层拆出来的 `Wallnut_face`）；没有才退回
+	/// 整段烤在一起的 `ALL_ANIMS`（它前面一大截 `_ground` 是不可见的，只用来算速度）。
+	///
+	/// 位移只取**同一方向连续在动**那一段的平均：`ALL_ANIMS` 里轮到这条层时先跳一次
+	/// `0 → 44.8`（层入场，不是滚），再一帧帧往回走 —— 原版 `GetTrackVelocity()` 读的正是
+	/// 后面这段相邻帧的差。
 	/// </summary>
-	public float _ground_step()
+	public float _ground_step(out StringName anim_name)
 	{
+		anim_name = "";
 		float best_delta = 0.0f;
 		int best_steps = 0;
-		foreach (StringName anim_name in _animator.get_animation_names())
+		bool best_rolls = false;
+		foreach (StringName candidate in _animator.get_animation_names())
 		{
-			var animation = _animator.get_animation(anim_name);
+			var animation = _animator.get_animation(candidate);
 			if (animation == null)
 			{
 				continue;
@@ -306,6 +339,7 @@ public partial class BowlingNut : Node2D
 			{
 				continue;
 			}
+			bool rolls = _layer_visible_first(animation);
 			float run_total = 0.0f;
 			int run_steps = 0;
 			int run_sign = 0;
@@ -328,14 +362,32 @@ public partial class BowlingNut : Node2D
 				}
 				run_total += diff;
 				run_steps += 1;
-				if (run_steps > best_steps)
+				/* 「整层就是滚动」的动画优先，同档里再比连续帧数 */
+				bool better = (rolls && !best_rolls)
+						|| (rolls == best_rolls && run_steps > best_steps);
+				if (better && Mathf.Abs(run_total / run_steps) > 0.001f)
 				{
+					best_rolls = rolls;
 					best_steps = run_steps;
 					best_delta = run_total / run_steps;
+					anim_name = candidate;
 				}
 			}
 		}
 		return best_delta;
+	}
+
+	/// <summary>
+	/// 这条动画是不是「一开头就轮到 `_ground` 这层」（原版 `SetFramesForLayer` 的判据）
+	/// </summary>
+	private bool _layer_visible_first(Animation animation)
+	{
+		int index = animation.FindTrack(GROUND_VISIBLE, Animation.TrackType.Value);
+		if (index < 0 || animation.TrackGetKeyCount(index) == 0)
+		{
+			return false;
+		}
+		return animation.TrackGetKeyValue(index, 0).AsBool();
 	}
 
 	public override void _Process(double delta)
