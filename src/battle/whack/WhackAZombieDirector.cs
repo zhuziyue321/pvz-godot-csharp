@@ -398,8 +398,10 @@ public partial class WhackAZombieDirector : Node
 		{
 			count = 2;
 		}
-		count = Mathf.Min(count, graves.Count);
+		// 原版先定只数、再定类型，最后才把只数截到墓碑数（`aZombieCount` 截断在类型之后），
+		// 所以「一次三只但碑不够」时仍然按 3 只那档排除铁桶
 		var zombie_id = _pick_type(phase, count);
+		count = Mathf.Min(count, graves.Count);
 		for (var i = 0; i < count; i++)
 		{
 			var index = _rng.RandiRange(0, graves.Count - 1);
