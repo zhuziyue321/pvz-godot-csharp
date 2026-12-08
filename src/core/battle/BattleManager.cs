@@ -144,9 +144,28 @@ public partial class BattleManager : Node
 	public static readonly Godot.Collections.Array<StringName> FIRST_AID_PLANT_IDS = new Godot.Collections.Array<StringName> { "pvz:wall_nut", "pvz:tall_nut", "pvz:pumpkin" };
 
 	/// <summary>
-	/// 最后一波之后，墓碑里爬僵尸的延迟（原版 `mRiseFromGraveCounter = 210`）
+	/// 最后一波之后，墓碑 / 水面 / 空投补僵尸的延迟（原版 `mRiseFromGraveCounter = 210`）
 	/// </summary>
 	public const float GRAVE_RISE_DELAY = 2.1f;
+
+	/// <summary>
+	/// 泳池关最后一波冒僵尸的候选列（原版 `SpawnZombiesFromPool()`：第 5~8 列 × 水道行）
+	/// </summary>
+	public const int POOL_RISE_FIRST_COL = 5;
+
+	public const int POOL_RISE_LAST_COL = 8;
+
+	/// <summary>
+	/// 屋顶关最后一波空投的候选列（原版 `SetupBungeeDrop()`：第 4~8 列 × 全部行）
+	/// </summary>
+	public const int SKY_DROP_FIRST_COL = 4;
+
+	public const int SKY_DROP_LAST_COL = 8;
+
+	/// <summary>
+	/// 蹦极僵尸（原版 `ZOMBIE_BUNGEE`；屋顶空投与 5-5 共用）
+	/// </summary>
+	public static readonly StringName BUNGEE_ZOMBIE_ID = "pvz:bungee";
 
 	/// <summary>
 	/// 僵尸出生点相对棋盘右沿的偏移（原版 `mPosX = 780 + Rand(40)`，棋盘右沿 800）
@@ -1975,15 +1994,45 @@ public partial class BattleManager : Node
 	}
 
 	/// <summary>
-	/// 最后一波之后从墓碑里爬僵尸（原版 `Board::SpawnZombiesFromGraves()`）
+	/// 最后一波之后的那一拍（原版 `Board::SpawnZombiesFromGraves()` 的分发）
 	///
-	/// 每座**已经立起来**的墓碑冒一只普通 / 路障（按 `pick_weight` 抽），
-	/// 落点 = 墓碑那一格（原版 `GridToPixelX - 25`），并播 `rise` 抬起动画。
+	/// 原版按场地分三条路，互斥：
+	///   · 屋顶（5-x / 5-10）→ `SpawnZombiesFromSky()`：蹦极吊几只看不出从哪来的僵尸下来，**不碰墓碑**；
+	///   · 泳池 / 浓雾（3-x / 4-x）→ `SpawnZombiesFromPool()`：直接从水道里冒 2~3 只，**不碰陆地上的墓碑**；
+	///   · 其余（夜晚前院 2-x）→ 挨个墓碑各爬一只，见 `_spawn_zombies_from_graves_land()`。
 	/// </summary>
 	public void _spawn_zombies_from_graves()
 	{
+		if (_closing)
+		{
+			return;
+		}
+		if (_stage_has_roof())
+		{
+			_spawn_zombies_from_sky();
+		}
+		else if (_stage_has_pool())
+		{
+			_spawn_zombies_from_pool();
+		}
+		else
+		{
+			_spawn_zombies_from_graves_land();
+		}
+		// 兜底判一次清场：这一拍没放出任何僵尸（没有可用格 / 类型抽不出来）时不能卡着不判胜
+		_check_battle_cleared();
+	}
+
+	/// <summary>
+	/// 夜晚前院：每座**已经立起来**的墓碑冒一只僵尸（原版 `SpawnZombiesFromGraves()` 的陆地分支）
+	///
+	/// 普通 / 路障按 `pick_weight` 抽（有墓碑就不放铁桶），落点 = 墓碑那一格（原版 `GridToPixelX - 25`），
+	/// 并播 `rise` 抬起动画。
+	/// </summary>
+	public void _spawn_zombies_from_graves_land()
+	{
 		var graves = get_graves();
-		if (graves.Count == 0 || _closing)
+		if (graves.Count == 0)
 		{
 			return;
 		}
@@ -2005,7 +2054,201 @@ public partial class BattleManager : Node
 			}
 		}
 		Log.Info($"墓碑：最后一波之后从墓碑里爬出 {spawned} 只僵尸");
-		_check_battle_cleared();
+	}
+
+	/// <summary>
+	/// 泳池 / 浓雾关：最后一波之后从水里冒 2~3 只（原版 `Board::SpawnZombiesFromPool()`）
+	///
+	/// 候选格固定是**第 5~8 列 × 两条水道行**，每格权重 10000、抽走置 0（同一格不会冒两只）；
+	/// 只只从水里站起来（`Zombie.rise_from_pool()`），不看陆地上的墓碑。
+	/// 数量照原版按关卡号分档（`SpawnZombiesFromPool` 的 `aCount`）。
+	/// </summary>
+	public void _spawn_zombies_from_pool()
+	{
+		if (map == null || _closing)
+		{
+			return;
+		}
+		var cells = new Godot.Collections.Array<Vector2I>();
+		foreach (var lane_raw in map.pool_rows)
+		{
+			var lane = lane_raw;
+			if (!map.can_use_row(lane))
+			{
+				continue;
+			}
+			for (var col = POOL_RISE_FIRST_COL; col <= POOL_RISE_LAST_COL; col++)
+			{
+				cells.Add(new Vector2I(col, lane));
+			}
+		}
+		if (cells.Count == 0)
+		{
+			Log.Warn("墓碑：泳池关没有可用水道格，最后一波不冒僵尸");
+			return;
+		}
+		var count = Mathf.Min(_pool_rise_count(), cells.Count);
+		var spawned = 0;
+		for (var index = 0; index < count; index++)
+		{
+			var pick = _spawn_rng.RandiRange(0, cells.Count - 1);
+			var cell = cells[pick];
+			cells.RemoveAt(pick);
+			var zombie_id = _pick_grave_zombie_type(true);
+			if (zombie_id == "")
+			{
+				break;
+			}
+			if (spawn_zombie_from_pool(zombie_id, cell.Y, cell.X, _grave_rise_wave) != null)
+			{
+				spawned += 1;
+			}
+		}
+		Log.Info($"墓碑：最后一波之后从水里冒出 {spawned} 只僵尸");
+	}
+
+	/// <summary>
+	/// 泳池关最后一波冒几只（原版 `SpawnZombiesFromPool()` 的关卡分档）
+	///
+	/// 3-1 / 3-2 / 4-1 / 4-2 → 2 只；3-3~3-5 / 4-3~4-5 → 3 只（其余 3-x / 4-x 也是 3 只）。
+	/// </summary>
+	public int _pool_rise_count()
+	{
+		var index = level != null ? level.adventure_level : 0;
+		if (index == 21 || index == 22 || index == 31 || index == 32)
+		{
+			return 2;
+		}
+		return 3;
+	}
+
+	/// <summary>
+	/// 屋顶关：最后一波之后用蹦极空投 2~3 只（原版 `Board::SpawnZombiesFromSky()`）
+	///
+	/// 候选格是**第 4~8 列 × 全部可用行**（原版 `SetupBungeeDrop()`），每格权重 10000；
+	/// 抽完置 1 —— 还能再抽到同一格，所以这里**允许重复**。蹦极建不出来时宁可让这只直接走上来。
+	/// </summary>
+	public void _spawn_zombies_from_sky()
+	{
+		if (map == null || _closing)
+		{
+			return;
+		}
+		var cells = new Godot.Collections.Array<Vector2I>();
+		for (var col = SKY_DROP_FIRST_COL; col <= SKY_DROP_LAST_COL; col++)
+		{
+			for (var lane = 0; lane < map.rows; lane++)
+			{
+				if (map.can_use_row(lane))
+				{
+					cells.Add(new Vector2I(col, lane));
+				}
+			}
+		}
+		if (cells.Count == 0)
+		{
+			Log.Warn("墓碑：屋顶关没有可用空投格，最后一波不空投");
+			return;
+		}
+		var count = Mathf.Min(_sky_drop_count(), cells.Count);
+		var spawned = 0;
+		for (var index = 0; index < count; index++)
+		{
+			var cell = cells[_spawn_rng.RandiRange(0, cells.Count - 1)];
+			var zombie_id = _pick_grave_zombie_type(true);
+			if (zombie_id == "")
+			{
+				break;
+			}
+			if (_bungee_drop_zombie(zombie_id, cell, _grave_rise_wave))
+			{
+				spawned += 1;
+			}
+		}
+		Log.Info($"墓碑：最后一波之后从天上空投 {spawned} 只僵尸");
+	}
+
+	/// <summary>
+	/// 屋顶关最后一波空投几只（原版 `SpawnZombiesFromSky()` 的关卡分档）
+	///
+	/// 5-1 / 5-2 → 2 只；5-3~5-5 → 3 只（其余 5-x 也是 3 只）。
+	/// </summary>
+	public int _sky_drop_count()
+	{
+		var index = level != null ? level.adventure_level : 0;
+		if (index == 41 || index == 42)
+		{
+			return 2;
+		}
+		return 3;
+	}
+
+	/// <summary>
+	/// 让一只蹦极把 [param zombie_id] 吊到 [param cell]（原版 `Board::BungeeDropZombie()`）
+	///
+	/// 被吊的那只在落地前不画、不走、不啃（`ZombieBungeeComponent.setup_drop()`）；
+	/// 蹦极建不出来时这只已经普通进场了，直接返回 true 不丢怪。
+	/// </summary>
+	public bool _bungee_drop_zombie(StringName zombie_id, Vector2I cell, int wave_number)
+	{
+		var carried = spawn_zombie(zombie_id, cell.Y, 0.0f, wave_number);
+		if (carried == null)
+		{
+			return false;
+		}
+		// 落地前不画、不走、不啃（原版 `HEIGHT_GETTING_BUNGEE_DROPPED`）
+		carried.Visible = false;
+		carried.set_motion_hold(true);
+		carried.set_eat_blocked(true);
+		var bungee = spawn_zombie(BUNGEE_ZOMBIE_ID, cell.Y, 0.0f, wave_number);
+		if (bungee == null || bungee.bungee == null)
+		{
+			// 蹦极建不出来：别把这只永远藏着拖住清场，直接放它正常走进来
+			Log.Warn($"墓碑：屋顶空投没有蹦极可建，{zombie_id} 改为普通进场");
+			carried.Visible = true;
+			carried.set_motion_hold(false);
+			carried.set_eat_blocked(false);
+			return true;
+		}
+		bungee.bungee.setup_drop(carried, cell);
+		return true;
+	}
+
+	/// <summary>
+	/// 放一只从水里冒出来的僵尸（原版泳池分支：`mAltitude = -150`、`mPhaseCounter = 50`）
+	/// </summary>
+	public Zombie spawn_zombie_from_pool(StringName zombie_id, int lane, int col,
+		int wave_number = 0)
+	{
+		if (map == null)
+		{
+			return null;
+		}
+		// 落点照原版 `mPosX = GridToPixelX(col, row) - 25`
+		var at = new Vector2(map.get_plant_anchor(col, lane).X - 25.0f, 0.0f);
+		var zombie = spawn_summoned_zombie(zombie_id, lane, at, wave_number);
+		if (zombie == null)
+		{
+			return null;
+		}
+		zombie.rise_from_pool(zombie.Position);
+		return zombie;
+	}
+
+	/// <summary>
+	/// 本场是屋顶（原版 `Board::StageHasRoof()`）
+	/// </summary>
+	public bool _stage_has_roof()
+	{
+		return map != null && map.is_roof_stage();
+	}
+
+	/// <summary>
+	/// 本场有泳池（原版 `Board::StageHasPool()`：后院与浓雾都算）
+	/// </summary>
+	public bool _stage_has_pool()
+	{
+		return map != null && map.is_pool_stage();
 	}
 
 	/// <summary>
@@ -2034,16 +2277,24 @@ public partial class BattleManager : Node
 	}
 
 	/// <summary>
-	/// 墓碑僵尸的类型：只在「本关允许 + 有权重」的普通 / 路障里按权重抽
-	/// （原版 `PickGraveRisingZombieType()`：有墓碑就不放铁桶）
+	/// 墓碑 / 水面 / 空投出来的僵尸类型：只在「本关允许 + 有权重」的普通 / 路障里按权重抽
+	/// （原版 `PickGraveRisingZombieType()`）
+	///
+	/// [param include_pail] 原版这一支只在 `!StageHasGraveStones()`（泳池 / 屋顶）时把铁桶也放进候选，
+	/// 夜晚前院的墓碑只出普 / 路障。原版传进来的僵尸点数其实没参与抽取（函数体不读），这里同样忽略。
 	/// </summary>
-	public StringName _pick_grave_zombie_type()
+	public StringName _pick_grave_zombie_type(bool include_pail = false)
 	{
+		var ids = new Godot.Collections.Array<StringName> { "pvz:normal", "pvz:cone" };
+		if (include_pail)
+		{
+			ids.Add("pvz:bucket");
+		}
 		var candidates = new Godot.Collections.Array<StringName>();
 		var weights = new Godot.Collections.Array<int>();
 		var total = 0;
 		var allowed = level.get_allowed_zombies(registries);
-		foreach (var zombie_id in new Godot.Collections.Array<StringName> { "pvz:normal", "pvz:cone" })
+		foreach (var zombie_id in ids)
 		{
 			if (!allowed.Contains(zombie_id))
 			{
@@ -2918,8 +3169,9 @@ public partial class BattleManager : Node
 	{
 		EmitSignal(SignalName.all_waves_spawned);
 		CoreEvents.emit(CoreEvents.BATTLE_ALL_WAVES_SPAWNED, new GodotDictionary());
-		// 夜晚关：最后一波之后 2.1 秒，剩下的墓碑各爬一只僵尸（原版 `mRiseFromGraveCounter`）
-		if (_is_night_stage_with_graves())
+		// 最后一波之后 2.1 秒补一批「不知道从哪冒出来」的僵尸（原版 `mRiseFromGraveCounter = 210`）：
+		// 夜晚关从墓碑爬、泳池关从水里冒、屋顶关蹦极空投，见 `_spawn_zombies_from_graves()`
+		if (_should_spawn_last_wave_zombies())
 		{
 			_grave_rise_left = GRAVE_RISE_DELAY;
 			_grave_rise_wave = flow != null ? flow.wave : 0;
@@ -2928,15 +3180,22 @@ public partial class BattleManager : Node
 	}
 
 	/// <summary>
-	/// 本场是夜晚关且立着墓碑（原版 `StageHasGraveStones()`）
+	/// 最后一波之后要不要补这一批（原版 `NextWaveComing()` 立 `mRiseFromGraveCounter`，`SpawnZombiesFromGraves()` 再分场地）
 	///
-	/// 打僵尸自己排「最后一波 = 墓碑齐出」，不能再套这一支（否则 12 波后会凭空多出一轮）。
+	///   · 打僵尸自己排「最后一波 = 墓碑齐出」，不能再套这一支（否则 12 波后会凭空多出一轮），走 `rise_zombies_from_graves` 关掉；
+	///   · 生存模式是连续挑战，原版用 `IsContinuousChallenge()` 挡掉，这里挡 `level.is_survival`；
+	///   · 只有真会冒怪的场地才立表：屋顶（空投）、泳池 / 浓雾（水面）、有墓碑的夜晚前院 ——
+	///     白天前院 / 保龄球 / 拉霸这些没墓碑也没水的场地省掉这 2.1 秒的等待。
 	/// </summary>
-	public bool _is_night_stage_with_graves()
+	public bool _should_spawn_last_wave_zombies()
 	{
-		if (level != null && !level.rise_zombies_from_graves)
+		if (level != null && (!level.rise_zombies_from_graves || level.is_survival))
 		{
 			return false;
+		}
+		if (_stage_has_roof() || _stage_has_pool())
+		{
+			return true;
 		}
 		return _graves.Count > 0 && is_night_stage();
 	}

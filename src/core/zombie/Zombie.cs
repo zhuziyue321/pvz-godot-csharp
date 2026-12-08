@@ -394,6 +394,16 @@ public partial class Zombie : Entity
 	public const float RISE_DEPTH = 200.0f;
 
 	/// <summary>
+	/// 从水里爬出来的下沉量（原版泳池分支 `mAltitude = -150`：只有 150 px，比陆地浅一半）
+	/// </summary>
+	public const float RISE_POOL_DEPTH = 150.0f;
+
+	/// <summary>
+	/// 从水里爬出来的时长（原版泳池分支 `mPhaseCounter = 50`：0.5 秒，整段都在抬，没有前摇）
+	/// </summary>
+	public const float RISE_POOL_SECONDS = 0.5f;
+
+	/// <summary>
 	/// 出土裁剪线：落点下方多少像素是「地面」（原版 `DrawReanim()` 折出来的 `113`，reanim 里的脚底线）
 	/// </summary>
 	public const float RISE_CLIP_BOTTOM = 113.0f;
@@ -908,6 +918,11 @@ public partial class Zombie : Entity
 	/// 本次抬升占用时长（0.5 秒，打僵尸关只有 0.5 秒时就是全长）
 	/// </summary>
 	private float _rise_span = 0.0f;
+
+	/// <summary>
+	/// 本次出土的起始下沉量（陆地墓碑 200；从水里冒出来 150，原版 `mAltitude`）
+	/// </summary>
+	private float _rise_depth = RISE_DEPTH;
 
 	/// <summary>
 	/// 出土时画面下沉量（原版 `mAltitude` 的负值，即 `GetDrawPos().mBodyY`）：碰撞框跟着走
@@ -2637,13 +2652,14 @@ public partial class Zombie : Entity
 		_rise_left = duration;
 		_rise_span = hold_underground ? Mathf.Min(duration, RISE_SPAN_SECONDS) : duration;
 		_rise_hold = Mathf.Max(duration - _rise_span, 0.0f);
+		_rise_depth = RISE_DEPTH;
 		play_walk(0.0f);
 		state = State.RISE;
 		if (shadow != null)
 		{
 			shadow.Visible = false;
 		}
-		_apply_rise_offset(RISE_DEPTH);
+		_apply_rise_offset(_rise_depth);
 		_apply_rise_clip();
 	}
 
@@ -2656,6 +2672,42 @@ public partial class Zombie : Entity
 	}
 
 	/// <summary>
+	/// 从泳池水面里爬出来（原版 `Zombie::RiseFromGrave()` 的泳池分支）
+	///
+	/// 泳池 / 浓雾关的最后一波（原版 `Board::SpawnZombiesFromPool()`）走这一支，和陆地墓碑不同：
+	///   · `mAltitude = -150`（不是 -200）、`mPhaseCounter = 50` —— 0.5 秒直线抬上来，**没有先埋一秒的前摇**；
+	///   · 出水即 `mInPool = true`：套鸭子圈 + 水面波纹（原版那几句 `ReanimIgnoreClipRect` 就是把这几个部件放出来）；
+	///   · 脚下炸一朵水花（原版 `PoolSplash(false)`：水环 + 水滴 + 水面碎花）并播 `plant_water`。
+	///
+	/// 差异：原版还往头 / 救生圈 / 外臂 / 内臂挂 `Zombie_seaweed` 水草粒子，
+	/// 本作粒子不跟随骨架 track（挂在草坪层），未接。
+	/// </summary>
+	public void rise_from_pool(Vector2 at)
+	{
+		if (state == State.DIE || !is_alive())
+		{
+			return;
+		}
+		Position = at;
+		// 原版 `mInPool = true`：鸭子圈 / 波纹在这一拍就亮出来（不带进水声，水花声走自己的）
+		enter_pool(false);
+		_rise_left = RISE_POOL_SECONDS;
+		_rise_span = RISE_POOL_SECONDS;
+		_rise_hold = 0.0f;
+		_rise_depth = RISE_POOL_DEPTH;
+		play_walk(0.0f);
+		state = State.RISE;
+		if (shadow != null)
+		{
+			shadow.Visible = false;
+		}
+		_apply_rise_offset(_rise_depth);
+		_apply_rise_clip();
+		pool_splash();
+		_play_pool_splash(WATER_EXIT_SOUND);
+	}
+
+	/// <summary>
 	/// 推进升起：前 `_rise_hold` 秒埋在土里不动，最后 0.5 秒把画面线性抬回来，爬完回走路
 	/// </summary>
 	public void _advance_rise(float delta)
@@ -2664,13 +2716,14 @@ public partial class Zombie : Entity
 		// 原版 `TodAnimateCurve(50, 0, mPhaseCounter, -200, 0)`：counter > 50 时钳在起点
 		var span_left = Mathf.Clamp(_rise_left - _rise_hold, 0.0f, _rise_span);
 		var progress = span_left / Mathf.Max(_rise_span, 0.001f);
-		_apply_rise_offset(RISE_DEPTH * progress);
+		_apply_rise_offset(_rise_depth * progress);
 		_apply_rise_clip();
 		if (_rise_left <= 0.0f)
 		{
 			state = State.WALK;
 			_apply_rise_offset(0.0f);
-			if (shadow != null && is_alive())
+			// 水里不出影子（原版 `HasShadow()` 对 `mInPool` 也是 false）
+			if (shadow != null && is_alive() && !_in_pool)
 			{
 				shadow.Visible = true;
 			}
