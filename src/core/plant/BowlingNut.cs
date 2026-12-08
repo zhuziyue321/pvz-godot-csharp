@@ -93,6 +93,14 @@ public partial class BowlingNut : Node2D
 	public const float MAX_STEP = 2.0f;
 
 	/// <summary>
+	/// 巨型坚果的影子：原版 `Plant::DrawShadow()` 的 `SEED_GIANT_WALLNUT` 分支
+	/// （保龄球关 `-33 / 56`，缩放 1.7）
+	/// </summary>
+	public static readonly Vector2 GIANT_SHADOW_OFFSET = new Vector2(-33.0f, 56.0f);
+
+	public const float GIANT_SHADOW_SCALE = 1.7f;
+
+	/// <summary>
 	/// 命中判定框（相对坚果原点 = 格子左上；覆盖格子中间那一块）
 	/// </summary>
 	public static readonly Rect2 ATTACK_RECT = new Rect2(5.0f, 20.0f, 70.0f, 80.0f);
@@ -182,6 +190,11 @@ public partial class BowlingNut : Node2D
 	private PlantAnimator _animator = null;
 
 	/// <summary>
+	/// 脚下影子（原版 `Plant::DrawShadow()`；见 `_setup_shadow()`）
+	/// </summary>
+	private ShadowSprite _shadow = null;
+
+	/// <summary>
 	/// 这一颗的动画速率（原版 `mAnimRate`：普通 / 爆炸 12~18、巨型 6~10，每颗随机）
 	/// </summary>
 	private float _anim_rate = REANIM_FPS;
@@ -258,11 +271,39 @@ public partial class BowlingNut : Node2D
 			// 原版爆炸坚果是 Wallnut 叠一层红色滤镜
 			_animator.Modulate = new Color(1.0f, 0.42f, 0.42f);
 		}
+		_setup_shadow();
 		_resolve_roll();
 		_play_sound(LAUNCH_SOUND);
 		_running = true;
 		SetProcess(true);
 		return true;
+	}
+
+	/// <summary>
+	/// 本体脚下那块影子（原版 `Plant::DrawShadow()`）：保龄坚果也是植物，`DrawShadow()` 里
+	/// 没有把它排除，所以走默认分支 —— 普通 / 爆炸坚果 `(-3, 51)`、缩放 1；
+	/// 巨型坚果（`SEED_GIANT_WALLNUT`）在保龄球关是 `(-33, 56)`、缩放 1.7
+	/// （`mApp->IsWallnutBowlingLevel() ? -33 : 0`，本作这颗只在保龄球关出现，直接取 -33）。
+	///
+	/// 影子挂在坚果根节点下、排在动画前面：原版先画影子再画身体（同层兄弟按子节点顺序画），
+	/// 坚果一路滚的时候影子跟着根节点走，原版也是画在 `mX + aShadowOffsetX` 上。
+	/// </summary>
+	public void _setup_shadow()
+	{
+		var profile = new ShadowProfile
+		{
+			visible = true,
+			offset = giant ? GIANT_SHADOW_OFFSET : ShadowProfile.PLANT_DEFAULT_OFFSET,
+			scale_factor = giant ? GIANT_SHADOW_SCALE : 1.0f,
+		};
+		_shadow = new ShadowSprite { Name = "Shadow" };
+		AddChild(_shadow);
+		MoveChild(_shadow, 0);
+		_shadow.apply(profile);
+		if (_manager != null && _manager.HasMethod("is_night_stage"))
+		{
+			_shadow.set_night(_manager.Call("is_night_stage").AsBool());
+		}
 	}
 
 	/// <summary>
