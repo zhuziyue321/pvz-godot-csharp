@@ -25,10 +25,10 @@ namespace Pvz;
 /// 这条口径与源版一致，别为了省事新增场景文件（收口的场景对账会对不上）。
 ///
 /// 与原版的差异（也写进 `docs/模块/禅境花园.md`）：
-///   · 智慧树用 10 档静态贴图 + 缩放脉冲，没有 51 档生长动画；
-///   · 蜗牛用四张部件贴图做简易爬行，没有 `Stinky.reanim` 的转向 / 进出壳动画；
-///   · 翻页 / 离开花园时把地上的钱统一收走（原版会丢掉没捡的）；
-///   · 盆栽来源目前只有「首次进园送 2 盆金盏花」+ 商店金盏花幼苗，冒险掉盆栽还没接。
+///   · 智慧树用 10 档静态贴图 + 缩放脉冲，没有 51 档生长动画（树顶云 / 7~15 秒唠叨 / 点树说话已接）；
+///   · 首访教程用「弹窗 + 底部 advice + 戴夫气泡」合并，没有原版 2100~2104 的对话状态机与台词表；
+///   · 翻页 / 离开花园时地上没点的钱直接丢掉（原版 `LeaveGarden()` 的 `Die()`），只有飞行中的入账；
+///   · 盆栽来源：首访送 2 盆金盏花、商店金盏花、战斗掉落的礼盒。
 ///
 /// 移植自 `src/menus/zen_garden/zen_garden_screen.gd`（`extends Control`）。
 /// 商店路径只认常量 `STORE_SCENE`（同批 E1 落地的 `StoreScreen`），不依赖它的类。
@@ -44,6 +44,16 @@ public partial class ZenGardenScreen : Control
     public const string UI_FONT = "res://assets/fonts/方正少儿_GBK.ttf";
     public const string DIALOG_BG = "res://assets/image/ui/ui_common/dialog_BG.png";
     public const string BUTTON_BG = "res://assets/image/ui/ui_common/button_BG.png";
+
+    /// <summary>
+    /// 戴夫整只（`REANIM_CRAZY_DAVE`，R2Ga 烘焙：每个动作一个 `Anim_CrazyDave_*` 播放器，
+    /// 动画名与动作同名；原版教程里戴夫站在花园左下角）
+    /// </summary>
+    public const string DAVE_SCENE = "res://assets/reanim/dave/CrazyDave.tscn";
+    public const string DAVE_BUBBLE = "res://pak/images/Store_SpeechBubble2.png";
+    public const string DAVE_ENTER = "CrazyDave_enter";
+    public const string DAVE_LEAVE = "CrazyDave_leave";
+    public const string DAVE_IDLE = "CrazyDave_idle";
 
     public const string SFX_TAP = "res://pak/sounds/tap.ogg";
     public const string SFX_BLEEP = "res://pak/sounds/bleep.ogg";
@@ -89,6 +99,13 @@ public partial class ZenGardenScreen : Control
     private GardenStinky _stinky = null;
     private GardenTree _tree = null;
     private Sprite2D _wheelbarrow = null;
+
+    /// <summary>首访教程期间的戴夫（`_save.tutorial_done` 之后不再出场）</summary>
+    private Node2D _dave = null;
+    private Node2D _dave_bubble = null;
+    private Label _dave_label = null;
+    private float _dave_bubble_left = 0.0f;
+    private bool _dave_leaving = false;
 
     private Control _ui = null;
     private Control _toolbar = null;
@@ -384,6 +401,10 @@ public partial class ZenGardenScreen : Control
             {
                 _build_stinky();
             }
+            if (_area == GardenDefs.Area.GREENHOUSE)
+            {
+                _build_dave();
+            }
         }
         _refresh_toolbar();
         _refresh_advice_default();
@@ -411,6 +432,19 @@ public partial class ZenGardenScreen : Control
             _tree.QueueFree();
         }
         _tree = null;
+        if (_dave_bubble != null && IsInstanceValid(_dave_bubble))
+        {
+            _dave_bubble.QueueFree();
+        }
+        _dave_bubble = null;
+        _dave_label = null;
+        if (_dave != null && IsInstanceValid(_dave))
+        {
+            _dave.QueueFree();
+        }
+        _dave = null;
+        _dave_leaving = false;
+        _dave_bubble_left = 0.0f;
     }
 
     private void _build_cells_and_plants()
@@ -472,6 +506,173 @@ public partial class ZenGardenScreen : Control
         _stinky = new GardenStinky { Name = "Stinky" };
         _stinky.setup(_save.stinky_pos, _get_coins, MONEY_TARGET, _get_occupied_cells);
         _world.AddChild(_stinky);
+    }
+
+    /// <summary>
+    /// 首访教程的戴夫：原版 `ZenGarden::SetupForZenTutorial()` 里 `CrazyDaveEnter()` +
+    /// `CrazyDaveTalkIndex(2100)`，进场后停在 `anim_idle`，教程走完 `CrazyDaveLeave()`。
+    /// 台词表 `[TREE_OF_WISDOM_*]` / Dave 文本不在 `pak` 里，这里用项目自己的中文提示，
+    /// 并把底部 advice 的那句话同步进戴夫的气泡。
+    /// </summary>
+    private async void _build_dave()
+    {
+        if (_save.tutorial_done || _dave != null)
+        {
+            return;
+        }
+        var scene = AssetRegistry.instantiate(DAVE_SCENE) as Node2D;
+        if (scene == null)
+        {
+            Log.Warn("花园：戴夫场景实例化失败，教程只用底部提示");
+            return;
+        }
+        scene.Name = "CrazyDave";
+        scene.ZIndex = 30;
+        _world.AddChild(scene);
+        _dave = scene;
+        var enter = scene.GetNodeOrNull<AnimationPlayer>($"Anim_{DAVE_ENTER}");
+        if (enter != null)
+        {
+            enter.AnimationFinished += _on_dave_anim_finished;
+            enter.Play(DAVE_ENTER);
+        }
+        else
+        {
+            _play_dave_idle();
+        }
+        // 等一帧让 idle / enter 的可见性轨道落地，再量包围盒摆气泡
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (!IsInstanceValid(_dave))
+        {
+            return;
+        }
+        _build_dave_bubble();
+        _dave_say("欢迎来到禅境花园，伙计！先拿起左上角的水壶，给金盏花浇浇水。");
+    }
+
+    private void _on_dave_anim_finished(StringName anim_name)
+    {
+        if (anim_name == DAVE_ENTER)
+        {
+            _play_dave_idle();
+            return;
+        }
+        if (anim_name == DAVE_LEAVE && _dave != null && IsInstanceValid(_dave))
+        {
+            _dave.QueueFree();
+            _dave = null;
+        }
+    }
+
+    private void _play_dave_idle()
+    {
+        if (_dave == null || !IsInstanceValid(_dave))
+        {
+            return;
+        }
+        var player = _dave.GetNodeOrNull<AnimationPlayer>($"Anim_{DAVE_IDLE}");
+        if (player == null)
+        {
+            return;
+        }
+        var anim = player.GetAnimation(DAVE_IDLE);
+        if (anim != null)
+        {
+            anim.LoopMode = Animation.LoopModeEnum.Linear;
+        }
+        player.Play(DAVE_IDLE);
+    }
+
+    /// <summary>气泡挂在戴夫右上方（`Store_SpeechBubble2`，同树页）</summary>
+    private void _build_dave_bubble()
+    {
+        var bounds = _dave_bounds();
+        _dave_bubble = new Node2D
+        {
+            Name = "DaveBubble",
+            ZIndex = 40,
+            Position = new Vector2(
+                Mathf.Clamp(bounds.End.X - 40.0f, 0.0f, 800.0f - 270.0f),
+                Mathf.Max(bounds.Position.Y - 10.0f, 4.0f)),
+        };
+        var sprite = new Sprite2D
+        {
+            Texture = AssetRegistry.get_texture(DAVE_BUBBLE),
+            Centered = false,
+        };
+        _dave_bubble.AddChild(sprite);
+        _dave_label = new Label
+        {
+            Position = new Vector2(25, 6),
+            Size = new Vector2(233, 144),
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        _dave_label.AddThemeFontOverride("font", AssetRegistry.get_font(UI_FONT));
+        _dave_label.AddThemeFontSizeOverride("font_size", 16);
+        _dave_label.AddThemeColorOverride("font_color", Colors.Black);
+        _dave_bubble.AddChild(_dave_label);
+        _dave_bubble.Visible = false;
+        _world.AddChild(_dave_bubble);
+    }
+
+    /// <summary>戴夫可见部件的包围盒（板坐标；用来摆气泡）</summary>
+    private Rect2 _dave_bounds()
+    {
+        var rect = new Rect2();
+        var has = false;
+        if (_dave == null || !IsInstanceValid(_dave))
+        {
+            return new Rect2(60.0f, 260.0f, 200.0f, 280.0f);
+        }
+        foreach (var child in _dave.GetChildren())
+        {
+            if (child is not Sprite2D sprite || sprite.Texture == null || !sprite.Visible)
+            {
+                continue;
+            }
+            var size = sprite.Texture.GetSize() * sprite.GlobalScale.Abs();
+            var piece = new Rect2(sprite.GlobalPosition - size * 0.5f, size);
+            rect = has ? rect.Merge(piece) : piece;
+            has = true;
+        }
+        return has ? rect : new Rect2(60.0f, 260.0f, 200.0f, 280.0f);
+    }
+
+    private void _dave_say(string text)
+    {
+        if (_dave_bubble == null || !IsInstanceValid(_dave_bubble) || _dave_label == null)
+        {
+            return;
+        }
+        _dave_label.Text = text;
+        _dave_bubble.Visible = true;
+        _dave_bubble_left = 6.0f;
+    }
+
+    private void _dave_leave()
+    {
+        if (_dave == null || !IsInstanceValid(_dave) || _dave_leaving)
+        {
+            return;
+        }
+        _dave_leaving = true;
+        if (_dave_bubble != null && IsInstanceValid(_dave_bubble))
+        {
+            _dave_bubble.QueueFree();
+        }
+        _dave_bubble = null;
+        _dave_label = null;
+        var player = _dave.GetNodeOrNull<AnimationPlayer>($"Anim_{DAVE_LEAVE}");
+        if (player != null)
+        {
+            player.AnimationFinished += _on_dave_anim_finished;
+            player.Play(DAVE_LEAVE);
+            return;
+        }
+        _dave.QueueFree();
+        _dave = null;
     }
 
     private void _build_tree()
@@ -561,6 +762,14 @@ public partial class ZenGardenScreen : Control
         {
             _save_left = 8.0f;
             _save_now();
+        }
+        if (_dave_bubble_left > 0.0f)
+        {
+            _dave_bubble_left -= d;
+            if (_dave_bubble_left <= 0.0f && _dave_bubble != null && IsInstanceValid(_dave_bubble))
+            {
+                _dave_bubble.Visible = false;
+            }
         }
         if (_money_dirty)
         {
@@ -1432,6 +1641,7 @@ public partial class ZenGardenScreen : Control
         }
         _save.tutorial_done = true;
         _save.save();
+        _dave_leave();
         _show_message("干得好！",
             "这株植物长大了。\n继续照顾它，它会给你掉金币和钻石。\n花园里的钱点一下就能收进钱袋。");
     }
@@ -1457,6 +1667,11 @@ public partial class ZenGardenScreen : Control
     {
         _advice_label.Text = text;
         _advice_left = 4.0f;
+        // 教程期间戴夫把同一句话用气泡说出来（原版是戴夫的对话推进，这里并成一条）
+        if (!_save.tutorial_done)
+        {
+            _dave_say(text);
+        }
     }
 
     private void _refresh_advice_default()
