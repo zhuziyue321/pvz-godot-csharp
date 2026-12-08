@@ -25,9 +25,12 @@ namespace Pvz;
 public partial class BossParticles : RefCounted
 {
 	/// <summary>
-	/// 原版渲染层 400000：压在僵王（4000）之上、胜利白场（4095）之下
+	/// 原版渲染层 400000（压在最上）：本作落在世界层的「顶特效」档 —— 在僵王（4000）、
+	/// 种植特效与普通粒子（4000）、阳光（4002）之上即可。取 4010 而不是 4090+：
+	/// `z_index` 硬上限是 4096，贴着上限写，后面谁再加个偏移就整条特效静默失效
+	/// （Godot 越界直接丢掉赋值并报错）。
 	/// </summary>
-	public const int TOP_Z_INDEX = 4090;
+	public const int TOP_Z_INDEX = 4010;
 
 	/// <summary>
 	/// 原版 `PARTICLE_BOSS_EXPLOSION` 的摆放点（板坐标，`BossStartDeath()` 里写死）

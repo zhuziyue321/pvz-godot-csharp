@@ -86,9 +86,11 @@ public partial class TodParticle : Node2D
 	public const int DEFAULT_Z_INDEX = 4000;
 
 	/// <summary>
-	/// Godot 的 `z_index` 合法区间：超出这个范围 `CanvasItem.ZIndex` 直接报
+	/// Godot 的 `z_index` 硬上限区间：超出 `CanvasItem.ZIndex` 直接报
 	/// `Tried to set Z index to an invalid value` 并丢弃这次赋值（特效就埋到实体堆里去了）。
-	/// 调用方给的 `z_index` 一律夹进这个区间，别让一条参数表把整个粒子系统打挂。
+	/// 下面 `_Ready()` 拿它做**兜底夹取**，别当可用层号用：参数表一般不写 `z_index`
+	/// （缺省 `DEFAULT_Z_INDEX` 已经在粒子带、压在行实体之上），同层先后靠入树顺序解决，
+	/// 不要贴着上限取值。
 	/// </summary>
 	public const int Z_INDEX_MIN = -4096;
 

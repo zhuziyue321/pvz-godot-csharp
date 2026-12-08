@@ -116,13 +116,11 @@ public partial class WhackAZombieDirector : Node
 	public const string SFX_SHIELD = "res://pak/sounds/shieldhit.ogg";
 
 	/// <summary>
-	/// 命中特效的层号：压在锤子光标（4091）之上、钱币 / 奖杯（4094）与胜利白场（4095）之下。
-	/// 别写 5000 —— Godot 的 `z_index` 上限 4096，超了会报 `Tried to set Z index to an invalid value`。
-	/// </summary>
-	public const int POW_Z_INDEX = 4093;
-
-	/// <summary>
 	/// 命中特效（`Pow.xml`：0.2→0.5 倍、50 tick 淡出）
+	///
+	/// **不给 `z_index`**：缺省就是 `TodParticle.DEFAULT_Z_INDEX`(4000) 的粒子带，
+	/// 已经压在行实体（最高 295）之上；同一层的先后靠入树顺序（`_Draw` 后画的在上），
+	/// 不需要也不该去贴 4096 那个上限写层号 —— 越界一次 Godot 直接丢掉赋值，特效会埋进实体里。
 	/// </summary>
 	public static readonly GodotDictionary POW_PARTICLE = new GodotDictionary
 	{
@@ -135,7 +133,6 @@ public partial class WhackAZombieDirector : Node
 		{ (Variant)"scale_min", (Variant)0.5f },
 		{ (Variant)"scale_max", (Variant)0.5f },
 		{ (Variant)"alpha_fade_from", (Variant)0.9f },
-		{ (Variant)"z_index", (Variant)POW_Z_INDEX },
 	};
 
 	public BattleManager manager = null;
