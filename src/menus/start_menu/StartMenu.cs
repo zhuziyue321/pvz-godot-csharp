@@ -195,6 +195,9 @@ public partial class StartMenu : Control
     private TextureButton _message_yes;
     private TextureButton _message_no;
 
+    /// <summary>花园入口上的「有植物渴了」水滴气泡</summary>
+    private Node2D _garden_water_hint;
+
     //endregion
 
     /// <summary>当前弹窗「是」按钮要做的事（普通提示时为空）</summary>
@@ -310,6 +313,7 @@ public partial class StartMenu : Control
         _apply_adventure_state(profile);
         _apply_mode_lock_state();
         _apply_item_lock_state(profile);
+        _apply_garden_water_hint(profile);
     }
 
     /// <summary>
@@ -423,6 +427,50 @@ public partial class StartMenu : Control
         {
             item.Visible = visible_state;
         }
+    }
+
+    /// <summary>
+    /// 花园入口上的水滴气泡（原版 `GameSelector::Draw`：`ZenGarden::PlantsNeedWater()` 为真时
+    /// 在花园按钮右上角画 `IMAGE_PLANTSPEECHBUBBLE` + `IMAGE_WATERDROP`）。
+    /// 贴图直接挂在按钮下面，解锁状态变了只切可见。
+    /// </summary>
+    private void _apply_garden_water_hint(PlayerProfile profile)
+    {
+        var button = GetNodeOrNull<Control>(ITEM_BUTTON_PATHS[0]);
+        if (button == null)
+        {
+            return;
+        }
+        if (_garden_water_hint == null)
+        {
+            _garden_water_hint = new Node2D { Name = "GardenWaterHint" };
+            var bubble = new Sprite2D
+            {
+                Texture = AssetRegistry.get_texture("res://pak/images/plantspeechbubble.png"),
+                Position = new Vector2(58.0f, -30.0f),
+            };
+            var drop = new Sprite2D
+            {
+                Texture = AssetRegistry.get_texture("res://pak/images/waterdrop.png"),
+                Position = new Vector2(66.0f, -26.0f),
+            };
+            _garden_water_hint.AddChild(bubble);
+            _garden_water_hint.AddChild(drop);
+            button.AddChild(_garden_water_hint);
+        }
+        var show = profile != null && profile.is_garden_unlocked() && _garden_needs_water();
+        _garden_water_hint.Visible = show;
+    }
+
+    private static bool _garden_needs_water()
+    {
+        var dir = UserManager.Instance.get_current_user_dir();
+        if (string.IsNullOrEmpty(dir))
+        {
+            return false;
+        }
+        var save = GardenSave.load_from_dir(dir);
+        return save != null && save.plants_need_water();
     }
 
     /// <summary>

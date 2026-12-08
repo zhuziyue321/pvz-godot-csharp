@@ -11,7 +11,8 @@ namespace Pvz;
 /// （屏幕坐标）、自带透明 `Button` 抢点击、按棋盘钱袋与战利品结算走，
 /// 花园里的钱是躺在花园画布上由界面自己判点击的（源版同一取舍）。
 ///
-/// 花园里钱最多躺 15 秒（钻石 25 秒），翻页或离开花园时界面统一收走。
+/// 花园里钱最多躺 60 秒（原版 `Coin::GetDisappearTime()` 在花园分支恒给 6000 tick，
+/// 100 tick/s = 60 秒，钻石也一样）；翻页或离开花园时地上没点的直接消失（原版 `Die()`）。
 ///
 /// 移植自 `src/garden/garden_coin.gd`（`extends Node2D`）。
 /// </summary>
@@ -22,8 +23,8 @@ public partial class GardenCoin : Node2D
     public delegate void scoredEventHandler(int value);
 
     public static readonly StringName FACE_ANIM = "ALL_ANIMS";
-    public const float LIFETIME = 15.0f;
-    public const float LIFETIME_DIAMOND = 25.0f;
+    public const float LIFETIME = 60.0f;
+    public const float LIFETIME_DIAMOND = 60.0f;
     public const float FLY_SPEED = 900.0f;
     public const float HIT_RADIUS = 22.0f;
 
@@ -40,6 +41,13 @@ public partial class GardenCoin : Node2D
 
     /// <summary>已经被点走（蜗牛 / 界面据此跳过这一枚）</summary>
     public bool is_picked => _picked;
+
+    /// <summary>
+    /// 这枚钱还剩多少寿命（0 = 刚落地，1 = 马上消失）。
+    /// 蜗牛挑目标时按剩余时间给“快消失的那枚”加权（原版 `StinkyPickGoal` 的
+    /// `TodAnimateCurve(3000, 6000, mDisappearCounter, 0, -40)` 那一段）。
+    /// </summary>
+    public float age_ratio => _lifetime <= 0.0f ? 1.0f : Mathf.Clamp(_age / _lifetime, 0.0f, 1.0f);
 
     /// <summary>装配一枚花园钱（**在 `add_child()` 之前调**）</summary>
     public void setup(int p_kind, Vector2 world_position)

@@ -63,6 +63,9 @@ public partial class GardenPlant : Node2D
     private GardenDefs.Need _need = GardenDefs.Need.NONE;
     private float _refresh_left = 0.0f;
     private float _bubble_hide_left = 0.0f;
+    private bool _sleeping = false;
+    private bool _flashing = false;
+    private float _flash_phase = 0.0f;
 
     //region 装配
 
@@ -80,33 +83,42 @@ public partial class GardenPlant : Node2D
         _visual = new Node2D { Name = "Visual" };
         var aquatic = gd_int(data.GetValueOrDefault("condition", 2)) == 0;
         var soil_y = aquatic ? GardenDefs.PLANT_SOIL_Y_WATER : GardenDefs.PLANT_SOIL_Y;
-        _visual.Position = new Vector2(GardenDefs.CELL_SIZE.X * 0.5f, soil_y);
+        // 原版 `PlacePottedPlant` 的 needPot：阳光房恒有盆，蘑菇园只给水生配水盆，水族馆不摆盆。
+        // 手持预览（area == -1）按阳光房算，原版光标也是连盆一起画。
+        var pot_area = area == (GardenDefs.Area)(-1) ? GardenDefs.Area.GREENHOUSE : area;
+        var with_pot = GardenDefs.uses_pot(pot_area, aquatic);
+        var root_y = with_pot ? soil_y : GardenDefs.POT_BOTTOM_Y - 10.0f;
+        _visual.Position = new Vector2(GardenDefs.CELL_SIZE.X * 0.5f, root_y);
         AddChild(_visual);
 
-        _shadow = new Sprite2D
+        if (with_pot)
         {
-            Texture = AssetRegistry.get_texture(SHADOW_TEXTURE),
-            Position = new Vector2(0, GardenDefs.POT_BOTTOM_Y - soil_y - 4.0f),
-            Scale = new Vector2(0.78f, 0.55f),
-            Modulate = new Color(1, 1, 1, 0.42f),
-        };
-        _visual.AddChild(_shadow);
+            _shadow = new Sprite2D
+            {
+                Texture = AssetRegistry.get_texture(SHADOW_TEXTURE),
+                Position = new Vector2(0, GardenDefs.POT_BOTTOM_Y - soil_y - 4.0f),
+                Scale = new Vector2(0.78f, 0.55f),
+                Modulate = new Color(1, 1, 1, 0.42f),
+            };
+            _visual.AddChild(_shadow);
 
-        _pot = _make_pot();
-        _visual.AddChild(_pot);
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        if (!IsInsideTree())
-        {
-            return;
+            _pot = _make_pot();
+            _visual.AddChild(_pot);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (!IsInsideTree())
+            {
+                return;
+            }
+            _play_scene_anim(_pot, aquatic ? "Pot_waterplants" : "Pot_zengarden", true);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (!IsInsideTree())
+            {
+                return;
+            }
+            _fit_node(_pot, GardenDefs.POT_BOTTOM_Y - soil_y);
+            _pot.Position = new Vector2(_pot.Position.X + GardenDefs.POT_X_NUDGE, _pot.Position.Y);
+            _paint_pot();
         }
-        _play_scene_anim(_pot, aquatic ? "Pot_waterplants" : "Pot_zengarden", true);
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        if (!IsInsideTree())
-        {
-            return;
-        }
-        _fit_node(_pot, GardenDefs.POT_BOTTOM_Y - soil_y);
-        _pot.Position = new Vector2(_pot.Position.X + GardenDefs.POT_X_NUDGE, _pot.Position.Y);
 
         _bubble = new Node2D { Name = "Bubble", ZIndex = 20 };
         AddChild(_bubble);
@@ -237,6 +249,7 @@ public partial class GardenPlant : Node2D
         {
             _visual.Scale = new Vector2(_visual.Scale.X * -1.0f, _visual.Scale.Y);
         }
+        _apply_sleep_state();
         EmitSignal(SignalName.visual_changed);
     }
 
@@ -376,6 +389,87 @@ public partial class GardenPlant : Node2D
             }
         }
         _tick_production(d);
+        _tick_flash(d);
+    }
+
+    /// <summary>
+    /// 快产出时整株闪一下（原版 `mEatenFlashCountdown`：剩不到 1 秒开始闪）。
+    /// 原版是叠一层白色描边光，这里用透明度脉动近似。
+    /// </summary>
+    private void _tick_flash(float delta)
+    {
+        if (_visual == null)
+        {
+            return;
+        }
+        var stage = gd_int(data.GetValueOrDefault("stage", 0));
+        var left = gd_float(data.GetValueOrDefault("launch_counter", 0.0));
+        var blinking = stage == (int)GardenDefs.Stage.FULL && is_need_fulfilled_today() && left > 0.0f && left <= 1.0f;
+        if (blinking)
+        {
+            _flash_phase += delta * 12.0f;
+            var alpha = 0.55f + 0.45f * Mathf.Abs(Mathf.Sin(_flash_phase));
+            _visual.Modulate = new Color(1, 1, 1, alpha);
+            _flashing = true;
+            return;
+        }
+        if (_flashing)
+        {
+            _flashing = false;
+            _visual.Modulate = Colors.White;
+        }
+    }
+
+    /// <summary>
+    /// 原版 `ZenGarden::SetPlantState` 的花盆土面：幼苗是普通土，长大后换
+    /// `IMAGE_REANIM_POT_TOP_DARK`；水生的水盆没有土面，不动。
+    /// </summary>
+    private void _paint_pot()
+    {
+        if (_pot == null || !IsInstanceValid(_pot))
+        {
+            return;
+        }
+        if (gd_int(data.GetValueOrDefault("condition", 2)) == 0)
+        {
+            return;
+        }
+        var top = _pot.GetNodeOrNull<Sprite2D>("Pot_top");
+        if (top == null)
+        {
+            return;
+        }
+        var stage = gd_int(data.GetValueOrDefault("stage", 0));
+        top.Modulate = stage == (int)GardenDefs.Stage.SPROUT
+            ? Colors.White
+            : new Color(0.55f, 0.5f, 0.45f);
+    }
+
+    /// <summary>
+    /// 夜行植物白天在阳光房里是睡着的（原版 `SetSleeping(true)`，开心时不睡）
+    /// </summary>
+    private void _apply_sleep_state()
+    {
+        if (_plant == null || !IsInstanceValid(_plant))
+        {
+            return;
+        }
+        var stage = gd_int(data.GetValueOrDefault("stage", 0));
+        var species = new StringName(gd_str(data.GetValueOrDefault("species", "")));
+        var should_sleep = stage != (int)GardenDefs.Stage.SPROUT
+            && GardenDefs.is_nocturnal(species)
+            && !is_need_fulfilled_today();
+        if (should_sleep == _sleeping)
+        {
+            return;
+        }
+        if (should_sleep)
+        {
+            _sleeping = _plant.play_role(PlantDef.ROLE_SLEEP, true);
+            return;
+        }
+        _sleeping = false;
+        _plant.play_role(PlantDef.ROLE_IDLE, true);
     }
 
     private void _tick_production(float delta)
@@ -574,6 +668,8 @@ public partial class GardenPlant : Node2D
         }
         _need = need;
         _bubble.Visible = need != GardenDefs.Need.NONE;
+        _apply_sleep_state();
+        _paint_pot();
         if (!_bubble.Visible)
         {
             return;
@@ -699,17 +795,21 @@ public partial class GardenPlant : Node2D
         EmitSignal(SignalName.visual_changed);
     }
 
+    /// <summary>
+    /// 满足一次日常需求（杀虫 / 留声机）：原版 `PlantFulfillNeed` 掉 1 枚**金币**，
+    /// 夜行或水生再多 2 枚
+    /// </summary>
     private void _fulfill()
     {
         data["last_fulfilled"] = get_now();
         data["daily_need"] = (int)GardenDefs.Need.NONE;
         data["times_fed"] = 0;
-        _drop_coin(0);
+        _drop_coin(1);
         if (gd_int(data.GetValueOrDefault("condition", 2)) == 0
             || GardenDefs.is_nocturnal(new StringName(gd_str(data.GetValueOrDefault("species", "")))))
         {
-            _drop_coin(0);
-            _drop_coin(0);
+            _drop_coin(1);
+            _drop_coin(1);
         }
     }
 
@@ -720,7 +820,8 @@ public partial class GardenPlant : Node2D
             return false;
         }
         data["last_chocolate"] = get_now();
-        data["launch_counter"] = 1.0;
+        // 原版 `mLaunchCounter = 60` tick = 0.6 秒（100 tick/s），几乎立刻就掉下一枚
+        data["launch_counter"] = 0.6;
         return true;
     }
 

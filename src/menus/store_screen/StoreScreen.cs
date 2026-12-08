@@ -81,6 +81,14 @@ public partial class StoreScreen : Control
     public static readonly StringName ITEM_GARDEN_TREE_FOOD = "garden_tree_food";
     public static readonly StringName ITEM_GARDEN_MARIGOLD = "garden_marigold";
 
+    /// <summary>原版 zen1 页上是三个独立的金盏花货位（每个每天限买一盆）</summary>
+    public static readonly StringName[] ITEM_GARDEN_MARIGOLDS =
+    {
+        "garden_marigold_1", "garden_marigold_2", "garden_marigold_3",
+    };
+
+    public static readonly StringName ITEM_GARDEN_WHEELBARROW = "garden_wheelbarrow";
+
     /// <summary>花园商品的图标 / 尺寸 / 落点（原版也是把道具贴图直接画在货架上）</summary>
     public static readonly Dictionary<string, (string path, Vector2 size, Vector2 offset)> GARDEN_ICONS = new()
     {
@@ -95,7 +103,16 @@ public partial class StoreScreen : Control
         ["garden_tree"] = ("res://pak/images/Store_TreeOfWisdomIcon.png", new Vector2(62.0f, 62.0f), new Vector2(-1.0f, 5.0f)),
         ["garden_tree_food"] = ("res://pak/images/TreeFood.png", new Vector2(62.0f, 62.0f), new Vector2(-1.0f, 7.0f)),
         ["garden_marigold"] = ("res://pak/reanim/Marigold_head.png", new Vector2(50.0f, 50.0f), new Vector2(2.0f, 12.0f)),
+        ["garden_wheelbarrow"] = ("res://pak/images/Zen_WheelBarrow.png", new Vector2(70.0f, 56.0f), new Vector2(-6.0f, 10.0f)),
     };
+
+    static StoreScreen()
+    {
+        foreach (var id in ITEM_GARDEN_MARIGOLDS)
+        {
+            GARDEN_ICONS[id] = GARDEN_ICONS["garden_marigold"];
+        }
+    }
 
     /// <summary>商品图标底图的透明度：原版 `SetColor(255,255,255,32)`（32/255）</summary>
     public const float ICON_ALPHA = 32.0f / 255.0f;
@@ -147,17 +164,22 @@ public partial class StoreScreen : Control
         new() { id = ITEM_PLANT_COB_CANNON, page = 1, slot = 3 },
         new() { id = ITEM_PLANT_IMITATER, page = 1, slot = 4 },
         new() { id = ITEM_FIRST_AID, page = 1, slot = 5 },
-        new() { id = ITEM_GARDEN_GOLD_CAN, page = 2, slot = 0, garden = true },
-        new() { id = ITEM_GARDEN_FERTILIZER, page = 2, slot = 1, garden = true },
-        new() { id = ITEM_GARDEN_BUG_SPRAY, page = 2, slot = 2, garden = true },
-        new() { id = ITEM_GARDEN_PHONOGRAPH, page = 2, slot = 3, garden = true },
-        new() { id = ITEM_GARDEN_GLOVE, page = 2, slot = 4, garden = true },
+        // 花园两页照原版 zen1 / zen2 的货位：第三页 8 格（金盏花 ×3 → 手套），
+        // 第四页 6 格（蘑菇园 / 水族馆 / 独轮车 / 蜗牛 / 智慧树 / 树肥料）
+        new() { id = ITEM_GARDEN_MARIGOLDS[0], page = 2, slot = 0, garden = true },
+        new() { id = ITEM_GARDEN_MARIGOLDS[1], page = 2, slot = 1, garden = true },
+        new() { id = ITEM_GARDEN_MARIGOLDS[2], page = 2, slot = 2, garden = true },
+        new() { id = ITEM_GARDEN_GOLD_CAN, page = 2, slot = 3, garden = true },
+        new() { id = ITEM_GARDEN_FERTILIZER, page = 2, slot = 4, garden = true },
+        new() { id = ITEM_GARDEN_BUG_SPRAY, page = 2, slot = 5, garden = true },
+        new() { id = ITEM_GARDEN_PHONOGRAPH, page = 2, slot = 6, garden = true },
+        new() { id = ITEM_GARDEN_GLOVE, page = 2, slot = 7, garden = true },
         new() { id = ITEM_GARDEN_MUSHROOM, page = 3, slot = 0, garden = true },
         new() { id = ITEM_GARDEN_AQUARIUM, page = 3, slot = 1, garden = true },
-        new() { id = ITEM_GARDEN_SNAIL, page = 3, slot = 2, garden = true },
-        new() { id = ITEM_GARDEN_TREE, page = 3, slot = 3, garden = true },
-        new() { id = ITEM_GARDEN_TREE_FOOD, page = 3, slot = 4, garden = true },
-        new() { id = ITEM_GARDEN_MARIGOLD, page = 3, slot = 5, garden = true },
+        new() { id = ITEM_GARDEN_WHEELBARROW, page = 3, slot = 2, garden = true },
+        new() { id = ITEM_GARDEN_SNAIL, page = 3, slot = 3, garden = true },
+        new() { id = ITEM_GARDEN_TREE, page = 3, slot = 4, garden = true },
+        new() { id = ITEM_GARDEN_TREE_FOOD, page = 3, slot = 5, garden = true },
     };
 
     /// <summary>买紫卡的结果框文案（原版 `LawnMessageBox` 的 2000~2008 号消息）</summary>
@@ -847,21 +869,30 @@ public partial class StoreScreen : Control
         if (item_id == ITEM_GARDEN_SNAIL) return GardenDefs.PRICE_SNAIL;
         if (item_id == ITEM_GARDEN_TREE) return GardenDefs.PRICE_TREE;
         if (item_id == ITEM_GARDEN_TREE_FOOD) return GardenDefs.PRICE_TREE_FOOD;
-        if (item_id == ITEM_GARDEN_MARIGOLD) return GardenDefs.PRICE_MARIGOLD;
+        if (item_id == ITEM_GARDEN_MARIGOLD || _is_marigold(item_id)) return GardenDefs.PRICE_MARIGOLD;
+        if (item_id == ITEM_GARDEN_WHEELBARROW) return GardenDefs.PRICE_WHEELBARROW;
         return 0;
     }
 
-    private static int _garden_marigold_slots_used(GardenSave save)
+    /// <summary>三个金盏花货位共用一个价格 / 图标，但各自每天限买一盆</summary>
+    private static bool _is_marigold(StringName item_id)
     {
-        var used = 0;
-        for (int slot = 0; slot < GardenDefs.MARIGOLD_DAILY_LIMIT; slot++)
+        return item_id == ITEM_GARDEN_MARIGOLD
+            || item_id == ITEM_GARDEN_MARIGOLDS[0]
+            || item_id == ITEM_GARDEN_MARIGOLDS[1]
+            || item_id == ITEM_GARDEN_MARIGOLDS[2];
+    }
+
+    private static int _marigold_slot(StringName item_id)
+    {
+        for (var i = 0; i < ITEM_GARDEN_MARIGOLDS.Length; i++)
         {
-            if (save.marigold_bought_today(slot))
+            if (item_id == ITEM_GARDEN_MARIGOLDS[i])
             {
-                used += 1;
+                return i;
             }
         }
-        return used;
+        return 0;
     }
 
     private static bool _garden_item_sold_out(StringName item_id)
@@ -911,9 +942,29 @@ public partial class StoreScreen : Control
         {
             return !save.tree_bought || save.get_tool_num(GardenDefs.Tool.TREE_FOOD) >= GardenDefs.TREE_FOOD_MAX_OWN;
         }
-        if (item_id == ITEM_GARDEN_MARIGOLD)
+        if (_is_marigold(item_id))
         {
-            return !save.has_empty_greenhouse() || _garden_marigold_slots_used(save) >= GardenDefs.MARIGOLD_DAILY_LIMIT;
+            var profile = UserManager.Instance.get_current_profile();
+            // 原版 `IsComingSoon`：盆栽要通关冒险模式后才上架
+            if (profile == null || profile.finished_adventure <= 0)
+            {
+                return true;
+            }
+            if (!save.has_empty_greenhouse())
+            {
+                return true;
+            }
+            return save.marigold_bought_today(_marigold_slot(item_id));
+        }
+        if (item_id == ITEM_GARDEN_WHEELBARROW)
+        {
+            // 原版 `IsComingSoon`：蘑菇园或水族馆至少买过一个才上架；买过一次就售罄
+            if (save.is_tool_bought(GardenDefs.Tool.WHEELBARROW))
+            {
+                return true;
+            }
+            return !GardenDefs.area_is_owned(save, GardenDefs.Area.MUSHROOM)
+                && !GardenDefs.area_is_owned(save, GardenDefs.Area.AQUARIUM);
         }
         return false;
     }
@@ -959,6 +1010,10 @@ public partial class StoreScreen : Control
         {
             ok = save.grant_area(GardenDefs.Area.AQUARIUM);
         }
+        else if (item_id == ITEM_GARDEN_WHEELBARROW)
+        {
+            ok = save.buy_tool(GardenDefs.Tool.WHEELBARROW);
+        }
         else if (item_id == ITEM_GARDEN_SNAIL)
         {
             ok = save.buy_tool(GardenDefs.Tool.SNAIL);
@@ -967,12 +1022,9 @@ public partial class StoreScreen : Control
         {
             if (!save.tree_bought)
             {
+                // 原版买树不附赠树肥料，树肥料要另外买
                 save.tree_bought = true;
                 save.grant_area(GardenDefs.Area.TREE);
-                if (save.get_tool_num(GardenDefs.Tool.TREE_FOOD) <= 0)
-                {
-                    save.add_tool_num(GardenDefs.Tool.TREE_FOOD, GardenDefs.TREE_FOOD_START);
-                }
                 ok = true;
             }
         }
@@ -980,10 +1032,10 @@ public partial class StoreScreen : Control
         {
             ok = save.add_tool_num(GardenDefs.Tool.TREE_FOOD, GardenDefs.TREE_FOOD_PER_BUY);
         }
-        else if (item_id == ITEM_GARDEN_MARIGOLD)
+        else if (_is_marigold(item_id))
         {
-            var slot = _garden_marigold_slots_used(save);
-            if (slot < GardenDefs.MARIGOLD_DAILY_LIMIT
+            var slot = _marigold_slot(item_id);
+            if (!save.marigold_bought_today(slot)
                 && save.add_plant(GardenDefs.Area.GREENHOUSE, "pvz:marigold") >= 0)
             {
                 save.mark_marigold_bought(slot);
@@ -1017,17 +1069,19 @@ public partial class StoreScreen : Control
         if (item_id == ITEM_GARDEN_GLOVE)
             return new[] { "花园手套！", "选手套可以拿起一盆植物，翻页或换花盆重新放下。" };
         if (item_id == ITEM_GARDEN_MUSHROOM)
-            return new[] { "蘑菇园！", "花园右上角的箭头现在能翻到蘑菇园了，那里只收蘑菇和夜行植物。" };
+            return new[] { "蘑菇园！", "花园右上角的箭头现在能翻到蘑菇园了，蘑菇直接种在土里（水生的会配一只水盆）。" };
         if (item_id == ITEM_GARDEN_AQUARIUM)
             return new[] { "水族馆！", "水族馆只收水生植物。翻页过去，把它们从阳光房搬进来。" };
+        if (item_id == ITEM_GARDEN_WHEELBARROW)
+            return new[] { "独轮车！", "在蘑菇园或水族馆点独轮车，就能把一盆植物推到别的花园。" };
         if (item_id == ITEM_GARDEN_SNAIL)
             return new[] { "臭臭！", "蜗牛臭臭会在阳光房帮你把地上的钱捡进钱袋。点它一下可以叫醒它。" };
         if (item_id == ITEM_GARDEN_TREE)
-            return new[] { "智慧树！", "第 4 页多了一棵智慧树。喂它树肥料就会长高，点它还会说话。\n先送你 5 袋树肥料。" };
+            return new[] { "智慧树！", "第 4 页多了一棵智慧树。喂它树肥料就会长高，点它还会说话。" };
         if (item_id == ITEM_GARDEN_TREE_FOOD)
             return new[] { "树肥料 ×1", "选树肥料，点智慧树，它就会长高一英尺。" };
-        if (item_id == ITEM_GARDEN_MARIGOLD)
-            return new[] { "金盏花幼苗！", "已经种到阳光房的空花盆里了。每天最多买 3 盆。" };
+        if (_is_marigold(item_id))
+            return new[] { "金盏花幼苗！", "已经种到阳光房的空花盆里了。每个货位每天限买一盆。" };
         return new[] { "买好了", "这件花园商品已经送到。" };
     }
     //endregion

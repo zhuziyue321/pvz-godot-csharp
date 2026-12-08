@@ -209,7 +209,7 @@ public partial class GardenSave : RefCounted
             { "last_fulfilled", 0 },
             { "last_fertilized", 0 },
             { "last_chocolate", 0 },
-            { "launch_counter", GD.RandRange(5.0, 20.0) },
+            { "launch_counter", GD.RandRange(18.0, 30.0) },
             { "condition", aquatic ? 0 : 2 },
             { "direction", GD.Randf() < 0.5f ? -1 : 1 },
         };
@@ -289,7 +289,12 @@ public partial class GardenSave : RefCounted
     public bool add_tool_num(GardenDefs.Tool tool, int amount)
     {
         var current = get_tool_num(tool);
-        var limit = tool == GardenDefs.Tool.TREE_FOOD ? GardenDefs.TREE_FOOD_MAX_OWN : GardenDefs.TOOL_MAX_OWN;
+        var limit = tool switch
+        {
+            GardenDefs.Tool.TREE_FOOD => GardenDefs.TREE_FOOD_MAX_OWN,
+            GardenDefs.Tool.CHOCOLATE => GardenDefs.CHOCOLATE_MAX_OWN,
+            _ => GardenDefs.TOOL_MAX_OWN,
+        };
         if (current >= limit)
         {
             return false;
@@ -312,6 +317,89 @@ public partial class GardenSave : RefCounted
     public bool has_tool_ever(GardenDefs.Tool tool)
     {
         return get_tool_num(tool) > 0 || is_tool_bought(tool);
+    }
+
+    //endregion
+
+    //region 需求快查（主菜单水滴提示用）
+
+    /// <summary>
+    /// 有没有哪一盆正在“渴”（原版 `ZenGarden::PlantsNeedWater()`：逐盆跑 `GetPlantsNeed`，
+    /// 只要是 `PLANTNEED_WATER` 就亮主菜单花园按钮上的水滴）。
+    /// </summary>
+    public bool plants_need_water()
+    {
+        var now_value = now();
+        foreach (var area_key in plants.Keys)
+        {
+            if (!int.TryParse(area_key.ToString(), out var area_int)
+                || plants.GetValueOrDefault(area_key).VariantType != Variant.Type.Dictionary)
+            {
+                continue;
+            }
+            var area = (GardenDefs.Area)area_int;
+            var area_plants = plants.GetValueOrDefault(area_key).AsGodotDictionary();
+            foreach (var cell_key in area_plants.Keys)
+            {
+                var data = area_plants.GetValueOrDefault(cell_key);
+                if (data.VariantType == Variant.Type.Dictionary
+                    && _plant_needs_water(area, data.AsGodotDictionary(), now_value))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static bool _plant_needs_water(GardenDefs.Area area, GodotDictionary data, int now_value)
+    {
+        if (data.Count == 0)
+        {
+            return false;
+        }
+        var stage = gd_int(data.GetValueOrDefault("stage", 0));
+        var species = new StringName(data.GetValueOrDefault("species", "").ToString());
+        if (stage != (int)GardenDefs.Stage.SPROUT && GardenDefs.is_nocturnal(species)
+            && area == GardenDefs.Area.GREENHOUSE)
+        {
+            return false;
+        }
+        if (now_value - gd_int(data.GetValueOrDefault("last_fertilized", 0)) < GardenDefs.FERTILIZED_LASTS)
+        {
+            return false;
+        }
+        var last_fulfilled = gd_int(data.GetValueOrDefault("last_fulfilled", 0));
+        if (last_fulfilled > 0 && (now_value - last_fulfilled < GardenDefs.HAPPY_LASTS
+            || _day_key(now_value) <= _day_key(last_fulfilled)))
+        {
+            return false;
+        }
+        var aquatic = gd_int(data.GetValueOrDefault("condition", 2)) == 0;
+        if (aquatic && stage != (int)GardenDefs.Stage.SPROUT)
+        {
+            // 水生那一路只会给出 FERTILIZER / daily_need / NONE，不会是 WATER
+            return false;
+        }
+        var last_watered = gd_int(data.GetValueOrDefault("last_watered", 0));
+        if (now_value - last_watered <= GardenDefs.WATER_NEED_INTERVAL)
+        {
+            return false;
+        }
+        if (gd_int(data.GetValueOrDefault("times_fed", 0))
+            < gd_int(data.GetValueOrDefault("feedings_per_grow", 3)))
+        {
+            return true;
+        }
+        return stage == (int)GardenDefs.Stage.FULL
+            && gd_int(data.GetValueOrDefault("daily_need", 0)) == (int)GardenDefs.Need.WATER;
+    }
+
+    private static int _day_key(int unix_time)
+    {
+        var text = Time.GetDatetimeStringFromUnixTime(unix_time, true);
+        var head = text.Length >= 10 ? text.Substring(0, 10) : text;
+        return head.Replace("-", "").ToInt();
     }
 
     //endregion

@@ -360,7 +360,7 @@ public partial class ZenGardenScreen : Control
 
     private void _rebuild_area()
     {
-        _collect_all_coins();
+        _discard_ground_coins();
         _clear_area_nodes();
         _cell_rects.Clear();
         _bg.Texture = AssetRegistry.get_texture(GardenDefs.AREA_BACKGROUNDS[(int)_area]);
@@ -470,7 +470,7 @@ public partial class ZenGardenScreen : Control
     private void _build_stinky()
     {
         _stinky = new GardenStinky { Name = "Stinky" };
-        _stinky.setup(_save.stinky_pos, _get_coins, MONEY_TARGET);
+        _stinky.setup(_save.stinky_pos, _get_coins, MONEY_TARGET, _get_occupied_cells);
         _world.AddChild(_stinky);
     }
 
@@ -494,6 +494,17 @@ public partial class ZenGardenScreen : Control
             }
         }
         return alive;
+    }
+
+    /// <summary>当前页哪些格位有植物（蜗牛溜达加权用）</summary>
+    private HashSet<int> _get_occupied_cells()
+    {
+        var cells = new HashSet<int>();
+        foreach (var cell in _plants.Keys)
+        {
+            cells.Add(cell);
+        }
+        return cells;
     }
 
     //endregion
@@ -702,6 +713,11 @@ public partial class ZenGardenScreen : Control
 
     private void _handle_wheelbarrow_click()
     {
+        if (!_save.is_tool_bought(GardenDefs.Tool.WHEELBARROW))
+        {
+            _save_advice("还没有独轮车，去商店买一辆。");
+            return;
+        }
         if (_carried.Count > 0)
         {
             if (_save.get_wheelbarrow().Count == 0)
@@ -802,7 +818,8 @@ public partial class ZenGardenScreen : Control
     {
         if (tool == (int)GardenDefs.Tool.WHEELBARROW)
         {
-            return _area != GardenDefs.Area.GREENHOUSE && _area != GardenDefs.Area.TREE;
+            return _area != GardenDefs.Area.GREENHOUSE && _area != GardenDefs.Area.TREE
+                && _save.is_tool_bought(GardenDefs.Tool.WHEELBARROW);
         }
         if (tool == (int)GardenDefs.Tool.TREE_FOOD)
         {
@@ -857,6 +874,8 @@ public partial class ZenGardenScreen : Control
                 return "还没有留声机，去商店买一台。";
             case GardenDefs.Tool.GLOVE:
                 return "还没有手套，去商店买一副。";
+            case GardenDefs.Tool.WHEELBARROW:
+                return "还没有独轮车，去商店买一辆。";
             case GardenDefs.Tool.TREE_FOOD:
                 return "树肥料要在商店买。";
             default:
@@ -921,28 +940,58 @@ public partial class ZenGardenScreen : Control
         _cursor.Visible = true;
     }
 
+    /// <summary>
+    /// 浇水。普通水壶只能浇点中的那盆；金水壶照原版 `IsPlantInGoldWateringCanRange`
+    /// 以指针为中心画 160×160 的矩形（x −70/+90、y ±80），把范围内**缺水**的盆一起浇掉，
+    /// 跟点中的那盆缺不缺水无关。
+    /// </summary>
     private void _water_plant(GardenPlant target, bool gold)
     {
-        var ok = target.satisfy(GardenDefs.Tool.WATERING_CAN);
-        if (!ok)
+        if (!gold)
         {
+            if (!target.satisfy(GardenDefs.Tool.WATERING_CAN))
+            {
+                target.flash_bubble();
+                _save_advice("它现在不需要浇水。");
+                return;
+            }
+            _play_sfx(SFX_WATER);
+            _spawn_water_effect(target);
+            _save_now();
+            _tutorial_on_water();
+            return;
+        }
+        var mouse = _world.GetGlobalMousePosition();
+        var watered = 0;
+        foreach (var other in _plants.Values)
+        {
+            if (other == null || !IsInstanceValid(other) || other.get_need() != GardenDefs.Need.WATER)
+            {
+                continue;
+            }
+            var center = other.GlobalPosition + GardenDefs.CELL_SIZE * 0.5f;
+            if (center.X < mouse.X - 70.0f || center.X >= mouse.X + 90.0f)
+            {
+                continue;
+            }
+            if (center.Y < mouse.Y - 80.0f || center.Y >= mouse.Y + 80.0f)
+            {
+                continue;
+            }
+            if (other.satisfy(GardenDefs.Tool.WATERING_CAN))
+            {
+                watered += 1;
+            }
+        }
+        if (watered == 0)
+        {
+            _play_sfx(SFX_TAP);
             target.flash_bubble();
-            _save_advice("它现在不需要浇水。");
+            _save_advice("这里没有需要浇水的盆。");
             return;
         }
         _play_sfx(SFX_WATER);
         _spawn_water_effect(target);
-        if (gold)
-        {
-            foreach (var other in _plants.Values)
-            {
-                if (IsInstanceValid(other) && other != target
-                    && other.GlobalPosition.DistanceTo(target.GlobalPosition) < 140.0f)
-                {
-                    other.satisfy(GardenDefs.Tool.WATERING_CAN);
-                }
-            }
-        }
         _save_now();
         _tutorial_on_water();
     }
@@ -961,6 +1010,13 @@ public partial class ZenGardenScreen : Control
             return;
         }
         _save.use_tool_num(tool);
+        // 原版教程阶段肥料用光会自动补 5 袋（`Board::DoFeedingTool` 的 tutorial 分支）
+        if (tool == GardenDefs.Tool.FERTILIZER && !_save.tutorial_done
+            && _save.get_tool_num(GardenDefs.Tool.FERTILIZER) <= 0)
+        {
+            _save.add_tool_num(GardenDefs.Tool.FERTILIZER, 5);
+            _save_advice("教程期间肥料用光了，戴夫又送来 5 袋。");
+        }
         _play_sfx(sfx);
         _refresh_toolbar();
         _save_now();
@@ -1169,8 +1225,11 @@ public partial class ZenGardenScreen : Control
         _play_sfx(SFX_COIN);
     }
 
-    /// <summary>翻页 / 离开花园时把地上没点的钱直接收进账（原版会丢掉）</summary>
-    private void _collect_all_coins()
+    /// <summary>
+    /// 翻页 / 离开花园时的结算：原版 `LeaveGarden()` 只给**正在飞进钱袋**的钱 `ScoreCoin`，
+    /// 地上没点的直接 `Die()` 丢掉。这里飞钱自己到点就入账，所以本函数只负责清掉地上的。
+    /// </summary>
+    private void _discard_ground_coins()
     {
         foreach (var coin in _coins)
         {
@@ -1178,15 +1237,9 @@ public partial class ZenGardenScreen : Control
             {
                 continue;
             }
-            if (_profile != null)
-            {
-                _profile.add_coins(coin.value);
-                _money_dirty = true;
-            }
             coin.QueueFree();
         }
         _coins.Clear();
-        _refresh_money();
     }
 
     private void _prune_coins()
@@ -1266,7 +1319,7 @@ public partial class ZenGardenScreen : Control
         {
             _save.stinky_pos = _stinky.Position;
         }
-        _collect_all_coins();
+        _discard_ground_coins();
         _save_now();
         GlobalUtils.Instance.change_scene(START_MENU_SCENE);
     }

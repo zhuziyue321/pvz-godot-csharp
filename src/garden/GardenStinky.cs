@@ -129,6 +129,12 @@ public partial class GardenStinky : Node2D
 
     public const float PICK_RADIUS = 26.0f;
 
+    /// <summary>
+    /// 原版 `StinkyPickGoal()` 里所有距离都拿 `coin->mPosY + 30` 算（钱在蜗牛眼里“偏下 30”），
+    /// 目标点也定在钱下方 30px
+    /// </summary>
+    public const float COIN_GOAL_OFFSET_Y = 30.0f;
+
     public static readonly Rect2 BOUNDS = new(36.0f, 180.0f, 728.0f, 370.0f);
 
     public bool asleep = false;
@@ -167,14 +173,19 @@ public partial class GardenStinky : Node2D
 
     private Func<List<GardenCoin>> _coins_provider = null;
 
+    /// <summary>当前页哪些格位有植物（原版溜达加权要「有植物的格子更想去」）；空 = 全按空格算</summary>
+    private Func<HashSet<int>> _plants_provider = null;
+
     private Vector2 _money_target = new(700.0f, 20.0f);
 
     //region 装配
 
-    public void setup(Vector2 start_position, Func<List<GardenCoin>> coins_provider, Vector2 money_target)
+    public void setup(Vector2 start_position, Func<List<GardenCoin>> coins_provider, Vector2 money_target,
+        Func<HashSet<int>> plants_provider = null)
     {
         Position = start_position;
         _coins_provider = coins_provider;
+        _plants_provider = plants_provider;
         _money_target = money_target;
         _goal = start_position;
         ZIndex = 50;
@@ -299,7 +310,7 @@ public partial class GardenStinky : Node2D
             {
                 continue;
             }
-            if (Position.DistanceTo(coin.Position) <= PICK_RADIUS)
+            if (new Vector2(coin.Position.X, coin.Position.Y + COIN_GOAL_OFFSET_Y).DistanceTo(Position) <= PICK_RADIUS)
             {
                 coin.collect_to(_money_target);
             }
@@ -307,17 +318,64 @@ public partial class GardenStinky : Node2D
     }
 
     /// <summary>
-    /// 有零钱就盯最近那枚，没有就去花盆边转悠（原版 `StinkyPickGoal()` 的兜底分支）
+    /// 原版 `StinkyPickGoal()`：给每枚钱算一个「越小越想去」的权重 ——
+    /// 到蜗牛的距离，金币 −40、钻石 −80；正好压在上一趟目标上再 −20，并按剩余寿命在
+    /// 3000→6000 tick 之间从 0 补到 −40（快消失的钱更值得先捡）。取权重最小的那枚。
+    /// </summary>
+    private GardenCoin _best_coin()
+    {
+        var coins = _coins_provider?.Invoke();
+        if (coins == null)
+        {
+            return null;
+        }
+        GardenCoin best = null;
+        var best_weight = float.MaxValue;
+        foreach (var coin in coins)
+        {
+            if (coin == null || !IsInstanceValid(coin) || coin.is_picked)
+            {
+                continue;
+            }
+            var probe = new Vector2(coin.Position.X, coin.Position.Y + COIN_GOAL_OFFSET_Y);
+            var weight = probe.DistanceTo(Position);
+            if (coin.kind == 1)
+            {
+                weight -= 40.0f;
+            }
+            else if (coin.kind == 2)
+            {
+                weight -= 80.0f;
+            }
+            if (probe.DistanceTo(_goal) < 5.0f)
+            {
+                weight -= 20.0f;
+                // 原版 `TodAnimateCurve(3000, 6000, mDisappearCounter, 0, -40)`
+                var late = Mathf.Clamp((coin.age_ratio - 0.5f) / 0.5f, 0.0f, 1.0f);
+                weight += Mathf.Lerp(0.0f, -40.0f, late);
+            }
+            if (best == null || weight < best_weight)
+            {
+                best = coin;
+                best_weight = weight;
+            }
+        }
+        return best;
+    }
+
+    /// <summary>
+    /// 有钱就盯「最划算」那枚（值钱、顺路、快消失的优先），没有就去花盆边转悠
+    /// （原版 `StinkyPickGoal()` 的兜底分支）
     /// </summary>
     private void _track_goal()
     {
-        var coin = _nearest_coin();
+        var coin = _best_coin();
         if (coin != null)
         {
             if (coin != _goal_coin)
             {
                 _goal_coin = coin;
-                _goal = coin.Position;
+                _goal = new Vector2(coin.Position.X, coin.Position.Y + COIN_GOAL_OFFSET_Y);
                 _maybe_turn();
             }
             return;
@@ -334,6 +392,9 @@ public partial class GardenStinky : Node2D
         }
     }
 
+    /// <summary>
+    /// 没零钱时的溜达点：原版按「有植物的格子 2000 − |目标 y − 蜗牛 y|、空格子 1」加权抽一个
+    /// </summary>
     private void _pick_wander_goal()
     {
         var cells = GardenDefs.get_cells(GardenDefs.Area.GREENHOUSE);
@@ -341,10 +402,31 @@ public partial class GardenStinky : Node2D
         {
             return;
         }
-        var cell = cells[(int)(GD.Randi() % (uint)cells.Length)];
+        var plants = _plants_provider?.Invoke();
+        var total = 0.0f;
+        var weights = new float[cells.Length];
+        for (var i = 0; i < cells.Length; i++)
+        {
+            var goal_y = Mathf.Min(cells[i].Y + 80.0f, BOUNDS.End.Y);
+            var occupied = plants != null && plants.Contains(i);
+            weights[i] = occupied ? Mathf.Max(2000.0f - Mathf.Abs(goal_y - Position.Y), 1.0f) : 1.0f;
+            total += weights[i];
+        }
+        var roll = GD.Randf() * total;
+        var pick = 0;
+        for (var i = 0; i < weights.Length; i++)
+        {
+            roll -= weights[i];
+            if (roll <= 0.0f)
+            {
+                pick = i;
+                break;
+            }
+            pick = i;
+        }
         _goal = new Vector2(
-            cell.X + 15.0f,
-            Mathf.Min(cell.Y + 80.0f, BOUNDS.End.Y));
+            cells[pick].X + 15.0f,
+            Mathf.Min(cells[pick].Y + 80.0f, BOUNDS.End.Y));
         _maybe_turn();
     }
 
@@ -642,35 +724,6 @@ public partial class GardenStinky : Node2D
     }
 
     //endregion
-
-    private GardenCoin _nearest_coin()
-    {
-        if (_coins_provider == null)
-        {
-            return null;
-        }
-        var coins = _coins_provider();
-        GardenCoin best = null;
-        var best_dist = float.PositiveInfinity;
-        if (coins == null)
-        {
-            return null;
-        }
-        foreach (var coin in coins)
-        {
-            if (coin == null || !IsInstanceValid(coin) || coin.is_picked)
-            {
-                continue;
-            }
-            var dist = GlobalPosition.DistanceSquaredTo(coin.Position);
-            if (dist < best_dist)
-            {
-                best_dist = dist;
-                best = coin;
-            }
-        }
-        return best;
-    }
 
     /// <summary>
     /// 睡觉 / 醒来这一路都按朝左摆（原版只在这两个状态下改位置，镜像不参与）

@@ -146,13 +146,16 @@ public static class GardenDefs
     public const int PRICE_FERTILIZER = 75;
     public const int PRICE_BUG_SPRAY = 100;
     public const int PRICE_TREE_FOOD = 250;
-    public const int PRICE_WHEELBARROW = 2;
+    public const int PRICE_WHEELBARROW = 20;
 
     /// <summary>一次买几个消耗品（树肥料一次 1 袋）</summary>
     public const int FERTILIZER_PER_BUY = 5;
     public const int BUG_SPRAY_PER_BUY = 5;
     public const int TREE_FOOD_PER_BUY = 1;
     public const int TOOL_MAX_OWN = 20;
+
+    /// <summary>原版 `CanDropChocolate()`：巧克力最多攒 10 块</summary>
+    public const int CHOCOLATE_MAX_OWN = 10;
     public const int TREE_FOOD_MAX_OWN = 10;
     public const int TREE_FOOD_START = 5;
     public const int MARIGOLD_DAILY_LIMIT = 3;
@@ -172,9 +175,14 @@ public static class GardenDefs
     public const int CHOCOLATE_LASTS = 300;
     public const int STINKY_AWAKE_LASTS = 180;
     public const int STINKY_CHOCOLATE_LASTS = 3600;
-    /// <summary>满级产币间隔（原版帧数 / 60）</summary>
-    public const float PRODUCTION_MIN_SECONDS = 30.0f;
-    public const float PRODUCTION_MAX_SECONDS = 250.0f;
+    /// <summary>
+    /// 满级产币间隔（原版帧数 ÷ 100 —— 项目统一按原版 100 tick/s 换算，
+    /// 见 `PlantBehaviorComponent.TICKS_PER_SECOND`）。
+    /// `PlantSetLaunchCounter` 先取 `TodAnimateCurve(5, 30, 分钟, 3000, 15000)`，再
+    /// `RandRangeInt(1800, 上式)` —— 下限恒 18 秒，上限 30 → 150 秒。
+    /// </summary>
+    public const float PRODUCTION_MIN_SECONDS = 18.0f;
+    public const float PRODUCTION_MAX_SECONDS = 150.0f;
     public const float PRODUCTION_SLOW_START_MINUTES = 5.0f;
     public const float PRODUCTION_SLOW_FULL_MINUTES = 30.0f;
     //endregion
@@ -269,7 +277,10 @@ public static class GardenDefs
         return def != null && def.is_mushroom();
     }
 
-    /// <summary>这个花园收不收这株植物（原版 `CanPlantAt` 的三条背景规则）</summary>
+    /// <summary>
+    /// 这个花园收不收这株植物（原版 `Board::CanPlantAt` 的花园分支）：
+    /// **只有水族馆限定水生**；阳光房与蘑菇园什么都能放（水生的在蘑菇园会配一只水盆）。
+    /// </summary>
     public static bool area_accepts(Area area, StringName species)
     {
         if (species == "" || species == "pvz:sprout")
@@ -280,15 +291,25 @@ public static class GardenDefs
         {
             return is_aquatic(species);
         }
-        if (is_aquatic(species))
+        if (area == Area.TREE)
         {
             return false;
         }
-        if (area == Area.MUSHROOM)
-        {
-            return is_mushroom(species) || is_nocturnal(species);
-        }
         return true;
+    }
+
+    /// <summary>
+    /// 这一页要不要摆花盆（原版 `ZenGarden::PlacePottedPlant` 的 `needPot`）：
+    /// 阳光房恒有；蘑菇园只有水生植物配一盆水；水族馆一盆都不摆。
+    /// </summary>
+    public static bool uses_pot(Area area, bool aquatic)
+    {
+        return area switch
+        {
+            Area.GREENHOUSE => true,
+            Area.MUSHROOM => aquatic,
+            _ => false,
+        };
     }
 
     /// <summary>随机物种池：全植物去掉金盏花 / 花盆 / 幼苗 / 保龄球坚果这类非花园植物</summary>

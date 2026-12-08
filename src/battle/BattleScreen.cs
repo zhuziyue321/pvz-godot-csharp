@@ -193,6 +193,12 @@ public partial class BattleScreen : Control
 	public const float ZOMBIE_CARD_PLACE_OFFSET = 30.0f;
 
 	/// <summary>
+	/// 咬咬碑点草坪时点击点整体下移的像素（原版 `Board::OffsetYForPlanting()`：
+	/// `SEED_GRAVEBUSTER` / 飞行植物 `theY += 15`）
+	/// </summary>
+	public const float GRAVE_BUSTER_PLANTING_OFFSET_Y = 15.0f;
+
+	/// <summary>
 	/// 进关「{用户名}的房子」白字（原版 `MessageWidget` 的 HOUSE_NAME 档）
 	/// </summary>
 	public const string HOUSE_NAME_NOTICE_SCENE = "res://src/battle/hud/house_name_notice.tscn";
@@ -303,9 +309,20 @@ public partial class BattleScreen : Control
 	public const int ZOMBIE_COIN_DROP_RANGE = 30000;
 
 	/// <summary>
-	/// 累计概率阈值（原版 `aChocolateChance + 250` / `+ 2500`；本作没有禅境花园 / 巧克力 / 商店升级，
-	/// 所以盆栽与巧克力两支恒为 0，「钻石」那一支退回金币）
+	/// 累计概率阈值（原版 `Board::DropLootPiece()`）：先盆栽礼盒、再巧克力、再钻石（14）、
+	/// 金币（+250）、银币（+2500）。本作没有「商店升级包」，所以钻石那支不会退回金币。
 	/// </summary>
+	public const int ZOMBIE_PRESENT_PLANT_CHANCE = 12;
+
+	/// <summary>二周目冒险模式（`IsAdventureMode() && !IsFirstTimeAdventureMode()`）翻倍</summary>
+	public const int ZOMBIE_PRESENT_PLANT_CHANCE_SECOND = 24;
+
+	public const int ZOMBIE_CHOCOLATE_CHANCE = 36;
+
+	public const int ZOMBIE_CHOCOLATE_CHANCE_SECOND = 72;
+
+	public const int ZOMBIE_COIN_DIAMOND_CHANCE = 14;
+
 	public const int ZOMBIE_COIN_GOLD_CHANCE = 250;
 
 	public const int ZOMBIE_COIN_SILVER_CHANCE = 2500;
@@ -2825,12 +2842,44 @@ public partial class BattleScreen : Control
 		var value = Mathf.Max(zombie.get_value(), 1);
 		var first = _is_first_zombie_coin();
 		var hit = first ? ZOMBIE_COIN_FIRST_HIT : (int)(GD.Randi() % ZOMBIE_COIN_DROP_RANGE);
+		var garden = _garden_save();
+		var profile = UserManager.Instance?.get_current_profile();
+		var second_loop = _entry_int("round", 1) > 1;
+		var plant_chance = 0;
+		if (garden != null && profile != null && profile.finished_adventure > 0 && garden.has_empty_greenhouse())
+		{
+			plant_chance = second_loop ? ZOMBIE_PRESENT_PLANT_CHANCE_SECOND : ZOMBIE_PRESENT_PLANT_CHANCE;
+		}
+		var chocolate_chance = plant_chance;
+		if (garden != null && garden.is_tool_bought(GardenDefs.Tool.SNAIL)
+			&& garden.get_tool_num(GardenDefs.Tool.CHOCOLATE) < GardenDefs.CHOCOLATE_MAX_OWN)
+		{
+			chocolate_chance += second_loop ? ZOMBIE_CHOCOLATE_CHANCE_SECOND : ZOMBIE_CHOCOLATE_CHANCE;
+		}
+		var diamond_chance = chocolate_chance + ZOMBIE_COIN_DIAMOND_CHANCE;
+		var gold_chance = chocolate_chance + ZOMBIE_COIN_GOLD_CHANCE;
+		var silver_chance = chocolate_chance + ZOMBIE_COIN_SILVER_CHANCE;
 		StringName kind;
-		if (hit < ZOMBIE_COIN_GOLD_CHANCE * value)
+		var present_content = "";
+		if (hit < plant_chance * value)
+		{
+			kind = "present_plant";
+			present_content = "plant";
+		}
+		else if (hit < chocolate_chance * value)
+		{
+			kind = "present_chocolate";
+			present_content = "chocolate";
+		}
+		else if (hit < diamond_chance * value)
+		{
+			kind = "diamond";
+		}
+		else if (hit < gold_chance * value)
 		{
 			kind = "gold";
 		}
-		else if (hit < ZOMBIE_COIN_SILVER_CHANCE * value)
+		else if (hit < silver_chance * value)
 		{
 			kind = "silver";
 		}
@@ -2846,23 +2895,85 @@ public partial class BattleScreen : Control
 			COIN_GROUND_Y_MIN, COIN_GROUND_Y_MAX);
 		// 原版撞边是拿「60x60 的钱框」算的，所以中心留 30
 		const float half = 30.0f;
-		var scene = _coin_scene(kind);
-		var coin = AssetRegistry.instantiate(scene) as CoinBase;
+		CoinBase coin;
+		if (present_content != "")
+		{
+			coin = new GardenPresent { content = present_content };
+		}
+		else
+		{
+			var scene = _coin_scene(kind);
+			coin = AssetRegistry.instantiate(scene) as CoinBase;
+		}
 		if (coin == null)
 		{
-			Log.Error($"战斗场景：金币场景实例化失败（{kind} / {scene}）");
+			Log.Error($"战斗场景：掉落物场景实例化失败（{kind}）");
 			return;
 		}
 		coin.setup_ground(origin.Y + ground,
 			new Rect2(origin.X + half, 0.0f, BattleMap.BOARD_SIZE.X - half * 2.0f, 1.0f), first);
-		coin.scored += _on_coin_scored;
-		coin.scored += (int scored) => _on_coin_advice_check(scored, coin);
+		if (coin is GardenPresent present)
+		{
+			present.scored += (int _) => _on_garden_present_scored(present);
+		}
+		else
+		{
+			coin.scored += _on_coin_scored;
+			coin.scored += (int scored) => _on_coin_advice_check(scored, coin);
+		}
 		coin.expired += _on_coin_expired;
 		_ui_layer.AddChild(coin);
 		coin.Position = origin + board_at;
 		_coins_in_flight += 1;
 		_first_coin_dropped = true;
 		Log.Info($"战斗场景：僵尸掉钱（{coin.get_label()} / 价值 {value} / 判定 {hit}）");
+	}
+
+	/// <summary>
+	/// 花园存档（没有当前用户目录 / 没有档就返回 null，掉落分支按原版「不能掉」处理）
+	/// </summary>
+	private GardenSave _garden_save()
+	{
+		var dir = UserManager.Instance?.get_current_user_dir();
+		if (string.IsNullOrEmpty(dir))
+		{
+			return null;
+		}
+		return GardenSave.load_from_dir(dir);
+	}
+
+	/// <summary>
+	/// 礼盒点开（原版 `Coin::Collect()` 的 `COIN_PRESENT_PLANT` / `COIN_CHOCOLATE` 两支）：
+	/// 盆栽随机一株塞进阳光房空位；巧克力进工具库存（上限 10）。
+	/// </summary>
+	private void _on_garden_present_scored(GardenPresent present)
+	{
+		_coins_in_flight = Mathf.Max(_coins_in_flight - 1, 0);
+		if (present == null || !IsInstanceValid(present))
+		{
+			return;
+		}
+		var garden = _garden_save();
+		if (garden == null)
+		{
+			return;
+		}
+		if (present.content == "chocolate")
+		{
+			if (garden.add_tool_num(GardenDefs.Tool.CHOCOLATE, 1))
+			{
+				garden.save();
+				show_tutorial_hint_fast("捡到一块巧克力！已经放进禅境花园的工具箱。");
+				return;
+			}
+			return;
+		}
+		var species = GardenDefs.random_species();
+		if (garden.add_plant(GardenDefs.Area.GREENHOUSE, species) >= 0)
+		{
+			garden.save();
+			show_tutorial_hint_fast("捡到一盆植物！已经种进禅境花园的阳光房。");
+		}
 	}
 
 	public void drop_bowling_coin(StringName kind, Vector2 board_at)
@@ -3571,12 +3682,20 @@ public partial class BattleScreen : Control
 		{
 			return false;
 		}
-		var cell = map.get_cell_at(at);
+		var index = item.payload.AsInt32();
+		// 原版 `Board::OffsetYForPlanting()`：咬咬碑（与飞行植物）把点击点整体下移 15 px
+		// 再换算格子 —— 咬咬碑的原画主体在格子下半截，不偏这一下很容易点到上一行
+		var card = _seed_bank?.get_card(index);
+		var grid_at = at;
+		if (card != null && card.plant_id == BattleManager.GRAVE_BUSTER_ID)
+		{
+			grid_at += new Vector2(0.0f, GRAVE_BUSTER_PLANTING_OFFSET_Y);
+		}
+		var cell = map.get_cell_at(grid_at);
 		if (cell.X < 0)
 		{
 			return false;
 		}
-		var index = item.payload.AsInt32();
 		var reason = _placement_reject_reason(index, cell.Y, cell.X);
 		if (!string.IsNullOrEmpty(reason))
 		{
@@ -3673,6 +3792,12 @@ public partial class BattleScreen : Control
 		{
 			return false;
 		}
+		// 原版 `ToolHitTestHelper()` 对 `SEED_GRAVEBUSTER` 返回 `nullptr`（禅境花园除外）：
+		// 咬咬碑是「临时施工」，铲子点它不响应，等它自己啃完
+		if (plant.id == BattleManager.GRAVE_BUSTER_ID)
+		{
+			return false;
+		}
 		_manager.remove_plant(plant);
 		return true;
 	}
@@ -3697,7 +3822,13 @@ public partial class BattleScreen : Control
 		{
 			return true;
 		}
-		return _manager.get_plant_at(cell.Y, cell.X) != null;
+		var plant = _manager.get_plant_at(cell.Y, cell.X);
+		// 咬咬碑拔不掉（原版 `ToolHitTestHelper()` 返回 `nullptr`），光标也别给可铲提示
+		if (plant == null || plant.id == BattleManager.GRAVE_BUSTER_ID)
+		{
+			return false;
+		}
+		return true;
 	}
 
 	private void _on_hand_item_taken(HeldItem item)

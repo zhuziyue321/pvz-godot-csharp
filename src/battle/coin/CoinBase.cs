@@ -611,6 +611,22 @@ public partial class CoinBase : DropItem
 	}
 
 	/// <summary>
+	/// 挂一张静态贴图当币面（礼盒这种原版不是 reanim 的掉落物用）
+	/// </summary>
+	public void make_face_texture(string texture_path, Vector2 face_size)
+	{
+		_size = face_size;
+		var texture = AssetRegistry.get_texture(texture_path);
+		if (texture == null)
+		{
+			Log.Error($"钱币：贴图读不到（{texture_path}）");
+			return;
+		}
+		var face = new Sprite2D { Name = "Face", Texture = texture };
+		AddChild(face);
+	}
+
+	/// <summary>
 	/// 原版 `CoinInitialize()` 的另一笔随机：`mAnimTime = RandRangeFloat(0, 0.99)` ——
 	/// 一把币同时落地时不会整齐划一地转；转面 / 钻石这一段都在这里起播。
 	/// </summary>

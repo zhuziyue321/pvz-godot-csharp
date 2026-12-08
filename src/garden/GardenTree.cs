@@ -31,8 +31,8 @@ public partial class GardenTree : Node2D
     public const int MAX_HEIGHT = 1000;
     public const string UI_FONT = "res://assets/fonts/方正少儿_GBK.ttf";
 
-    /// <summary>档位起始高度（下标 = 档位）</summary>
-    public static readonly int[] STAGE_MIN_HEIGHT = { 0, 1, 3, 6, 11, 21, 41, 101, 501, 1001 };
+    /// <summary>档位起始高度（下标 = 档位；最高档跟 `MAX_HEIGHT` 对齐，否则永远画不到）</summary>
+    public static readonly int[] STAGE_MIN_HEIGHT = { 0, 1, 3, 6, 11, 21, 41, 101, 501, 1000 };
 
     /// <summary>一档外观：树干 / 树根的贴图与摆放（`root` 为空 = 这一档还没有大树根）</summary>
     private sealed class StageInfo
@@ -246,6 +246,8 @@ public partial class GardenTree : Node2D
             _root.Scale = info.root_scale;
         }
         _height_label.Text = string.Format(HEIGHT_TEXT, height);
+        // 原版只在树高过 50 英尺后才在树顶挂「N feet」牌子
+        _height_label.Visible = height > 50;
         if (animate)
         {
             _pulse = 1.0f;
