@@ -954,13 +954,24 @@ public partial class BattleLevel : RefCounted
 	}
 
 	/// <summary>
-	/// 立本关的墓碑（原版 `CutScene` 的 `TimeGraveStoneStart` 那一拍）
+	/// 立本关的墓碑（原版 `CutScene` 的 `TimeGraveStoneStart` 那一拍；
+	/// 2-5 例外：由戴夫最后一句的 `on_talk_event` 触发）
 	/// </summary>
 	public async Task spawn_graves()
 	{
 		var battle_event = new BattleEventSpawnGraves();
 		battle_event.graves = grave_stones;
 		await _run_event(battle_event, "设置墓碑");
+	}
+
+	/// <summary>
+	/// 场上现在有没有墓碑（宿主转 `manager.get_graves()`；没有宿主时按没有处理）
+	/// </summary>
+	public bool has_graves()
+	{
+		if (_host == null || !GodotObject.IsInstanceValid(_host))
+			return false;
+		return _host.HasMethod("has_graves") && _host.Call("has_graves").AsBool();
 	}
 
 	/// <summary>

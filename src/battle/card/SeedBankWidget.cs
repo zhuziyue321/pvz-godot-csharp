@@ -175,6 +175,11 @@ public partial class SeedBankWidget : Control
 	private int _tutorial_flash_index = -1;
 
 	/// <summary>
+	/// 整排卡一起闪（打僵尸的 `TUTORIAL_WHACK_A_ZOMBIE_*`：原版 `SeedPacket::Draw()` 不分卡型）
+	/// </summary>
+	private bool _tutorial_flash_all = false;
+
+	/// <summary>
 	/// 阳光数当前是否画红（只在变化时改主题色覆盖）
 	/// </summary>
 	private bool _sun_alert = false;
@@ -566,6 +571,14 @@ public partial class SeedBankWidget : Control
 	}
 
 	/// <summary>
+	/// 整排卡一起闪（打僵尸：攒到第一颗阳光后提示「随便点一张卡」）
+	/// </summary>
+	public void set_tutorial_flash_all(bool active)
+	{
+		_tutorial_flash_all = active;
+	}
+
+	/// <summary>
 	/// 某张植物卡在屏幕上的矩形（教程箭头按它摆位）；卡槽里没有这张卡返回空矩形
 	/// </summary>
 	public Rect2 get_card_rect(StringName plant_id)
@@ -700,7 +713,7 @@ public partial class SeedBankWidget : Control
 			{
 				continue;
 			}
-			widget.set_tutorial_flash(i == _tutorial_flash_index);
+			widget.set_tutorial_flash(_tutorial_flash_all || i == _tutorial_flash_index);
 			// 冷却 / 阳光被模组放行（`card.use_check`）的卡照常亮度画：不压暗、不画冷却遮罩
 			widget.refresh(bank.packets[i], available, i == bank.selected_index,
 				_clock_seconds, bank.is_use_ignored(i));

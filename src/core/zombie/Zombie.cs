@@ -1746,7 +1746,8 @@ public partial class Zombie : Entity
 		Position = new Vector2(Position.X + BLOWN_SPEED * delta, Position.Y);
 		if (Position.X > BLOWN_EXIT_X)
 		{
-			die();
+			// 原版 `UpdateZombiePosition()`：吹出 850 是 `DieWithLoot()` —— 当场不见、照常掉钱
+			die_with_loot("blown_away");
 		}
 	}
 
@@ -2333,6 +2334,22 @@ public partial class Zombie : Entity
 		}
 		set_death_cause(cause);
 		_dispose();
+	}
+
+	/// <summary>
+	/// 当场消失**并照常掉战利品**（原版 `DieWithLoot()` = `DieNoLoot()` + `DropLoot()`）：
+	/// 锤子敲死 / 僵王把粘黄油的蹦极清掉 / 泳池清洁车把僵尸吸走都走这条 ——
+	/// 原版是摘掉本体 reanim 当场不见，**不播倒地、也不掉头**，所以这里不能退化成 `die()` 的默认收场。
+	/// </summary>
+	public void die_with_loot(StringName cause)
+	{
+		if (!is_alive())
+		{
+			return;
+		}
+		set_death_cause(cause);
+		request_loot("death");
+		die(DeathMethods.VANISH);
 	}
 
 	/// <summary>
@@ -3559,9 +3576,12 @@ public partial class Zombie : Entity
 	}
 
 	/// <summary>
-	/// 锤子命中（打僵尸；原版 `Challenge::WhackAZombieMouseDown()`）：
-	/// 有头盔先吃 900（路障 370 / 铁桶 1100 都一下打掉，溢出不再伤本体），没有头盔直接死。
+	/// 锤子命中（打僵尸；原版 `Challenge::MouseDownWhackAZombie()`）：
+	/// 有头盔先吃 900（路障 370 一锤破盔、本体还在；铁桶 1100 要**两锤**才破盔、第三锤才死），
+	/// 每锤的溢出都不伤本体（`ARMOR_ONLY`）；没有头盔直接死。
 	///
+	/// 「直接死」在原版是 `DieWithLoot()`：本体 reanim 当场摘掉、僵尸**立刻不见**（只留光标位置的
+	/// `PARTICLE_POW`），不是倒地动画 —— 所以走 `die_with_loot()`，别退回 `die()` 播尸体。
 	/// 返回是否被打死；头盔碎了但还活着时由关卡脚本补金属 / 塑料命中音效。
 	/// </summary>
 	public bool take_hammer_hit()
@@ -3576,8 +3596,7 @@ public partial class Zombie : Entity
 				(int)DamageFlag.ARMOR_ONLY));
 			return false;
 		}
-		set_death_cause("hammer");
-		die();
+		die_with_loot("hammer");
 		return true;
 	}
 

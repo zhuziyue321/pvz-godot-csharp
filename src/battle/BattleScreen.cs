@@ -607,6 +607,11 @@ public partial class BattleScreen : Control
 	private HammerCursor _hammer = null;
 
 	/// <summary>
+	/// 打僵尸的选卡提示（原版 `TUTORIAL_WHACK_A_ZOMBIE_*`）：0 未触发 / 1 整排卡在闪 / 2 已点卡结束
+	/// </summary>
+	private int _whack_seed_tutorial = 0;
+
+	/// <summary>
 	/// 僵尸迷阵 / 旋风：整块三消盘面、拖动 / 旋转、配对结算、弹坑与升级包
 	/// </summary>
 	private BeghouledMode _beghouled = null;
@@ -799,6 +804,11 @@ public partial class BattleScreen : Control
 		{
 			_hud_accum = 0.0f;
 			_refresh_hud();
+		}
+		if (_whack_seed_tutorial == 1 && _seed_bank != null && _seed_bank.selected_index >= 0)
+		{
+			_whack_seed_tutorial = 2;
+			_hud?.set_tutorial_flash_all(false);
 		}
 	}
 
@@ -1166,6 +1176,7 @@ public partial class BattleScreen : Control
 		_manager.battle_ended += _on_battle_ended;
 		_manager.zombie_died += _on_zombie_died_for_loot;
 		_manager.zombie_loot_requested += _on_zombie_loot_requested;
+		_manager.sun_changed += _on_sun_changed_whack_tutorial;
 		// 地图此时已 relayout，镜头停靠点才能按底图算准
 		if (_camera != null)
 		{
@@ -1602,6 +1613,13 @@ public partial class BattleScreen : Control
 		}
 		if (_whack != null)
 		{
+			// 原版 `Challenge::MouseDown()` 只在 `MouseHitTest` 是 `OBJECT_TYPE_NONE` 时挥锤：
+			// 点在植物上不挥（僵尸棚在植物身上时要去旁边点，不能隔着植物敲）
+			var cell = map.get_cell_at(point);
+			if (cell.X >= 0 && _manager.get_plant_at(cell.Y, cell.X) != null)
+			{
+				return;
+			}
 			_hammer?.play_swing();
 			_whack.whack_at(board_point);
 			AcceptEvent();
@@ -2714,6 +2732,25 @@ public partial class BattleScreen : Control
 		}
 		_last_zombie_death = zombie.Position;
 		_drop_zombie_coin(zombie, "death");
+	}
+
+	/// <summary>
+	/// 打僵尸：攒到第一颗阳光时整排卡开始闪（原版 `Challenge::WhackAZombieUpdate()` 的
+	/// `mSunMoney &gt; 0` → `TUTORIAL_WHACK_A_ZOMBIE_BEFORE_PICK_SEED`）；
+	/// 点中一张卡就结束（`SeedPacket::MouseDown()` 置 `..._COMPLETED`）
+	/// </summary>
+	private void _on_sun_changed_whack_tutorial(int value)
+	{
+		if (_whack_seed_tutorial != 0 || value <= 0)
+		{
+			return;
+		}
+		if (_level_def == null || !_level_def.is_whack_a_zombie)
+		{
+			return;
+		}
+		_whack_seed_tutorial = 1;
+		_hud?.set_tutorial_flash_all(true);
 	}
 
 	private void _on_zombie_loot_requested(Zombie zombie, StringName reason)

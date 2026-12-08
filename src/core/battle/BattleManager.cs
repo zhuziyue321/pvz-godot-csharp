@@ -1792,7 +1792,7 @@ public partial class BattleManager : Node
 	/// <summary>
 	/// 砸罐子换批：清掉场上植物与残余僵尸（原版 `Challenge::PuzzleNextStageClear()`）
 	///
-	/// 原版这一下不掉战利品（`DieNoLoot`），所以僵尸直接 `die()` 不走金币结算；
+	/// 原版这一下是 `DieNoLoot()`：本体当场摘掉、不留尸体也不掉战利品，所以走 `DeathMethods.VANISH`；
 	/// 罐子与草坪上的可用种子包由 `ScaryPotDirector` / 宿主自己收。
 	/// </summary>
 	public void clear_pot_field()
@@ -1810,8 +1810,8 @@ public partial class BattleManager : Node
 			{
 				continue;
 			}
-			zombie.set_death_cause("shovel");
-			zombie.die();
+			zombie.set_death_cause("pot_clear");
+			zombie.die(DeathMethods.VANISH);
 		}
 		Log.Info($"砸罐子：换批清场（植物 {plants.Count} 株 / 僵尸 {zombies.Count} 只）");
 	}
@@ -1831,10 +1831,12 @@ public partial class BattleManager : Node
 	/// [param entries] 每项 = `{col, count}`：这一列随机挑 [param count] 个空格立墓碑
 	/// （行由 `_spawn_rng` 挑，同一列不会重叠；行不可用 / 已有墓碑的格子跳过）。
 	/// 原版先按「这一列还能放几行」把数量收一下，再循环随机行直到放满（没有次数上限）。
+	/// [param kill_plants] 立碑前先清掉该格植物：原版 `WhackAZombiePlaceGraves()` /
+	/// `GraveDangerSpawnGraveAt()` 会 `aPlant->Die()`，普通 `AddGraveStones()` 不会。
 	/// 摆出来只是**开始升起**（原版 `mEnableGraveStones` 那一拍），升起动画自己走。
 	/// 返回实际立起来的数量。
 	/// </summary>
-	public int spawn_graves(Godot.Collections.Array<GodotDictionary> entries)
+	public int spawn_graves(Godot.Collections.Array<GodotDictionary> entries, bool kill_plants = false)
 	{
 		if (_closing || map == null)
 		{
@@ -1866,6 +1868,10 @@ public partial class BattleManager : Node
 				{
 					continue;
 				}
+				if (kill_plants)
+				{
+					_kill_plants_at(lane, col);
+				}
 				_create_grave(lane, col);
 				placed += 1;
 				created += 1;
@@ -1877,6 +1883,24 @@ public partial class BattleManager : Node
 			_pick_special_grave();
 		}
 		return created;
+	}
+
+	/// <summary>
+	/// 清掉某一格上的植物（原版 `WhackAZombiePlaceGraves()` 里那一圈 `aPlant->Die()`）
+	/// </summary>
+	private void _kill_plants_at(int lane, int col)
+	{
+		foreach (var plant in get_plants())
+		{
+			if (plant == null || !IsInstanceValid(plant) || !plant.is_alive())
+			{
+				continue;
+			}
+			if (plant.lane == lane && plant.col == col)
+			{
+				plant.die();
+			}
+		}
 	}
 
 	/// <summary>
@@ -3279,6 +3303,12 @@ public partial class BattleManager : Node
 	}
 
 	/// <summary>
+	/// 暂缓清场判定：打僵尸最后一波进波后还有 3 秒才齐出（原版这段时间 `mZombieCountDown > 0`，
+	/// 杀掉上一波最后一只也不会判胜），由 `WhackAZombieDirector` 抬起 / 放下。
+	/// </summary>
+	public bool hold_battle_clear = false;
+
+	/// <summary>
 	/// 清场判定：最后一波已发完 + 本场确实出过怪 + 场上没有存活僵尸 → 判胜
 	///
 	/// 「出过怪」这个门槛是故意的：出怪系统没接时场上永远没有僵尸，
@@ -3291,6 +3321,10 @@ public partial class BattleManager : Node
 			return;
 		}
 		if (!flow.all_waves_are_spawned)
+		{
+			return;
+		}
+		if (hold_battle_clear)
 		{
 			return;
 		}

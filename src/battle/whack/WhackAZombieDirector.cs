@@ -16,12 +16,12 @@ namespace Pvz;
 ///
 /// 规则照 `../stabledecompile-master/Lawn/Challenge.cpp` 的 `WhackAZombieSpawning()`：
 ///   波 = 20 秒窗口；窗口里每隔 0.3~2 秒冒一组（1~3 只），最后 3 秒不再冒；
-///   第 12 波 20 只路障 / 铁桶齐出；每波开头把墓碑补到至少 5 座。
+///   每波**结束前 1 秒**（原版 `mZombieCountDown == 100`）把墓碑补到至少 5 座，首波前不补；
+///   最后一波进波后先等 3 秒（`mChallengeStateCounter = 300`）再齐出，最多 20 只路障 / 铁桶；
+///   锤死的阳光掉落按僵尸价值 `mZombieValue` 加权，并随当前阳光（200 / 350 / 500）收窄。
 ///
-/// 与原版的差异（数值都写在常量里，方便回归）：
-///   · 补墓碑从「波前 1 秒」挪到「波次开始」（`wave_started` 是唯一可靠的波边界）；
-///   · 出土时长沿用 `Zombie.RISE_SECONDS`（1.5 秒），原版这一关会压成 0.5 秒；
-///   · 砸死掉 3 个 25 阳光的概率 13%（原版窗口 2500~5000 / 30000）。
+/// 时间基准：原版按 1/100 秒 tick，这里换算成秒；波边界还是 `BattleFlow` 的
+/// `wave_started` / `get_countdown()`（同一个 20 秒倒计时），不另起一套计时。
 ///
 /// 移植自 `src/battle/whack/whack_a_zombie_director.gd`（`extends Node`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>
@@ -43,6 +43,41 @@ public partial class WhackAZombieDirector : Node
 	public const int GRAVE_COL_MIN = 3;
 
 	public const int GRAVE_COL_MAX = 8;
+
+	/// <summary>
+	/// 开局墓碑的列分布（原版 `WhackAZombiePlaceGraves(9)`：第 4~9 列 × 5 行里**不重复**
+	/// 挑 9 格，等权；这里先抽格子再折成 `{col, count}`，行仍由 `BattleManager` 随机挑）。
+	///
+	/// 关卡构造函数里调一次；同一列可能抽到 0~5 座（原版就是这样，不是每列均摊）。
+	/// </summary>
+	public static Godot.Collections.Array<GodotDictionary> roll_initial_grave_columns(int total)
+	{
+		var cells = new System.Collections.Generic.List<Vector2I>();
+		for (var col = GRAVE_COL_MIN; col <= GRAVE_COL_MAX; col++)
+		{
+			for (var lane = 0; lane < 5; lane++)
+			{
+				cells.Add(new Vector2I(col, lane));
+			}
+		}
+		var counts = new int[GRAVE_COL_MAX + 1];
+		var count = Mathf.Min(total, cells.Count);
+		for (var i = 0; i < count; i++)
+		{
+			var index = (int)(GD.Randi() % (uint)cells.Count);
+			counts[cells[index].X] += 1;
+			cells.RemoveAt(index);
+		}
+		var entries = new Godot.Collections.Array<GodotDictionary>();
+		for (var col = GRAVE_COL_MIN; col <= GRAVE_COL_MAX; col++)
+		{
+			if (counts[col] > 0)
+			{
+				entries.Add(new GodotDictionary { { "col", col }, { "count", counts[col] } });
+			}
+		}
+		return entries;
+	}
 
 	/// <summary>
 	/// 最后一波从墓碑里齐出的只数上限（原版 `aZombieCount = 20`）
@@ -87,18 +122,38 @@ public partial class WhackAZombieDirector : Node
 	public const float WAVE_TAIL_SECONDS = 3.0f;
 
 	/// <summary>
+	/// 波前补碑的提前量（原版 `mZombieCountDown == 100` = 波结束前 1 秒）
+	/// </summary>
+	public const float REFILL_LEAD_SECONDS = 1.0f;
+
+	/// <summary>
+	/// 最后一波进波后到齐出的等待（原版 `mChallengeStateCounter = 300` tick = 3 秒）
+	/// </summary>
+	public const float FINAL_WAVE_DELAY_SECONDS = 3.0f;
+
+	/// <summary>
 	/// 锤子判定半径（原版圆心 = 鼠标上方 20、半径 45）
 	/// </summary>
 	public const float HAMMER_RADIUS = 45.0f;
 
 	/// <summary>
-	/// 锤死掉阳光：原版 `RandRangeInt(2500, 5000)` / 30000，每次 3 个 25 阳光
+	/// 锤死掉阳光：原版 `DropLootPiece()` 的 `IsWhackAZombieLevel()` 支 ——
+	/// 命中窗口 `RandRangeInt(2500, max) * 僵尸价值`，宽度 30000；每次 3 个 25 阳光
 	/// </summary>
 	public const int SUN_DROP_WINDOW = 30000;
 
 	public const int SUN_DROP_MIN = 2500;
 
-	public const int SUN_DROP_MAX = 5000;
+	/// <summary>
+	/// 窗口上限随当前阳光递减（原版 `mSunMoney &lt;= 200 / 350 / 500 / 更高`）
+	/// </summary>
+	public const int SUN_DROP_MAX_BASE = 5000;
+
+	public const int SUN_DROP_MAX_LOW = 3700;
+
+	public const int SUN_DROP_MAX_MID = 3100;
+
+	public const int SUN_DROP_MAX_HIGH = 2800;
 
 	public const int SUN_DROP_COUNT = 3;
 
@@ -114,6 +169,11 @@ public partial class WhackAZombieDirector : Node
 	public const string SFX_PLASTIC = "res://pak/sounds/plastichit.ogg";
 
 	public const string SFX_SHIELD = "res://pak/sounds/shieldhit.ogg";
+
+	/// <summary>
+	/// 掉阳光的音效（原版 `FOLEY_SPAWN_SUN`，与向日葵产阳光同一个）
+	/// </summary>
+	public const string SFX_SPAWN_SUN = "res://pak/sounds/throw.ogg";
 
 	/// <summary>
 	/// 命中特效（`Pow.xml`：0.2→0.5 倍、50 tick 淡出）
@@ -159,6 +219,16 @@ public partial class WhackAZombieDirector : Node
 	/// </summary>
 	private float _group_left = 0.0f;
 
+	/// <summary>
+	/// 最后一波：离齐出还剩多久（原版 `mChallengeStateCounter = 300`）
+	/// </summary>
+	private float _final_delay_left = 0.0f;
+
+	/// <summary>
+	/// 这一波的「波前补碑」做没做（原版 `mZombieCountDown == 100` 只命中一次）
+	/// </summary>
+	private bool _refill_done = false;
+
 	private RandomNumberGenerator _rng = new RandomNumberGenerator();
 
 	/// <summary>
@@ -177,6 +247,8 @@ public partial class WhackAZombieDirector : Node
 		_wave = 0;
 		_spawning = false;
 		_group_left = 0.0f;
+		_final_delay_left = 0.0f;
+		_refill_done = false;
 		var handler = Callable.From<int, int, bool>(_on_wave_started);
 		if (!manager.IsConnected(BattleManager.SignalName.wave_started, handler))
 		{
@@ -192,6 +264,11 @@ public partial class WhackAZombieDirector : Node
 	public void stop()
 	{
 		_spawning = false;
+		_final_delay_left = 0.0f;
+		if (manager != null)
+		{
+			manager.hold_battle_clear = false;
+		}
 		SetProcess(false);
 	}
 
@@ -204,11 +281,14 @@ public partial class WhackAZombieDirector : Node
 			return;
 		}
 		_wave = wave;
-		_grow_graves();
+		_refill_done = false;
 		if (wave >= total)
 		{
+			// 原版进最后一波先 `mChallengeStateCounter = 300`：3 秒后才齐出。
+			// 这 3 秒里 `mZombieCountDown > 0`，上波最后一只被打死也不能判胜 —— 清场判定先压住
 			_spawning = false;
-			_spawn_final_wave();
+			_final_delay_left = FINAL_WAVE_DELAY_SECONDS;
+			manager.hold_battle_clear = true;
 			return;
 		}
 		_spawning = true;
@@ -218,11 +298,27 @@ public partial class WhackAZombieDirector : Node
 
 	public override void _Process(double delta)
 	{
-		if (!_spawning || manager == null || manager.flow == null)
+		if (manager == null || manager.flow == null)
 		{
 			return;
 		}
 		if (!manager.flow.is_running())
+		{
+			return;
+		}
+		if (_final_delay_left > 0.0f)
+		{
+			_final_delay_left = Mathf.Max(_final_delay_left - (float)delta, 0.0f);
+			if (_final_delay_left <= 0.0f)
+			{
+				_spawn_final_wave();
+				// 齐出之后照常判胜：清场判定放开，杀掉这批就结算
+				manager.hold_battle_clear = false;
+				manager._check_battle_cleared();
+			}
+			return;
+		}
+		if (!_spawning)
 		{
 			return;
 		}
@@ -231,6 +327,13 @@ public partial class WhackAZombieDirector : Node
 		{
 			_spawning = false;
 			return;
+		}
+		// 原版 `mZombieCountDown == 100`：波结束前 1 秒把碑补好，下一波第一组就能用；
+		// `mCurrentWave > 0` 是原版的门槛 —— 第一波开始前不补（开局就是 9 座）
+		if (!_refill_done && _wave >= 1 && manager.flow.get_countdown() <= REFILL_LEAD_SECONDS)
+		{
+			_refill_done = true;
+			_grow_graves();
 		}
 		if (manager.flow.get_countdown() < WAVE_TAIL_SECONDS)
 		{
@@ -246,7 +349,10 @@ public partial class WhackAZombieDirector : Node
 	}
 
 	/// <summary>
-	/// 每波开头把墓碑补到至少 5 座（原版波前 100 tick 做；这里放在波边界）
+	/// 把墓碑补到至少 5 座（原版 `WhackAZombiePlaceGraves(max(1, 5 - count))`）
+	///
+	/// 立碑的同时会**铲掉那一格的植物**（原版同一函数里的 `aPlant->Die()`），
+	/// 所以第 4~9 列种的土豆雷 / 樱桃有可能被下一波的新碑顶掉。
 	/// </summary>
 	public void _grow_graves()
 	{
@@ -267,7 +373,7 @@ public partial class WhackAZombieDirector : Node
 			});
 			remaining -= 1;
 		}
-		manager.spawn_graves(columns);
+		manager.spawn_graves(columns, true);
 	}
 
 	/// <summary>
@@ -282,12 +388,13 @@ public partial class WhackAZombieDirector : Node
 		}
 		var phase = Mathf.Clamp((_wave - 1) * 6 / 12, 0, 5);
 		var count = 1;
-		// 原版两次独立掷：先判 3 只，没中再判 2 只
-		if (_rng.RandiRange(0, 99) < TRIPLE_CHANCE[phase])
+		// 原版一次 `Rand(100)` 走累积表：先判 3 只，没中再看是否落进「2 只」的区间
+		var count_hit = _rng.RandiRange(0, 99);
+		if (count_hit < TRIPLE_CHANCE[phase])
 		{
 			count = 3;
 		}
-		else if (_rng.RandiRange(0, 99) < DOUBLE_CHANCE[phase])
+		else if (count_hit < TRIPLE_CHANCE[phase] + DOUBLE_CHANCE[phase])
 		{
 			count = 2;
 		}
@@ -339,6 +446,9 @@ public partial class WhackAZombieDirector : Node
 
 	/// <summary>
 	/// 这一波能出怪的墓碑（还立着、没在消失、上面没有正在啃的咬咬碑）
+	///
+	/// **不查「升起来没有」**：原版这两个分支只排除咬咬碑，刚补的碑照样能冒僵尸。
+	/// 补碑已经挪到波前 1 秒，正常节奏下第一组出怪时新碑至少升起一半，不会凭空冒怪。
 	/// </summary>
 	public Godot.Collections.Array<GraveStone> _usable_graves()
 	{
@@ -353,7 +463,7 @@ public partial class WhackAZombieDirector : Node
 			{
 				continue;
 			}
-			if (grave.is_dying() || !grave.is_risen())
+			if (grave.is_dying())
 			{
 				continue;
 			}
@@ -369,15 +479,17 @@ public partial class WhackAZombieDirector : Node
 
 	/// <summary>
 	/// 类型：铁桶只在「不是一次三只」时出（原版 `aZombieCount &lt; 3`）；
-	/// 铁桶 / 路障各掷一次（原版两个独立 `RandRangeInt(0, 99)`，不是一张累积表）
+	/// 铁桶 / 路障共用**一次** `RandRangeInt(0, 99)` 走累积阈值（原版 `aTypeHit` 只掷一次）
 	/// </summary>
 	public StringName _pick_type(int phase, int count)
 	{
-		if (count < 3 && _rng.RandiRange(0, 99) < PAIL_CHANCE[phase])
+		var hit = _rng.RandiRange(0, 99);
+		var pail = PAIL_CHANCE[phase];
+		if (count < 3 && hit < pail)
 		{
 			return "pvz:bucket";
 		}
-		if (_rng.RandiRange(0, 99) < CONE_CHANCE[phase])
+		if (hit < pail + CONE_CHANCE[phase])
 		{
 			return "pvz:cone";
 		}
@@ -440,33 +552,53 @@ public partial class WhackAZombieDirector : Node
 			TodParticle.spawn(manager.get_map().get_lawn(),
 				point + new Vector2(-3.0f, 9.0f), POW_PARTICLE);
 		}
-		_drop_sun(zombie);
+		// 战利品不用在这里补：`Zombie.take_hammer_hit()` 走的是 `die_with_loot()`，
+		// 已经先 `request_loot()` 进了 `BattleScreen` 的打僵尸支（先判阳光、没中落金币）。
 	}
 
 	/// <summary>
-	/// 锤死掉阳光：13% 掉 3 个 25（原版 `DropLootPiece()` 的 3 个袋子）
+	/// 掉阳光（原版 `Zombie::DropLoot()` → `Board::DropLootPiece()` 的打僵尸支）：
+	///
+	///   命中窗口 = `RandRangeInt(2500, max) * mZombieValue`，掷 `Rand(30000)`；
+	///   `max` 随当前阳光收窄：≤200 → 5000、≤350 → 3700、≤500 → 3100、更高 → 2800。
+	///   命中就在僵尸中心（x 中点、y 上 1/4）往左排 3 袋，每袋 25。
+	///
+	/// **所有死亡路径共用**：锤死走 `BattleManager.request_zombie_loot()`，
+	/// 炸弹 / 地雷这类走 `BattleScreen` 的战利品回调（`_on_zombie_loot_requested`）再转进来。
+	/// 一进来就 `mark_loot_dropped()`，对应原版 `DropLoot()` 先置 `mDroppedLoot`。
 	/// </summary>
-	public void _drop_sun(Zombie zombie)
+	/// <returns>这一下有没有真的掉阳光；false 时调用方继续走普通金币那一段（原版顺序）</returns>
+	public bool drop_sun_for(Zombie zombie)
 	{
-		if (zombie == null || !IsInstanceValid(zombie))
+		if (zombie == null || !IsInstanceValid(zombie) || zombie.has_dropped_loot())
 		{
-			return;
+			return false;
 		}
-		if (_rng.RandiRange(0, SUN_DROP_WINDOW - 1) >= _rng.RandiRange(SUN_DROP_MIN, SUN_DROP_MAX))
+		zombie.mark_loot_dropped();
+		var value = Mathf.Max(zombie.get_value(), 1);
+		var sun = manager != null && manager.seed_bank != null ? manager.seed_bank.sun : 0;
+		var max_hit = sun <= 200 ? SUN_DROP_MAX_BASE
+			: sun <= 350 ? SUN_DROP_MAX_LOW
+			: sun <= 500 ? SUN_DROP_MAX_MID
+			: SUN_DROP_MAX_HIGH;
+		var hit = _rng.RandiRange(0, SUN_DROP_WINDOW - 1);
+		if (hit < SUN_DROP_MIN * value || hit > max_hit * value)
 		{
-			return;
+			return false;
 		}
+		_play_sfx(SFX_SPAWN_SUN);
+		var rect = zombie.get_zombie_rect();
+		var center = new Vector2(rect.Position.X + rect.Size.X * 0.5f,
+			rect.Position.Y + rect.Size.Y * 0.25f);
 		for (var i = 0; i < SUN_DROP_COUNT; i++)
 		{
 			CoreEvents.emit(CoreEvents.BATTLE_SUN_SPAWN_REQUESTED, new GodotDictionary
 			{
-				{
-					"position", zombie.Position + new Vector2(_rng.RandfRange(-24.0f, 24.0f),
-						-_rng.RandfRange(30.0f, 60.0f) - (float)i * 6.0f)
-				},
+				{ "position", center + new Vector2(-20.0f * (i + 1), 0.0f) },
 				{ "value", SUN_DROP_VALUE },
 			});
 		}
+		return true;
 	}
 
 	#endregion

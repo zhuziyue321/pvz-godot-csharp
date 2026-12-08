@@ -14,14 +14,14 @@ namespace Pvz;
 ///   · `PickZombieWaves()` 写死 `mNumWaves = 8`，这一支排在「二周目 +10」之前，二周目也是 8；
 ///   · 波 = 固定 20 秒窗口，没有旗帜波，也不按「本波打残」提前发波；
 ///   · 僵尸不从上场右沿走进来，而是从**墓碑里冒**出来，走路比普通关快（0.5 ~ 1+2t²）；
-///   · 每波开头把墓碑补到至少 5 座；最后一波剩下的墓碑各冒一只路障 / 铁桶，上限 20；
-///   · 空手点草坪 = 挥锤：普通一锤倒，路障 / 铁桶第一锤只碎头盔（原版扣 900）；
+///   · 每波**结束前 1 秒**把墓碑补到至少 5 座（首波前不补）；最后一波进波 3 秒后齐出，上限 20；
+///   · 空手点草坪 = 挥锤：普通一锤倒，路障一锤碎盔，铁桶盔 1100 要两锤才碎（每锤扣 900）；
 ///   · 固定 3 格卡槽：土豆地雷 / 咬咬碑 / **樱桃炸弹**（冒险模式取樱桃炸弹，挑战模式才是冰川菇），
 ///     不选卡；开局 0 阳光、夜晚不掉天空阳光、没有铲子；
 ///   · 非滚动过场：一进关镜头就停在草坪，没有「看僵尸」那一段。
 ///
 /// 开局 9 座墓碑来自原版 `Board::InitLevel()` 里 `mLevel == 15` 那一支
-/// （`WhackAZombiePlaceGraves(9)`：第 4~9 列随机）。所以「2-5 是唯一没有墓碑的夜晚关」
+/// （`WhackAZombiePlaceGraves(9)`：第 4~9 列共 30 格里均匀挑 9 格）。所以「2-5 是唯一没有墓碑的夜晚关」
 /// 是旧口径，翻原版时看到的是 `AddGraveStones()` 的 `TOD_ASSERT()` 兜底，不是这一关的真相。
 ///
 /// 放怪 / 补碑 / 锤击判定的实现与迷你游戏 15 共用一套（`WhackAZombieDirector` +
@@ -34,7 +34,10 @@ public partial class Adventure0205 : BattleLevel
 {
 	/// <summary>
 	/// 首周目开场 6 句（原版 `CRAZY_DAVE_401` 起，`CutScene` 的 `mCrazyDaveDialogStart = 401`；
-	/// 文本照 `../Dream` 的 `data/dave/dialog/adventure_02_05_opening.tres`：戴夫拿「打地鼠」作比）
+	/// 文本照 `../Dream` 的 `data/dave/dialog/adventure_02_05_opening.tres`：戴夫拿「打地鼠」作比）。
+	///
+	/// 最后一句挂着 `spawn_whack_graves`：原版 `AdvanceCrazyDaveDialog()` 念到 406 时
+	/// `mEnableGraveStones = true` + `AddGraveStoneParticles()`，碑是这时候才从土里升起来的。
 	/// </summary>
 	public static readonly GodotArray DAVE_OPENING = new GodotArray
 	{
@@ -43,7 +46,11 @@ public partial class Adventure0205 : BattleLevel
 		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"你看，那些毛茸茸的小老鼠是在你的草坪里打洞吗？" } },
 		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"耶，就像那样，但不是鼹鼠，而是僵尸。" } },
 		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"而且不是铁锹，是木槌。" } },
-		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"当然不是我，是你！" } },
+		(Variant)new GodotDictionary
+		{
+			{ (Variant)"text", (Variant)"当然不是我，是你！" },
+			{ (Variant)"event", (Variant)"spawn_whack_graves" },
+		},
 	};
 
 	public Adventure0205()
@@ -75,31 +82,26 @@ public partial class Adventure0205 : BattleLevel
 		respect_zombie_first_wave = false;
 		// 非滚动过场：一进关镜头就停在草坪
 		camera_init_x = BattleCamera.CAM_POS_ORI;
-		// 开局 9 座墓碑（原版 `WhackAZombiePlaceGraves(9)`）：第 4~9 列
-		grave_stones = new Godot.Collections.Array<GodotDictionary>
-		{
-			new GodotDictionary { { "col", 3 }, { "count", 2 } },
-			new GodotDictionary { { "col", 4 }, { "count", 2 } },
-			new GodotDictionary { { "col", 5 }, { "count", 1 } },
-			new GodotDictionary { { "col", 6 }, { "count", 1 } },
-			new GodotDictionary { { "col", 7 }, { "count", 1 } },
-			new GodotDictionary { { "col", 8 }, { "count", 2 } },
-		};
+		// 开局 9 座墓碑（原版 `WhackAZombiePlaceGraves(9)`）：
+		// 第 4~9 列（0 起 3~8）共 30 格均匀挑 9 格，不是每列均摊
+		grave_stones = WhackAZombieDirector.roll_initial_grave_columns(WhackAZombieDirector.INITIAL_GRAVES);
 	}
 
 	/// <summary>
 	/// 流程（原版这一关没有「看僵尸」和「选卡」，也没有「准备…安放…植物」）：
-	/// 墓碑升起 → 卡槽落下 → 戴夫开场（仅首周目）→ 小推车 → 开打 → 结算
+	/// 卡槽落下 → 戴夫开场（原版不判周目，重打 / 二周目都讲）→ 最后一句起墓碑 → 小推车 → 开打 → 结算
 	/// </summary>
 	public override async Task run_flow(Node host)
 	{
 				bind_host(host);
-		// 原版墓碑在 `Board::InitLevel()` 就摆好，戴夫讲话时它们正在从土里升起来
-		await spawn_graves();
-		// 卡槽也在过场里落下，戴夫说话时三张卡已经挂在那儿
+		// 卡槽在过场里落下（原版 `TimeSeedBankStart`），戴夫说话时三张卡已经挂在那儿
 		await show_seed_bank();
-		if (!is_cleared())
-			await dave_dialog(DAVE_OPENING);
+		// 原版 `CutScene.cpp` 的 `IsWhackAZombieLevel() && IsAdventureMode()` 支**不查首周目**，
+		// 第二周目 / 重打一样演；墓碑由第 6 句的 `spawn_whack_graves` 触发升起
+		await dave_dialog(DAVE_OPENING);
+		// 台词被取消 / 跳过时兜底：碑还没立就先补上（原版过场结束也会 `mEnableGraveStones = true`）
+		if (!has_graves())
+			await spawn_graves();
 		await init_lawn_mover();
 		await start_battle();
 		await gain();

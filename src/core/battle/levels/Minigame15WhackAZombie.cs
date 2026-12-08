@@ -11,11 +11,12 @@ namespace Pvz;
 ///
 /// 规则照 `../stabledecompile-master/Lawn/Challenge.cpp` 的 `WhackAZombieSpawning()`：
 ///   · 夜晚前院、12 波；首波 2 秒，之后固定每 20 秒一波（没有旗帜波、不会提前发波）；
-///   · 固定 3 格卡槽：土豆地雷 / 咬咬碑 / 冰川菇，不弹选卡；
-///   · 开局 9 座墓碑；每波前补到至少 5 座（少几座补几座，至少补 1 座）；
+///   · 固定 3 格卡槽：土豆地雷 / 咬咬碑 / 冰川菇，不弹选卡；开局 **0 阳光**
+///     （原版 `Board::InitLevel()` 对 `IsWhackAZombieLevel()` 一律 `mSunMoney = 0`）；
+///   · 开局 9 座墓碑；每波结束前 1 秒补到至少 5 座（首波前不补，至少补 1 座）；
 ///   · 每波 20 秒里每隔 0.3~2 秒从墓碑里冒 1~3 只（普通 / 路障 / 铁桶，按阶段权重），
 ///     出土后走得比普通关快（原版 `mVelX = 0.5~1~3`）；
-///   · 最后一波 20 只路障 / 铁桶齐出；锤子砸头直接死，砸到头盔只破头盔（900）。
+///   · 最后一波进波 3 秒后齐出 20 只路障 / 铁桶；锤子砸头直接死，砸到头盔只破头盔（900）。
 ///
 /// 空手点草坪 = 挥锤（`WhackAZombieDirector` + `HammerCursor`）；有手持卡时仍按普通种植走。
 /// 墓碑在 `battle_manager` 的通用夜晚墓碑模块里，本关只负责「怎么长、怎么放怪」。
@@ -39,21 +40,15 @@ public partial class Minigame15WhackAZombie : BattleLevel
 		{
 			"pvz:potato_mine", "pvz:grave_buster", "pvz:ice_shroom",
 		};
-		starting_sun = 50;
+		// 原版 `Board::InitLevel()`：`IsWhackAZombieLevel()` 一律 0 阳光（冒险 / 挑战同口径）
+		starting_sun = 0;
 		drop_sky_sun = false;
 		show_shovel = false;
 		allowed_zombies = new Godot.Collections.Array<StringName> { "pvz:normal", "pvz:cone", "pvz:bucket" };
 		respect_zombie_first_wave = false;
 		camera_init_x = BattleCamera.CAM_POS_ORI;
-		grave_stones = new Godot.Collections.Array<GodotDictionary>
-		{
-			new GodotDictionary { { "col", 3 }, { "count", 2 } },
-			new GodotDictionary { { "col", 4 }, { "count", 2 } },
-			new GodotDictionary { { "col", 5 }, { "count", 1 } },
-			new GodotDictionary { { "col", 6 }, { "count", 1 } },
-			new GodotDictionary { { "col", 7 }, { "count", 1 } },
-			new GodotDictionary { { "col", 8 }, { "count", 2 } },
-		};
+		// 开局 9 座墓碑：第 4~9 列共 30 格均匀挑 9 格（原版 `WhackAZombiePlaceGraves(9)`）
+		grave_stones = WhackAZombieDirector.roll_initial_grave_columns(WhackAZombieDirector.INITIAL_GRAVES);
 	}
 
 	/// <summary>

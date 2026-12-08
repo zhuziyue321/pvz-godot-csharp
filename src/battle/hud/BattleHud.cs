@@ -802,6 +802,17 @@ public partial class BattleHud : Control
 	}
 
 	/// <summary>
+	/// 整排卡一起闪（打僵尸攒到第一颗阳光后的提示），关掉时传 false
+	/// </summary>
+	public void set_tutorial_flash_all(bool active)
+	{
+		if (_seed_bank_ui != null && IsInstanceValid(_seed_bank_ui))
+		{
+			_seed_bank_ui.set_tutorial_flash_all(active);
+		}
+	}
+
+	/// <summary>
 	/// 某张植物卡在屏幕上的矩形（教程箭头摆位用）；没有这张卡返回空矩形
 	/// </summary>
 	public Rect2 get_card_rect(StringName plant_id)
