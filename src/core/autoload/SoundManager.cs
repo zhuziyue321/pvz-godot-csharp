@@ -58,8 +58,14 @@ public partial class SoundManager : Node
         ReadAudio();
     }
 
-    /// <summary>用轮转的播放器播一段音效（同一帧连播多个时不会互相截断）</summary>
-    public void play_sfx_with_pool(AudioStream stream, float volumeDb = 0.0f)
+    /// <summary>
+    /// 用轮转的播放器播一段音效（同一帧连播多个时不会互相截断）
+    ///
+    /// [param pitch] 音高偏移（百分比，原版 `SoundInstance::AdjustPitch()` 的口径：
+    /// 0 = 原调、6 ≈ 高 6%）。播放器是轮转复用的，所以每次都显式写回，
+    /// 不传就是 1.0，免得上一发声的变调留到下一发上。
+    /// </summary>
+    public void play_sfx_with_pool(AudioStream stream, float volumeDb = 0.0f, float pitch = 0.0f)
     {
         if (stream == null || _players.Count == 0)
         {
@@ -67,6 +73,7 @@ public partial class SoundManager : Node
         }
         var player = _players[_next];
         _next = (_next + 1) % _players.Count;
+        player.PitchScale = 1.0f + pitch / 100.0f;
         player.Stream = stream;
         player.VolumeDb = volumeDb + VolumeDb(sfx_volume);
         player.Play();

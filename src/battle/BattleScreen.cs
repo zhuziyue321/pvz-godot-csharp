@@ -2948,10 +2948,13 @@ public partial class BattleScreen : Control
 			}
 			var origin = _manager.get_map()?.get_battle_origin() ?? Vector2.Zero;
 			var at = origin + mower.Position + MOWER_COIN_OFFSET;
+			// 原版 `FadeOutLevel()`：`AdjustPitch(ClampFloat(6 - CountUntriggerLawnMowers(), 0, 6))`
+			// —— 每折一辆音高升 1%，所以要在 `die()` 之前数（这一辆还挂在场上）
+			var pitch = Mathf.Clamp(6 - _manager.count_untriggered_mowers(), 0.0f, 6.0f);
 			mower.die();
 			var coin = _spawn_coin(kind, at, bank);
 			coin?.collect_now();
-			_play_sfx(SFX_POINTS);
+			_play_sfx(SFX_POINTS, pitch);
 			await _wait(MOWER_COIN_INTERVAL);
 		}
 	}
@@ -3713,10 +3716,18 @@ public partial class BattleScreen : Control
 	/// </summary>
 	private void _play_sfx(string path)
 	{
+		_play_sfx(path, 0.0f);
+	}
+
+	/// <summary>
+	/// 播一条带音高偏移的音效（原版 `AdjustPitch()` 的百分比口径；推车折金币逐辆升调）
+	/// </summary>
+	private void _play_sfx(string path, float pitch)
+	{
 		var stream = AssetRegistry.get_audio(path);
 		if (stream != null)
 		{
-			SoundManager.Instance.play_sfx_with_pool(stream);
+			SoundManager.Instance.play_sfx_with_pool(stream, 0.0f, pitch);
 		}
 	}
 

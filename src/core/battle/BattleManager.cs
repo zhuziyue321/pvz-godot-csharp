@@ -2437,26 +2437,14 @@ public partial class BattleManager : Node
 	}
 
 	/// <summary>
-	/// 有僵尸进屋（原版 `ZombiesWon()`）：这一行还有车就触发推车，否则判负
+	/// 有僵尸进屋（原版 `Board::ZombiesWon()`）：直接判负
+	///
+	/// 原版这条路上**不查小推车** —— 车只有自己扫到攻击框（`Rect(mPosX, mPosY, 50, 80)`，
+	/// 车头在 `x = -21`）才救场；僵尸能走到 `BOARD_EDGE = -100` 就说明车早用掉了 / 没配车，
+	/// 留下车也救不回来。所以这里不再「补碾一只」，口径与原版一致。
 	/// </summary>
 	public void notify_house_reached(Zombie zombie = null)
 	{
-		var lane = zombie != null ? zombie.lane : -1;
-		var mower = get_mower_for_lane(lane);
-		if (mower != null && mower.can_save())
-		{
-			// 进屋这只已经在 BOARD_EDGE 左侧、出了车头攻击框，直接结算；
-			// `mow_zombie()` 自己会先 `_begin_trigger()`（原版 `MowZombie()` 同一条路，第一只按 25 减速）
-			if (zombie != null)
-			{
-				mower.mow_zombie(zombie);
-			}
-			else
-			{
-				mower.trigger();
-			}
-			return;
-		}
 		flow?.notify_house_reached();
 	}
 
@@ -2476,24 +2464,51 @@ public partial class BattleManager : Node
 	}
 
 	/// <summary>
-	/// 场上还停在待命位的小推车（从上行往下找；原版 `GetBottomLawnMower()`）
+	/// 场上还停在待命位的小推车（从下行往上找；原版 `Board::GetBottomLawnMower()`）
 	///
-	/// 过关后逐辆折金币用它：已触发 / 已报废 / 还在滚进来的车不算。
+	/// 过关后逐辆折金币用它：原版只跳过「已触发 / 已压扁」，还在滚进来的车也算
+	/// （`MOWER_ROLLING_IN` 同样能折钱），行号最大（最下面一行）的先折。
 	/// </summary>
 	public LawnMower get_bottom_mower()
 	{
+		LawnMower best = null;
 		foreach (var mower in _mowers)
 		{
 			if (mower == null || !IsInstanceValid(mower))
 			{
 				continue;
 			}
-			if (mower.state == LawnMower.State.READY)
+			if (mower.state != LawnMower.State.READY && mower.state != LawnMower.State.ROLLING_IN)
 			{
-				return mower;
+				continue;
+			}
+			if (best == null || mower.lane > best.lane)
+			{
+				best = mower;
 			}
 		}
-		return null;
+		return best;
+	}
+
+	/// <summary>
+	/// 场上还能折金币的小推车数量（原版 `Board::CountUntriggerLawnMowers()`：
+	/// 只跳过已触发 / 已压扁，滚进来的也算）；过关折金币时按它给音高逐辆升调
+	/// </summary>
+	public int count_untriggered_mowers()
+	{
+		var count = 0;
+		foreach (var mower in _mowers)
+		{
+			if (mower == null || !IsInstanceValid(mower))
+			{
+				continue;
+			}
+			if (mower.state == LawnMower.State.READY || mower.state == LawnMower.State.ROLLING_IN)
+			{
+				count++;
+			}
+		}
+		return count;
 	}
 
 	/// <summary>

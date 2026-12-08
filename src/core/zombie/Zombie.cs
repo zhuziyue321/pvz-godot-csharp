@@ -4428,6 +4428,13 @@ public partial class Zombie : Entity
 		{
 			return false;
 		}
+		// 原版末尾三连是「带这个位就当场返回 true」，不是只当过滤条件：
+		// 潜水僵尸潜在水里（`mInPool && !mIsEating`）带 `SUBMERGED` 位就该吃到这一发，
+		// 别再被最后的 `!submerged` 挡掉（否则 127 的樱桃 / 辣椒 / 推车都打不到它）
+		if ((damage_flags & DamageRangeFlags.SUBMERGED) != 0 && is_submerged())
+		{
+			return true;
+		}
 		if ((damage_flags & DamageRangeFlags.FLYING) != 0 && is_flying())
 		{
 			return true;

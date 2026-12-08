@@ -13,8 +13,8 @@ namespace Pvz;
 /// 判负仍由 `BattleManager` 统一做，本类只在被触发时把「这行已经用掉了」告诉它。
 ///
 /// 触发口径照原版 `LawnMower::Update()`：待命时也每帧扫 `GetLawnMowerAttackRect()`
-/// （`Rect(mPosX, mPosY, 50, 80)`）与僵尸框重叠；僵尸走到 `BOARD_EDGE` 的进屋回调
-/// 只作为兜底（车已冲出去 / 判定慢了一帧时仍要把那只碾掉）。
+/// （`Rect(mPosX, mPosY, 50, 80)`）与僵尸框重叠，**没有**「僵尸进屋就补碾一只」的兜底 ——
+/// 原版走到 `BOARD_EDGE` 就是 `ZombiesWon()`，留下推车也救不回来。
 /// 被碾的僵尸走 `Zombie.mow_down()`（本体 transform 近似原版 `LawnMoweredZombie`），
 /// 不再是瞬间 `die()`；差异记在 `docs/模块/关卡1-1.md`。
 ///
@@ -147,15 +147,23 @@ public partial class LawnMower : Node2D
 	public static readonly Vector2 ATTACK_SIZE = new Vector2(50.0f, 80.0f);
 
 	/// <summary>
+	/// 气球僵尸要求的最小重叠（原版 `aOverlap > (type == ZOMBIE_BALLOON ? 20 : 0)`）
+	/// </summary>
+	public const float BALLOON_MIN_OVERLAP = 20.0f;
+
+	/// <summary>
 	/// 影子贴图左上角相对车原点的偏移（原版 `Draw()`：`mPosX - 7` / `mPosY + 47`，草地车）
 	/// </summary>
 	public static readonly Vector2 SHADOW_OFFSET = new Vector2(-7.0f, 47.0f);
 
 	/// <summary>
-	/// 冲出棋盘的 x：原版 `WIDE_BOARD_WIDTH - WIDESCREEN_OFFSETX = 1040`，
-	/// 本作棋盘层只有 800 宽、16:9 视口右沿在板坐标 ≈933，取 940 免得早退场
+	/// 冲出棋盘的 x：照原版 `WIDE_BOARD_WIDTH - WIDESCREEN_OFFSETX = 800 - (-240) = 1040`。
+	///
+	/// 本作的棋盘层只有 800 宽、16:9 视口右沿在板坐标 ≈933，车跑到 940 就已经出画，
+	/// 所以这里取原版的 1040 不会多看见任何东西，只是把「车在右沿外继续走」的时长对齐
+	/// （940 → 1040 差 100px ≈ 0.3 秒，这 0.3 秒里车仍能碾到右沿外的僵尸）。
 	/// </summary>
-	public const float EXIT_X = 940.0f;
+	public const float EXIT_X = 1040.0f;
 
 	/// <summary>
 	/// R2GA 烘焙的 reanim 场景（`pak/reanim/LawnMower.reanim` → `-om auto`）
@@ -283,6 +291,37 @@ public partial class LawnMower : Node2D
 	public const string POOL_SPLASH_SOUND = "res://pak/sounds/zombiesplash.ogg";
 
 	/// <summary>
+	/// 清洁车下水 / 上岸那朵水花的水滴落点（原版 `AddTodParticle(mPosX + 50, mPosY + 42, ...)`，
+	/// 水环在 `mPosY + 25`，所以相对水环原点是 `(50, 17)`）
+	/// </summary>
+	public static readonly Vector2 POOL_SPLASH_DROPS_OFFSET = new Vector2(50.0f, 17.0f);
+
+	/// <summary>
+	/// 草皮车溺水上岸那一朵的水滴落点（原版 `AddTodParticle(mPosX + 50, mPosY + 67, ...)`，
+	/// 水环在 `mPosY + 25` → 相对 `(50, 42)`）
+	/// </summary>
+	public static readonly Vector2 POOL_DROWN_DROPS_OFFSET = new Vector2(50.0f, 42.0f);
+
+	/// <summary>
+	/// 清洁车从水里爬上岸那一下的 foley（原版 `FOLEY_PLANT_WATER`）
+	/// </summary>
+	public const string POOL_EXIT_SOUND = "res://pak/sounds/plant_water.ogg";
+
+	/// <summary>
+	/// 下沉 / 上浮时的裁剪框（原版 `Draw()` 对 POOL 的
+	/// `SetClipRect(-50, -50, 150, 132 + mAltitude)`，坐标是车的局部空间）；
+	/// 水面以下那截靠它切掉，`anim_water` 自己的轨道会把车画进水里
+	/// </summary>
+	public static readonly Vector2 POOL_CLIP_POSITION = new Vector2(-50.0f, -50.0f);
+
+	public static readonly Vector2 POOL_CLIP_SIZE = new Vector2(150.0f, 182.0f);
+
+	/// <summary>
+	/// 裁剪容器在车局部空间里的原点补偿：容器摆在 `(-50, -50)`，子节点坐标要加回 `(50, 50)`
+	/// </summary>
+	public static readonly Vector2 POOL_CLIP_CHILD_OFFSET = new Vector2(50.0f, 50.0f);
+
+	/// <summary>
 	/// 场景在车节点里的落点 / 缩放：原版 `LawnMower::Draw()` 把 reanim 画在
 	/// `mPosX + 6`、`mPosY`，而 reanim 自身位置是 `AddReanimation(0, 18)`，
 	/// 再叠 `OverrideScale(0.85, 0.85)` —— 合成后动画根偏移 (6, 18)、缩放 0.85
@@ -334,6 +373,16 @@ public partial class LawnMower : Node2D
 	private PoolHeight _pool_height = PoolHeight.LAND;
 
 	private float _altitude = 0.0f;
+
+	/// <summary>
+	/// 下沉 / 上浮时的裁剪容器（原版 `Draw()` 的 `SetClipRect`）；只有清洁车才有
+	/// </summary>
+	private Control _sink_clip = null;
+
+	/// <summary>
+	/// 吸僵尸的那一口还要演多久（原版 `PLAY_ONCE_AND_HOLD` 停住后 `UpdatePool()` 换回 `anim_water`）
+	/// </summary>
+	private float _pool_suck_left = 0.0f;
 
 	private float _chomp_left = 0.0f;
 
@@ -429,17 +478,33 @@ public partial class LawnMower : Node2D
 	/// </summary>
 	public void _setup_pool_animator()
 	{
+		// 裁剪容器：原版 `Draw()` 对清洁车在「下沉 / 上浮」两档 `SetClipRect(-50, -50, 150, 132 + mAltitude)`，
+		// 水面以下那截切掉。Godot 侧没有 Sexy 的 SetClipRect，用 `Control.clip_contents` 等价：
+		// 容器对齐到 reanim 原点再往左上让 `(50, 50)`，高度 `182 + mAltitude`，就是原版那个矩形。
+		_sink_clip = new Control
+		{
+			Name = "SinkClip",
+			Position = POOL_READY_OFFSET + POOL_CLIP_POSITION,
+			Size = POOL_CLIP_SIZE,
+			ClipContents = false,
+			MouseFilter = Control.MouseFilterEnum.Ignore,
+		};
+		AddChild(_sink_clip);
 		_animator = new ReanimAnimator();
 		_animator.Name = "Animator";
-		_animator.Position = POOL_READY_OFFSET;
+		// 容器原点比 reanim 原点多让了 (50, 50)，子节点补回来才落在原版的局部原点上
+		_animator.Position = POOL_CLIP_CHILD_OFFSET;
 		_animator.Scale = new Vector2(POOL_ANIM_SCALE, POOL_ANIM_SCALE);
 		if (!_animator.setup_scene(POOL_ANIM_SCENE, "PoolCleaner"))
 		{
 			_animator.Free();
 			_animator = null;
+			_sink_clip.QueueFree();
+			_sink_clip = null;
 			return;
 		}
-		AddChild(_animator);
+		_sink_clip.AddChild(_animator);
+		_place_pool_anim(POOL_READY_OFFSET);
 		_animator.play_static(POOL_ANIM_LAND);
 	}
 
@@ -514,44 +579,17 @@ public partial class LawnMower : Node2D
 				_advance_intro(dt);
 				break;
 			case State.READY:
-				// 原版 READY 时也扫攻击框；埋在房子边上的僵尸还没走到 BOARD_EDGE 就会被碾
+				// 原版 READY 时也扫攻击框；埋在房子边上的僵尸还没走到 BOARD_EDGE 就会被碾。
+				// 原版 `Update()` 是「先扫、再判状态推进」，所以这一帧刚被撞出来的车同一 tick
+				// 就会往前走一步 `aSpeed`，不是等下一帧（见 `_advance_triggered()`）
 				_mow_in_lane();
+				if (state == State.TRIGGERED)
+				{
+					_advance_triggered(dt);
+				}
 				break;
 			case State.TRIGGERED:
-				float speed = _chomp_speed();
-				if (_chomp_left > 0.0f)
-				{
-					_chomp_left = Mathf.Max(_chomp_left - dt, 0.0f);
-				}
-				Position = new Vector2(Position.X + speed * dt, Position.Y);
-				_align_to_row();
-				if (pool_cleaner.AsBool())
-				{
-					_update_pool_height(dt);
-				}
-				_mow_in_lane();
-				if (pool_cleaner.AsBool())
-				{
-					// 清洁车不溺水，从池子另一头上岸后一直冲到棋盘右沿
-					if (Position.X >= EXIT_X)
-					{
-						_finish(false);
-					}
-				}
-				else
-				{
-					var map = manager.get_map();
-					bool in_pool = map != null && map.is_pool_row(lane);
-					// 原版 LAWNMOWER_LAWN 冲上水道会在 x>50 时溅水自毁（没买泳池清洁车）
-					if (in_pool && Position.X > 50.0f)
-					{
-						_finish(true);
-					}
-					else if (Position.X >= EXIT_X)
-					{
-						_finish(false);
-					}
-				}
+				_advance_triggered(dt);
 				break;
 			case State.SQUISHED:
 				// 原版 `Update()` 的 `MOWER_SQUISHED` 分支：压扁后数 500 tick 才彻底消失
@@ -561,6 +599,48 @@ public partial class LawnMower : Node2D
 					_finish(false);
 				}
 				break;
+		}
+	}
+
+	/// <summary>
+	/// 冲刺中的一帧（原版 `Update()` 的 `MOWER_TRIGGERED` 段）：减速 → 前进 → 贴行 y →
+	/// 清洁车的水面进出 → 扫碾 → 判出场
+	/// </summary>
+	public void _advance_triggered(float dt)
+	{
+		float speed = _chomp_speed();
+		if (_chomp_left > 0.0f)
+		{
+			_chomp_left = Mathf.Max(_chomp_left - dt, 0.0f);
+		}
+		Position = new Vector2(Position.X + speed * dt, Position.Y);
+		_align_to_row();
+		if (pool_cleaner.AsBool())
+		{
+			_update_pool_height(dt);
+		}
+		_mow_in_lane();
+		if (pool_cleaner.AsBool())
+		{
+			// 清洁车不溺水，从池子另一头上岸后一直冲到棋盘右沿
+			if (Position.X >= EXIT_X)
+			{
+				_finish(false);
+			}
+		}
+		else
+		{
+			var map = manager.get_map();
+			bool in_pool = map != null && map.is_pool_row(lane);
+			// 原版 LAWNMOWER_LAWN 冲上水道会在 x>50 时溅水自毁（没买泳池清洁车）
+			if (in_pool && Position.X > 50.0f)
+			{
+				_finish(true);
+			}
+			else if (Position.X >= EXIT_X)
+			{
+				_finish(false);
+			}
 		}
 	}
 
@@ -579,8 +659,9 @@ public partial class LawnMower : Node2D
 			Node parent = GetParent();
 			if (parent != null)
 			{
+				// 原版：水环 `(mPosX, mPosY + 25)`、缩放 `(1.2, 0.8)`，水滴在 `(mPosX + 50, mPosY + 67)`
 				ZombiePoolSplash.spawn_at(parent, Position + POOL_SPLASH_OFFSET, ZIndex + 1,
-					POOL_SPLASH_SCALE);
+					POOL_SPLASH_SCALE, ZombiePoolSplash.Burst.FULL, POOL_DROWN_DROPS_OFFSET);
 			}
 			AudioStream splash = AssetRegistry.get_audio(POOL_SPLASH_SOUND);
 			if (splash != null)
@@ -728,6 +809,12 @@ public partial class LawnMower : Node2D
 	/// <summary>
 	/// 清洁车的水面进出（原版 `UpdatePool()`）：进池下沉 28 px 换 `anim_water`，
 	/// 出池上浮换回 `anim_land`；水里不画影子。
+	///
+	/// 两处口径照原版：
+	///   · 沉到 `-28` 时原版把 `mAltitude` **归零**再切 `IN_POOL`（`anim_water` 自己的轨道
+	///     已经把车画低，再留着 -28 会多压 28px）；上浮时再写回 `-28` 重新走一遍；
+	///   · 吸完僵尸那一口是 `PLAY_ONCE_AND_HOLD`，末段 `UpdatePool()` 会把它换回 `anim_water`
+	///     （本作按动画时长折一个倒计时，见 `_play_pool_suck()`）。
 	/// </summary>
 	public void _update_pool_height(float delta)
 	{
@@ -737,7 +824,9 @@ public partial class LawnMower : Node2D
 			case PoolHeight.LAND:
 				if (in_range)
 				{
-					_play_pool_splash("res://pak/sounds/zombiesplash.ogg");
+					// 原版：水环 + 水滴 + FOLEY_ZOMBIESPLASH
+					_spawn_pool_splash();
+					_play_pool_splash(POOL_SPLASH_SOUND);
 					_pool_height = PoolHeight.DOWN;
 				}
 				break;
@@ -745,7 +834,7 @@ public partial class LawnMower : Node2D
 				_altitude = Mathf.Max(_altitude - POOL_SINK_SPEED * delta, -POOL_SINK_DEPTH);
 				if (_altitude <= -POOL_SINK_DEPTH)
 				{
-					_altitude = -POOL_SINK_DEPTH;
+					_altitude = 0.0f;
 					_pool_height = PoolHeight.IN_POOL;
 					if (_animator != null)
 					{
@@ -758,7 +847,8 @@ public partial class LawnMower : Node2D
 				{
 					_altitude = -POOL_SINK_DEPTH;
 					_pool_height = PoolHeight.UP;
-					_play_pool_splash("res://pak/sounds/plant_water.ogg");
+					_spawn_pool_splash();
+					_play_pool_splash(POOL_EXIT_SOUND);
 					if (_animator != null)
 					{
 						_animator.play(POOL_ANIM_LAND, true, POOL_ANIM_SPEED);
@@ -774,11 +864,40 @@ public partial class LawnMower : Node2D
 				}
 				break;
 		}
+		// 原版 `UpdatePool()` 末段：水里那一口吸完（`PLAY_ONCE_AND_HOLD` 停住）→ 回 `anim_water`
+		if (_pool_suck_left > 0.0f)
+		{
+			_pool_suck_left = Mathf.Max(_pool_suck_left - delta, 0.0f);
+			if (_pool_suck_left <= 0.0f && _pool_height == PoolHeight.IN_POOL && _animator != null)
+			{
+				_animator.play(POOL_ANIM_WATER, true, POOL_ANIM_SPEED);
+			}
+		}
 		_apply_pool_draw();
 	}
 
 	/// <summary>
-	/// 清洁车每帧的 reanim 落点：待命 / 冲刺两套偏移，再按 `mAltitude` 上下浮
+	/// 把 reanim 摆到 [param base_pos]（车局部空间）；清洁车的容器跟着套上去 ——
+	/// 原版 `SetClipRect(-50, -50, 150, 132 + mAltitude)` 是相对 reanim 原点的
+	/// </summary>
+	public void _place_pool_anim(Vector2 base_pos)
+	{
+		if (_animator == null)
+		{
+			return;
+		}
+		if (_sink_clip == null)
+		{
+			_animator.Position = base_pos;
+			return;
+		}
+		_animator.Position = POOL_CLIP_CHILD_OFFSET;
+		_sink_clip.Position = base_pos + POOL_CLIP_POSITION;
+	}
+
+	/// <summary>
+	/// 清洁车每帧的 reanim 落点：待命 / 冲刺两套偏移，再按 `mAltitude` 上下浮；
+	/// 同时把裁剪容器的高度按 `132 + mAltitude` 收放（原版 `SetClipRect`）
 	/// </summary>
 	public void _apply_pool_draw()
 	{
@@ -787,11 +906,34 @@ public partial class LawnMower : Node2D
 			return;
 		}
 		Vector2 base_pos = state == State.TRIGGERED ? POOL_TRIGGERED_OFFSET : POOL_READY_OFFSET;
-		_animator.Position = base_pos + new Vector2(0.0f, -_altitude);
+		_place_pool_anim(base_pos + new Vector2(0.0f, -_altitude));
+		if (_sink_clip != null)
+		{
+			// 原版只在「下沉 / 上浮」两档 `SetClipRect`；`mAltitude == 0` 时那圈裁剪正好套住整车，
+			// 干脆关掉，免得贴图边角被误切
+			_sink_clip.ClipContents = _altitude < 0.0f;
+			_sink_clip.Size = new Vector2(POOL_CLIP_SIZE.X, POOL_CLIP_SIZE.Y + _altitude);
+		}
 		if (_shadow != null)
 		{
+			// 原版 `Draw()`：`UP_TO_LAND` / `DOWN_TO_POOL` / `IN_POOL` 三档都不画影子
 			_shadow.Visible = _pool_height == PoolHeight.LAND;
 		}
+	}
+
+	/// <summary>
+	/// 清洁车下水 / 上岸那一朵水花（原版 `AddReanimation(REANIM_SPLASH)` + `PARTICLE_PLANTING_POOL`，
+	/// 缩放 `(1.2, 0.8)`；水滴在 `(mPosX + 50, mPosY + 42)`，相对水环原点是 `(50, 17)`）
+	/// </summary>
+	public void _spawn_pool_splash()
+	{
+		Node parent = GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		ZombiePoolSplash.spawn_at(parent, Position + POOL_SPLASH_OFFSET, ZIndex + 1,
+			POOL_SPLASH_SCALE, ZombiePoolSplash.Burst.FULL, POOL_SPLASH_DROPS_OFFSET);
 	}
 
 	public void _play_pool_splash(string path)
@@ -847,7 +989,7 @@ public partial class LawnMower : Node2D
 		if (_animator != null)
 		{
 			_animator.Scale = SQUISH_SCALE;
-			_animator.Position = SQUISH_OFFSET;
+			_place_pool_anim(SQUISH_OFFSET);
 		}
 		if (_shadow != null)
 		{
@@ -898,7 +1040,7 @@ public partial class LawnMower : Node2D
 			// Draw 里冲刺帧再往左下挪 `(-10,-7)`
 			if (_animator != null)
 			{
-				_animator.Position = POOL_TRIGGERED_OFFSET;
+				_place_pool_anim(POOL_TRIGGERED_OFFSET);
 				_animator.play(POOL_ANIM_LAND, true, POOL_ANIM_SPEED);
 			}
 			AudioStream cleaner_stream = AssetRegistry.get_audio("res://pak/sounds/pool_cleaner.ogg");
@@ -962,13 +1104,30 @@ public partial class LawnMower : Node2D
 			{
 				continue;
 			}
-			// 原版 `LawnMower::Update()`：待命中的车只被「有头」僵尸主动触发；
-			// 掉头（临界以下）的僵尸走到车头也不发车。已经冲起来的车照碾。
+			// 原版 `!aZombie->IsTangleKelpTarget()`：被缠绕水草抓着的那一秒不碾
+			if (zombie.is_being_dragged())
+			{
+				continue;
+			}
+			// 原版 `EffectedByDamage(127U)`：魅惑、腾空、潜水、钻地这些相位该不该吃这一车
+			if (!zombie.effected_by_damage(DamageRangeFlags.ALL))
+			{
+				continue;
+			}
+			// 原版 `mMowerState != MOWER_READY || (type != BUNGEE && mHasHead)`：
+			// 待命中的车不会被「掉头僵尸」或「蹦极僵尸」主动撞出来；已经冲起来的车照碾
+			if (state == State.READY
+				&& (zombie.definition != null && zombie.definition.is_bungee()))
+			{
+				continue;
+			}
 			if (state == State.READY && !zombie.has_head())
 			{
 				continue;
 			}
-			if (!_hits(zombie, attack))
+			// 原版 `aOverlap > (type == BALLOON ? 20 : 0)`：气球要压进去 20px 才算
+			float need = zombie.balloon != null ? BALLOON_MIN_OVERLAP : 0.0f;
+			if (_overlap(zombie, attack) <= need)
 			{
 				continue;
 			}
@@ -977,20 +1136,24 @@ public partial class LawnMower : Node2D
 	}
 
 	/// <summary>
-	/// 攻击框与僵尸框相交（原版 `GetRectOverlap(...) &gt; 0`；浮点不能走 `mini`，会被截成整数）
+	/// 攻击框与僵尸框的重叠量（原版 `GetRectOverlap()`：取横竖向重叠的较小值，可为负）
 	/// </summary>
-	public bool _hits(Zombie zombie, Rect2 attack)
+	public float _overlap(Zombie zombie, Rect2 attack)
 	{
-		Rect2 rect = zombie.get_zombie_rect();
+		return _overlap_of(attack, zombie.get_zombie_rect());
+	}
+
+	public float _overlap_of(Rect2 attack, Rect2 rect)
+	{
 		float overlap_x = Mathf.Min(attack.Position.X + attack.Size.X, rect.Position.X + rect.Size.X)
 			- Mathf.Max(attack.Position.X, rect.Position.X);
 		float overlap_y = Mathf.Min(attack.Position.Y + attack.Size.Y, rect.Position.Y + rect.Size.Y)
 			- Mathf.Max(attack.Position.Y, rect.Position.Y);
-		return overlap_x > 0.0f && overlap_y > 0.0f;
+		return Mathf.Min(overlap_x, overlap_y);
 	}
 
 	/// <summary>
-	/// 碾掉一只僵尸（进屋兜底也走这里，绕过攻击框直接结算）
+	/// 碾掉一只僵尸（只由 `_mow_in_lane()` 的攻击框判定调用，口径同原版 `LawnMower::MowZombie()`）
 	///
 	/// 去重靠 `Zombie.is_mowed()`（原版判 `mZombiePhase != PHASE_ZOMBIE_MOWERED`），
 	/// 不再自己存 instance_id —— 节点释放后 id 会被复用，字典会把新僵尸当旧的跳过。
@@ -1033,7 +1196,10 @@ public partial class LawnMower : Node2D
 	}
 
 	/// <summary>
-	/// 清洁车吸僵尸的动作：水里 `anim_suck`、岸上 `anim_landsuck`（原版播一次停住）
+	/// 清洁车吸僵尸的动作：水里 `anim_suck`、岸上 `anim_landsuck`（原版 `PLAY_ONCE_AND_HOLD`）
+	///
+	/// 原版这两段都是「播一次停住」，停住以后由 `UpdatePool()` 的末段把水里的那口换回
+	/// `anim_water`；这里按 `length / rate` 折一个倒计时，交给 `_update_pool_height()` 收尾。
 	/// </summary>
 	public void _play_pool_suck()
 	{
@@ -1048,6 +1214,8 @@ public partial class LawnMower : Node2D
 		}
 		StringName anim = _pool_height == PoolHeight.IN_POOL ? POOL_ANIM_SUCK : POOL_ANIM_LANDSUCK;
 		_animator.play(anim, false, POOL_ANIM_SPEED);
+		float length = _animator.get_animation_length(anim);
+		_pool_suck_left = length > 0.0f ? length / POOL_ANIM_SPEED : 0.0f;
 	}
 
 	/// <summary>

@@ -135,12 +135,15 @@ public partial class ZombiePoolSplash : Node2D
 	}
 
 	/// <summary>
-	/// 不挂在僵尸身上的那一版（小推车冲进水里自毁也播同一组水花）
+	/// 不挂在僵尸身上的那一版（小推车冲进水里自毁 / 清洁车下水上岸都播同一组水花）
 	///
 	/// [param parent] 草坪层
 	/// [param at] 草坪层坐标（调用方自己算好落点）
+	/// [param drops_offset] 水滴相对水环原点的落点；null = 僵尸口径 `(37, 42)`
+	/// （原版推车那几处是 `(50, 17)` / `(50, 42)`，与僵尸的落点不同）
 	/// </summary>
-	public static ZombiePoolSplash spawn_at(Node parent, Vector2 at, int z, Vector2 scale, Burst burst = Burst.FULL)
+	public static ZombiePoolSplash spawn_at(Node parent, Vector2 at, int z, Vector2 scale,
+		Burst burst = Burst.FULL, Vector2? drops_offset = null)
 	{
 		if (parent == null)
 		{
@@ -151,11 +154,11 @@ public partial class ZombiePoolSplash : Node2D
 		effect.Position = at;
 		effect.ZIndex = z;
 		parent.AddChild(effect);
-		effect._setup(scale, burst);
+		effect._setup(scale, burst, drops_offset ?? DROPS_OFFSET);
 		return effect;
 	}
 
-	public void _setup(Vector2 scale, Burst burst)
+	public void _setup(Vector2 scale, Burst burst, Vector2 drops_offset)
 	{
 		var splash = AssetRegistry.instantiate(SPLASH_SCENE) as Node2D;
 		if (splash != null)
@@ -174,12 +177,12 @@ public partial class ZombiePoolSplash : Node2D
 		}
 		GodotDictionary drops = (GodotDictionary)WATER_DROPS.Duplicate();
 		drops["z_index"] = 0;
-		TodParticle.spawn(this, DROPS_OFFSET, drops);
+		TodParticle.spawn(this, drops_offset, drops);
 		if (burst == Burst.FULL)
 		{
 			GodotDictionary mist = (GodotDictionary)POOL_SPLASH.Duplicate();
 			mist["z_index"] = 0;
-			TodParticle.spawn(this, DROPS_OFFSET, mist);
+			TodParticle.spawn(this, drops_offset, mist);
 		}
 		SceneTree tree = GetTree();
 		if (tree != null)
