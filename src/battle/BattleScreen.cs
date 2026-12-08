@@ -4511,11 +4511,24 @@ public partial class BattleScreen : Control
 	/// </summary>
 	public async void play_dave_dialog(GodotArray lines)
 	{
+		await _run_dave_dialog(lines, false);
+	}
+
+	/// <summary>
+	/// 5-10 首通那一段：最后一句点完戴夫不走开，被蹦极僵尸拎上天（原版 `anim_grab`）
+	/// </summary>
+	public async void play_dave_dialog_grab(GodotArray lines)
+	{
+		await _run_dave_dialog(lines, true);
+	}
+
+	private async Task _run_dave_dialog(GodotArray lines, bool grab_exit)
+	{
 		if (_leaving || _ui_layer == null)
 		{
 			return;
 		}
-		var dave = _spawn_dave(lines);
+		var dave = _spawn_dave(lines, grab_exit);
 		if (dave == null)
 		{
 			return;
@@ -4536,7 +4549,7 @@ public partial class BattleScreen : Control
 		_cinematic_busy = Mathf.Max(_cinematic_busy - 1, 0);
 	}
 
-	private BattleCrazyDave _spawn_dave(GodotArray lines)
+	private BattleCrazyDave _spawn_dave(GodotArray lines, bool grab_exit = false)
 	{
 		var dave = new BattleCrazyDave
 		{
@@ -4544,6 +4557,8 @@ public partial class BattleScreen : Control
 			Position = _manager?.get_map()?.get_battle_origin() ?? Vector2.Zero,
 			// 原版 `CrazyDaveEnter()`：进关是风雨夜（冒险 4-10）时整只压成 `Color(64,64,64)`
 			stormy_night = _manager != null && _manager.level != null && _manager.level.has_storm,
+			// 5-10 首通：收尾改「被蹦极僵尸拎走」
+			grab_exit = grab_exit,
 		};
 		_ui_layer.AddChild(dave);
 		dave.talk_event += _on_dave_talk_event;

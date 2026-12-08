@@ -143,6 +143,23 @@ public partial class BattleCrazyDave : Node2D
 	public const float STORMY_TINT = 64.0f / 255.0f;
 
 	/// <summary>
+	/// 5-10 首通收尾：台词念完不是走开，而是被蹦极僵尸拎上天
+	/// （原版 `CutScene::AdvanceCrazyDaveDialog()`：`PlayReanim("anim_grab", PLAY_ONCE_AND_HOLD, 0, 18.0)`）
+	/// </summary>
+	public static readonly StringName ANIM_GRAB = "CrazyDave_grab";
+
+	/// <summary>
+	/// 原版 `anim_grab` 的 `mAnimRate = 18`（帧/秒）→ Godot 倍速 = 18 / 24
+	/// </summary>
+	public const float RATE_GRAB = 18.0f;
+
+	/// <summary>
+	/// 被抓走那一拍的音效（原版 `PlaySample(SOUND_BUNGEE_SCREAM)`，`resources.xml` 的
+	/// `BUNGEE_SCREAM` → `pak/sounds/bungee_scream.ogg`）
+	/// </summary>
+	public const string BUNGEE_SCREAM = "res://pak/sounds/bungee_scream.ogg";
+
+	/// <summary>
 	/// 表情覆盖：原版 `UpdateCrazyDave()` 在 idle 时给 `Dave_mouths` 换的图（嘴型编号同原版枚举）
 	/// </summary>
 	public static readonly GodotDictionary MOUTH_TEXTURES = new GodotDictionary
@@ -282,6 +299,11 @@ public partial class BattleCrazyDave : Node2D
 	/// 这一关是不是风雨夜：原版 `CrazyDaveEnter()` 的 `IsStormyNightLevel()` 染色（宿主在 `start()` 前写）
 	/// </summary>
 	public bool stormy_night = false;
+
+	/// <summary>
+	/// 收尾改成「被蹦极僵尸拎走」（5-10 首通）：末句点完播 `anim_grab` 而不是 `anim_leave`
+	/// </summary>
+	public bool grab_exit = false;
 
 	private GodotArray _lines = new GodotArray {  };
 
@@ -479,8 +501,10 @@ public partial class BattleCrazyDave : Node2D
 			_play_idle();
 			_show_line(0);
 		}
-		else if (anim_name == ANIM_LEAVE)
+		else if (anim_name == ANIM_LEAVE || anim_name == ANIM_GRAB)
 		{
+			// 走开 / 被拎走都算演完：原版这两个都是 `PLAY_ONCE_AND_HOLD`，
+			// 播完 `mLoopCount > 0` 让 `UpdateCrazyDave()` 的 LEAVING 支调 `CrazyDaveDie()`
 			EmitSignal(SignalName.finished);
 			QueueFree();
 		}
@@ -1100,7 +1124,20 @@ public partial class BattleCrazyDave : Node2D
 		}
 		_animator.sleeping = true;
 		_set_mouth_override(false);
-		if (!_animator.play(ANIM_LEAVE, false, RATE_LEAVE / REANIM_FPS, 0.0f, IDLE_BLEND_SECONDS))
+		// 5-10 首通：末句点完不走开，被蹦极僵尸拎上天。原版 `AdvanceCrazyDaveDialog()`
+		// 走完台词后 `CrazyDaveLeave()` 紧接着 `PlayReanim("anim_grab", PLAY_ONCE_AND_HOLD, 0, 18.0)`，
+		// 同一拍 `mMusic->FadeOut(50)` + `PlaySample(SOUND_BUNGEE_SCREAM)`。
+		// 本作没有关卡 BGM（`pak` 里只有 ogg 音效），淡出那一半没得做，音效照放。
+		var played = grab_exit && _animator.play(ANIM_GRAB, false, RATE_GRAB / REANIM_FPS, 0.0f, 0.0f);
+		if (played)
+		{
+			SoundManager.Instance.play_sfx_with_pool(AssetRegistry.get_audio(BUNGEE_SCREAM));
+		}
+		else
+		{
+			played = _animator.play(ANIM_LEAVE, false, RATE_LEAVE / REANIM_FPS, 0.0f, IDLE_BLEND_SECONDS);
+		}
+		if (!played)
 		{
 			EmitSignal(SignalName.finished);
 			QueueFree();

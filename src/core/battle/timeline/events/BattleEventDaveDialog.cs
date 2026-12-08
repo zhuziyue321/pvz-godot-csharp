@@ -21,11 +21,23 @@ public partial class BattleEventDaveDialog : BattleTimelineEvent
 	/// </summary>
 	public GodotArray lines = new GodotArray {  };
 
+	/// <summary>
+	/// 收尾改「被蹦极僵尸拎走」（原版 5-10 首通的 `anim_grab`）
+	/// </summary>
+	public bool grab_exit = false;
+
 	public override async Task run(Node host)
 	{
 		if (host is BattleScreen screen)
 		{
-			screen.play_dave_dialog(lines);
+			if (grab_exit)
+			{
+				screen.play_dave_dialog_grab(lines);
+			}
+			else
+			{
+				screen.play_dave_dialog(lines);
+			}
 			// 宿主是 `void`（协程），等戴夫讲完离场再走下一步
 			await screen.wait_cinematic_idle();
 		}

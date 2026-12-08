@@ -1084,11 +1084,14 @@ public partial class BattleLevel : RefCounted
 
 	/// <summary>
 	/// 关卡戴夫对话：播完一段台词（逐句点击 / 空格推进）才继续流程
+	///
+	/// [param grab_exit] 收尾改「被蹦极僵尸拎走」（原版 5-10 首通的 `anim_grab` + 蹦极音效）
 	/// </summary>
-	public async Task dave_dialog(GodotArray lines)
+	public async Task dave_dialog(GodotArray lines, bool grab_exit = false)
 	{
 		var battle_event = new BattleEventDaveDialog();
 		battle_event.lines = lines;
+		battle_event.grab_exit = grab_exit;
 		await _run_event(battle_event, "戴夫对话");
 	}
 

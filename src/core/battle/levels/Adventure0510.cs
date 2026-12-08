@@ -43,6 +43,26 @@ public partial class Adventure0510 : BattleLevel
 	/// </summary>
 	public static readonly Godot.Collections.Array<StringName> PULT_IDS = new Godot.Collections.Array<StringName> { "pvz:melon_pult", "pvz:cabbage_pult", "pvz:kernel_pult" };
 
+	/// <summary>
+	/// 首通开场 11 句（原版 `[CRAZY_DAVE_2300]`~`2310`、`CutScene` 的 `mCrazyDaveDialogStart = 2300`）：
+	/// 戴夫把「僵王的弱点」说到一半，最后一句只剩 `{MOUTH_SMALL_OH}`，然后被蹦极僵尸拎走
+	/// （原版 `AdvanceCrazyDaveDialog()` 走完台词 → `anim_grab` + `SOUND_BUNGEE_SCREAM`）。
+	/// </summary>
+	public static readonly GodotArray DAVE_OPENING = new GodotArray
+	{
+		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"哦哦，他在这里。" } },
+		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"你最好做好准备。" } },
+		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"这将会是一场大战役！" } },
+		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"听好，那么，我知道他的弱点是：" } },
+		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"你必须攻击他的胰腺！" } },
+		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"噢，不，那是不同的一只……" } },
+		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"你必须……呃……踢他的……" } },
+		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"唔……" } },
+		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"你必须按 上上下下左右……" } },
+		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"呃……" } },
+		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"等等，我想起来了！它是……{MOUTH_SMALL_OH}" } },
+	};
+
 	public Adventure0510()
 	{
 		
@@ -98,16 +118,21 @@ public partial class Adventure0510 : BattleLevel
 	}
 
 	/// <summary>
-	/// 流程：铺 4 列花盆 → 镜头归位 → 卡槽落下 → 小推车 → 准备安放植物 →
-	/// 传送带开转 → 开战（僵王登场）→ 结算
+	/// 流程：铺 4 列花盆 → 镜头归位 → 首通戴夫开场（被蹦极僵尸拎走）→ 卡槽落下 →
+	/// 小推车 → 准备安放植物 → 传送带开转 → 开战（僵王登场）→ 结算
 	///
 	/// 没有预览僵尸 / 选卡：本关一只都不自然出，僵王开战即出场。
+	/// 戴夫排在卡槽落下之前：原版 `CutScene` 的 `aTimeSeedBankOnStart` 本来就加上
+	/// `mCrazyDaveTime`（首通还额外 +4000 给拎走那一段），入场演出在卡槽之前。
 	/// </summary>
 	public override async Task run_flow(Node host)
 	{
 				bind_host(host);
 		await plant_flower_pot_columns(4);
 		await camera_back();
+		// 原版只在「首通 + 冒险模式 + 不是重开」时走这段（`IsFirstTimeAdventureMode()`）
+		if (!is_cleared())
+			await dave_dialog(DAVE_OPENING, true);
 		await show_seed_bank();
 		await init_lawn_mover();
 		await ready_set_plant();
