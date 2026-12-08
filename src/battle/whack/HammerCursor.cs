@@ -8,13 +8,16 @@ namespace Pvz;
 /// <summary>
 /// 「打僵尸」的锤子光标（原版 `CursorObject` 的 `CURSOR_TYPE_HAMMER`）。
 ///
-/// 原版是一整段 `Hammer.reanim`（锤头 / 锤柄 / 小件三条轨道，`anim_whack_zombie` 30 帧）。
-/// R2GA 管线还没转这个 reanim，这里按第 9 帧（命中帧）的轨道变换把两张关键贴图
-/// **静态合起来**：锤头 `hammer_1.png` 在鼠标点、锤柄 `Hammer_2.png` 接在左下方，
-/// 两者都转 63.9°、缩 0.8；挥击靠整组绕锤头转 -0.2→0.25 rad 再回位近似。
+/// 原版是一整段 `Hammer.reanim`：`CursorObject()` 里 `AddReanimation(-25, 16)` 造一只
+/// 挂件，`PlayReanim("anim_whack_zombie", PLAY_ONCE_AND_HOLD, 0, 24)` 后把 `mAnimTime`
+/// 定在 1.0（举锤定格）；点一下 `Challenge::MouseDownWhackAZombie()` 只把 `mAnimTime`
+/// 拨回 0.2 让它自己挥到 8 帧末，再原地停住。这里整段交给 R2Ga 烘出来的场景，
+/// 不再拼关键贴图。
+///
+/// 落点照原版两级偏移叠起来：光标控件在 `(鼠标 - 25, 鼠标 - 35)`，reanim 再摆 `(-25, 16)`，
+/// 所以锤子原点相对鼠标是 `(-50, -19)`；挥击速度与起始相位换算见下面的常量。
 ///
 /// 与原版的差异：
-///   · 没有逐帧的锤柄弯折 / 小件抖动，挥击只有一次旋转；
 ///   · 锤子露出来时藏掉系统箭头（原版换光标后箭头就不见了），收起 / 退场时还原。
 ///
 /// 移植自 `src/battle/whack/hammer_cursor.gd`（`extends Node2D`）；签名由 C0 契约波次冻结，实现层只改函数体。
@@ -22,32 +25,30 @@ namespace Pvz;
 public partial class HammerCursor : Node2D
 {
 	/// <summary>
-	/// 锤头贴图 / 锤柄贴图（`pak/reanim/` 下的原版素材）
+	/// R2Ga 烘焙场景（`pak/reanim/Hammer.reanim`，三条轨道 Hammer_3 / Hammer_2 / hammer1）
 	/// </summary>
-	public const string HEAD_TEXTURE = "res://pak/reanim/hammer_1.png";
-
-	public const string HANDLE_TEXTURE = "res://pak/reanim/Hammer_2.png";
+	public const string ANIM_SCENE = "res://assets/reanim/battle/hammer/Hammer.tscn";
 
 	/// <summary>
-	/// 原版第 9 帧的两条轨道变换
+	/// 挥击动作（原版 `PlayReanim("anim_whack_zombie", ...)`）
 	/// </summary>
-	public const float SPRITE_ROTATION = 1.115f;
-
-	public const float SPRITE_SCALE = 0.8f;
+	public static readonly StringName ANIM = "Hammer_whack_zombie";
 
 	/// <summary>
-	/// 锤柄中心相对锤头中心（第 9 帧 65.3,4.1 - 74.6,-29.3，乘 0.8）
+	/// 播放倍率：原版 `mAnimRate = 24`，`mAnimTime` 每 tick 加 `0.01 * 24 / 9`（9 = 该段的帧数），
+	/// 帧跨 `mFrameCount - 1 = 8` 步 → 21.3 帧 / 秒；reanim 原生 12 fps，所以是 1.78 倍
 	/// </summary>
-	public static readonly Vector2 HANDLE_OFFSET = new Vector2(-7.4f, 26.7f);
+	public const float ANIM_SPEED = 1.78f;
 
 	/// <summary>
-	/// 挥击角度与时长（原版 `anim_whack_zombie` 命中段约 0.1 秒，这里放慢到 0.2 秒看得清）
+	/// 点击瞬间的起始相位：原版把 `mAnimTime = 0.2` 拨回去（归一化时间 × 8 帧 ÷ 12 fps）
 	/// </summary>
-	public const float SWING_BACK = -0.2f;
+	public const float SWING_START_SECONDS = 0.1333f;
 
-	public const float SWING_FORWARD = 0.25f;
-
-	public const float SWING_SECONDS = 0.2f;
+	/// <summary>
+	/// 锤子原点相对鼠标（原版光标控件 `(-25, -35)` + `AddReanimation(-25, 16)`）
+	/// </summary>
+	public static readonly Vector2 DRAW_OFFSET = new Vector2(-50.0f, -19.0f);
 
 	/// <summary>
 	/// 压在手持物 4092 之下、HUD 之上
@@ -61,7 +62,7 @@ public partial class HammerCursor : Node2D
 
 	private Node2D _art = null;
 
-	private Tween _tween = null;
+	private ReanimAnimator _animator = null;
 
 	/// <summary>
 	/// 系统箭头现在是藏着的（退场 / 收起时负责还原）
@@ -80,43 +81,48 @@ public partial class HammerCursor : Node2D
 		SetProcess(true);
 	}
 
+	/// <summary>
+	/// 装 R2Ga 场景，并按原版 `mAnimTime = 1.0` 定格在举锤那一帧
+	/// </summary>
 	public void _build_art()
 	{
 		if (_art != null)
 		{
 			return;
 		}
-		_art = new Node2D { Name = "Art" };
+		_art = new Node2D { Name = "Art", Position = DRAW_OFFSET };
 		AddChild(_art);
-		var head = _make_sprite(HEAD_TEXTURE, "Head");
-		if (head != null)
+		_animator = new ReanimAnimator { Name = "Animator" };
+		if (!_animator.setup_scene(ANIM_SCENE, "Hammer"))
 		{
-			head.Position = Vector2.Zero;
+			_animator.Free();
+			_animator = null;
+			return;
 		}
-		var handle = _make_sprite(HANDLE_TEXTURE, "Handle");
-		if (handle != null)
-		{
-			handle.Position = HANDLE_OFFSET;
-		}
+		_art.AddChild(_animator);
+		_hold_rest();
 	}
 
-	public Sprite2D _make_sprite(string path, string node_name)
+	/// <summary>
+	/// 举锤定格：整段播完（末帧 = 原版第 8 帧）再压成 0 倍速；原版是直接写 `mAnimTime = 1.0`
+	/// </summary>
+	public void _hold_rest()
 	{
-		var texture = AssetRegistry.get_texture(path);
-		if (texture == null)
+		if (_animator == null)
 		{
-			Log.Error($"锤子光标：取不到贴图 {path}");
-			return null;
+			return;
 		}
-		var sprite = new Sprite2D
+		_animator.set_frozen(false);
+		if (!_animator.play(ANIM, false, ANIM_SPEED))
 		{
-			Name = node_name,
-			Texture = texture,
-			Rotation = SPRITE_ROTATION,
-			Scale = new Vector2(SPRITE_SCALE, SPRITE_SCALE),
-		};
-		_art.AddChild(sprite);
-		return sprite;
+			return;
+		}
+		float length = _animator.get_animation_length(ANIM);
+		if (length > 0.0f)
+		{
+			_animator.seek_animation(ANIM, length);
+		}
+		_animator.set_frozen(true);
 	}
 
 	public override void _Process(double _delta)
@@ -151,23 +157,19 @@ public partial class HammerCursor : Node2D
 	}
 
 	/// <summary>
-	/// 点下的那一下：锤头往前压一下再回位
+	/// 点下的那一下：把相位拨回 0.2 再放开，整段挥完自己停在举锤帧（原版 `mAnimTime = 0.2`）
 	/// </summary>
 	public void play_swing()
 	{
-		if (_art == null)
+		if (_animator == null)
 		{
 			return;
 		}
-		if (_tween != null && _tween.IsValid())
+		_animator.set_frozen(false);
+		if (!_animator.play(ANIM, false, ANIM_SPEED))
 		{
-			_tween.Kill();
+			return;
 		}
-		_art.Rotation = SWING_BACK;
-		_tween = CreateTween();
-		_tween.TweenProperty(_art, "rotation", SWING_FORWARD, SWING_SECONDS * 0.35f)
-			.SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
-		_tween.TweenProperty(_art, "rotation", SWING_BACK, SWING_SECONDS * 0.65f)
-			.SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.In);
+		_animator.seek_animation(ANIM, SWING_START_SECONDS);
 	}
 }
