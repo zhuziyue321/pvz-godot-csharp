@@ -107,6 +107,9 @@ public partial class ZenGardenScreen : Control
     private float _dave_bubble_left = 0.0f;
     private bool _dave_leaving = false;
 
+    /// <summary>戴夫说到第几句（0 = 没开口；1~4 对应 `[CRAZY_DAVE_2101..2104]`）</summary>
+    private int _dave_line = 0;
+
     private Control _ui = null;
     private Control _toolbar = null;
     private readonly Dictionary<int, ToolSlot> _tool_slots = new();
@@ -445,6 +448,7 @@ public partial class ZenGardenScreen : Control
         _dave = null;
         _dave_leaving = false;
         _dave_bubble_left = 0.0f;
+        _dave_line = 0;
     }
 
     private void _build_cells_and_plants()
@@ -547,7 +551,37 @@ public partial class ZenGardenScreen : Control
             return;
         }
         _build_dave_bubble();
-        _dave_say("欢迎来到禅境花园，伙计！先拿起左上角的水壶，给金盏花浇浇水。");
+        _dave_advance();
+    }
+
+    /// <summary>
+    /// 原版 `ZenGarden::AdvanceCrazyDaveDialog()`：点一下说下一句，
+    /// 2101「花园是你的了」→ 2102「先送你两盆花苗」→ 2103「培育大」→ 2104「玩得愉快」→ 走人。
+    /// </summary>
+    private void _dave_advance()
+    {
+        if (_dave == null || !IsInstanceValid(_dave) || _dave_leaving
+            || _dave_bubble == null || !IsInstanceValid(_dave_bubble))
+        {
+            return;
+        }
+        if (_dave_line >= 4)
+        {
+            _dave_leave();
+            return;
+        }
+        _dave_line += 1;
+        _dave_say(LawnStrings.get($"CRAZY_DAVE_{2100 + _dave_line}"), 0.0f);
+    }
+
+    /// <summary>点没点在戴夫身上（气泡也算）</summary>
+    private bool _dave_contains(Vector2 point)
+    {
+        if (_dave == null || !IsInstanceValid(_dave))
+        {
+            return false;
+        }
+        return _dave_bounds().Grow(20.0f).HasPoint(point);
     }
 
     private void _on_dave_anim_finished(StringName anim_name)
@@ -640,7 +674,8 @@ public partial class ZenGardenScreen : Control
         return has ? rect : new Rect2(60.0f, 260.0f, 200.0f, 280.0f);
     }
 
-    private void _dave_say(string text)
+    /// <summary>戴夫气泡；`seconds <= 0` 表示不自动收（等玩家点下一句）</summary>
+    private void _dave_say(string text, float seconds = 6.0f)
     {
         if (_dave_bubble == null || !IsInstanceValid(_dave_bubble) || _dave_label == null)
         {
@@ -648,7 +683,7 @@ public partial class ZenGardenScreen : Control
         }
         _dave_label.Text = text;
         _dave_bubble.Visible = true;
-        _dave_bubble_left = 6.0f;
+        _dave_bubble_left = seconds;
     }
 
     private void _dave_leave()
@@ -794,12 +829,19 @@ public partial class ZenGardenScreen : Control
         {
             var over = _tool == (int)GardenDefs.Tool.TREE_FOOD
                 && _tree.can_hit(_stage.GetLocalMousePosition());
-            _tree.set_hover(over, _tree.height < 18);
+            _tree.set_hover(over);
         }
     }
 
     private void _handle_left_click(Vector2 point)
     {
+        // 原版教程里点是点戴夫推进对话（`AdvanceCrazyDaveDialog`）
+        if (_dave_contains(point))
+        {
+            _play_sfx(SFX_TAP);
+            _dave_advance();
+            return;
+        }
         for (var i = _coins.Count - 1; i >= 0; i--)
         {
             var coin = _coins[i];
@@ -1236,7 +1278,7 @@ public partial class ZenGardenScreen : Control
             && _save.get_tool_num(GardenDefs.Tool.FERTILIZER) <= 0)
         {
             _save.add_tool_num(GardenDefs.Tool.FERTILIZER, 5);
-            _save_advice("教程期间肥料用光了，戴夫又送来 5 袋。");
+            _save_advice(LawnStrings.get("ADVICE_ZEN_GARDEN_NEED_MORE_FERTILIZER"));
         }
         _play_sfx(sfx);
         _refresh_toolbar();
@@ -1317,7 +1359,7 @@ public partial class ZenGardenScreen : Control
         var area = (GardenDefs.Area)area_int;
         if (area == GardenDefs.Area.AQUARIUM)
         {
-            return "水族馆只能放水生植物。";
+            return LawnStrings.get("ZEN_ONLY_AQUATIC_PLANTS");
         }
         if (area == GardenDefs.Area.MUSHROOM)
         {
@@ -1391,7 +1433,7 @@ public partial class ZenGardenScreen : Control
         var price = GardenDefs.sell_price(plant.get_data());
         var species_name = _species_display_name(new StringName(gd_str(plant.get_data().GetValueOrDefault("species", ""))));
         var cell = plant.cell;
-        _show_confirm("卖掉这盆植物？",
+        _show_confirm(LawnStrings.get("ZEN_SELL_LINES"),
             $"戴夫愿意用 {BattleHud.format_money(price)} 买下这盆{species_name}。\n卖掉之后就找不回来了。",
             () => _do_sell(cell, price));
     }
@@ -1601,7 +1643,7 @@ public partial class ZenGardenScreen : Control
         {
             if (!_save.tutorial_done)
             {
-                _save_advice("拿起左上角的水壶，给金盏花浇水。");
+                _save_advice(LawnStrings.get("ADVICE_ZEN_GARDEN_PICK_UP_WATER"));
             }
             return;
         }
@@ -1630,7 +1672,7 @@ public partial class ZenGardenScreen : Control
         {
             return;
         }
-        _save_advice("继续浇水，浇到它头顶的气泡变成肥料袋为止。");
+        _save_advice(LawnStrings.get("ADVICE_ZEN_GARDEN_KEEP_WATERING"));
     }
 
     private void _tutorial_on_fertilizer()
@@ -1667,11 +1709,6 @@ public partial class ZenGardenScreen : Control
     {
         _advice_label.Text = text;
         _advice_left = 4.0f;
-        // 教程期间戴夫把同一句话用气泡说出来（原版是戴夫的对话推进，这里并成一条）
-        if (!_save.tutorial_done)
-        {
-            _dave_say(text);
-        }
     }
 
     private void _refresh_advice_default()

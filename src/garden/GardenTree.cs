@@ -34,9 +34,15 @@ public partial class GardenTree : Node2D
     public const string CLOUDS_SCENE = "res://assets/reanim/garden/tree_of_wisdom/TreeOfWisdomClouds.tscn";
     public static readonly StringName CLOUD_ANIM = "ALL_ANIMS";
     public const string BUBBLE = "res://pak/images/Store_SpeechBubble2.png";
-    public const string HEIGHT_TEXT = "{0}英尺高";
+    /// <summary>`[TREE_OF_WISDOM_HIEGHT]` 取不到时的兜底（原版 key 拼错成 HIEGHT）</summary>
+    public const string HEIGHT_TEXT = "{HEIGHT}英尺高";
     public const int MAX_HEIGHT = 1000;
     public const string UI_FONT = "res://assets/fonts/方正少儿_GBK.ttf";
+
+    /// <summary>原版 `STATECHALLENGE_TREE_*` 三个状态（秒口径）</summary>
+    private const int STATE_WAITING = 0;
+    private const int STATE_TALKING = 1;
+    private const int STATE_JUST_GREW = 2;
 
     /// <summary>档位起始高度（下标 = 档位；最高档跟 `MAX_HEIGHT` 对齐，否则永远画不到）</summary>
     public static readonly int[] STAGE_MIN_HEIGHT = { 0, 1, 3, 6, 11, 21, 41, 101, 501, 1000 };
@@ -116,20 +122,6 @@ public partial class GardenTree : Node2D
         },
     };
 
-    private static readonly string[] WISDOM =
-    {
-        "智慧就像阳光，越多越好。",
-        "别只盯着草坪，偶尔也抬头看看天空。",
-        "慢一点，植物长得比你想的要快。",
-        "每一枚金币，都是一次浇水换来的。",
-        "我见过最高的树，也见过最笨的僵尸。",
-        "想让我长高？给我带点树肥料来。",
-        "花园里的每一株植物，都记得你的手。",
-        "僵尸不会敲门，但小推车会。",
-        "别把水浇在蜗牛身上，它已经够慢了。",
-        "一株植物长成什么样，全看照顾它的人。",
-    };
-
     public int height = 0;
 
     private Sprite2D _trunk = null;
@@ -138,11 +130,14 @@ public partial class GardenTree : Node2D
     private Label _height_label = null;
     private Sprite2D _bubble = null;
     private Label _bubble_label = null;
-    private float _bubble_left = 0.0f;
     private float _pulse = 0.0f;
 
-    /// <summary>下次自言自语还有多久（原版 `mChallengeStateCounter = RandRangeInt(700,1500)`，7~15 秒）</summary>
-    private float _babble_left = 0.0f;
+    /// <summary>原版 `mChallengeState` / `mChallengeStateCounter`（秒）</summary>
+    private int _state = STATE_WAITING;
+    private float _state_left = 0.0f;
+
+    /// <summary>当前说的是 `[TREE_OF_WISDOM_&lt;index&gt;]` 哪一条（原版 `mTreeOfWisdomTalkIndex`）</summary>
+    private int _talk_index = 0;
 
     //region 装配
 
@@ -170,7 +165,8 @@ public partial class GardenTree : Node2D
         _build_bubble();
         build_hit();
         set_height(p_height, false);
-        _babble_left = (float)GD.RandRange(7.0, 15.0);
+        _state = STATE_WAITING;
+        _state_left = (float)GD.RandRange(7.0, 15.0);
     }
 
     private void _add_background()
@@ -279,9 +275,10 @@ public partial class GardenTree : Node2D
     //region 高度 / 台词
 
     /// <summary>
-    /// 鼠标拿树肥料指着树时的加色白（原版 `mExtraOverlayColor = Color(255,255,255, aHeight < 18 ? 128 : 48)`）
+    /// 鼠标拿树肥料指着树时的加色白（原版 `mExtraOverlayColor = Color(255,255,255,32)`，
+    /// 只画在 `aMouseOn` 的那几帧）
     /// </summary>
-    public void set_hover(bool on, bool small)
+    public void set_hover(bool on)
     {
         if (_hover == null)
         {
@@ -290,7 +287,7 @@ public partial class GardenTree : Node2D
         _hover.Visible = on && _trunk.Visible;
         if (_hover.Visible)
         {
-            _hover.Modulate = new Color(1, 1, 1, small ? 128.0f / 255.0f : 48.0f / 255.0f);
+            _hover.Modulate = new Color(1, 1, 1, 32.0f / 255.0f);
         }
     }
 
@@ -311,9 +308,11 @@ public partial class GardenTree : Node2D
             _root.Position = info.root_pos;
             _root.Scale = info.root_scale;
         }
-        _height_label.Text = string.Format(HEIGHT_TEXT, height);
-        // 原版只在树高过 50 英尺后才在树顶挂「N feet」牌子
-        _height_label.Visible = height > 50;
+        _height_label.Text = LawnStrings.has("TREE_OF_WISDOM_HIEGHT")
+            ? LawnStrings.format("TREE_OF_WISDOM_HIEGHT", ("{HEIGHT}", height.ToString()))
+            : HEIGHT_TEXT.Replace("{HEIGHT}", height.ToString());
+        // 原版只在树高 ≥50 英尺后才在树顶挂「N英尺高」牌子（`aCurSize >= 50`）
+        _height_label.Visible = height >= 50;
         if (animate)
         {
             _pulse = 1.0f;
@@ -325,6 +324,12 @@ public partial class GardenTree : Node2D
         }
     }
 
+    /// <summary>
+    /// 原版 `Challenge::TreeOfWisdomUpdate()` 的状态机（tick→秒）：
+    /// `WAITING` 700~1500 tick → `BABBLING` 400 tick → 说完回到 `WAITING`（700~1000 tick）；
+    /// 刚施肥 `JUST_GREW` 120 tick → `GIVE_WISDOM` 1000 tick；
+    /// 只有"重复那句 500"（`TreeOfWisdomSayRepeat`）说完再抽一次、停 600 tick。
+    /// </summary>
     public override void _Process(double delta)
     {
         if (_pulse > 0.0f)
@@ -332,46 +337,136 @@ public partial class GardenTree : Node2D
             var s = 1.0f + _pulse * 0.03f;
             _trunk.Scale = STAGES[stage_index(height)].trunk_scale * s;
         }
-        if (_bubble_left > 0.0f)
+        _state_left -= (float)delta;
+        if (_state_left > 0.0f)
         {
-            _bubble_left -= (float)delta;
-            if (_bubble_left <= 0.0f && _bubble != null)
-            {
-                _bubble.Visible = false;
-            }
+            return;
         }
-        else
+        switch (_state)
         {
-            // 原版 `TreeOfWisdomUpdate()`：说完话等 7~15 秒再自言自语一句
-            _babble_left -= (float)delta;
-            if (_babble_left <= 0.0f)
-            {
+            case STATE_JUST_GREW:
+                give_wisdom();
+                break;
+            case STATE_WAITING:
                 babble();
-            }
+                break;
+            default:
+                if (_talk_index == 500)
+                {
+                    say_repeat();
+                }
+                else
+                {
+                    _state = STATE_WAITING;
+                    _state_left = (float)GD.RandRange(7.0, 10.0);
+                    _bubble.Visible = false;
+                }
+                break;
         }
     }
 
-    /// <summary>原版 `TreeOfWisdomBabble()`：没长大先骂自己一句，长大了就说句台词（4 秒）</summary>
+    /// <summary>原版 `TreeOfWisdomBabble()`：小苗求肥料 / 三成概率"再说一遍"提示 / 按体量挑台词</summary>
     private void babble()
     {
-        _babble_left = (float)GD.RandRange(7.0, 15.0);
-        say(height <= 0 ? "我还只是一棵小苗……给我点树肥料吧。" : WISDOM[(int)GD.RandRange(0, WISDOM.Length - 1)], 4.0f);
+        var size = height;
+        var hit = (int)GD.RandRange(0, 2);
+        int index;
+        if (size <= 1)
+        {
+            index = 600;
+        }
+        else if (hit == 0 && size >= 5)
+        {
+            index = 500;
+        }
+        else if (hit == 1)
+        {
+            index = (int)GD.RandRange(101, 110);
+        }
+        else
+        {
+            index = (int)GD.RandRange(0, 3) + (size < 12 ? 201 : size < 50 ? 301 : 401);
+        }
+        talk_index(index, 4.0f);
+    }
+
+    /// <summary>原版 `TreeOfWisdomSayRepeat()`：1/47 概率蹦出 800/900/1000，否则 2~体量随机</summary>
+    private void say_repeat()
+    {
+        var size = height;
+        int index;
+        if (size >= 100 && GD.RandRange(0, 46) == 0)
+        {
+            index = 800;
+        }
+        else if (size >= 500 && GD.RandRange(0, 46) == 0)
+        {
+            index = 900;
+        }
+        else if (size >= 1000 && GD.RandRange(0, 46) == 0)
+        {
+            index = 1000;
+        }
+        else
+        {
+            index = (int)GD.RandRange(2, Math.Clamp(size, 3, 49));
+        }
+        talk_index(index, 6.0f);
+    }
+
+    /// <summary>原版 `TreeOfWisdomGiveWisdom()`：按体量挑 1~49，100/500/1000 英尺各有一句专属</summary>
+    private void give_wisdom()
+    {
+        var size = height;
+        int index;
+        if (size == 100)
+        {
+            index = 800;
+        }
+        else if (size == 500)
+        {
+            index = 900;
+        }
+        else if (size == 1000)
+        {
+            index = 1000;
+        }
+        else if (size > 1000)
+        {
+            index = 1100;
+        }
+        else
+        {
+            index = Math.Clamp(size - 1, 1, 49);
+        }
+        talk_index(index, 10.0f);
+    }
+
+    private void talk_index(int index, float seconds)
+    {
+        _talk_index = index;
+        _state = STATE_TALKING;
+        _state_left = seconds;
+        say(LawnStrings.get($"TREE_OF_WISDOM_{index}"), seconds);
     }
 
     public void grow()
     {
         if (height >= MAX_HEIGHT)
         {
-            say("我已经够高了，再高就要碰到月亮了。");
+            give_wisdom();
             return;
         }
-        var stage_before = stage_index(height);
         set_height(height + 1);
-        if (stage_index(height) > stage_before)
+        if (height > 1)
         {
-            say(GD.Randf() < 0.5f
-                ? WISDOM[stage_index(height) % WISDOM.Length]
-                : "我又长高了一英尺。");
+            _state = STATE_JUST_GREW;
+            _state_left = 1.2f;
+        }
+        else
+        {
+            _state = STATE_WAITING;
+            _state_left = (float)GD.RandRange(7.0, 15.0);
         }
     }
 
@@ -379,14 +474,13 @@ public partial class GardenTree : Node2D
     {
         _bubble_label.Text = text;
         _bubble.Visible = true;
-        _bubble_left = seconds;
         EmitSignal(SignalName.spoke, text);
     }
 
     /// <summary>点树赐智慧：原版 `TreeOfWisdomGiveWisdom()` 说完停 10 秒（1000 tick）</summary>
     public void talk()
     {
-        say(height <= 0 ? "我还只是一棵小苗……给我点树肥料吧。" : WISDOM[(int)GD.RandRange(0, WISDOM.Length - 1)], 10.0f);
+        give_wisdom();
     }
 
     /// <summary>该高度显示第几档外观</summary>

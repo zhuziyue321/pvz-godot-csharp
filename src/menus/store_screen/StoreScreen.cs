@@ -1022,8 +1022,12 @@ public partial class StoreScreen : Control
         {
             if (!save.tree_bought)
             {
-                // 原版买树不附赠树肥料，树肥料要另外买
+                // 原版买树不附赠树肥料，树肥料要另外买；树苗一开始就是 1 英尺（`anim_grow1`）
                 save.tree_bought = true;
+                if (save.tree_height <= 0)
+                {
+                    save.tree_height = 1;
+                }
                 save.grant_area(GardenDefs.Area.TREE);
                 ok = true;
             }
@@ -1044,7 +1048,7 @@ public partial class StoreScreen : Control
         }
         if (!ok)
         {
-            _show_message("买不了", "花园里已经放不下，或者这件东西已经满了。");
+            _show_message("买不了", LawnStrings.get("DIALOG_ZEN_GARDEN_FULL"));
             return;
         }
         profile.add_coins(-price);
