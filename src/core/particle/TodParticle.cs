@@ -85,6 +85,15 @@ public partial class TodParticle : Node2D
 	/// </summary>
 	public const int DEFAULT_Z_INDEX = 4000;
 
+	/// <summary>
+	/// Godot 的 `z_index` 合法区间：超出这个范围 `CanvasItem.ZIndex` 直接报
+	/// `Tried to set Z index to an invalid value` 并丢弃这次赋值（特效就埋到实体堆里去了）。
+	/// 调用方给的 `z_index` 一律夹进这个区间，别让一条参数表把整个粒子系统打挂。
+	/// </summary>
+	public const int Z_INDEX_MIN = -4096;
+
+	public const int Z_INDEX_MAX = 4096;
+
 	private GodotDictionary _definition = new GodotDictionary {  };
 
 	/// <summary>
@@ -158,7 +167,7 @@ public partial class TodParticle : Node2D
 
 	public override void _Ready()
 	{
-		ZIndex = _get_int("z_index", DEFAULT_Z_INDEX);
+		ZIndex = Mathf.Clamp(_get_int("z_index", DEFAULT_Z_INDEX), Z_INDEX_MIN, Z_INDEX_MAX);
 		/* `Additive`：原版发光粒子（星爆 / 光线）走加色混合 */
 		if (_get_bool("additive", false))
 		{

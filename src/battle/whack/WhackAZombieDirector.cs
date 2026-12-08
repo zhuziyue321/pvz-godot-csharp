@@ -116,6 +116,12 @@ public partial class WhackAZombieDirector : Node
 	public const string SFX_SHIELD = "res://pak/sounds/shieldhit.ogg";
 
 	/// <summary>
+	/// 命中特效的层号：压在锤子光标（4091）之上、钱币 / 奖杯（4094）与胜利白场（4095）之下。
+	/// 别写 5000 —— Godot 的 `z_index` 上限 4096，超了会报 `Tried to set Z index to an invalid value`。
+	/// </summary>
+	public const int POW_Z_INDEX = 4093;
+
+	/// <summary>
 	/// 命中特效（`Pow.xml`：0.2→0.5 倍、50 tick 淡出）
 	/// </summary>
 	public static readonly GodotDictionary POW_PARTICLE = new GodotDictionary
@@ -129,7 +135,7 @@ public partial class WhackAZombieDirector : Node
 		{ (Variant)"scale_min", (Variant)0.5f },
 		{ (Variant)"scale_max", (Variant)0.5f },
 		{ (Variant)"alpha_fade_from", (Variant)0.9f },
-		{ (Variant)"z_index", (Variant)5000 },
+		{ (Variant)"z_index", (Variant)POW_Z_INDEX },
 	};
 
 	public BattleManager manager = null;
