@@ -18,9 +18,10 @@ namespace Pvz;
 /// 所以整只罐子 = 同一列的 back + front 两层叠起来。冒险 4-5 只用前两列：
 /// 普通罐一律棕色问号，提示罐换成绿叶（原版 `ScaryPotterChangePotType(..., LEAF, n)`）。
 ///
-/// 本作没有 `ScaryPot.reanim` 的逐帧开罐动画，用「锤子从上砸下 → 罐子消失 + 碎陶片」
-/// 两段近似；碎陶片走 `TodParticle`（参数照 `pak/particles/VaseShatter.xml`，
-/// 按罐子外观取对应行：普通 0 / 绿叶 1 / 僵尸脸 2）。
+/// 砸开那一下是 `Hammer.reanim` 的 `anim_open_pot`（原版 `AddReanimation(GridToPixelX/Y)` +
+/// `PlayReanim("anim_open_pot", ..., 40)`，挂在格子左上角），场景由 R2Ga 烘焙，见
+/// `assets/reanim/battle/hammer/Hammer.tscn`；锤子挥完才碎罐 + 出碎陶片，碎陶片走 `TodParticle`
+/// （参数照 `pak/particles/VaseShatter.xml`，按罐子外观取对应行：普通 0 / 绿叶 1 / 僵尸脸 2）。
 ///
 /// 移植自 `src/battle/pot/scary_pot.gd`（`extends Node2D`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>
@@ -77,37 +78,36 @@ public partial class ScaryPot : Node2D
 	public const int LOOK_ZOMBIE = 2;
 
 	/// <summary>
-	/// 锤子：复用「打僵尸」光标那两张关键贴图（原版第 9 帧的轨道变换）
+	/// 开罐的锤子：整段 `Hammer.reanim`（R2Ga 烘焙，和「打僵尸」光标同一个场景）
 	/// </summary>
-	public const string HAMMER_HEAD_TEXTURE = "res://pak/reanim/hammer_1.png";
-
-	public const string HAMMER_HANDLE_TEXTURE = "res://pak/reanim/Hammer_2.png";
-
-	public const float HAMMER_HEAD_ROTATION = 1.115f;
-
-	public const float HAMMER_SCALE = 0.8f;
-
-	public static readonly Vector2 HAMMER_HANDLE_OFFSET = new Vector2(-7.4f, 26.7f);
+	public const string MALLET_SCENE = "res://assets/reanim/battle/hammer/Hammer.tscn";
 
 	/// <summary>
-	/// 挥击：从罐口右上方压到罐口（本地坐标，罐子原点在格子底边中点）
+	/// 原版 `PlayReanim("anim_open_pot", PLAY_ONCE_AND_HOLD, 0, 40)`，帧 9~16
 	/// </summary>
-	public static readonly Vector2 HAMMER_START = new Vector2(24.0f, -168.0f);
-
-	public static readonly Vector2 HAMMER_END = new Vector2(4.0f, -86.0f);
-
-	public const float HAMMER_WINDUP_SECONDS = 0.08f;
-
-	public const float HAMMER_SMASH_SECONDS = 0.16f;
+	public static readonly StringName MALLET_ANIM = "Hammer_open_pot";
 
 	/// <summary>
-	/// 罐子砸开比锤子落点晚一点，等锤头真的压到罐口
+	/// 播放倍率：原版 `mAnimTime` 每 tick 加 `0.01 * 40 / 8`（8 = 该段帧数），帧跨 7 步
+	/// → 35 帧 / 秒；reanim 原生 12 fps，所以是 2.917 倍
+	/// </summary>
+	public const float MALLET_SPEED = 2.917f;
+
+	/// <summary>
+	/// 锤子原点 = 格子左上角（原版 `AddReanimation(GridToPixelX, GridToPixelY)`；
+	/// 罐子节点原点是格子底边中点，所以要退 `(-40, -101)`）
+	/// </summary>
+	public static readonly Vector2 MALLET_ANCHOR = new Vector2(-40.0f, -101.0f);
+
+	/// <summary>
+	/// 原版 `RENDER_LAYER_TOP`：压在罐子 / 僵尸之上；相对罐子 +800，不越 HUD 的 4091
+	/// </summary>
+	public const int MALLET_Z_INDEX = 800;
+
+	/// <summary>
+	/// 罐子砸开要等锤子挥完（原版是 `mLoopCount > 0` 才开罐）：`anim_open_pot` 7 帧 @ 35 fps ≈ 0.2 秒
 	/// </summary>
 	public const float SHATTER_SECONDS = 0.22f;
-
-	public const float SWING_SECONDS = 0.14f;
-
-	public const float HAMMER_REST_SECONDS = 0.18f;
 
 	/// <summary>
 	/// 罐子属于哪一格
@@ -289,45 +289,20 @@ public partial class ScaryPot : Node2D
 		_hammer = new Node2D
 		{
 			Name = "Hammer",
-			Position = HAMMER_START,
-			Rotation = -0.5f,
+			Position = MALLET_ANCHOR,
+			ZIndex = MALLET_Z_INDEX,
 		};
 		AddChild(_hammer);
-		var head = _make_hammer_sprite(HAMMER_HEAD_TEXTURE, "Head", Vector2.Zero);
-		var handle = _make_hammer_sprite(HAMMER_HANDLE_TEXTURE, "Handle", HAMMER_HANDLE_OFFSET);
-		if (head == null || handle == null)
+		var animator = new ReanimAnimator { Name = "Animator" };
+		if (!animator.setup_scene(MALLET_SCENE, "Hammer"))
 		{
+			animator.Free();
+			Log.Error($"罐子：取不到锤子场景 {MALLET_SCENE}");
 			return;
 		}
+		_hammer.AddChild(animator);
+		animator.play(MALLET_ANIM, false, MALLET_SPEED);
 		_safe_sfx(SWING_SFX);
-		var tween = CreateTween();
-		tween.TweenInterval(HAMMER_WINDUP_SECONDS);
-		tween.TweenProperty(_hammer, "position", HAMMER_END, 0.06f)
-			.SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.In);
-		tween.Parallel().TweenProperty(_hammer, "rotation", 0.25f, 0.06f)
-			.SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.In);
-		tween.TweenInterval(HAMMER_REST_SECONDS);
-		tween.TweenProperty(_hammer, "modulate:a", 0.0f, 0.1f);
-	}
-
-	public Sprite2D _make_hammer_sprite(string path, string node_name, Vector2 at)
-	{
-		var texture = AssetRegistry.get_texture(path);
-		if (texture == null)
-		{
-			Log.Error($"罐子：取不到锤子贴图 {path}");
-			return null;
-		}
-		var sprite = new Sprite2D
-		{
-			Name = node_name,
-			Texture = texture,
-			Position = at,
-			Rotation = HAMMER_HEAD_ROTATION,
-			Scale = new Vector2(HAMMER_SCALE, HAMMER_SCALE),
-		};
-		_hammer.AddChild(sprite);
-		return sprite;
 	}
 
 	/// <summary>
