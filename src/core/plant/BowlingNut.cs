@@ -26,8 +26,12 @@ namespace Pvz;
 /// 命中掉钱（原版 `mLaunchCounter`，只有普通坚果）：第 2 次 1 银、第 3 次 2 银、
 /// 第 4 次 3 银、第 5 次起 1 金；第 5 次同时给「五颗星」成就。
 ///
-/// 表现：本体用 `Wallnut` 的 idle 动画（原版滚动靠 `_ground` 影子轨道表现，本作没有
-/// 单独的滚动动画，先让坚果保持 idle 平移，差异记在 `docs/模块/坚果保龄球.md`）。
+/// 表现（照原版 `Plant::PlantInitialize()` 的保龄球分支 + `UpdateBowling()`）：
+/// 身体层切成 `_ground`（`SetFramesForLayer("_ground")`），滚速就是
+/// `GetTrackVelocity("_ground")` —— `_ground` 是条**没有贴图的空轨道**，它的逐帧横坐标差
+/// 就是「地滚过去多少」，`mX -= aSpeed` 把坚果往前推。所以原版坚果**姿势不转**（还是 idle 的
+/// 那张图），看着是贴着地滑过去；每颗的动画速率是随机的（普通 / 爆炸 `RandRangeFloat(12,18)`、
+/// 巨型 `RandRangeFloat(6,10)`），滚速跟着变；巨型再 `aSpeed *= 2`。
 ///
 /// 移植自 `src/core/plant/bowling_nut.gd`（`extends Node2D`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>
@@ -40,9 +44,35 @@ public partial class BowlingNut : Node2D
 	public delegate void finishedEventHandler(BowlingNut nut);
 
 	/// <summary>
-	/// 水平滚动速度（px/s；原版由 `_ground` 轨道速度 × 动画速率折算，约 200~300）
+	/// 兜底滚速（px/s）：场景里取不到 `_ground` 轨道时用（≈ 12 fps 下的整段位移）
 	/// </summary>
 	public const float ROLL_SPEED = 240.0f;
+
+	/// <summary>
+	/// 原版 `Plant::PlantInitialize()`：保龄球关 `aBodyReanim->mAnimRate =
+	/// RandRangeFloat(12, 18)`（普通 / 爆炸坚果）
+	/// </summary>
+	public const float ROLL_RATE_MIN = 12.0f;
+
+	public const float ROLL_RATE_MAX = 18.0f;
+
+	/// <summary>
+	/// 巨型坚果的动画速率：原版同一处 `RandRangeFloat(6, 10)`
+	/// </summary>
+	public const float GIANT_ROLL_RATE_MIN = 6.0f;
+
+	public const float GIANT_ROLL_RATE_MAX = 10.0f;
+
+	/// <summary>
+	/// 转换出来的 reanim 是 12 fps（`Wallnut_idle.tres` 的 `step = 0.083333`），
+	/// 一条 `_ground` 位移就是「一帧滚多少」
+	/// </summary>
+	public const float REANIM_FPS = 12.0f;
+
+	/// <summary>
+	/// 场景里 `_ground` 轨道的位置轨道（原版 `GetTrackVelocity("_ground")` 读的就是它）
+	/// </summary>
+	public static readonly NodePath GROUND_TRACK = new NodePath("_ground:position");
 
 	/// <summary>
 	/// 上下换行速度（px/s；原版每 tick 2 px = 200 px/s）
@@ -144,6 +174,17 @@ public partial class BowlingNut : Node2D
 	private PlantAnimator _animator = null;
 
 	/// <summary>
+	/// 这一颗的动画速率（原版 `mAnimRate`：普通 / 爆炸 12~18、巨型 6~10，每颗随机）
+	/// </summary>
+	private float _anim_rate = REANIM_FPS;
+
+	/// <summary>
+	/// 这一颗的滚速（px/s）：由 `_ground` 轨道的逐帧位移 × `_anim_rate` 折算（原版
+	/// `GetTrackVelocity("_ground")`），巨型再 ×2
+	/// </summary>
+	private float _speed = ROLL_SPEED;
+
+	/// <summary>
 	/// 命中掉钱的回调（`BowlingMode` 给，币挂在战斗场景的 UI 层）
 	/// </summary>
 	private Callable _drop_coin = default;
@@ -193,21 +234,108 @@ public partial class BowlingNut : Node2D
 		_animator = animator;
 		AddChild(_animator);
 		_animator.play_idle();
-		if (explosive)
-		{
-			// 原版爆炸坚果是 Wallnut 叠一层红色滤镜
-			_animator.Modulate = new Color(1.0f, 0.42f, 0.42f);
-		}
-		else if (giant)
+		if (giant)
 		{
 			// 原版 `Plant::Draw()`：巨型坚果 2 倍体型，落点左移 / 上移让开格子的左上角
 			_animator.Scale = new Vector2(GIANT_SCALE, GIANT_SCALE);
 			_animator.Position = GIANT_OFFSET;
 		}
+		if (explosive)
+		{
+			// 原版爆炸坚果是 Wallnut 叠一层红色滤镜
+			_animator.Modulate = new Color(1.0f, 0.42f, 0.42f);
+		}
+		_resolve_roll();
 		_play_sound(LAUNCH_SOUND);
 		_running = true;
 		SetProcess(true);
 		return true;
+	}
+
+	/// <summary>
+	/// 定这一颗的动画速率与滚速（原版 `Plant::PlantInitialize()` + `UpdateBowling()`）
+	///
+	/// 速率（`mAnimRate`，帧/秒）：普通 / 爆炸 `RandRangeFloat(12,18)`、巨型 `RandRangeFloat(6,10)`；
+	/// 滚速：`_ground` 轨道相邻两帧的横坐标差 × 速率
+	/// （原版 `aSpeed = 帧差 × SECONDS_PER_UPDATE × mAnimRate`，每 update 0.01 秒，
+	/// 换成 px/s 就是 `帧差 × mAnimRate`），巨型再 `aSpeed *= 2`。
+	/// 场景里没有这条轨道（理论上不会）就退回 `ROLL_SPEED`。
+	/// </summary>
+	public void _resolve_roll()
+	{
+		var rng = new RandomNumberGenerator();
+		rng.Randomize();
+		_anim_rate = giant
+				? rng.RandfRange(GIANT_ROLL_RATE_MIN, GIANT_ROLL_RATE_MAX)
+				: rng.RandfRange(ROLL_RATE_MIN, ROLL_RATE_MAX);
+		float delta = _ground_step();
+		if (Mathf.Abs(delta) < 0.001f)
+		{
+			_speed = ROLL_SPEED * (giant ? GIANT_SPEED_SCALE : 1.0f);
+			return;
+		}
+		_speed = Mathf.Abs(delta) * _anim_rate * (giant ? GIANT_SPEED_SCALE : 1.0f);
+	}
+
+	/// <summary>
+	/// `_ground` 轨道「每帧滚过去多少」（负值 = 往右滚）
+	///
+	/// 只取**同一方向连续在动**的那一段的平均：R2GA 把整段 reanim 烤成一条 `ALL_ANIMS`，
+	/// `_ground:position` 前面一大截是 0，轮到这条层时先跳一次 `0 → 44.8`（不是滚，是「层入场」），
+	/// 再一帧帧往回走 —— 原版 `GetTrackVelocity()` 读的正是后面这段相邻帧的差。
+	/// 逐动作的 `.tres` 里只有 `Wallnut_face` 留着完整那段，所以这里按「连续同向最长」挑。
+	/// </summary>
+	public float _ground_step()
+	{
+		float best_delta = 0.0f;
+		int best_steps = 0;
+		foreach (StringName anim_name in _animator.get_animation_names())
+		{
+			var animation = _animator.get_animation(anim_name);
+			if (animation == null)
+			{
+				continue;
+			}
+			int index = animation.FindTrack(GROUND_TRACK, Animation.TrackType.Value);
+			if (index < 0)
+			{
+				continue;
+			}
+			int keys = animation.TrackGetKeyCount(index);
+			if (keys < 2)
+			{
+				continue;
+			}
+			float run_total = 0.0f;
+			int run_steps = 0;
+			int run_sign = 0;
+			float prev = animation.TrackGetKeyValue(index, 0).AsVector2().X;
+			for (int key = 1; key < keys; key++)
+			{
+				float x = animation.TrackGetKeyValue(index, key).AsVector2().X;
+				float diff = x - prev;
+				prev = x;
+				if (Mathf.Abs(diff) < 0.001f)
+				{
+					continue;
+				}
+				int sign = diff > 0.0f ? 1 : -1;
+				if (sign != run_sign)
+				{
+					run_total = 0.0f;
+					run_steps = 0;
+					run_sign = sign;
+				}
+				run_total += diff;
+				run_steps += 1;
+				if (run_steps > best_steps)
+				{
+					best_steps = run_steps;
+					best_delta = run_total / run_steps;
+				}
+			}
+		}
+		return best_delta;
 	}
 
 	public override void _Process(double delta)
@@ -220,7 +348,7 @@ public partial class BowlingNut : Node2D
 		float remaining = dt;
 		while (remaining > 0.0f && _running)
 		{
-			float step = Mathf.Min(remaining, MAX_STEP / ROLL_SPEED);
+			float step = Mathf.Min(remaining, MAX_STEP / Mathf.Max(_roll_speed(), 1.0f));
 			remaining -= step;
 			_step(step);
 		}
@@ -539,11 +667,11 @@ public partial class BowlingNut : Node2D
 	}
 
 	/// <summary>
-	/// 当前滚动速度（巨型坚果 ×2，原版 `aSpeed *= 2`）
+	/// 当前滚动速度（px/s）：`setup()` 里按 `_ground` 轨道 + 本颗动画速率折算好（巨型已 ×2）
 	/// </summary>
 	public float _roll_speed()
 	{
-		return ROLL_SPEED * (giant ? GIANT_SPEED_SCALE : 1.0f);
+		return _speed;
 	}
 
 	/// <summary>
