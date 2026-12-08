@@ -22,10 +22,11 @@ public partial class Main : ModBase
 {
     /// <summary>自定义事件（命名空间 = 模组 id，避免和别的模组撞）</summary>
     public static readonly StringName EVENT_HELLO = "example_mod.hello";
-    /// <summary>内容表名：不带命名空间就是核心的 `pvz:card`（模组可以往核心表里加自己的内容）</summary>
-    public static readonly StringName TABLE_CARD = "card";
-    /// <summary>只写路径部分；`register()` 会补成 `example_mod:demo_pea`</summary>
-    public const string DEMO_CARD = "demo_pea";
+    /// <summary>内容表名：核心表是 `pvz:card`（本体已定义条目类型，模组只能登记 CardDef）；
+    /// 想放自己的数据就开一张带命名空间的表 —— 名字会自动归到本模组，不跟别人撞</summary>
+    public static readonly StringName TABLE_QUEST = "example_mod:quest";
+    /// <summary>只写路径部分；`register()` 会补成 `example_mod:demo_quest`</summary>
+    public const string DEMO_QUEST = "demo_quest";
 
     /// <summary>安装时调用：注册监听、登记内容，并把想共享的状态放 `data`</summary>
     public override void on_load()
@@ -44,11 +45,11 @@ public partial class Main : ModBase
             { "message", "事件总线往返正常" },
         });
 
-        // 注册内容：路径自动前缀成 example_mod:demo_pea
-        register(TABLE_CARD, DEMO_CARD, new GodotDictionary
+        // 注册内容：路径自动前缀成 example_mod:demo_quest，表名也是本模组自己的
+        register(TABLE_QUEST, DEMO_QUEST, new GodotDictionary
         {
-            { "name", "示例豌豆" },
-            { "cost", 100 },
+            { "name", "示例任务" },
+            { "reward_sun", 150 },
             { "cooldown", 7.5 },
         });
     }
@@ -64,22 +65,22 @@ public partial class Main : ModBase
         var elapsed = (float)((double)(Time.GetTicksMsec() - (ulong)loaded_at));
         Log.Info($"[{id}] on_all_loaded：全部模组就绪（本模组安装耗时 {elapsed.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)} ms）");
 
-        var table = get_registry(TABLE_CARD);
+        var table = get_registry(TABLE_QUEST);
         if (table == null)
         {
-            Log.Error($"[{id}] 注册表 {TABLE_CARD} 不存在");
+            Log.Error($"[{id}] 注册表 {TABLE_QUEST} 不存在");
             return;
         }
-        var entry = table.get_entry(namespace_name.ToString() + ModId.SEPARATOR + DEMO_CARD);
+        var entry = table.get_entry(namespace_name.ToString() + ModId.SEPARATOR + DEMO_QUEST);
         if (entry.VariantType != Variant.Type.Dictionary)
         {
-            Log.Error($"[{id}] 注册表里取不到 {namespace_name}:{DEMO_CARD}");
+            Log.Error($"[{id}] 注册表里取不到 {namespace_name}:{DEMO_QUEST}");
             return;
         }
-        var card = entry.AsGodotDictionary();
+        var quest = entry.AsGodotDictionary();
         Log.Info($"[{id}] 注册表 {table.get_name_key()} 共 {table.size()} 条"
             + $"（还在登记窗口内，冻结={table.is_frozen()}）；"
-            + $"{namespace_name}:{DEMO_CARD} 代价 {(card.ContainsKey("cost") ? card["cost"].AsInt32() : 0)}");
+            + $"{namespace_name}:{DEMO_QUEST} 奖励阳光 {(quest.ContainsKey("reward_sun") ? quest["reward_sun"].AsInt32() : 0)}");
     }
 
     /// <summary>卸载时调用（当前只会被 `ModLoader.unload_all()` 触发）</summary>
@@ -91,7 +92,7 @@ public partial class Main : ModBase
     /// <summary>注册表在发这个事件之前已冻结：从这里开始只能读，登记会被拒（并记 error）</summary>
     private void _on_all_mods_loaded(GodotDictionary payload)
     {
-        var table = get_registry(TABLE_CARD);
+        var table = get_registry(TABLE_QUEST);
         var frozen = table != null && table.is_frozen();
         Log.Info($"[{id}] 收到 core.mods_loaded："
             + $"共 {(payload.ContainsKey("count") ? payload["count"].AsInt32() : 0)} 个模组，注册表已冻结={frozen}");

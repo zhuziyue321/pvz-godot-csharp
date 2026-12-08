@@ -159,6 +159,7 @@ public partial class BattleScenes : RefCounted
 			Log.Error("BattleScenes：注册表集合不可用，场景登记被跳过");
 			return 0;
 		}
+		registries.define_schema(TABLE, EntrySchema.ForObject<BattleSceneSetting>("battle_scene"));
 		var registered = 0;
 		foreach (var setting in build_all())
 		{
@@ -220,7 +221,8 @@ public partial class BattleScenes : RefCounted
 		setting.has_lawn_mower = lawn_mower;
 		setting.background_path = background;
 		setting.map_scene = map_scene;
-		// pak 里没有原版曲子（只有 .ogg 音效），BGM 一律留空；换上素材后再填
+		// BGM 不走这个字段：曲子由 `MusicTracks` + `BattleScreen._battle_music_tune()` 按原版
+		// `Music::StartGameMusic()` 的判定挑（见 `docs/模块/音乐.md`），这里留空只为兼容旧场景数据
 		setting.bgm_path = "";
 		setting.color_tint = tint;
 		return setting;
@@ -235,16 +237,7 @@ public partial class BattleScenes : RefCounted
 	/// </summary>
 	public static BattleSceneSetting find(ModRegistries registries, Variant scene_id)
 	{
-		if (registries == null)
-			return null;
-		var table = registries.get_registry(TABLE);
-		if (table == null)
-		{
-			Log.Warn(string.Format("BattleScenes：`{0}` 表还不存在（核心内容没登记？）", TABLE.ToString()));
-			return null;
-		}
-		var entry = table.get_entry(scene_id);
-		return entry.VariantType == Variant.Type.Nil ? null : entry.AsGodotObject() as BattleSceneSetting;
+		return RegistryAccess.find<BattleSceneSetting>(registries, TABLE, scene_id);
 	}
 
 	/// <summary>
@@ -252,15 +245,7 @@ public partial class BattleScenes : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<StringName> get_registered_ids(ModRegistries registries)
 	{
-		var ids = new Godot.Collections.Array<StringName>();
-		if (registries == null)
-			return ids;
-		var table = registries.get_registry(TABLE);
-		if (table == null)
-			return ids;
-		foreach (var id in table.get_ids())
-			ids.Add(id);
-		return ids;
+		return RegistryAccess.ids(registries, TABLE);
 	}
 
 	#endregion

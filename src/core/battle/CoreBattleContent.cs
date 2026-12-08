@@ -64,4 +64,126 @@ public partial class CoreBattleContent : RefCounted
 			{ "card", cards }, { "loot", loots },
 		};
 	}
+
+	/// <summary>
+	/// 模组登记完之后的派生补算（`ModLoader` 在冻结前调一次）
+	///
+	/// 核心登记那一刻模组还没跑，`card` / `loot` 只覆盖了本体植物；
+	/// 这里按「注册表现状」补齐模组植物的卡片与种子包，已有的一律不覆盖。
+	/// </summary>
+	public static GodotDictionary refresh_derived(ModRegistries registries)
+	{
+		if (registries == null)
+		{
+			Log.Error("CoreBattleContent：注册表集合不可用，模组内容派生补算被跳过");
+			return new GodotDictionary();
+		}
+		var cards = CardRegistry.refresh(registries);
+		var loots = LootRegistry.refresh(registries);
+		if (cards > 0 || loots > 0)
+		{
+			Log.Info($"CoreBattleContent：模组内容派生补算完成（补卡 {cards} 张 / 补种子包 {loots} 条）");
+		}
+		return new GodotDictionary { { "card", cards }, { "loot", loots } };
+	}
+
+	/// <summary>
+	/// 启动期核心内容自检：关卡 50 关 + 生存全在、场景 / 流程齐全、每株植物都有卡和种子包
+	///
+	/// 任何一条缺失都记 error（不再「少一关也照常启动」），返回值供探针 / 调试面板取用。
+	/// 必须在派生补算之后调（读的是补齐后的最终内容）。
+	/// </summary>
+	public static GodotDictionary validate_content(ModRegistries registries)
+	{
+		var problems = new GodotArray();
+		if (registries == null)
+		{
+			Log.Error("CoreBattleContent：注册表集合不可用，核心内容校验被跳过");
+			return new GodotDictionary { { "problems", 1 }, { "items", problems } };
+		}
+
+		var levels = registries.get_registry(BattleLevels.TABLE);
+		for (var adventure_level = 1; adventure_level <= BattleLevels.AREA_COUNT * BattleLevels.LEVELS_PER_AREA; adventure_level++)
+		{
+			var level_id = BattleLevels.make_id(adventure_level);
+			if (levels == null || !levels.has(level_id))
+			{
+				problems.Add($"关卡 {level_id} 没登记（脚本缺失？）");
+			}
+		}
+		foreach (var level_id in SurvivalProgress.get_all_level_ids())
+		{
+			if (levels == null || !levels.has(level_id))
+			{
+				problems.Add($"生存关卡 {level_id} 没登记");
+			}
+		}
+
+		var flows = registries.get_registry(BattleFlows.TABLE);
+		foreach (var flow_id in new[] { BattleFlows.ADVENTURE, BattleFlows.SURVIVAL })
+		{
+			if (flows == null || !flows.has(flow_id))
+			{
+				problems.Add($"战斗流程 {flow_id} 没登记");
+			}
+		}
+
+		var scenes = registries.get_registry(BattleScenes.TABLE);
+		foreach (var setting in BattleScenes.build_all())
+		{
+			if (scenes == null || !scenes.has(setting.id))
+			{
+				problems.Add($"场景 {setting.id} 没登记");
+			}
+		}
+
+		var plants = registries.get_registry(PlantRegistry.TABLE);
+		var cards = registries.get_registry(CardRegistry.TABLE);
+		var loots = registries.get_registry(LootRegistry.TABLE);
+		foreach (GodotDictionary data in PlantData.PLANTS)
+		{
+			var plant_id = new StringName(data.TryGetValue("id", out var id_value) ? id_value.AsString() : "");
+			if (plant_id.ToString().Length == 0)
+			{
+				continue;
+			}
+			if (plants == null || !plants.has(plant_id))
+			{
+				problems.Add($"植物 {plant_id} 没登记");
+				continue;
+			}
+			if (cards == null || !cards.has(plant_id))
+			{
+				problems.Add($"植物 {plant_id} 没有卡片");
+			}
+			var seed_packet = LootRegistry.seed_packet_id(plant_id);
+			if (loots == null || !loots.has(seed_packet))
+			{
+				problems.Add($"植物 {plant_id} 没有种子包（{seed_packet}）");
+			}
+		}
+
+		if (problems.Count == 0)
+		{
+			Log.Info("CoreBattleContent：核心内容校验通过（关卡 / 场景 / 流程 / 植物 / 卡片 / 战利品齐全）");
+		}
+		else
+		{
+			var preview = new System.Text.StringBuilder();
+			for (var index = 0; index < problems.Count && index < 8; index++)
+			{
+				if (index > 0)
+				{
+					preview.Append("；");
+				}
+				preview.Append(problems[index].AsString());
+			}
+			if (problems.Count > 8)
+			{
+				preview.Append("；…");
+			}
+			Log.Error($"CoreBattleContent：核心内容不完整（{problems.Count} 处）：{preview}");
+		}
+		return new GodotDictionary { { "problems", problems.Count }, { "items", problems } };
+	}
 }

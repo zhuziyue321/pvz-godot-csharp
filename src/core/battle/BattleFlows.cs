@@ -62,6 +62,8 @@ public partial class BattleFlows : RefCounted
 			Log.Error("BattleFlows：注册表集合不可用，流程登记被跳过");
 			return 0;
 		}
+		registries.define_schema(TABLE, EntrySchema.ForDictionary("battle_flow",
+			("script", Variant.Type.String), ("display_name", Variant.Type.String)));
 		var registered = 0;
 		if (registries.register(TABLE, ADVENTURE, new GodotDictionary
 		{
@@ -90,18 +92,7 @@ public partial class BattleFlows : RefCounted
 		// 待核对：契约冻结把默认值从 `ADVENTURE` 变成了 `default`（nil），这里补回源版默认
 		if (flow_id.VariantType == Variant.Type.Nil)
 			flow_id = ADVENTURE;
-		if (registries == null)
-			return new GodotDictionary();
-		var table = registries.get_registry(TABLE);
-		if (table == null)
-		{
-			Log.Warn(string.Format("BattleFlows：`{0}` 表还不存在（核心内容没登记？）", TABLE.ToString()));
-			return new GodotDictionary();
-		}
-		var entry = table.get_entry(flow_id);
-		if (entry.VariantType == Variant.Type.Dictionary)
-			return (entry.AsGodotDictionary()).Duplicate();
-		return new GodotDictionary();
+		return RegistryAccess.find_dictionary(registries, TABLE, flow_id, "BattleFlows");
 	}
 
 	/// <summary>

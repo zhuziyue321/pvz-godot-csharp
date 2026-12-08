@@ -38,6 +38,7 @@ public partial class PlantRegistry : RefCounted
 			Log.Error("PlantRegistry：注册表集合不可用，植物登记被跳过");
 			return 0;
 		}
+		registries.define_schema(TABLE, EntrySchema.ForObject<PlantDef>("plant"));
 		var registered = 0;
 		foreach (GodotDictionary data in PlantData.PLANTS)
 		{
@@ -69,18 +70,7 @@ public partial class PlantRegistry : RefCounted
 	/// </summary>
 	public static PlantDef find(ModRegistries registries, Variant plant_id)
 	{
-		if (registries == null)
-		{
-			return null;
-		}
-		var table = registries.get_registry(TABLE);
-		if (table == null)
-		{
-			Log.Warn($"PlantRegistry：`{TABLE}` 表还不存在（核心内容没登记？）");
-			return null;
-		}
-		var entry = table.get_entry(plant_id);
-		return entry.VariantType == Variant.Type.Object ? entry.AsGodotObject() as PlantDef : null;
+		return RegistryAccess.find<PlantDef>(registries, TABLE, plant_id);
 	}
 
 	/// <summary>
@@ -88,21 +78,7 @@ public partial class PlantRegistry : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<StringName> get_registered_ids(ModRegistries registries)
 	{
-		var ids = new Godot.Collections.Array<StringName> {  };
-		if (registries == null)
-		{
-			return ids;
-		}
-		var table = registries.get_registry(TABLE);
-		if (table == null)
-		{
-			return ids;
-		}
-		foreach (StringName id in table.get_ids())
-		{
-			ids.Add(id);
-		}
-		return ids;
+		return RegistryAccess.ids(registries, TABLE);
 	}
 
 	/// <summary>

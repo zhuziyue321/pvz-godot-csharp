@@ -167,6 +167,27 @@ public partial class ModBase : RefCounted
         return registries.register(registry_name, $"{namespace_name}{ModId.SEPARATOR}{path}", value);
     }
 
+    /// <summary>
+    /// 覆盖式登记：同一个 id 已存在就替换（冻结前有效），不存在则等同普通登记
+    ///
+    /// 用来改核心数值（阳光 / 冷却 / 血量）；不要用它抢别人的 id 做「同义异名」，
+    /// 真想加内容请用自己的 path。失败原因与 `register()` 相同，另加「表已冻结」。
+    /// </summary>
+    public bool register_override(StringName registry_name, string path, Variant value)
+    {
+        if (registries == null)
+        {
+            Log.Error($"ModBase.register_override：注册表未注入（模组 {id}）");
+            return false;
+        }
+        if (namespace_name.ToString().Length == 0)
+        {
+            Log.Error($"ModBase.register_override：模组「{id}」没有可用命名空间，先修 mod.json 的 id");
+            return false;
+        }
+        return registries.register_override(registry_name, $"{namespace_name}{ModId.SEPARATOR}{path}", value);
+    }
+
     /// <summary>取一张注册表（只读；核心表可以直接读，别往里写别人的命名空间）</summary>
     public ModRegistry get_registry(StringName registry_name)
     {

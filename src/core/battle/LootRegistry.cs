@@ -161,6 +161,7 @@ public partial class LootRegistry : RefCounted
 			Log.Error("LootRegistry：注册表集合不可用，战利品登记被跳过");
 			return 0;
 		}
+		registries.define_schema(TABLE, EntrySchema.ForObject<LootDef>("loot"));
 		var registered = 0;
 		foreach (var loot in build_items())
 		{
@@ -218,7 +219,10 @@ public partial class LootRegistry : RefCounted
 	/// </summary>
 	public static StringName seed_packet_id(StringName plant_id)
 	{
-		return new StringName(string.Format("{0}:{1}{2}", ModId.CORE_NAMESPACE, _plant_path(plant_id), SEED_PACKET_SUFFIX));
+		// 沿用植物自己的命名空间：模组植物 `example_mod:demo_pea` → `example_mod:demo_pea_seed_packet`
+		var entry_id = ModId.parse(plant_id);
+		var plant_namespace = entry_id != null ? entry_id.namespace_name : ModId.CORE_NAMESPACE;
+		return new StringName(string.Format("{0}:{1}{2}", plant_namespace, _plant_path(plant_id), SEED_PACKET_SUFFIX));
 	}
 
 	/// <summary>
@@ -239,20 +243,71 @@ public partial class LootRegistry : RefCounted
 		var out_list = new Godot.Collections.Array<LootDef>();
 		foreach (var plant_id in PlantRegistry.get_registered_ids(registries))
 		{
-			var plant = PlantRegistry.find(registries, plant_id);
-			if (plant == null)
-				continue;
-			var loot = new LootDef();
-			loot.kind = LootDef.Kind.SEED_PACKET;
-			loot.award = LootDef.Award.SEED_PACKET;
-			loot.id = seed_packet_id(plant_id);
-			loot.display_name = plant.display_name;
-			loot.plant_id = plant_id;
-			loot.sound_path = SFX_SEEDLIFT;
-			loot.glow = true;
-			out_list.Add(loot);
+			var loot = build_seed_packet(registries, plant_id);
+			if (loot != null)
+			{
+				out_list.Add(loot);
+			}
 		}
 		return out_list;
+	}
+
+	/// <summary>
+	/// 一株植物对应的一条种子包战利品；植物没登记返回 null
+	/// </summary>
+	public static LootDef build_seed_packet(ModRegistries registries, StringName plant_id)
+	{
+		var plant = PlantRegistry.find(registries, plant_id);
+		if (plant == null)
+		{
+			return null;
+		}
+		var loot = new LootDef();
+		loot.kind = LootDef.Kind.SEED_PACKET;
+		loot.award = LootDef.Award.SEED_PACKET;
+		loot.id = seed_packet_id(plant_id);
+		loot.display_name = plant.display_name;
+		loot.plant_id = plant_id;
+		loot.sound_path = SFX_SEEDLIFT;
+		loot.glow = true;
+		return loot;
+	}
+
+	/// <summary>
+	/// 补登记「漏掉的种子包」：模组在 `on_load()` 里加的植物，核心登记那一刻还不在表里，
+	/// 由 `ModLoader` 在全部模组装完、冻结之前调一次（已有的种子包一律不动）
+	/// </summary>
+	public static int refresh(ModRegistries registries)
+	{
+		if (registries == null)
+		{
+			return 0;
+		}
+		var table = registries.get_registry(TABLE);
+		if (table == null)
+		{
+			Log.Error("LootRegistry：`loot` 表不存在，种子包补算被跳过（核心内容没登记？）");
+			return 0;
+		}
+		var added = 0;
+		foreach (var plant_id in PlantRegistry.get_registered_ids(registries))
+		{
+			var loot_id = seed_packet_id(plant_id);
+			if (table.has(loot_id))
+			{
+				continue;
+			}
+			var loot = build_seed_packet(registries, plant_id);
+			if (loot == null || !loot.is_valid())
+			{
+				continue;
+			}
+			if (registries.register(TABLE, loot_id, loot))
+			{
+				added += 1;
+			}
+		}
+		return added;
 	}
 
 	/// <summary>
@@ -316,16 +371,7 @@ public partial class LootRegistry : RefCounted
 	/// </summary>
 	public static LootDef find(ModRegistries registries, Variant loot_id)
 	{
-		if (registries == null)
-			return null;
-		var table = registries.get_registry(TABLE);
-		if (table == null)
-		{
-			Log.Warn(string.Format("LootRegistry：`{0}` 表还不存在（核心内容没登记？）", TABLE.ToString()));
-			return null;
-		}
-		var entry = table.get_entry(loot_id);
-		return entry.VariantType == Variant.Type.Nil ? null : entry.AsGodotObject() as LootDef;
+		return RegistryAccess.find<LootDef>(registries, TABLE, loot_id);
 	}
 
 	/// <summary>
@@ -333,18 +379,7 @@ public partial class LootRegistry : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<StringName> get_ids(ModRegistries registries)
 	{
-		var ids = new Godot.Collections.Array<StringName>();
-		if (registries == null)
-			return ids;
-		var table = registries.get_registry(TABLE);
-		if (table == null)
-		{
-			Log.Warn(string.Format("LootRegistry：`{0}` 表还不存在，战利品列表为空", TABLE.ToString()));
-			return ids;
-		}
-		foreach (var id in table.get_ids())
-			ids.Add(id);
-		return ids;
+		return RegistryAccess.ids(registries, TABLE);
 	}
 
 	#endregion

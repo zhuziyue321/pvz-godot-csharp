@@ -31,6 +31,7 @@ public static class CoreEvents
 
     //region 注册表
     public static readonly StringName REGISTRY_REGISTERED = "registry.registered";
+    public static readonly StringName REGISTRY_OVERRIDDEN = "registry.overridden";
     public static readonly StringName REGISTRY_UNREGISTERED = "registry.unregistered";
     public static readonly StringName REGISTRY_FROZEN = "registry.frozen";
     public static readonly StringName REGISTRY_REJECTED = "registry.rejected";
@@ -128,6 +129,7 @@ public static class CoreEvents
         { "core.scene_changed", new Array { "path" } },
         { "core.title_screen_ready", new Array { "resource_count", "cached_count" } },
         { "registry.registered", new Array { "table", "id" } },
+        { "registry.overridden", new Array { "table", "id", "previous_namespace" } },
         { "registry.unregistered", new Array { "table", "id" } },
         { "registry.frozen", new Array { "table", "entries" } },
         { "registry.rejected", new Array { "table", "id", "reason" } },
@@ -166,6 +168,7 @@ public static class CoreEvents
         { "card.use_check", new Array { "index", "card_id", "reason" } },
         { "card.ready", new Array { "index", "card_id" } },
         { "card.used", new Array { "index", "card_id" } },
+        { "card.choose_confirmed", new Array { "count", "card_ids" } },
         { "hand.taken", new Array { "item_id" } },
         { "hand.cleared", new Array { "item_id" } },
         { "hand.triggered", new Array { "item_id" } },
@@ -174,6 +177,7 @@ public static class CoreEvents
         { "user.created", new Array { "name", "id" } },
         { "user.renamed", new Array { "old_name", "new_name" } },
         { "user.deleted", new Array { "name" } },
+        { "user.profile_changed", new Array { "name" } },
         { "settings.ratio_changed", new Array { "index" } },
         { "settings.volume_changed", new Array { "music", "sfx" } },
         { "key.binding_changed", new Array { "action", "binding" } },

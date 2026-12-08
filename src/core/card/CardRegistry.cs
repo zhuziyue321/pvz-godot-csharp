@@ -42,10 +42,11 @@ public partial class CardRegistry : RefCounted
 			Log.Error("CardRegistry：注册表集合不可用，卡片登记被跳过");
 			return 0;
 		}
+		registries.define_schema(TABLE, EntrySchema.ForObject<CardDef>("card"));
 		int registered = 0;
-		foreach (GodotDictionary data in PlantData.PLANTS)
+		// 按植物表的登记顺序派生：核心与模组同一口径（模组后登记的植物由 `refresh()` 补卡）
+		foreach (StringName plant_id in PlantRegistry.get_registered_ids(registries))
 		{
-			StringName plant_id = new StringName(data.TryGetValue("id", out Variant id_v) ? id_v.AsString() : "");
 			PlantDef plant = PlantRegistry.find(registries, plant_id);
 			if (plant == null)
 			{
@@ -66,6 +67,48 @@ public partial class CardRegistry : RefCounted
 		return registered;
 	}
 
+	/// <summary>
+	/// 补登记「漏掉的卡片」：模组在 `on_load()` 里加的植物，核心登记那一刻还不在表里，
+	/// 由 `ModLoader` 在全部模组装完、冻结之前调一次（已有的卡一律不动，模组可自己定制卡）
+	/// </summary>
+	public static int refresh(ModRegistries registries)
+	{
+		if (registries == null)
+		{
+			return 0;
+		}
+		ModRegistry table = registries.get_registry(TABLE);
+		if (table == null)
+		{
+			Log.Error("CardRegistry：`card` 表不存在，派生补算被跳过（核心内容没登记？）");
+			return 0;
+		}
+		int added = 0;
+		foreach (StringName plant_id in PlantRegistry.get_registered_ids(registries))
+		{
+			if (table.has(plant_id))
+			{
+				continue;
+			}
+			PlantDef plant = PlantRegistry.find(registries, plant_id);
+			if (plant == null)
+			{
+				continue;
+			}
+			CardDef card = CardDef.from_plant_def(plant);
+			if (!card.is_valid())
+			{
+				Log.Error($"CardRegistry：植物 {plant_id} 派生不出卡片（数据不完整），补算被跳过");
+				continue;
+			}
+			if (registries.register(TABLE, card.id, card))
+			{
+				added += 1;
+			}
+		}
+		return added;
+	}
+
 	#endregion
 
 	#region 取用
@@ -75,17 +118,7 @@ public partial class CardRegistry : RefCounted
 	/// </summary>
 	public static CardDef find(ModRegistries registries, Variant card_id)
 	{
-		if (registries == null)
-		{
-			return null;
-		}
-		ModRegistry table = registries.get_registry(TABLE);
-		if (table == null)
-		{
-			Log.Warn($"CardRegistry：`{TABLE}` 表还不存在（核心内容没登记？）");
-			return null;
-		}
-		return table.get_entry(card_id).AsGodotObject() as CardDef;
+		return RegistryAccess.find<CardDef>(registries, TABLE, card_id);
 	}
 
 	/// <summary>
@@ -93,21 +126,7 @@ public partial class CardRegistry : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<StringName> get_ids(ModRegistries registries)
 	{
-		var ids = new Godot.Collections.Array<StringName>();
-		if (registries == null)
-		{
-			return ids;
-		}
-		ModRegistry table = registries.get_registry(TABLE);
-		if (table == null)
-		{
-			return ids;
-		}
-		foreach (StringName id in table.get_ids())
-		{
-			ids.Add(id);
-		}
-		return ids;
+		return RegistryAccess.ids(registries, TABLE);
 	}
 
 	/// <summary>

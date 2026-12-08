@@ -109,6 +109,56 @@ public partial class ModRegistries : RefCounted
         return table.register(id, value);
     }
 
+    /// <summary>
+    /// 覆盖登记：取表（没有就建）→ 替换（id 不存在时等同登记）
+    ///
+    /// 给「模组改核心数值」用；冻结后一律被拒。
+    /// </summary>
+    public bool register_override(object registry_name, object id, Variant value)
+    {
+        var table = get_or_create(registry_name);
+        if (table == null)
+        {
+            return false;
+        }
+        return table.register_override(id, value);
+    }
+
+    /// <summary>
+    /// 给一张表定义条目校验规则（在首次登记前调；同一条规则重复定义静默放过）
+    ///
+    /// 规则已存在且不一样时以先定义者为准并记 error —— 模组不能换掉核心表的校验。
+    /// </summary>
+    public bool define_schema(object registry_name, EntrySchema schema)
+    {
+        if (schema == null)
+        {
+            return false;
+        }
+        var table = get_or_create(registry_name);
+        if (table == null)
+        {
+            return false;
+        }
+        if (table.is_frozen())
+        {
+            Log.Error($"ModRegistries：表「{table.get_name_key()}」已冻结，校验规则定义被拒");
+            return false;
+        }
+        if (table.schema != null)
+        {
+            if (table.schema.same_as(schema))
+            {
+                return true;
+            }
+            Log.Error($"ModRegistries：表「{table.get_name_key()}」已有校验规则（{table.schema.describe()}），"
+                + $"后来的定义（{schema.describe()}）被忽略");
+            return false;
+        }
+        table.schema = schema;
+        return true;
+    }
+
     //endregion
 
     //region 冻结 / 清空

@@ -84,6 +84,7 @@ public partial class DeathMethods : RefCounted
 			Log.Error("DeathMethods：注册表集合不可用，死亡方法登记被跳过");
 			return 0;
 		}
+		registries.define_schema(TABLE, EntrySchema.ForObject<DeathMethod>("death_method"));
 		var registered = 0;
 		foreach (var method in build_methods())
 		{
@@ -126,21 +127,7 @@ public partial class DeathMethods : RefCounted
 	/// </summary>
 	public static DeathMethod find(ModRegistries registries, Variant method_id)
 	{
-		if (registries == null)
-		{
-			return null;
-		}
-		var table = registries.get_registry(TABLE);
-		if (table == null)
-		{
-			return null;
-		}
-		var entry = table.get_entry(method_id);
-		if (entry.VariantType != Variant.Type.Object)
-		{
-			return null;
-		}
-		return entry.AsGodotObject() as DeathMethod;
+		return RegistryAccess.find<DeathMethod>(registries, TABLE, method_id);
 	}
 
 	/// <summary>
@@ -148,22 +135,7 @@ public partial class DeathMethods : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<StringName> get_ids(ModRegistries registries)
 	{
-		var ids = new Godot.Collections.Array<StringName>();
-		if (registries == null)
-		{
-			return ids;
-		}
-		var table = registries.get_registry(TABLE);
-		if (table == null)
-		{
-			Log.Warn($"DeathMethods：`{TABLE}` 表还不存在（核心内容没登记？）");
-			return ids;
-		}
-		foreach (var id in table.get_ids())
-		{
-			ids.Add(id);
-		}
-		return ids;
+		return RegistryAccess.ids(registries, TABLE);
 	}
 
 	#endregion

@@ -455,6 +455,7 @@ public partial class ModLoader : Node
         _all_loaded_fired = false;
         events.clear();
         registries.clear();
+        RegistryAccess.reset_warnings();
         // 注册表被清空，本体内容也要跟着重建（否则热重载后 `battle_scene` 等核心表是空的）
         _core_content_registered = false;
         _register_core_content();
@@ -484,6 +485,23 @@ public partial class ModLoader : Node
         script.Call("register_all", registries);
         _core_content_registered = true;
         return true;
+    }
+
+    /// <summary>
+    /// 全部模组装完后、冻结之前：补算模组植物的卡片 / 种子包，并自检核心内容齐全
+    ///
+    /// 与 `_register_core_content` 同样走脚本 `call`，避免 autoload 与核心内容类互引。
+    /// </summary>
+    private void _refresh_derived_content()
+    {
+        var script = AssetRegistry.get_resource(CORE_CONTENT_SCRIPT) as Script;
+        if (script == null)
+        {
+            Log.Error($"ModLoader：本体内容脚本取不到（{CORE_CONTENT_SCRIPT}），派生补算与内容自检被跳过");
+            return;
+        }
+        script.Call("refresh_derived", registries);
+        script.Call("validate_content", registries);
     }
 
     //endregion
@@ -596,6 +614,8 @@ public partial class ModLoader : Node
         {
             mod.on_all_loaded();
         }
+        // 模组可能刚登记了植物：补算派生卡片 / 种子包，再自检核心内容；两步都得在冻结前
+        _refresh_derived_content();
         registries.freeze_all();
         CoreEvents.emit(CoreEvents.CORE_MODS_LOADED, new GodotDictionary
         {

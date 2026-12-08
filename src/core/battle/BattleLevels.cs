@@ -191,6 +191,8 @@ public partial class BattleLevels : RefCounted
 			Log.Error("BattleLevels：注册表集合不可用，关卡登记被跳过");
 			return 0;
 		}
+		registries.define_schema(TABLE, EntrySchema.ForDictionary("level",
+			("script", Variant.Type.String), ("display_name", Variant.Type.String)));
 		var registered = 0;
 		for (int adventure_level = 1; adventure_level <= AREA_COUNT * LEVELS_PER_AREA; adventure_level++)
 		{
@@ -286,18 +288,7 @@ public partial class BattleLevels : RefCounted
 	/// </summary>
 	public static GodotDictionary find_definition(ModRegistries registries, Variant level_id)
 	{
-		if (registries == null)
-			return new GodotDictionary();
-		var table = registries.get_registry(TABLE);
-		if (table == null)
-		{
-			Log.Warn(string.Format("BattleLevels：`{0}` 表还不存在（核心内容没登记？）", TABLE.ToString()));
-			return new GodotDictionary();
-		}
-		var entry = table.get_entry(level_id);
-		if (entry.VariantType == Variant.Type.Dictionary)
-			return entry.AsGodotDictionary().Duplicate();
-		return new GodotDictionary();
+		return RegistryAccess.find_dictionary(registries, TABLE, level_id, "BattleLevels");
 	}
 
 	/// <summary>

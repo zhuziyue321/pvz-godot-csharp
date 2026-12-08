@@ -13,15 +13,20 @@ namespace Pvz;
 ///
 /// 约定：
 ///   · key 一律 `命名空间:路径`（见 `ModId`）；省略命名空间时按核心命名空间补全。
-///   · 同一 key 只能登记一次：重复登记是**错误**，先来的留下、后来的被拒（不静默覆盖）。
-///   · 全部模组装完后由 `ModLoader` 统一 `freeze()`；冻结后登记一律拒绝 ——
-///     读的一方因此可以假设「内容集合在游戏进行中不变」，不必每帧判空。
+///   · 同一 key 只能登记一次：重复登记是**错误**，先来的留下、后来的被拒（不静默覆盖）；
+///     冻结前可用 `register_override()` 显式替换（模组改核心数值走这条）。
+///   · 表可以带一份 `schema`（见 `EntrySchema`）：登记时校验条目类型与必填键，坏条目当场被拒。
+///   · 全部模组装完后由 `ModLoader` 统一 `freeze()`；冻结后登记 / 覆盖一律拒绝 ——
+///     读的一方因此可以假设「内容集合在游戏进行中不变」。
 ///   · 遍历顺序 = 登记顺序：加载条、图鉴、选关列表要的是稳定顺序，不是哈希顺序。
 /// </summary>
 public partial class ModRegistry : RefCounted
 {
     /// <summary>表名（同样带命名空间，如 `pvz:card`）</summary>
     public ModId name;
+
+    /// <summary>条目校验规则（可空；由登记方在首次登记前定义，定义后不允许被别的模组换掉）</summary>
+    public EntrySchema schema;
 
     /// <summary>key(StringName) → 内容</summary>
     private readonly GodotDictionary _entries = new();
@@ -75,6 +80,10 @@ public partial class ModRegistry : RefCounted
             Log.Error($"ModRegistry({get_name_key()})：{key} 的内容为 null，登记被拒");
             return false;
         }
+        if (!_check_schema(key, value))
+        {
+            return false;
+        }
         _entries[key] = value;
         _origins[key] = entry_id.namespace_name;
         _order.Add(key);
@@ -85,6 +94,90 @@ public partial class ModRegistry : RefCounted
             { "namespace", entry_id.namespace_name },
         });
         return true;
+    }
+
+    /// <summary>
+    /// 覆盖一条已登记内容（冻结前；模组改核心数值用，如把向日葵阳光调低）
+    ///
+    /// 与 `register()` 的区别：
+    ///   · id 已存在 → 替换值、保留原登记顺序，发 `registry.overridden`（带原登记方）；
+    ///   · id 不存在 → 等同普通登记（模组可以「有则改、无则加」一次写完）；
+    ///   · 仍受 schema 校验与冻结限制，仍记来源命名空间。
+    /// </summary>
+    public bool register_override(object id, Variant value)
+    {
+        var entry_id = ModId.resolve(id);
+        if (entry_id == null)
+        {
+            _reject(id, "标识符非法");
+            Log.Error($"ModRegistry({get_name_key()})：标识符非法，覆盖失败：{ModId.text_of(id)}");
+            return false;
+        }
+        var key = entry_id.key();
+        if (_frozen)
+        {
+            _reject(key, "表已冻结");
+            Log.Error($"ModRegistry({get_name_key()})：已冻结，拒绝覆盖 {key}（覆盖窗口在 core.mods_loaded 之前）");
+            return false;
+        }
+        if (value.VariantType == Variant.Type.Nil)
+        {
+            _reject(key, "内容为 null");
+            Log.Error($"ModRegistry({get_name_key()})：{key} 的内容为 null，覆盖被拒");
+            return false;
+        }
+        if (!_check_schema(key, value))
+        {
+            return false;
+        }
+
+        var replaced = _entries.ContainsKey(key);
+        var previous_origin = replaced && _origins.ContainsKey(key) ? _origins[key].AsString() : "";
+        if (!replaced)
+        {
+            _order.Add(key);
+        }
+        _entries[key] = value;
+        _origins[key] = entry_id.namespace_name;
+
+        if (replaced)
+        {
+            CoreEvents.emit(CoreEvents.REGISTRY_OVERRIDDEN, new GodotDictionary
+            {
+                { "table", get_name_key() },
+                { "id", key },
+                { "namespace", entry_id.namespace_name },
+                { "previous_namespace", previous_origin },
+            });
+            Log.Info($"ModRegistry({get_name_key()})：{key} 被「{entry_id.namespace_name}」覆盖（原登记方「{previous_origin}」）");
+        }
+        else
+        {
+            CoreEvents.emit(CoreEvents.REGISTRY_REGISTERED, new GodotDictionary
+            {
+                { "table", get_name_key() },
+                { "id", key },
+                { "namespace", entry_id.namespace_name },
+            });
+        }
+        return true;
+    }
+
+    /// <summary>按表规则校验一条内容；不合格记 error 并广播拒绝原因，返回 false</summary>
+    private bool _check_schema(StringName key, Variant value)
+    {
+        if (schema == null)
+        {
+            return true;
+        }
+        var reason = schema.validate(value);
+        if (reason == null)
+        {
+            return true;
+        }
+        _reject(key, "条目校验不符：" + reason);
+        Log.Error($"ModRegistry({get_name_key()})：{key} 的条目校验不符（期望 {schema.describe()}）：{reason}，登记被拒");
+        return false;
     }
 
     /// <summary>广播「登记被拒」（模组靠它知道自己写错了哪条 id / 是不是晚了）</summary>

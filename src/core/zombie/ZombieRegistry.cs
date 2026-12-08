@@ -36,6 +36,7 @@ public partial class ZombieRegistry : RefCounted
 			Log.Error("ZombieRegistry：注册表集合不可用，僵尸登记被跳过");
 			return 0;
 		}
+		registries.define_schema(TABLE, EntrySchema.ForObject<ZombieDef>("zombie"));
 		int registered = 0;
 		foreach (GodotDictionary data in ZombieData.ZOMBIES)
 		{
@@ -67,17 +68,7 @@ public partial class ZombieRegistry : RefCounted
 	/// </summary>
 	public static ZombieDef find(ModRegistries registries, Variant zombie_id)
 	{
-		if (registries == null)
-		{
-			return null;
-		}
-		ModRegistry table = registries.get_registry(TABLE);
-		if (table == null)
-		{
-			Log.Warn($"ZombieRegistry：`{TABLE}` 表还不存在（核心内容没登记？）");
-			return null;
-		}
-		return table.get_entry(zombie_id).AsGodotObject() as ZombieDef;
+		return RegistryAccess.find<ZombieDef>(registries, TABLE, zombie_id);
 	}
 
 	/// <summary>
@@ -85,21 +76,7 @@ public partial class ZombieRegistry : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<StringName> get_registered_ids(ModRegistries registries)
 	{
-		var ids = new Godot.Collections.Array<StringName>();
-		if (registries == null)
-		{
-			return ids;
-		}
-		ModRegistry table = registries.get_registry(TABLE);
-		if (table == null)
-		{
-			return ids;
-		}
-		foreach (StringName zombie_id in table.get_ids())
-		{
-			ids.Add(zombie_id);
-		}
-		return ids;
+		return RegistryAccess.ids(registries, TABLE);
 	}
 
 	/// <summary>

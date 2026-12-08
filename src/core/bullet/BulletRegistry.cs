@@ -33,6 +33,7 @@ public partial class BulletRegistry : RefCounted
 			Log.Error("BulletRegistry：注册表集合不可用，子弹登记被跳过");
 			return 0;
 		}
+		registries.define_schema(TABLE, EntrySchema.ForObject<BulletDef>("bullet"));
 		int registered = 0;
 		foreach (GodotDictionary data in BulletData.BULLETS)
 		{
@@ -69,17 +70,7 @@ public partial class BulletRegistry : RefCounted
 	/// </summary>
 	public static BulletDef find(ModRegistries registries, Variant bullet_id)
 	{
-		if (registries == null)
-		{
-			return null;
-		}
-		ModRegistry table = registries.get_registry(TABLE);
-		if (table == null)
-		{
-			Log.Warn($"BulletRegistry：`{TABLE}` 表还不存在（核心内容没登记？）");
-			return null;
-		}
-		return table.get_entry(bullet_id).AsGodotObject() as BulletDef;
+		return RegistryAccess.find<BulletDef>(registries, TABLE, bullet_id);
 	}
 
 	/// <summary>
@@ -87,21 +78,7 @@ public partial class BulletRegistry : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<StringName> get_registered_ids(ModRegistries registries)
 	{
-		var ids = new Godot.Collections.Array<StringName>();
-		if (registries == null)
-		{
-			return ids;
-		}
-		ModRegistry table = registries.get_registry(TABLE);
-		if (table == null)
-		{
-			return ids;
-		}
-		foreach (StringName id in table.get_ids())
-		{
-			ids.Add(id);
-		}
-		return ids;
+		return RegistryAccess.ids(registries, TABLE);
 	}
 
 	/// <summary>
