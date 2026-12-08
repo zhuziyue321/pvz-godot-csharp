@@ -682,6 +682,11 @@ public partial class ZombieAnimator : ReanimAnimator
 	{
 		float value = Mathf.Clamp(amount, 0.0f, 1.0f);
 		_hit_flash[group] = value;
+		// 这层没精灵就没材质（没头盔 / 没盾牌 / 场景还没搭出精灵）：只记强度，不查空表
+		if (!_flash_materials.ContainsKey(group))
+		{
+			return;
+		}
 		var material = _flash_materials[group].AsGodotObject() as ShaderMaterial;
 		if (material != null)
 		{

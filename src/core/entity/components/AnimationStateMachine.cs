@@ -399,7 +399,7 @@ public partial class AnimationStateMachine : Node
 		_playing_name = "";
 		EmitSignal(SignalName.state_finished, finished_state);
 		// 宿主可能在 `state_finished` 里直接切了状态 / 锁了终态，这里以它为准
-		if (finished_state != _current || _fallback.ToString().Length == 0)
+		if (finished_state != _current || GlobalUtils.is_empty_name(_fallback))
 		{
 			return;
 		}

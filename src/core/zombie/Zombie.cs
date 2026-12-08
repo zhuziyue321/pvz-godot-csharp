@@ -4326,7 +4326,7 @@ public partial class Zombie : Entity
 		{
 			return false;
 		}
-		StringName actual = reason.ToString().Length != 0 ? reason : "death";
+		StringName actual = GlobalUtils.is_empty_name(reason) ? "death" : reason;
 		loot_service.Call(this, actual);
 		return true;
 	}
@@ -4469,7 +4469,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public int take_body_damage(int amount, StringName damage_type = default)
 	{
-		StringName actual = damage_type.ToString().Length != 0 ? damage_type : DamageKeys.TYPE_LOSS;
+		StringName actual = GlobalUtils.is_empty_name(damage_type) ? DamageKeys.TYPE_LOSS : damage_type;
 		return take_damage(DamageKeys.create(amount, null,
 			(int)DamageFlag.BYPASSES_SHIELD | (int)DamageFlag.NO_FLASH, actual));
 	}

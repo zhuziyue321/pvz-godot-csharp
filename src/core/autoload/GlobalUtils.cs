@@ -15,6 +15,22 @@ public partial class GlobalUtils : Node
 {
     public static GlobalUtils Instance { get; private set; }
 
+    /// <summary>
+    /// 判空用的「由 `""` 构造出来的空 StringName」（`default` 那个不能拿来比大小 / 转字符串）
+    /// </summary>
+    private static readonly StringName EMPTY_NAME = "";
+
+    /// <summary>
+    /// 是不是空 StringName。C0 契约把 GDScript 的 `&amp;""` 折成了 C# 的 `default`，
+    /// 那种未初始化的 StringName 一调 `ToString()` / `IsEmpty` 就 NRE（只有 `==` 是安全的）。
+    ///
+    /// 判空一律走这里，别写 `x.ToString().Length == 0`。
+    /// </summary>
+    public static bool is_empty_name(StringName value)
+    {
+        return value == default(StringName) || value == EMPTY_NAME;
+    }
+
     /// <summary>当前这次切换的序号：加载完成时序号变了 = 期间又发起了别的切换，旧结果丢弃</summary>
     private int _switchSerial;
 
@@ -39,7 +55,7 @@ public partial class GlobalUtils : Node
     /// <summary>登记 / 撤销一个全屏模态覆盖层；source 用稳定 id（如 settings_panel）</summary>
     public void set_modal_overlay(StringName source, bool open)
     {
-        if (string.IsNullOrEmpty(source.ToString()))
+        if (is_empty_name(source))
         {
             Log.Warn("GlobalUtils：模态登记缺少 id，忽略");
             return;

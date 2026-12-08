@@ -167,7 +167,7 @@ public partial class DamageKeys : RefCounted
 		var damage = effects != null ? effects.Duplicate() : new GodotDictionary();
 		// C0 冻结签名把源版默认值 TYPE_NORMAL 折成了 default（空 StringName），这里补回源版口径：
 		// 空类型等于「普通平伤」，否则 create() 出来的字典会带一个查不到的空类型。
-		if (damage_type.ToString().Length == 0)
+		if (GlobalUtils.is_empty_name(damage_type))
 		{
 			damage_type = TYPE_NORMAL;
 		}

@@ -554,7 +554,7 @@ public partial class Entity : Node2D
 	/// </summary>
 	public void set_death_method(StringName method)
 	{
-		if (method.ToString().Length != 0)
+		if (!GlobalUtils.is_empty_name(method))
 		{
 			death_method = method;
 		}
@@ -563,16 +563,32 @@ public partial class Entity : Node2D
 	/// <summary>
 	/// 处决 / 主动死亡：把血量一并归零（不留「实体死了但血量还有」），再按死亡方法收场
 	///
-	/// [param method] 省略时用 `death_method`（默认 `pvz:default`）；传了就覆盖它。
+	/// 用当前的 `death_method`（默认 `pvz:default`）；要换收场演出走带参那支 `die(method)`。
 	/// 结算 / 信号与死亡方法无关，只有 `_on_died()` 之后的收场演出看它。
 	/// </summary>
-	public void die(StringName method = default)
+	public void die()
+	{
+		_begin_death(death_method);
+	}
+
+	/// <summary>
+	/// 处决 / 主动死亡，并覆盖死亡方法（收场演出看它；空值 = 不改）
+	///
+	/// 拆成两个重载是为了不拿 `default(StringName)` 当哨兵：那种未初始化的 StringName
+	/// 一调 `ToString()` 就 NRE（见 `GlobalUtils.is_empty_name()`）。
+	/// </summary>
+	public void die(StringName method)
+	{
+		_begin_death(method);
+	}
+
+	private void _begin_death(StringName method)
 	{
 		if (_death_started)
 		{
 			return;
 		}
-		if (method.ToString().Length != 0)
+		if (!GlobalUtils.is_empty_name(method))
 		{
 			death_method = method;
 		}
@@ -699,7 +715,7 @@ public partial class Entity : Node2D
 	/// </summary>
 	public bool _setup_entity(StringName entity_key, string name_text, int max_health)
 	{
-		if (entity_key.ToString().Length == 0)
+		if (GlobalUtils.is_empty_name(entity_key))
 		{
 			Log.Error($"{_log_tag()}：注册表 id 为空，装配被拒绝");
 			return false;
