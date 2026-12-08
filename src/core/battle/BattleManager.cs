@@ -138,6 +138,18 @@ public partial class BattleManager : Node
 	public static readonly StringName GRAVE_BUSTER_ID = "pvz:grave_buster";
 
 	/// <summary>
+	/// 土豆雷（原版 `SEED_POTATOMINE`）：只能种在地上，**不能种在莲叶上**
+	/// （`Board::CanPlantAt()`：`aHasLilypad` 时 `SEED_POTATOMINE` 直接 `PLANTING_ONLY_ON_GROUND`）
+	/// </summary>
+	public static readonly StringName POTATO_MINE_ID = "pvz:potato_mine";
+
+	/// <summary>
+	/// 猫尾草（原版 `SEED_CATTAIL`）：莲叶的紫卡升级，种下去会顶掉脚下那片莲叶
+	/// （`Plant::IsUpgradableTo()` + `AddPlant()`；猫尾草的 reanim 自带底座）
+	/// </summary>
+	public static readonly StringName CATTAIL_ID = "pvz:cattail";
+
+	/// <summary>
 	/// 坚果愈合术（原版 `STORE_ITEM_FIRSTAID`）能修的三类：坚果 / 高坚果 / 南瓜头
 	/// （`Board::CanPlantAt()` 的 `SEED_WALLNUT || SEED_TALLNUT` 分支 + `SEED_PUMPKINSHELL` 分支）
 	/// </summary>
@@ -1334,11 +1346,12 @@ public partial class BattleManager : Node
 		}
 		if (top != null)
 		{
-			// 咖啡豆可以放在任何植物头上（包括莲叶）；莲叶之上可以再放一株；
-			// 其余情况格子已经占了（莲叶本身不能再叠一株莲叶）。
+			// 咖啡豆只能叫醒睡着的植物（原版 `CanPlantAt(SEED_INSTANT_COFFEE)`：下面那株
+			// `mIsAsleep` 才放行、否则 `PLANTING_NEEDS_SLEEPING`）。南瓜头罩着睡蘑菇时，
+			// 拿走的是下面那株，所以整栈都看一遍。
 			if (def.behavior == PlantDef.BEHAVIOR_WAKE)
 			{
-				return "";
+				return _has_sleeping_plant_at(lane, col) ? "" : "咖啡豆只能种在睡着的植物上";
 			}
 			// 南瓜头罩在已有植物上（原版 `CanPlantAt(SEED_PUMPKINSHELL)`）：南瓜头不能再套南瓜头
 			if (def.behavior == PlantDef.BEHAVIOR_PUMPKIN && top.definition != null
@@ -1358,13 +1371,28 @@ public partial class BattleManager : Node
 				return "这一格已经有植物了";
 			}
 			// 水生植物不能种在花盆 / 莲叶这些载体上：花盆在陆地会把它托在干地上，
-			// 莲叶本来就占着水面（原版 `CanPlantAt()` 的 `IsAquaticPlant()` 检查在水池分支之前）
-			if (def.is_aquatic())
+			// 莲叶本来就占着水面（原版 `CanPlantAt()` 的 `IsAquaticPlant()` 检查在水池分支之前）。
+			// 例外是猫尾草：原版它本身就算水生、能直接种水面，种在莲叶上时走「紫卡升级」那一支。
+			if (def.is_aquatic() && !(def.id == CATTAIL_ID && top.is_lily_pad()))
 			{
 				return "水生植物只能种在水里";
 			}
+			// 莲叶是载体：上面可以再放一株（南瓜头也能直接罩上去），但地面植物不行 ——
+			// 原版「垫底植物」那一段把土豆雷（`PLANTING_ONLY_ON_GROUND`）和地刺 / 钢地刺
+			// （`PLANTING_NEEDS_GROUND`）直接拒掉；花盆上则不受这两条限制。
 			if (top.is_carrier() && def.behavior != PlantDef.BEHAVIOR_LILY_PAD)
 			{
+				if (top.is_lily_pad())
+				{
+					if (def.id == POTATO_MINE_ID)
+					{
+						return "土豆雷只能种在地上";
+					}
+					if (def.behavior == PlantDef.BEHAVIOR_SPIKE)
+					{
+						return "地刺只能种在地上";
+					}
+				}
 				return "";
 			}
 			return "这一格已经有植物了";
@@ -1402,6 +1430,46 @@ public partial class BattleManager : Node
 			}
 		}
 		return "";
+	}
+
+	/// <summary>
+	/// 这一格里有没有睡着的植物（咖啡豆的种植条件，原版 `mNormalPlant->mIsAsleep`；
+	/// 南瓜头罩着睡蘑菇时下面那株也算）
+	/// </summary>
+	private bool _has_sleeping_plant_at(int lane, int col)
+	{
+		foreach (var plant in get_plants_at(lane, col))
+		{
+			if (plant != null && plant.is_alive() && plant.is_asleep())
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/// <summary>
+	/// 紫卡升级把底座顶掉（原版 `Plant::IsUpgradableTo()` + `Board::AddPlant()`）：
+	/// 猫尾草种在莲叶上时，莲叶先 `Die()` 让位（猫尾草的 reanim 自带底座），格子里只剩猫尾草。
+	///
+	/// 原版铲掉 / 蹦极吊走猫尾草、且上面还压着南瓜头时会补回一层莲叶
+	/// （`Board::MouseDownWithTool()` / `Zombie::BungeeLiftTarget()`）；本作一格一栈，
+	/// 「猫尾草还在、上面压着南瓜头」这一格只会先掉南瓜头，那一支走不到，暂不实现。
+	/// </summary>
+	private void _consume_upgrade_base(int lane, int col, StringName plant_id)
+	{
+		if (plant_id != CATTAIL_ID)
+		{
+			return;
+		}
+		var base_plant = get_plant_at(lane, col);
+		if (base_plant == null || !base_plant.is_lily_pad())
+		{
+			return;
+		}
+		base_plant.set_death_cause("upgrade");
+		base_plant.die();
+		Log.Info($"战斗管理器：猫尾草顶掉莲叶（{lane}, {col}）");
 	}
 
 	/// <summary>
@@ -1496,6 +1564,14 @@ public partial class BattleManager : Node
 			aid_target.die();
 			Log.Info($"战斗管理器：坚果愈合术修复 ({lane}, {col}) 的 {target_plant_id}（旧株剩 {repaired_health} 血退场）");
 		}
+		// 屋顶：这一格如果垫着花盆，盆里的植物要按原版往上抬 5 px（`PlantFlowerPotHeightOffset()`）
+		if (aid_target != null && aid_target.id == Plant.FLOWER_POT_ID && aid_target.is_alive())
+		{
+			plant.set_on_flower_pot(true);
+		}
+		// 紫卡升级（猫尾草 ← 莲叶）：底座让位，之后这一格只剩新株一层。
+		// 用 `body_id` 而不是 `target_plant_id`：模仿者变身前本体还是茄子，莲叶留到变身再说。
+		_consume_upgrade_base(lane, col, body_id);
 		plant.stack_level = get_plants_at(lane, col).Count;
 		plant.set_cell(lane, col);
 		if (map != null)
@@ -1570,6 +1646,12 @@ public partial class BattleManager : Node
 			aid_target.set_death_cause("first_aid");
 			aid_target.die();
 		}
+		// 花盆里的植物按原版往上抬 5 px；猫尾草顶掉莲叶
+		if (aid_target != null && aid_target.id == Plant.FLOWER_POT_ID && aid_target.is_alive())
+		{
+			plant.set_on_flower_pot(true);
+		}
+		_consume_upgrade_base(lane, col, plant_id);
 		plant.stack_level = get_plants_at(lane, col).Count;
 		plant.set_cell(lane, col);
 		if (map != null)

@@ -51,7 +51,8 @@ public partial class PlantWakeComponent : PlantBehaviorComponent
 	#region 内部
 
 	/// <summary>
-	/// 叫醒下面那株（原版 `GetTopPlantAt(..., TOPPLANT_ONLY_NORMAL_POSITION)`）
+	/// 叫醒下面那株睡着的（原版 `GetTopPlantAt(..., TOPPLANT_ONLY_NORMAL_POSITION)`：
+	/// 取的是「普通槽」那一株，南瓜头罩着睡蘑菇时，被叫醒的也是里面那株蘑菇）
 	/// </summary>
 	public void _wake()
 	{
@@ -59,8 +60,8 @@ public partial class PlantWakeComponent : PlantBehaviorComponent
 		{
 			return;
 		}
-		var under = get_plant_under();
-		if (under != null && under.is_asleep())
+		var under = _find_sleeping_below();
+		if (under != null)
 		{
 			under.wake_up();
 		}
@@ -68,6 +69,34 @@ public partial class PlantWakeComponent : PlantBehaviorComponent
 		{
 			_fallback = 0.0f;
 		}
+	}
+
+	/// <summary>
+	/// 本格栈里、自己下面最近的一株睡着的植物（没有返回 null）
+	/// </summary>
+	private Plant _find_sleeping_below()
+	{
+		if (plant == null || !IsInstanceValid(plant))
+		{
+			return null;
+		}
+		var parent = plant.GetParent();
+		if (parent == null)
+		{
+			return null;
+		}
+		Plant best = null;
+		foreach (Node child in parent.GetChildren())
+		{
+			if (child is Plant other && other != plant && other.is_alive()
+					&& other.lane == plant.lane && other.col == plant.col
+					&& other.stack_level < plant.stack_level && other.is_asleep()
+					&& (best == null || other.stack_level > best.stack_level))
+			{
+				best = other;
+			}
+		}
+		return best;
 	}
 
 	public void _on_animation_finished(StringName anim_name)

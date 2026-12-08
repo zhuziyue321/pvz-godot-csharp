@@ -727,7 +727,7 @@ public partial class PlantData : RefCounted
 			{ (Variant)"reanim", (Variant)"Cattail" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/plants/cattail/Cattail.tscn" },
 			{ (Variant)"animations", (Variant)new GodotArray { (Variant)"blink", (Variant)"idle", (Variant)"shooting", (Variant)"face" } },
-			{ (Variant)"flags", (Variant)new GodotDictionary {  } },
+			{ (Variant)"flags", (Variant)new GodotDictionary { { (Variant)"is_aquatic", (Variant)true } } },
 		},
 		new GodotDictionary
 		{

@@ -121,6 +121,24 @@ public partial class Entity : Node2D
 	private bool _shadow_night = false;
 
 	/// <summary>
+	/// 当前「绘制高度偏移」（原版 `PlantDrawHeightOffset()` 的那一档，正数 = 往下画）
+	///
+	/// 只动画面，**不动 `Position`**：碰撞框、子弹出膛点、僵尸索敌都用 `Position`，
+	/// 那里必须一直是格子原点。见 `set_draw_offset_y()`。
+	/// </summary>
+	private float _draw_offset_y = 0.0f;
+
+	/// <summary>
+	/// 影子在「偏移 0」时的位置（`ShadowSprite.apply()` 算好的那份），偏移时拿它加
+	/// </summary>
+	private Vector2 _shadow_base_position = Vector2.Zero;
+
+	/// <summary>
+	/// 影子基准位置是否已经记过（影子是懒建的，第一帧可能还没有）
+	/// </summary>
+	private bool _shadow_base_captured = false;
+
+	/// <summary>
 	/// 死亡原因（`&amp;"shovel"` = 被铲 / 主动拔掉；空 = 被吃 / 被打死 / 清场）
 	///
 	/// 只用于事件区分，不参与玩法判定：宿主在 `die()` 之前用 `set_death_cause()` 标记。
@@ -291,6 +309,48 @@ public partial class Entity : Node2D
 		AddChild(shadow);
 		shadow.apply(profile);
 		shadow.set_night(_shadow_night);
+		_shadow_base_position = shadow.Position;
+		_shadow_base_captured = true;
+	}
+
+	/// <summary>
+	/// 设绘制高度偏移（原版 `PlantDrawHeightOffset()`）：正数把整株往下画
+	///
+	/// 只搬画面（`Animator` / 影子 / 子类补的叠层），`Position` 保持格子原点不变 ——
+	/// 原版也是 `mX/mY` 不动的，偏移只在 `Plant::Draw()` 里加到绘制坐标上。
+	/// </summary>
+	public void set_draw_offset_y(float y)
+	{
+		_draw_offset_y = y;
+		if (animator != null)
+		{
+			animator.Position = new Vector2(animator.Position.X, y);
+		}
+		if (shadow != null)
+		{
+			if (!_shadow_base_captured)
+			{
+				_shadow_base_position = shadow.Position;
+				_shadow_base_captured = true;
+			}
+			shadow.Position = _shadow_base_position + new Vector2(0.0f, y);
+		}
+		_on_draw_offset(y);
+	}
+
+	/// <summary>
+	/// 当前绘制高度偏移（子类建自己的叠层时要把这个值跟上）
+	/// </summary>
+	public float get_draw_offset_y()
+	{
+		return _draw_offset_y;
+	}
+
+	/// <summary>
+	/// 子类覆盖：偏移变了以后，把自己额外建的画面层（如植物的眨眼叠层）也搬过去
+	/// </summary>
+	protected virtual void _on_draw_offset(float y)
+	{
 	}
 
 	#endregion

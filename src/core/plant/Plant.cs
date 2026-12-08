@@ -465,6 +465,100 @@ public partial class Plant : Entity
 		return 10 + stack_level * 2;
 	}
 
+	#region 绘制高度（原版 `PlantDrawHeightOffset()`）
+
+	/// <summary>莲叶在格子里往下压 25 px（原版 `Plant.cpp` 的 `SEED_LILYPAD → +25`）</summary>
+	private const float LILYPAD_DRAW_Y = 25.0f;
+
+	/// <summary>花盆往下压 26 px（原版 `SEED_FLOWERPOT → +26`）</summary>
+	private const float FLOWERPOT_DRAW_Y = 26.0f;
+
+	/// <summary>种在花盆里的植物往上抬 5 px（原版 `PlantFlowerPotHeightOffset()` 的基准 `-5`）</summary>
+	private const float FLOWERPOT_PLANT_DRAW_Y = -5.0f;
+
+	/// <summary>水池格浮动幅度 ±2 px（原版 `sin(...) * 2`）</summary>
+	private const float POOL_FLOAT_AMPLITUDE = 2.0f;
+
+	/// <summary>水池格浮动周期 2 秒（原版 `aCounter * 2π / 200`，200 tick = 2 s）</summary>
+	private const float POOL_FLOAT_PERIOD = 2.0f;
+
+	/// <summary>
+	/// 这株是不是种在花盆里（屋顶）；由 `BattleManager` 种下时判定后写入
+	/// （原版靠 `GetFlowerPotAt()` 现查，本作一格一栈，种下那一刻就能定）
+	/// </summary>
+	private bool _on_flower_pot = false;
+
+	public void set_on_flower_pot(bool value)
+	{
+		_on_flower_pot = value;
+	}
+
+	/// <summary>
+	/// 每帧算一次绘制高度偏移（原版 `PlantDrawHeightOffset()`）：
+	/// 花盆 +26 / 莲叶 +25、盆里的植物 −5、水池格再叠一层 ±2 的浮动。
+	///
+	/// 只影响画面（`Entity.set_draw_offset_y()`），`Position` 仍是格子原点。
+	/// 原版还有一批单体微调（杨桃 +10、水草 +24、海蘑菇 +28、咖啡豆 −20…）与
+	/// 花盆里按种类再分的 −5 / −10 / 0，这里只接了莲叶 / 花盆这一档，其余按 0。
+	/// </summary>
+	private void _update_draw_offset()
+	{
+		if (definition == null)
+		{
+			return;
+		}
+		float y = 0.0f;
+		if (definition.behavior == PlantDef.BEHAVIOR_LILY_PAD)
+		{
+			y += LILYPAD_DRAW_Y;
+		}
+		else if (definition.id == FLOWER_POT_ID)
+		{
+			y += FLOWERPOT_DRAW_Y;
+		}
+		else if (_on_flower_pot)
+		{
+			y += FLOWERPOT_PLANT_DRAW_Y;
+		}
+		y += _pool_float_y();
+		set_draw_offset_y(y);
+	}
+
+	/// <summary>
+	/// 水池格浮动：原版 `sin(行π + 列¼π + 主循环×2π/200) × 2`
+	///
+	/// 整个泳池的植物用同一个全局时钟，相邻格错开相位；不在水里返回 0。
+	/// 主循环用引擎时钟代（本作没有原版那个 `mMainCounter`），相位起点不同但节拍一致。
+	/// </summary>
+	private float _pool_float_y()
+	{
+		Variant map = find_battle_map();
+		if (map.VariantType != Variant.Type.Object)
+		{
+			return 0.0f;
+		}
+		if (!map.AsGodotObject().Call("is_pool_cell", col, lane).AsBool())
+		{
+			return 0.0f;
+		}
+		float t = (float)Godot.Time.GetTicksMsec() / 1000.0f;
+		float phase = lane * Mathf.Pi + col * 0.25f * Mathf.Pi;
+		return Mathf.Sin(phase + t * Mathf.Tau / POOL_FLOAT_PERIOD) * POOL_FLOAT_AMPLITUDE;
+	}
+
+	/// <summary>
+	/// 偏移变了：眨眼叠层是独立实例，`Entity` 只搬主播放器，这里补上
+	/// </summary>
+	protected override void _on_draw_offset(float y)
+	{
+		if (_blink_layer != null && IsInstanceValid(_blink_layer))
+		{
+			_blink_layer.Position = new Vector2(_blink_layer.Position.X, y);
+		}
+	}
+
+	#endregion
+
 	/// <summary>
 	/// 镜像：眨眼叠层是独立实例，`Entity._apply_facing()` 只翻主播放器，这里补上（魅惑朝左）
 	/// </summary>
@@ -832,6 +926,7 @@ public partial class Plant : Entity
 		{
 			_invul_left = Mathf.Max(_invul_left - dt, 0.0f);
 		}
+		_update_draw_offset();
 		_advance_wake(dt);
 		_advance_sleep_z(dt);
 		_advance_eaten(dt);
@@ -1081,6 +1176,7 @@ public partial class Plant : Entity
 		layer.set_facing_left(facing != _native_facing());
 		layer.Connect("animation_finished", Callable.From<StringName>(_on_blink_finished));
 		AddChild(layer);
+		layer.Position = new Vector2(0.0f, get_draw_offset_y());
 		layer.Hide();
 		_blink_layer = layer;
 		return layer;
@@ -1376,9 +1472,18 @@ public partial class Plant : Entity
 
 	/// <summary>
 	/// 莲叶 / 花盆这类「可以往上叠」的载体（原版 `GetPlantsOnLawn()` 的
-	/// `mUnderPlant`：莲叶上能放水生植物，屋顶的花盆上能放任何非水生植物）
+	/// `mUnderPlant`：莲叶上能放**非水生**植物，屋顶的花盆上能放任何植物）
 	/// </summary>
 	public static readonly StringName FLOWER_POT_ID = "pvz:flower_pot";
+
+	/// <summary>
+	/// 莲叶（原版 `SEED_LILYPAD`）：载体的一种，但比花盆多两条地面限制
+	/// （土豆雷 / 地刺类不能种上去），见 `BattleManager._get_def_place_reject_reason()`
+	/// </summary>
+	public bool is_lily_pad()
+	{
+		return definition != null && definition.behavior == PlantDef.BEHAVIOR_LILY_PAD;
+	}
 
 	public bool is_carrier()
 	{
@@ -1386,7 +1491,7 @@ public partial class Plant : Entity
 		{
 			return false;
 		}
-		return definition.behavior == PlantDef.BEHAVIOR_LILY_PAD || definition.id == FLOWER_POT_ID;
+		return is_lily_pad() || definition.id == FLOWER_POT_ID;
 	}
 
 	/// <summary>
@@ -1410,10 +1515,12 @@ public partial class Plant : Entity
 	///
 	/// 地刺与缠绕水草不在 `mPlants` 的可选目标里（僵尸踩过去 / 踩进来被缠），
 	/// 其它植物照常。地刺类在 4-1 还会多出「钢地刺」，同样按 `is_spiky()` 收口。
+	/// 刚种下的花盆 / 莲叶 100 tick 内**照样是目标**（原版僵尸会停下来啃、只是咬不动），
+	/// 不扣血那一条在 `accepts_zombie_bite()`。
 	/// </summary>
 	public bool can_be_eaten()
 	{
-		if (definition == null || _squished || _invul_left > 0.0f)
+		if (definition == null || _squished)
 		{
 			return false;
 		}
@@ -1428,9 +1535,15 @@ public partial class Plant : Entity
 	///   · 已经起身的土豆雷 —— 一碰就炸，咬不动；
 	///   · 还没就绪的窝瓜（`mState != NOTREADY`）—— 已经在起跳，压不到。
 	/// 埋着的土豆雷 / 待命的窝瓜照常可以咬。
+	/// 另外刚种下 100 tick 内的花盆 / 莲叶（原版 `STATE_FLOWERPOT_INVULNERABLE` /
+	/// `STATE_LILYPAD_INVULNERABLE`）也咬不动：僵尸照样停在原地啃，只是不掉血。
 	/// </summary>
 	public bool accepts_zombie_bite(Zombie _zombie)
 	{
+		if (_invul_left > 0.0f)
+		{
+			return false;
+		}
 		if (behavior is PlantBombComponent bomb)
 		{
 			if (bomb.is_mine())
