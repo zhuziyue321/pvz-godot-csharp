@@ -2,13 +2,13 @@
 # PVZ-Dream-Refactor（C#）
 
 用 Godot 4.7.2 mono + C#（.NET 8）重写的《植物大战僵尸》同人基座：表现对齐原版 C++ 实现，
-模组机制走类 Minecraft Forge 方向。源工程是 GDScript 版 `../pvz-dream-refactor`，逐文件一比一对照。
+模组机制走类 Minecraft Forge 方向。早年从 GDScript 版 `../pvz-dream-refactor` 一比一移植而来，
+**移植已全部完成，源工程因性能问题废弃，不再对照**——本仓库自此独立演进。
 
 ## 现状
 
-已完成工程骨架、资源与场景全量迁移、核心基础设施（日志 / 全局工具 / 事件总线 / 资源管线 /
-音效 / 画面比例 / 快捷键 / 玩法开关）。正在按波次移植模组框架、用户系统、设置面板，随后是启动链路。
-进度与批次见 [`docs/移植.md`](docs/移植.md)。
+全流程可玩：加载界面 → 主菜单 → 选关 → 战斗（冒险 1-1~5-10 / 二周目 / 生存 / 迷你游戏 / 解谜）→ 结算与禅境花园。
+模块清单见 [`docs/README.md`](docs/README.md)，历史进度见 [`docs/移植.md`](docs/移植.md)（归档）。
 
 ## 怎么跑
 
@@ -35,10 +35,10 @@ powershell -ExecutionPolicy Bypass -File test/check_godot.ps1 -Smoke
 | `pak/` | 原版解包素材（图片 / 音效 / reanim），**只读** |
 | `assets/` | `pak/` 之外的自制素材 |
 | `test/` | 门禁脚本 |
-| `docs/` | 移植口径、并行手册、提示词、规范、模块说明 |
+| `docs/` | 规范、架构、模块说明；`移植.md` / `并行移植.md` / `并行提示词.md` 已归档（移植阶段结束） |
 
 ## 文档
 
 - AI Agent 入口：[`AGENTS.md`](AGENTS.md)
 - 文档索引：[`docs/README.md`](docs/README.md)
-- 并行移植：[`docs/并行移植.md`](docs/并行移植.md) · 提示词：[`docs/并行提示词.md`](docs/并行提示词.md)
+- 模块机制：[`docs/模块/`](docs/模块/)（改功能先看对应那份）
