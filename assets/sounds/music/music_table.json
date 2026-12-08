@@ -1,0 +1,139 @@
+{
+  "source": "pak/sounds/mainmusic.mo3",
+  "samplerate": 44100,
+  "gain": 1.0,
+  "tunes": [
+    {
+      "key": "day",
+      "order": 0,
+      "loop_order": 12,
+      "loop_offset": 50.051,
+      "seconds": 189.775,
+      "peak": 0.363,
+      "muted_channels": 6,
+      "note": "MUSIC_TUNE_DAY_GRASSWALK（白天前院）",
+      "bytes": 2043002
+    },
+    {
+      "key": "night",
+      "order": 48,
+      "loop_order": 48,
+      "loop_offset": 0.0,
+      "seconds": 111.909,
+      "peak": 0.362,
+      "muted_channels": 0,
+      "note": "MUSIC_TUNE_NIGHT_MOONGRAINS（夜晚，原版 default 分支不静音声道）",
+      "bytes": 1168879
+    },
+    {
+      "key": "pool",
+      "order": 94,
+      "loop_order": 94,
+      "loop_offset": 0.0,
+      "seconds": 101.355,
+      "peak": 0.361,
+      "muted_channels": 12,
+      "note": "MUSIC_TUNE_POOL_WATERYGRAVES（泳池）",
+      "bytes": 1136462
+    },
+    {
+      "key": "choose_seeds",
+      "order": 122,
+      "loop_order": null,
+      "loop_offset": 0.0,
+      "seconds": 21.69,
+      "peak": 0.271,
+      "muted_channels": 0,
+      "note": "MUSIC_TUNE_CHOOSE_YOUR_SEEDS（选卡）",
+      "bytes": 236730
+    },
+    {
+      "key": "fog",
+      "order": 125,
+      "loop_order": 126,
+      "loop_offset": 2.184,
+      "seconds": 111.39,
+      "peak": 0.462,
+      "muted_channels": 14,
+      "note": "MUSIC_TUNE_FOG_RIGORMORMIST（浓雾）",
+      "bytes": 1226093
+    },
+    {
+      "key": "title",
+      "order": 152,
+      "loop_order": 152,
+      "loop_offset": 0.0,
+      "seconds": 87.365,
+      "peak": 0.603,
+      "muted_channels": 0,
+      "note": "MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME（标题 / 主菜单）",
+      "bytes": 959136
+    },
+    {
+      "key": "boss",
+      "order": 158,
+      "loop_order": 158,
+      "loop_offset": 0.0,
+      "seconds": 99.991,
+      "peak": 0.486,
+      "muted_channels": 0,
+      "note": "MUSIC_TUNE_FINAL_BOSS_BRAINIAC_MANIAC（僵王）",
+      "bytes": 1210528
+    },
+    {
+      "key": "minigame",
+      "order": 166,
+      "loop_order": 166,
+      "loop_offset": 0.0,
+      "seconds": 106.49,
+      "peak": 0.711,
+      "muted_channels": 0,
+      "note": "MUSIC_TUNE_MINIGAME_LOONBOON（迷你游戏）",
+      "bytes": 1201282
+    },
+    {
+      "key": "puzzle",
+      "order": 177,
+      "loop_order": 177,
+      "loop_offset": 0.0,
+      "seconds": 98.355,
+      "peak": 0.394,
+      "muted_channels": 0,
+      "note": "MUSIC_TUNE_PUZZLE_CEREBRAWL（砸罐子 / 我是僵尸）",
+      "bytes": 1044014
+    },
+    {
+      "key": "roof",
+      "order": 184,
+      "loop_order": 185,
+      "loop_offset": 4.0,
+      "seconds": 107.99,
+      "peak": 0.42,
+      "muted_channels": 12,
+      "note": "MUSIC_TUNE_ROOF_GRAZETHEROOF（屋顶）",
+      "bytes": 1237080
+    },
+    {
+      "key": "conveyor",
+      "order": 212,
+      "loop_order": 213,
+      "loop_offset": 15.999,
+      "seconds": 119.989,
+      "peak": 0.754,
+      "muted_channels": 0,
+      "note": "MUSIC_TUNE_CONVEYER（传送带关 / 1-10 等）",
+      "bytes": 1445968
+    },
+    {
+      "key": "zen",
+      "order": 221,
+      "loop_order": 221,
+      "loop_offset": 0.0,
+      "seconds": 59.995,
+      "peak": 0.3,
+      "muted_channels": 0,
+      "note": "MUSIC_TUNE_ZEN_GARDEN（禅境花园）",
+      "bytes": 612978
+    }
+  ]
+}

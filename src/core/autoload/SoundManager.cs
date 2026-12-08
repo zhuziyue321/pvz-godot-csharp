@@ -33,6 +33,11 @@ public partial class SoundManager : Node
     private readonly System.Collections.Generic.Dictionary<StringName, ulong> _foleyLastPlayed = new();
     /// <summary>命名声道 → 独占播放器（play_sfx_channel() 用）</summary>
     private readonly System.Collections.Generic.Dictionary<StringName, AudioStreamPlayer> _channels = new();
+    /// <summary>背景音乐播放器（只有一路：原版同时播的是同一首曲子的主 / 鼓 / 踩镲声道）</summary>
+    private AudioStreamPlayer _music_player;
+    /// <summary>当前曲目（`MusicTracks` 的键；空 = 没在播）</summary>
+    private string _music_key = "";
+    private Tween _music_tween;
 
     public override void _EnterTree()
     {
@@ -57,7 +62,11 @@ public partial class SoundManager : Node
             AddChild(player);
             _players.Add(player);
         }
+        _music_player = new AudioStreamPlayer { Bus = "Master" };
+        AddChild(_music_player);
         ReadAudio();
+        // 音量要在读档之后再落到播放器上（否则第一首曲子用的是默认 0.65）
+        _music_player.VolumeDb = VolumeDb(music_volume);
     }
 
     /// <summary>
@@ -194,6 +203,126 @@ public partial class SoundManager : Node
         }
     }
 
+    //region 背景音乐
+
+    /// <summary>当前正在播的曲目（`MusicTracks` 的键；没在播 = 空串）</summary>
+    public string get_current_music()
+    {
+        return _music_player != null && _music_player.Playing ? _music_key : "";
+    }
+
+    /// <summary>
+    /// 切一首背景音乐（原版 `Music::PlayMusic()`）：同一首正在播就什么都不做，
+    /// 换曲则从头开始。曲目名用 `MusicTracks` 的 `MUSIC_TUNE_*`。
+    ///
+    /// 循环点靠 `AudioStreamOggVorbis.loop_offset`（烘焙时按模块 Bxx 跳回的位置算好），
+    /// 所以带前奏的曲子循环时会跳过前奏（同原版 `BASS_POS_MUSIC_ORDER` 的效果）。
+    /// </summary>
+    public void play_music(string key, float fade_in_seconds = 0.0f)
+    {
+        var track = MusicTracks.find(key);
+        if (track == null)
+        {
+            Log.Warn($"SoundManager：没有登记的音乐「{key}」");
+            return;
+        }
+        if (_music_player == null)
+        {
+            return;
+        }
+        if (_music_key == key && _music_player.Playing)
+        {
+            return;
+        }
+        var stream = AssetRegistry.get_audio(track.path);
+        if (stream == null)
+        {
+            Log.Warn($"SoundManager：音乐文件缺失（{track.path}）");
+            return;
+        }
+        ApplyLoop(stream, track.loop_offset);
+        _music_tween?.Kill();
+        _music_tween = null;
+        _music_player.Stop();
+        _music_player.Stream = stream;
+        _music_player.StreamPaused = false;
+        _music_key = key;
+        _music_player.VolumeDb = fade_in_seconds > 0.0f ? -80.0f : VolumeDb(music_volume);
+        _music_player.Play();
+        Log.Info($"音乐：切到 {key}（循环点 {track.loop_offset:0.###}s / 一遍 {track.seconds:0.#}s）");
+        if (fade_in_seconds > 0.0f)
+        {
+            _music_tween = CreateTween();
+            _music_tween.SetPauseMode(Tween.TweenPauseMode.Process);
+            _music_tween.TweenProperty(_music_player, "volume_db", VolumeDb(music_volume), fade_in_seconds);
+        }
+    }
+
+    /// <summary>原版 `Music::MakeSureMusicIsPlaying()`：不是这首就换过去（同曲不打断）</summary>
+    public void make_sure_music(string key, float fade_in_seconds = 0.0f)
+    {
+        if (_music_key != key || _music_player == null || !_music_player.Playing)
+        {
+            play_music(key, fade_in_seconds);
+        }
+    }
+
+    /// <summary>停背景音乐（原版 `Music::StopAllMusic()`）；`fade_out_seconds` &gt; 0 时淡出后再停</summary>
+    public void stop_music(float fade_out_seconds = 0.0f)
+    {
+        if (_music_player == null)
+        {
+            return;
+        }
+        _music_key = "";
+        _music_tween?.Kill();
+        _music_tween = null;
+        if (fade_out_seconds <= 0.0f || !_music_player.Playing)
+        {
+            _music_player.Stop();
+            _music_player.Stream = null;
+            return;
+        }
+        _music_tween = CreateTween();
+        _music_tween.SetPauseMode(Tween.TweenPauseMode.Process);
+        _music_tween.TweenProperty(_music_player, "volume_db", -80.0f, fade_out_seconds);
+        _music_tween.TweenCallback(Callable.From(() =>
+        {
+            if (_music_player != null && string.IsNullOrEmpty(_music_key))
+            {
+                _music_player.Stop();
+                _music_player.Stream = null;
+            }
+        }));
+    }
+
+    /// <summary>战斗暂停 / 恢复（原版 `Music::GameMusicPause()`）：暂停期间不推进播放位置</summary>
+    public void pause_music(bool paused)
+    {
+        if (_music_player != null)
+        {
+            _music_player.StreamPaused = paused;
+        }
+    }
+
+    /// <summary>给流挂上循环（OGG / MP3 两种都用得上；别的格式原样）</summary>
+    private static void ApplyLoop(AudioStream stream, double loop_offset)
+    {
+        switch (stream)
+        {
+            case AudioStreamOggVorbis ogg:
+                ogg.Loop = true;
+                ogg.LoopOffset = loop_offset;
+                break;
+            case AudioStreamMP3 mp3:
+                mp3.Loop = true;
+                mp3.LoopOffset = loop_offset;
+                break;
+        }
+    }
+
+    //endregion
+
     //region 音量
 
     public float get_music_volume()
@@ -209,6 +338,12 @@ public partial class SoundManager : Node
             return;
         }
         music_volume = next;
+        if (_music_player != null)
+        {
+            _music_tween?.Kill();
+            _music_tween = null;
+            _music_player.VolumeDb = VolumeDb(music_volume);
+        }
         SaveAudio();
         CoreEvents.emit(CoreEvents.SETTINGS_VOLUME_CHANGED, new GodotDictionary
         {

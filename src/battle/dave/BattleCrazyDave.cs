@@ -1127,10 +1127,11 @@ public partial class BattleCrazyDave : Node2D
 		// 5-10 首通：末句点完不走开，被蹦极僵尸拎上天。原版 `AdvanceCrazyDaveDialog()`
 		// 走完台词后 `CrazyDaveLeave()` 紧接着 `PlayReanim("anim_grab", PLAY_ONCE_AND_HOLD, 0, 18.0)`，
 		// 同一拍 `mMusic->FadeOut(50)` + `PlaySample(SOUND_BUNGEE_SCREAM)`。
-		// 本作没有关卡 BGM（`pak` 里只有 ogg 音效），淡出那一半没得做，音效照放。
 		var played = grab_exit && _animator.play(ANIM_GRAB, false, RATE_GRAB / REANIM_FPS, 0.0f, 0.0f);
 		if (played)
 		{
+			// 同一拍的 `mMusic->FadeOut(50)`（50 帧 @100fps = 0.5 秒）
+			SoundManager.Instance.stop_music(0.5f);
 			SoundManager.Instance.play_sfx_with_pool(AssetRegistry.get_audio(BUNGEE_SCREAM));
 		}
 		else

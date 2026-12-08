@@ -154,6 +154,8 @@ public partial class ZenGardenScreen : Control
 
     public override void _Ready()
     {
+        // 原版 `ZenGarden::` 进园 `Music::StartGameMusic()` → `MUSIC_TUNE_ZEN_GARDEN`
+        SoundManager.Instance.play_music(MusicTracks.MUSIC_TUNE_ZEN_GARDEN);
         _stage = GetNodeOrNull<Control>("Stage");
         _bg = GetNodeOrNull<TextureRect>("Stage/BG");
         if (_stage == null || _bg == null)

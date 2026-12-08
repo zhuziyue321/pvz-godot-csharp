@@ -229,6 +229,8 @@ public partial class StoreScreen : Control
 
     public override void _Ready()
     {
+        // 原版 StoreScreen 沿用主菜单曲（戴夫的主题曲），从禅境花园进商店也会换过来
+        SoundManager.Instance.make_sure_music(MusicTracks.MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
         _page_label = GetNode<Label>("Stage/PageLabel");
         _slots = GetNode<Control>("Stage/Slots");
         _prev_button = GetNode<TextureButton>("Stage/PrevButton");

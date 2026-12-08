@@ -244,6 +244,9 @@ public partial class TitleScreen : Control
 
     public override void _Ready()
     {
+        // 原版 `Music::MusicTitleScreenInit()`：标题画面起就放 Crazy Dave 主题曲，
+        // 一直放到进关为止（`SoundManager` 是 autoload，切场景不打断）
+        SoundManager.Instance.play_music(MusicTracks.MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
         _black = GetNode<ColorRect>("Black");
         _bg = GetNode<TextureRect>("Stage/Bg");
         _logo = GetNode<TextureRect>("Stage/Logo");

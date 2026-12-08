@@ -221,6 +221,8 @@ public partial class StartMenu : Control
 
     public override void _Ready()
     {
+        // 主菜单沿用标题曲（原版 `MusicTitleScreenInit()` 起的那首，回菜单时被别的曲子顶掉就换回来）
+        SoundManager.Instance.make_sure_music(MusicTracks.MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
         _stage = GetNode<Control>("Stage");
         _bg_right = GetNode<TextureRect>("BG_Right");
         _bg_left = GetNode<TextureRect>("BG_Left");

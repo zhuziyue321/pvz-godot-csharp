@@ -16,3 +16,6 @@ test/tmp_*
 assets/image/ui/ui_achievements/source/
 # 扩图参考用的离屏烘焙图（把 pak 贴图按版面直接拼出来，不入库）
 assets/image/ui/ui_achievements/bake/
+
+# 烘焙工具的外链依赖（libopenmpt / ffmpeg，tools/bake_mo3.py 自动下载）
+tools/.cache/

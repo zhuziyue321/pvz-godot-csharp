@@ -713,6 +713,9 @@ public partial class BattleScreen : Control
 
 	public override void _Ready()
 	{
+		// 原版 `Board::Board()`：进关先 `StopAllMusic()`（菜单曲不能带进战场），
+		// 之后由选卡 / 开战各拍自己起曲（禅境花园不在这条链上，见 `ZenGardenScreen`）
+		SoundManager.Instance.stop_music();
 		_map_slot = GetNode<Control>("MapSlot");
 		_sun_layer = GetNode<Control>("SunLayer");
 		_sun_spawner = GetNode<SkySunSpawner>("SunLayer/SkySunSpawner");
@@ -2238,6 +2241,8 @@ public partial class BattleScreen : Control
 			_hud.set_chooser_mode(true);
 		}
 		_set_modal(true);
+		// 原版选卡时放 `MUSIC_TUNE_CHOOSE_YOUR_SEEDS`（`CutScene::Update()` 的选卡段）
+		SoundManager.Instance.play_music(MusicTracks.MUSIC_TUNE_CHOOSE_YOUR_SEEDS);
 		_chooser.play_open();
 		// 选卡是**等玩家**的：流程事件靠 `wait_cinematic_idle()` 卡在这里，确认后才往下走
 		_cinematic_busy += 1;
@@ -3079,6 +3084,8 @@ public partial class BattleScreen : Control
 		var fade = _ensure_fade_rect();
 		fade.Visible = true;
 		fade.Color = new Color(1.0f, 1.0f, 1.0f, 0.0f);
+		// 原版 `Board::FadeOutLevel()` 之前 `StopAllMusic()`，胜利曲走音效（`winmusic`）
+		SoundManager.Instance.stop_music();
 		_play_sfx(SFX_WIN_MUSIC);
 		_convert_mowers_to_coins();
 		await _wait(LOOT_LIGHTFILL_AT);
@@ -3366,6 +3373,79 @@ public partial class BattleScreen : Control
 	{
 		_operation_allowed = true;
 		Log.Info("战斗场景：玩家操作已放开（开战）");
+		// 原版 `CutScene` 走到开战那一拍才 `Music::StartGameMusic()`
+		_start_battle_music();
+	}
+
+	/// <summary>
+	/// 本关该放哪首 BGM —— 照原版 `Music::StartGameMusic()` 的判定顺序：
+	/// 先看游戏模式（僵王 / 迷你游戏 / 传送带关 / 暴雨夜 / 砸罐子·我是僵尸），
+	/// 都不是再按场地（迷雾 → 夜晚 → 六行泳池 → 屋顶 → 白天）。
+	/// 返回 `MusicTracks` 的键；空串 = 这关不放音乐。
+	/// </summary>
+	private string _battle_music_tune()
+	{
+		var level = _level_def;
+		var scene = _scene_setting;
+		if (level != null)
+		{
+			if (level.is_final_boss)
+			{
+				return MusicTracks.MUSIC_TUNE_FINAL_BOSS_BRAINIAC_MANIAC;
+			}
+			if (level.is_bowling || level.is_whack_a_zombie || level.is_little_trouble || level.is_bungee_blitz)
+			{
+				return MusicTracks.MUSIC_TUNE_MINIGAME_LOONBOON;
+			}
+			var adventure_level = level.adventure_level > 0 ? level.adventure_level : _entry_int("level");
+			// 原版只在冒险模式的第 10 / 20 / 30 关（1-10 / 2-10 / 3-10）用传送带曲
+			if (adventure_level == 10 || adventure_level == 20 || adventure_level == 30)
+			{
+				return MusicTracks.MUSIC_TUNE_CONVEYER;
+			}
+			if (level.has_storm)
+			{
+				// 4-10 暴雨夜：原版 `StopAllMusic()` 后整关静音
+				return "";
+			}
+			if (level.is_pot_mode || level.is_izombie)
+			{
+				return MusicTracks.MUSIC_TUNE_PUZZLE_CEREBRAWL;
+			}
+		}
+		if (scene == null)
+		{
+			return MusicTracks.MUSIC_TUNE_DAY_GRASSWALK;
+		}
+		if (scene.is_fog)
+		{
+			return MusicTracks.MUSIC_TUNE_FOG_RIGORMORMIST;
+		}
+		if (scene.is_night())
+		{
+			return MusicTracks.MUSIC_TUNE_NIGHT_MOONGRAINS;
+		}
+		if (scene.is_pool_stage())
+		{
+			return MusicTracks.MUSIC_TUNE_POOL_WATERYGRAVES;
+		}
+		if (scene.is_roof_stage())
+		{
+			return MusicTracks.MUSIC_TUNE_ROOF_GRAZETHEROOF;
+		}
+		return MusicTracks.MUSIC_TUNE_DAY_GRASSWALK;
+	}
+
+	/// <summary>开战音乐：同曲不打断（原版 `MakeSureMusicIsPlaying()`）</summary>
+	private void _start_battle_music()
+	{
+		var tune = _battle_music_tune();
+		if (string.IsNullOrEmpty(tune))
+		{
+			SoundManager.Instance.stop_music();
+			return;
+		}
+		SoundManager.Instance.make_sure_music(tune);
 	}
 
 	/// <summary>
@@ -3477,6 +3557,8 @@ public partial class BattleScreen : Control
 		{
 			_cinematic_busy = Mathf.Max(_cinematic_busy - 1, 0);
 		}
+		// 重选卡那一段放的是选卡曲，过场结束把本关的曲子接回来（原版 `StartGameMusic()`）
+		_start_battle_music();
 	}
 
 	private async Task _run_survival_interlude_flow()
@@ -3976,6 +4058,8 @@ public partial class BattleScreen : Control
 			return;
 		}
 		_zombies_won_started = true;
+		// 原版 `Board::GameOver()` 先 `StopAllMusic()` 再走失败过场（`losemusic` 走音效）
+		SoundManager.Instance.stop_music();
 		_play_sfx(SFX_LOSE_MUSIC);
 		if (_hud != null)
 		{
@@ -4474,6 +4558,9 @@ public partial class BattleScreen : Control
 
 	private async Task _play_ready_set_plant_flow()
 	{
+		// 原版这一刻 `mMusic->FadeOut(150)`：选卡曲在字卡出现的同时淡掉（150 帧 @100fps = 1.5 秒），
+		// 之后开战再把本关的曲子接上
+		SoundManager.Instance.stop_music(1.5f);
 		var animator = new ReanimAnimator
 		{
 			Name = "ReadySetPlant",
@@ -4920,6 +5007,8 @@ public partial class BattleScreen : Control
 		_hud?.clear_shovel();
 		_pause_dialog.open();
 		GetTree().Paused = true;
+		// 原版 `Board::Pause()` → `Music::GameMusicPause(true)`
+		SoundManager.Instance.pause_music(true);
 		CoreEvents.emit(CoreEvents.BATTLE_PAUSED, new GodotDictionary { { "paused", true } });
 	}
 
@@ -4931,6 +5020,8 @@ public partial class BattleScreen : Control
 	private void _on_pause_closed()
 	{
 		GetTree().Paused = false;
+		// 原版 `Board::Pause()` → `Music::GameMusicPause(false)`：从暂停的位置接着放
+		SoundManager.Instance.pause_music(false);
 		CoreEvents.emit(CoreEvents.BATTLE_PAUSED, new GodotDictionary { { "paused", false } });
 	}
 

@@ -177,6 +177,8 @@ public partial class ChallengeScreen : Control
 
     public override void _Ready()
     {
+        // 原版 ChallengeScreen 一进来就切选卡曲（`Music.cpp` 的 CHOOSE_YOUR_SEEDS 也供小游戏 / 解谜页用）
+        SoundManager.Instance.make_sure_music(MusicTracks.MUSIC_TUNE_CHOOSE_YOUR_SEEDS);
         _stage = GetNode<Control>("Stage");
         _title = GetNode<Label>("Stage/Title");
         _trophy_label = GetNode<Label>("Stage/TrophyLabel");
