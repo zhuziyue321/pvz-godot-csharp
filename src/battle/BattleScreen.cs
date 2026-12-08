@@ -282,7 +282,8 @@ public partial class BattleScreen : Control
 	public const float COIN_FAN_SPEED = 5.0f;
 
 	/// <summary>
-	/// 钱袋在棋盘上的位置（原版 `UpdateCollected()` 里钱飞去的 `(49, 558)`，再补半个币的中心）
+	/// 钱袋的落点：x 是**屏幕坐标**（钱库贴屏幕左沿，x = 79 就是屏幕 79），
+	/// y 仍按棋盘上沿算（原版 `UpdateCollected()` 里钱飞去的 `(49, 558)`，再补半个币的中心）
 	/// </summary>
 	public static readonly Vector2 COIN_BANK_BOARD_POS = new Vector2(79.0f, 580.0f);
 
@@ -2283,7 +2284,8 @@ public partial class BattleScreen : Control
 		{
 			return;
 		}
-		if (origin.X < 0.0f)
+		// 传 (0,0) 或没拿到棋盘原点时现取（4:3 的棋盘原点就是 0，不能靠 <0 判断）
+		if (origin.X <= 0.0f)
 		{
 			if (_manager == null || _manager.get_map() == null)
 			{
@@ -2291,7 +2293,8 @@ public partial class BattleScreen : Control
 			}
 			origin = _manager.get_map().get_battle_origin();
 		}
-		_chooser.Position = origin;
+		// 面板贴屏幕左沿（与左贴的卡槽栏对齐），菜单 / 图鉴贴屏幕右沿
+		_chooser.place_at(new Vector2(0.0f, origin.Y), GetViewport().GetVisibleRect().Size.X);
 	}
 
 	public bool is_level_failed()
@@ -2437,7 +2440,8 @@ public partial class BattleScreen : Control
 	private Vector2 _coin_bank_target()
 	{
 		var origin = _manager?.get_map()?.get_battle_origin() ?? Vector2.Zero;
-		return origin + COIN_BANK_BOARD_POS;
+		// 钱库贴屏幕左沿：x 不跟棋盘原点走，只有 y 跟着棋盘上沿
+		return new Vector2(COIN_BANK_BOARD_POS.X, origin.Y + COIN_BANK_BOARD_POS.Y);
 	}
 
 	private void _add_coins(int value)

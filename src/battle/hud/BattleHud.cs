@@ -12,6 +12,11 @@ namespace Pvz;
 /// 内部所有坐标都是原版 800x600 棋盘坐标，`Board` 这个容器由宿主用
 /// `place_at(origin)` 摆到底图左上角（800x600 底图在 1066x600 视口里是 (133, 0)）。
 ///
+/// 角落 HUD（卡槽栏 / 铲子 / 菜单 / 进度条 / 钱库 / 关卡名）在 `place_at()` 里另外按
+/// **屏幕左右沿**重新摆一次（`_layout_corners()`）：4:3 下与下面这些原版坐标逐像素一致，
+/// 16:9 起卡槽贴屏幕左沿、菜单 / 进度条贴屏幕右沿，草坪仍留在中间。中央元素（大字 /
+/// 进度条长度锚点）保持跟棋盘走。
+///
 /// 逐元素照原版 `Board::Draw*` / `SeedPacket.cpp`：
 ///   · 卡槽 `SeedBank.png` 446x87 在 (0,0)；卡片 y=8；卡槽 &gt; 6 时右端延长
 ///     （`Board::GetSeedBankExtraWidth()`，见 `SeedBankWidget`）；
@@ -121,6 +126,36 @@ public partial class BattleHud : Control
 	/// 木牌三段宽（36 + 46 + 35 = 117，正好原版菜单按钮宽）
 	/// </summary>
 	public static readonly Godot.Collections.Array<float> MENU_SEGMENT_WIDTHS = new Godot.Collections.Array<float> { 36.0f, 46.0f, 35.0f };
+
+	/// <summary>
+	/// 菜单木牌宽（三段之和）
+	/// </summary>
+	public const float MENU_WIDTH = 117.0f;
+
+	/// <summary>
+	/// 菜单木牌右沿离屏幕右沿的距离（原版 4:3 下按钮在 681..798，屏幕宽 800 → 2）
+	/// </summary>
+	public const float MENU_RIGHT_INSET = 2.0f;
+
+	/// <summary>
+	/// 进度条宽（原版 `FlagMeter.png` 158）
+	/// </summary>
+	public const float METER_WIDTH = 158.0f;
+
+	/// <summary>
+	/// 进度条右沿离屏幕右沿的距离（原版 4:3 下在 600..758，屏幕宽 800 → 42）
+	/// </summary>
+	public const float METER_RIGHT_INSET = 42.0f;
+
+	/// <summary>
+	/// 关卡名右端离屏幕右沿的距离：有进度条时原版右端 593（800 - 593）
+	/// </summary>
+	public const float LEVEL_RIGHT_INSET_WITH_METER = 207.0f;
+
+	/// <summary>
+	/// 没有进度条时原版右端 780（800 - 780）
+	/// </summary>
+	public const float LEVEL_RIGHT_INSET_NO_METER = 20.0f;
 
 	/// <summary>
 	/// 按下时图与字整体右移 / 下移 1 像素（原版 `DrawStoneButton()` 的 `aImageX++` / `aFontX++`）
@@ -502,6 +537,16 @@ public partial class BattleHud : Control
 	private float _coin_bank_left = 0.0f;
 
 	private Control _board = null;
+	/// <summary>
+	/// 棋盘原点（`place_at` 给；角落 HUD 贴屏幕左右沿时要把它从屏幕坐标里减掉）
+	/// </summary>
+	private Vector2 _origin = Vector2.Zero;
+
+	/// <summary>
+	/// 当前视口尺寸（画布坐标；`place_at` 现取，右沿 = 视口宽）
+	/// </summary>
+	private Vector2 _viewport = new Vector2(1066.0f, 600.0f);
+
 	private Control _seed_bank_slot = null;
 	private Control _shovel_button = null;
 	private TextureRect _shovel_icon = null;
@@ -638,11 +683,10 @@ public partial class BattleHud : Control
 		{
 			Log.Warn("战斗 HUD：本关没有可用卡片，卡槽栏只占位");
 		}
-		_shovel_button.Position = new Vector2(
-			SHOVEL_BANK_X + SeedBankWidget.get_extra_width(bank != null ? bank.get_slot_count() : 0),
-			_shovel_button.Position.Y);
 		// 卡槽栏重建后是新节点，选卡界面还占着屏时要按当前状态重贴一次
 		_apply_chooser_state();
+		// 角落 HUD 的位置随「视口宽 + 卡槽延长」重算（贴屏幕左右沿）
+		_layout_corners();
 		return true;
 	}
 
@@ -692,11 +736,49 @@ public partial class BattleHud : Control
 	///
 	/// `TopHudLayer` 是 CanvasLayer，不受 `Board` 那个 Control 的平移影响，得单独挪同样的距离
 	/// （层内坐标仍是原版 800x600，与 `Board` 下的兄弟节点是同一套值）。
+	///
+	/// 中央部分（大字 / 进度条的长度锚点）仍跟棋盘走；**角落 HUD**（卡槽栏 / 铲子 / 菜单 /
+	/// 进度条 / 钱库 / 关卡名）另行贴屏幕左右沿，见 `_layout_corners()` —— 这样 4:3 下与
+	/// 原版逐像素一致（棋盘左沿就是屏幕左沿），16:9 起卡槽与菜单分别贴到两侧，草坪留在中间。
 	/// </summary>
 	public void place_at(Vector2 origin)
 	{
+		_origin = origin;
 		_board.Position = origin;
 		_top_hud_layer.Offset = origin;
+		var view = GetViewport().GetVisibleRect().Size;
+		if (view.X > 0.0f && view.Y > 0.0f)
+		{
+			_viewport = view;
+		}
+		_layout_corners();
+	}
+
+	/// <summary>
+	/// 角落 HUD 的横向摆位：左半组贴屏幕左沿、右半组贴屏幕右沿，纵向仍跟棋盘上沿
+	///
+	/// 4:3（800x600、棋盘原点 0）下逐像素退回原版：卡槽 0、铲子 456、菜单 681、进度条 600、
+	/// 关卡名右端 593 / 780、钱库 57。视口变宽只是把「屏幕右沿」这个锚点推远：
+	///   · 左组（卡槽栏 / 铲子 / 钱库）贴 `0`；
+	///   · 右组（菜单 / 进度条 / 关卡名）贴 `视口宽`，各自保留原版的右沿间距。
+	/// 所有节点都是 `Board` / `TopHudLayer` 的子节点，所以要减掉棋盘原点换成局部坐标。
+	/// 铲子的 x 还要跟着卡槽延长宽走（`GetShovelButtonRect()` 的 456 + extra）。
+	/// </summary>
+	public void _layout_corners()
+	{
+		if (_board == null)
+		{
+			return;
+		}
+		var left = -_origin.X;
+		var right = _viewport.X - _origin.X;
+		var extra = SeedBankWidget.get_extra_width(_bank != null ? _bank.get_slot_count() : 0);
+		_seed_bank_slot.Position = new Vector2(left, _seed_bank_slot.Position.Y);
+		_shovel_button.Position = new Vector2(left + SHOVEL_BANK_X + extra, _shovel_button.Position.Y);
+		_menu_button.Position = new Vector2(right - MENU_RIGHT_INSET - MENU_WIDTH, _menu_button.Position.Y);
+		_progress.Position = new Vector2(right - METER_RIGHT_INSET - METER_WIDTH, _progress.Position.Y);
+		_place_coin_bank();
+		_place_level_label();
 	}
 
 	#endregion
@@ -1157,7 +1239,8 @@ public partial class BattleHud : Control
 	}
 
 	/// <summary>
-	/// 右端跟着进度条走：原版 `DrawLevel()` 里 `HasProgressMeter()` 决定 593 / 780
+	/// 右端跟着进度条走：原版 `DrawLevel()` 里 `HasProgressMeter()` 决定 593 / 780；
+	/// 这里换成本作的「右沿贴屏幕右沿」口径（间距仍是原版那 207 / 20）
 	/// </summary>
 	public void _place_level_label()
 	{
@@ -1165,7 +1248,8 @@ public partial class BattleHud : Control
 		{
 			return;
 		}
-		var right = _progress.Visible ? LEVEL_TEXT_RIGHT : LEVEL_TEXT_RIGHT_NO_METER;
+		var inset = _progress.Visible ? LEVEL_RIGHT_INSET_WITH_METER : LEVEL_RIGHT_INSET_NO_METER;
+		var right = _viewport.X - inset - _origin.X;
 		var top = LEVEL_TEXT_BASELINE - _level_font.GetAscent(_level_font_size);
 		_level_label.OffsetLeft = 0.0f;
 		_level_label.OffsetRight = right;
@@ -1201,7 +1285,8 @@ public partial class BattleHud : Control
 
 	public void _place_coin_bank()
 	{
-		var x = _dave_talking ? COIN_BANK_DAVE_X : COIN_BANK_X;
+		// 常态贴屏幕左沿（原版 4:3 的 x = 57 就是屏幕左沿 57）；戴夫说话让位时仍按棋盘坐标 450
+		var x = _dave_talking ? COIN_BANK_DAVE_X : (COIN_BANK_X - _origin.X);
 		_coin_bank.Position = new Vector2(x, COIN_BANK_BOTTOM - _coin_bank.Size.Y);
 	}
 
