@@ -655,6 +655,15 @@ public partial class Entity : Node2D
 	}
 
 	/// <summary>
+	/// 消失：原版 `DieNoLoot()` / `DieWithLoot()` 的「当场不见」—— 摘掉本体 reanim、不留尸体、
+	/// 不播倒地，本帧就移除（战利品由调用方在 `die()` 之前 `request_loot()` 决定掉不掉）
+	/// </summary>
+	public void _play_vanish_death()
+	{
+		_dispose();
+	}
+
+	/// <summary>
 	/// 爆胎：载具轮胎爆掉（演出未接，先退回默认收场）
 	/// </summary>
 	public void _play_burst_death()

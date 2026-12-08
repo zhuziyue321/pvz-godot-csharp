@@ -267,7 +267,7 @@ public partial class IzombieDirector : BattleMode
 			if (zombie != null && IsInstanceValid(zombie) && zombie.is_alive())
 			{
 				zombie.set_death_cause("izombie_clear");
-				zombie.die();
+				zombie.die(DeathMethods.VANISH);
 			}
 		}
 		_paper.Clear();

@@ -1235,7 +1235,7 @@ public partial class LawnMower : Entity
 			_play_pool_suck();
 			zombie.set_death_cause("pool_cleaner");
 			// 原版 `DieWithLoot()`：整只被吸进去、立刻不见，但照常掉钱
-			zombie.die(DeathMethods.DEVOUR);
+			zombie.die_with_loot("pool_cleaner");
 			_chomp_left = was_ready ? CHOMP_ON_START_SECONDS : CHOMP_ON_TRIGGERED_SECONDS;
 			return;
 		}

@@ -1183,8 +1183,8 @@ public partial class ZombieBossComponent : Node
 			{
 				continue;
 			}
-			other.request_loot("bungee_leave");
-			other.die();
+			// 原版 `BossBungeeLeave()` 对粘黄油的蹦极是 `DieWithLoot()`：当场不见 + 掉钱
+			other.die_with_loot("bungee_leave");
 		}
 	}
 

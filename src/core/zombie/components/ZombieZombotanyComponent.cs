@@ -471,8 +471,8 @@ public partial class ZombieZombotanyComponent : Node
 		_burn_row_plants();
 		_spawn_fwoosh();
 		_shake_camera(JALAPENO_SHAKE);
-		// 原版 `DieNoLoot()`：僵尸当场死，不掉战利品
-		_zombie.die();
+		// 原版 `DieNoLoot()`：僵尸当场不见（不留尸体、不掉战利品）
+		_zombie.die(DeathMethods.VANISH);
 	}
 
 	/// <summary>
@@ -650,8 +650,9 @@ public partial class ZombieZombotanyComponent : Node
 				{
 					_finished = true;
 					_free_head();
-					// 原版 `TakeDamage(1800, 9U)`：窝瓜把自己也砸死
-					_zombie.die();
+					// 原版 `TakeDamage(1800, 9U)`：9 = 绕过护盾 + 不闪白，就是 `take_body_damage()` 的口径，
+					// 走伤害管线才会按「血量归零 = 掉头」喷头（直接 die() 会让头焊在尸体上）
+					_zombie.take_body_damage(SQUASH_DAMAGE);
 				}
 				break;
 		}
@@ -788,11 +789,9 @@ public partial class ZombieZombotanyComponent : Node
 		{
 			return;
 		}
-		// 待核对：`BattleCamera` 类归 D 波次，这里按 `shake()` 方法认
-		var camera = _zombie.GetViewport().GetCamera2D();
-		if (camera != null && camera.HasMethod("shake"))
+		if (_zombie.GetViewport().GetCamera2D() is BattleCamera camera)
 		{
-			camera.Call("shake", amount);
+			camera.shake(amount);
 		}
 	}
 }
