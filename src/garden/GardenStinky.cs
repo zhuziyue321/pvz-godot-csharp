@@ -7,14 +7,23 @@ namespace Pvz;
 /// <summary>
 /// 蜗牛「臭臭」：在阳光房里捡钱、被点醒、吃巧克力后加速。
 ///
-/// 原版 `Stinky` 有完整 reanim（爬 / 停 / 转向 / 进出壳 / 睡），本作还没把
-/// `Stinky.reanim` 转成 R2GA，所以这里用原版的四张部件贴图（身体 / 壳 / 触角 / 尾巴）
-/// 按 `../Dream` 的 `stinky.tscn` 摆位，再用简单补间做「爬行上下起伏 / 睡觉」。
-/// 行为收敛成三条：找最近的钱 → 爬过去捡；长时间没人点 → 睡；点它 / 巧克力 → 醒。
+/// 外观是 R2Ga 烘焙的整只 `Stinky.reanim`（`assets/reanim/garden/stinky/Stinky.tscn`），
+/// 不再手拼部件图。原版口径：
+///   · `AddStinky()` 里 `OverrideScale(0.8, 0.8)`，所以整只按 0.8 画；
+///   · 朝右 = `OverrideScale(-0.8, 0.8)` + `SetPosition(mPosX + 69, mPosY)`（reanim 原画朝左），
+///     对应这里 `set_facing_left(朝右)` + `mirror_shift_x = 69 / 0.8`；
+///   · 动作全部来自 reanim：`anim_crawl` / `turn` / `anim_in`（进壳）/ `anim_out`（出壳）/ `anim_idle`；
+///     睡着时停在 `anim_out` 第 0 帧（= 缩在壳里），壳上挂 `Z.reanim` 的 Zzz；
+///   · 移动速度照 `StinkyUpdate()`：横速 = `GetTrackVelocity("_ground") * 15`（逐帧查 `_ground`
+///     轨道的 x 差），纵速 0.5 px/tick、离目标越近越慢（`TodAnimateCurveFloatTime` 20→5 压到 1.0→0.2）；
+///     吃巧克力后横速按 `mAnimRate 12` 翻倍、纵速 1.0 px/tick。
 ///
-/// 计时一律按 `_process(delta)` 的**秒**口径（源版同）：`SLEEP_AFTER = 180` 秒、
-/// 巧克力加速 1 小时、醒着时每被摸一下好感-2 秒（`_idle_time` 减 2）。
-/// **没有 .tscn**，四张部件图 + "Zzz" 全部代码建。
+/// 行为收敛成三条：找最近的钱 → 爬过去捡（没零钱就去花盆边转悠）；长时间没人点 → 进壳睡；
+/// 点它 / 巧克力 → 出壳醒。计时一律按 `_process(delta)` 的**秒**口径（源版同）：
+/// `SLEEP_AFTER = 180` 秒、巧克力加速 1 小时、醒着时每摸一下好感-2 秒（`_idle_time` 减 2）。
+///
+/// 与原版的差异：原版「手里拿着巧克力时停住播 `anim_idle`」没接（界面没把光标状态传进来），
+/// 停下时播 `anim_idle` 兜底。
 ///
 /// 移植自 `src/garden/garden_stinky.gd`（`extends Node2D`）。源版的 `coins_provider: Callable`
 /// 在 C# 里换成 `Func&lt;List&lt;GardenCoin&gt;&gt;`（界面传 `_get_coins`）。
@@ -25,28 +34,140 @@ public partial class GardenStinky : Node2D
     [Signal]
     public delegate void wokeEventHandler();
 
-    public const string BODY_TEXTURE = "res://pak/reanim/Stinky_body.png";
-    public const string SHELL_TEXTURE = "res://pak/reanim/Stinky_shell.png";
-    public const string ANTENNA_TEXTURE = "res://pak/reanim/Stinky_antenna.png";
-    public const string TAIL_TEXTURE = "res://pak/reanim/Stinky_tail.png";
+    /// <summary>
+    /// 整只 reanim（`pak/reanim/Stinky.reanim`，R2Ga 烘焙）
+    /// </summary>
+    public const string SCENE = "res://assets/reanim/garden/stinky/Stinky.tscn";
+
+    /// <summary>
+    /// 睡着时挂在壳上的 Zzz（`pak/reanim/Z.reanim` = 原版 `REANIM_SLEEPING`）
+    /// </summary>
+    public const string SLEEP_SCENE = "res://assets/reanim/garden/sleeping_z/Z.tscn";
+
+    public static readonly StringName ANIM_CRAWL = "Stinky_crawl";
+
+    /// <summary>
+    /// 原版 `PlayReanim("turn", ...)`：转身那一层
+    /// </summary>
+    public static readonly StringName ANIM_TURN = "Stinky_turn";
+
+    /// <summary>
+    /// 原版 `anim_in`：缩进壳里
+    /// </summary>
+    public static readonly StringName ANIM_IN = "Stinky_in";
+
+    /// <summary>
+    /// 原版 `anim_out`：从壳里钻出来（停在第 0 帧就是睡姿）
+    /// </summary>
+    public static readonly StringName ANIM_OUT = "Stinky_out";
+
+    public static readonly StringName ANIM_IDLE = "Stinky_idle";
+
+    /// <summary>
+    /// `Z.reanim` 只有一整段，R2Ga 落在 `ALL_ANIMS`
+    /// </summary>
+    public static readonly StringName ANIM_SLEEP_Z = "ALL_ANIMS";
+
+    /// <summary>
+    /// 原版 `OverrideScale(0.8, 0.8)`
+    /// </summary>
+    public const float DRAW_SCALE = 0.8f;
+
+    /// <summary>
+    /// 朝右时整体右移 69px（原版 `SetPosition(mPosX + 69, mPosY)`）；`_apply_body_transform()`
+    /// 会再乘一次 `DRAW_SCALE`，所以这里给 69 / 0.8
+    /// </summary>
+    public const float MIRROR_SHIFT_X = 69.0f / DRAW_SCALE;
+
+    /// <summary>
+    /// Zzz 挂点：原版 `AttachReanim(shell, sleepingReanim, 34, 39)`
+    /// </summary>
+    public static readonly Vector2 SLEEP_Z_OFFSET = new Vector2(34.0f, 39.0f);
+
+    /// <summary>
+    /// 倍率 = 原版 `mAnimRate * (N - 1) / (12 * N)`（N = 该段关键帧数，12 = reanim 原生 fps）
+    /// </summary>
+    public const float SPEED_CRAWL = 0.4688f;   // rate 6,  N=16
+    public const float SPEED_CRAWL_FAST = 0.9375f; // rate 12, N=16
+    public const float SPEED_TURN = 0.4375f;    // rate 6,  N=8
+    public const float SPEED_TURN_FAST = 0.875f;   // rate 12, N=8
+    public const float SPEED_IN = 0.4737f;      // rate 6,  N=19
+    public const float SPEED_OUT = 0.4667f;     // rate 6,  N=15
+    public const float SPEED_IDLE = 0.4615f;    // rate 6,  N=13
+    public const float SPEED_SLEEP_Z = 0.2353f; // rate 3,  N=17
+
+    /// <summary>
+    /// 横速系数：原版 `aSpeedX = GetTrackVelocity("_ground") * 15`，`GetTrackVelocity` 取的是
+    /// 当前帧与下一帧 `_ground` 的 x 差。这里按 crawl 逐帧的 x 差列表查（单位 px/帧）：
+    /// 一整个循环里前段小碎步、7~11 帧大步走，末段 4 帧不动（对应原版「走两步停一下」）。
+    /// 换算成 px/秒 = x 差 * mAnimRate * 15。
+    /// </summary>
+    public static readonly float[] GROUND_DX =
+    {
+        0.2f, 0.1f, 0.1f, 0.1f, 0.2f, 0.1f, 0.7f, 0.7f,
+        0.7f, 0.7f, 0.7f, 0.0f, 0.0f, 0.0f, 0.0f,
+    };
+
+    /// <summary>
+    /// 原版 `aSpeedX = GetTrackVelocity("_ground") * 15` 的系数 15
+    /// </summary>
+    public const float GROUND_SPEED_FACTOR = 15.0f;
+
+    /// <summary>
+    /// 纵速：原版 0.5 px/tick，吃巧克力 1.0 px/tick
+    /// </summary>
+    public const float SPEED_Y = 50.0f;
+
+    public const float SPEED_Y_FAST = 100.0f;
+
+    /// <summary>
+    /// 原版 `STINKY_SLEEP_POS_Y`
+    /// </summary>
+    public const float SLEEP_POS_Y = 461.0f;
+
     public const float SLEEP_AFTER = 180.0f;
-    public const float CRAWL_SPEED = 26.0f;
-    public const float CHOCOLATE_SPEED = 52.0f;
+
     public const float PICK_RADIUS = 26.0f;
+
     public static readonly Rect2 BOUNDS = new(36.0f, 180.0f, 728.0f, 370.0f);
 
     public bool asleep = false;
+
     public bool high_on_chocolate = false;
 
-    private Node2D _body = null;
-    private Sprite2D _shell = null;
-    private float _bob = 0.0f;
+    /// <summary>
+    /// 原版 `GridItemState` 里跟蜗牛有关的那几个
+    /// </summary>
+    public enum StinkyState
+    {
+        WalkingLeft,
+        WalkingRight,
+        TurningLeft,
+        TurningRight,
+        WakingUp,
+        FallingAsleep,
+        Sleeping,
+    }
+
+    public StinkyState state = StinkyState.WalkingLeft;
+
+    private ReanimAnimator _animator = null;
+
+    private ReanimAnimator _sleep_z = null;
+
     private float _idle_time = 0.0f;
+
     private float _chocolate_left = 0.0f;
-    private int _facing = 1;
+
+    private Vector2 _goal = Vector2.Zero;
+
+    private GardenCoin _goal_coin = null;
+
+    private bool _going_to_sleep = false;
+
     private Func<List<GardenCoin>> _coins_provider = null;
+
     private Vector2 _money_target = new(700.0f, 20.0f);
-    private Label _zzz = null;
 
     //region 装配
 
@@ -55,63 +176,65 @@ public partial class GardenStinky : Node2D
         Position = start_position;
         _coins_provider = coins_provider;
         _money_target = money_target;
+        _goal = start_position;
         ZIndex = 50;
-        _build();
+        _build_art();
         set_asleep(false);
     }
 
-    private void _build()
+    private void _build_art()
     {
-        _body = new Node2D { Name = "Body", Position = new Vector2(-50, -34) };
-        AddChild(_body);
-
-        _body.AddChild(new Sprite2D
+        _animator = new ReanimAnimator { Name = "Animator" };
+        if (!_animator.setup_scene(SCENE, "Stinky"))
         {
-            Texture = AssetRegistry.get_texture(TAIL_TEXTURE),
-            Position = new Vector2(57.9f, 40.9f),
-            Centered = false,
-            Name = "Tail",
-        });
+            _animator.Free();
+            _animator = null;
+            return;
+        }
+        AddChild(_animator);
+        // 原版绕 reanim 原点缩 0.8（不是绕身体中心），镜像时再右移 69
+        _animator.set_draw_pivot(Vector2.Zero);
+        _animator.set_draw_scale(DRAW_SCALE);
+        _animator.mirror_shift_x = MIRROR_SHIFT_X;
+        _animator.animation_finished += _on_anim_finished;
+        _build_sleep_z();
+        _refresh_facing();
+    }
 
-        _body.AddChild(new Sprite2D
+    /// <summary>
+    /// Zzz 挂在壳上（原版 `AttachReanim(shell, ..., 34, 39)`），壳的缩放/旋转会自动带上
+    /// </summary>
+    private void _build_sleep_z()
+    {
+        var shell = _animator.get_sprite("Shell");
+        if (shell == null)
         {
-            Texture = AssetRegistry.get_texture(BODY_TEXTURE),
-            Position = new Vector2(-2.7f, 12.9f),
-            Centered = false,
-            Skew = -0.095f,
-            Name = "BodySprite",
-        });
+            Log.Warn("蜗牛：Stinky 场景里没有 Shell，Zzz 挂不上");
+            return;
+        }
+        _sleep_z = new ReanimAnimator { Name = "SleepZ", Position = SLEEP_Z_OFFSET };
+        if (!_sleep_z.setup_scene(SLEEP_SCENE, "StinkyZ"))
+        {
+            _sleep_z.Free();
+            _sleep_z = null;
+            return;
+        }
+        shell.AddChild(_sleep_z);
+        _sleep_z.play(ANIM_SLEEP_Z, true, SPEED_SLEEP_Z);
+        _sleep_z.Visible = false;
+    }
 
-        _body.AddChild(new Sprite2D
+    /// <summary>
+    /// 朝右 = 镜像那套（reanim 原画朝左）：`WalkingRight` / `TurningLeft` 走镜像 + 右移 69
+    /// </summary>
+    private void _refresh_facing()
+    {
+        if (_animator == null)
         {
-            Texture = AssetRegistry.get_texture(ANTENNA_TEXTURE),
-            Position = new Vector2(3.6f, 2.3f),
-            Centered = false,
-            Skew = 0.215f,
-            Name = "Antenna",
-        });
-
-        _shell = new Sprite2D
-        {
-            Texture = AssetRegistry.get_texture(SHELL_TEXTURE),
-            Position = new Vector2(22.7f, 7.8f),
-            Centered = false,
-            Name = "Shell",
-        };
-        _body.AddChild(_shell);
-
-        _zzz = new Label
-        {
-            Text = "Zzz",
-            Position = new Vector2(18, -60),
-            Visible = false,
-            Name = "Zzz",
-        };
-        _zzz.AddThemeFontSizeOverride("font_size", 16);
-        _zzz.AddThemeColorOverride("font_color", new Color(1, 1, 1, 0.85f));
-        _zzz.AddThemeColorOverride("font_outline_color", new Color(0, 0, 0, 0.8f));
-        _zzz.AddThemeConstantOverride("outline_size", 3);
-        AddChild(_zzz);
+            return;
+        }
+        var face_right = state == StinkyState.WalkingRight || state == StinkyState.TurningLeft;
+        _animator.set_facing_left(face_right);
     }
 
     //endregion
@@ -121,47 +244,404 @@ public partial class GardenStinky : Node2D
     public override void _Process(double delta)
     {
         var d = (float)delta;
-        _bob += d * (high_on_chocolate ? 2.0f : 1.2f);
-        _body.Position = new Vector2(_body.Position.X, -34.0f + Mathf.Sin(_bob * 3.0f) * (asleep ? 0.6f : 1.8f));
+        if (_animator == null)
+        {
+            return;
+        }
         if (high_on_chocolate)
         {
             _chocolate_left -= d;
             if (_chocolate_left <= 0.0f)
             {
                 high_on_chocolate = false;
+                _refresh_crawl_speed();
             }
         }
-        if (asleep)
+        switch (state)
         {
-            _idle_time += d;
-            return;
+            case StinkyState.Sleeping:
+            case StinkyState.WakingUp:
+            case StinkyState.FallingAsleep:
+                return;
         }
         _idle_time += d;
         if (_idle_time >= (high_on_chocolate ? GardenDefs.STINKY_CHOCOLATE_LASTS : SLEEP_AFTER))
         {
-            set_asleep(true);
-            return;
+            _going_to_sleep = true;
         }
-        var coin = _nearest_coin();
-        if (coin == null)
+        _collect_touched_coins();
+        if (state == StinkyState.TurningLeft || state == StinkyState.TurningRight)
         {
             return;
         }
-        var target = coin.Position;
-        if (GlobalPosition.DistanceTo(target) <= PICK_RADIUS)
+        _track_goal();
+        if (_going_to_sleep)
         {
-            coin.collect_to(_money_target);
-            _idle_time = Math.Max(_idle_time - 2.0f, 0.0f);
+            _walk_to_sleep(d);
             return;
         }
-        var dir = (target - GlobalPosition).Normalized();
-        _facing = dir.X < 0.0f ? -1 : 1;
-        Scale = new Vector2(_facing, Scale.Y);
-        GlobalPosition += dir * (high_on_chocolate ? CHOCOLATE_SPEED : CRAWL_SPEED) * d;
-        GlobalPosition = new Vector2(
-            Mathf.Clamp(GlobalPosition.X, BOUNDS.Position.X, BOUNDS.End.X),
-            Mathf.Clamp(GlobalPosition.Y, BOUNDS.Position.Y, BOUNDS.End.Y));
+        _walk(d);
     }
+
+    /// <summary>
+    /// 走过的钱直接捡走（原版 `StinkyUpdate()` 里每 tick 扫一遍 20px 内的钱）
+    /// </summary>
+    private void _collect_touched_coins()
+    {
+        var coins = _coins_provider?.Invoke();
+        if (coins == null)
+        {
+            return;
+        }
+        foreach (var coin in coins)
+        {
+            if (coin == null || !IsInstanceValid(coin) || coin.is_picked)
+            {
+                continue;
+            }
+            if (Position.DistanceTo(coin.Position) <= PICK_RADIUS)
+            {
+                coin.collect_to(_money_target);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 有零钱就盯最近那枚，没有就去花盆边转悠（原版 `StinkyPickGoal()` 的兜底分支）
+    /// </summary>
+    private void _track_goal()
+    {
+        var coin = _nearest_coin();
+        if (coin != null)
+        {
+            if (coin != _goal_coin)
+            {
+                _goal_coin = coin;
+                _goal = coin.Position;
+                _maybe_turn();
+            }
+            return;
+        }
+        if (_goal_coin != null)
+        {
+            _goal_coin = null;
+            _pick_wander_goal();
+            return;
+        }
+        if (_goal.DistanceTo(Position) <= 5.0f)
+        {
+            _pick_wander_goal();
+        }
+    }
+
+    private void _pick_wander_goal()
+    {
+        var cells = GardenDefs.get_cells(GardenDefs.Area.GREENHOUSE);
+        if (cells.Length == 0)
+        {
+            return;
+        }
+        var cell = cells[(int)(GD.Randi() % (uint)cells.Length)];
+        _goal = new Vector2(
+            cell.X + 15.0f,
+            Mathf.Min(cell.Y + 80.0f, BOUNDS.End.Y));
+        _maybe_turn();
+    }
+
+    /// <summary>
+    /// 目标在反方向就先转身（原版 `StinkyPickGoal()` 末尾的 `TURNING_LEFT/RIGHT`）
+    /// </summary>
+    private void _maybe_turn()
+    {
+        if (state == StinkyState.WalkingRight && _goal.X < Position.X)
+        {
+            _start_turn(StinkyState.TurningLeft);
+        }
+        else if (state == StinkyState.WalkingLeft && _goal.X > Position.X)
+        {
+            _start_turn(StinkyState.TurningRight);
+        }
+    }
+
+    private void _start_turn(StinkyState turn_state)
+    {
+        state = turn_state;
+        _refresh_facing();
+        _play(ANIM_TURN, false, _turn_speed());
+    }
+
+    private void _walk(float d)
+    {
+        if (state == StinkyState.TurningLeft || state == StinkyState.TurningRight)
+        {
+            return;
+        }
+        if (state != StinkyState.WalkingLeft && state != StinkyState.WalkingRight)
+        {
+            _play_loop(ANIM_IDLE, SPEED_IDLE);
+            return;
+        }
+        _play_loop(ANIM_CRAWL, _crawl_speed());
+        var dir = state == StinkyState.WalkingLeft ? -1.0f : 1.0f;
+        var speed_x = _speed_x() * d;
+        var x = Position.X + dir * speed_x;
+        if (dir < 0.0f)
+        {
+            x = Mathf.Max(x, _goal.X);
+        }
+        else
+        {
+            x = Mathf.Min(x, _goal.X);
+        }
+        var y = Position.Y;
+        var dy = _goal.Y - y;
+        var speed_y = _speed_y() * d;
+        y = Mathf.Abs(dy) <= speed_y ? _goal.Y : y + Mathf.Sign(dy) * speed_y;
+        Position = new Vector2(
+            Mathf.Clamp(x, BOUNDS.Position.X, BOUNDS.End.X),
+            Mathf.Clamp(y, BOUNDS.Position.Y, BOUNDS.End.Y));
+        if (Mathf.Abs(_goal.X - Position.X) <= 5.0f && Mathf.Abs(_goal.Y - Position.Y) <= 5.0f)
+        {
+            _goal_coin = null;
+            _pick_wander_goal();
+        }
+    }
+
+    /// <summary>
+    /// 困了先往睡线（`STINKY_SLEEP_POS_Y`）沉，落到底再进壳（原版 `StinkyUpdate()` 的前半段）
+    /// </summary>
+    private void _walk_to_sleep(float d)
+    {
+        if (state != StinkyState.WalkingLeft && state != StinkyState.WalkingRight)
+        {
+            return;
+        }
+        _play_loop(ANIM_CRAWL, _crawl_speed());
+        var dy = SLEEP_POS_Y - Position.Y;
+        var warped = Mathf.Clamp((Mathf.Abs(dy) - 20.0f) / (5.0f - 20.0f), 0.0f, 1.0f);
+        var speed_y = (high_on_chocolate ? SPEED_Y_FAST : SPEED_Y) * Mathf.Lerp(1.0f, 0.2f, warped) * d;
+        var y = Mathf.Abs(dy) <= speed_y ? SLEEP_POS_Y : Position.Y + Mathf.Sign(dy) * speed_y;
+        Position = new Vector2(Position.X, y);
+        if (Position.Y < SLEEP_POS_Y - 0.5f)
+        {
+            return;
+        }
+        if (state == StinkyState.WalkingRight)
+        {
+            _start_turn(StinkyState.TurningLeft);
+            return;
+        }
+        _start_falling_asleep();
+    }
+
+    private void _start_falling_asleep()
+    {
+        state = StinkyState.FallingAsleep;
+        _going_to_sleep = false;
+        _play(ANIM_IN, false, SPEED_IN);
+    }
+
+    /// <summary>
+    /// 睡姿：`anim_out` 停在第 0 帧（原版 `PlayReanim("anim_out", ..., 0.0f)`），Zzz 转起来
+    /// </summary>
+    private void _hold_sleep_pose()
+    {
+        state = StinkyState.Sleeping;
+        asleep = true;
+        _refresh_facing_asleep();
+        _play(ANIM_OUT, false, SPEED_OUT);
+        _animator.seek_animation(ANIM_OUT, 0.0f);
+        _animator.set_frozen(true);
+        if (_sleep_z != null)
+        {
+            _sleep_z.Visible = true;
+        }
+    }
+
+    private void _on_anim_finished(StringName anim_name)
+    {
+        if (anim_name == ANIM_TURN)
+        {
+            if (state == StinkyState.TurningLeft)
+            {
+                state = StinkyState.WalkingLeft;
+            }
+            else if (state == StinkyState.TurningRight)
+            {
+                state = StinkyState.WalkingRight;
+            }
+            else
+            {
+                return;
+            }
+            _refresh_facing();
+            _play_loop(ANIM_CRAWL, _crawl_speed());
+            return;
+        }
+        if (anim_name == ANIM_IN && state == StinkyState.FallingAsleep)
+        {
+            _hold_sleep_pose();
+            return;
+        }
+        if (anim_name == ANIM_OUT && state == StinkyState.WakingUp)
+        {
+            state = StinkyState.WalkingLeft;
+            asleep = false;
+            _refresh_facing();
+            _play_loop(ANIM_CRAWL, _crawl_speed());
+            _goal_coin = null;
+            _pick_wander_goal();
+        }
+    }
+
+    //endregion
+
+    //region 速度 / 朝向
+
+    private float _crawl_speed()
+    {
+        return high_on_chocolate ? SPEED_CRAWL_FAST : SPEED_CRAWL;
+    }
+
+    private float _turn_speed()
+    {
+        return high_on_chocolate ? SPEED_TURN_FAST : SPEED_TURN;
+    }
+
+    /// <summary>
+    /// 横速（px/秒）：逐帧取 `_ground` 的 x 差 × `mAnimRate` × 15
+    /// </summary>
+    private float _speed_x()
+    {
+        var frame = 0;
+        if (_animator != null)
+        {
+            var length = _animator.get_animation_length(ANIM_CRAWL);
+            if (length > 0.0f)
+            {
+                var pos = _animator.get_playback_position(ANIM_CRAWL);
+                frame = Mathf.Clamp((int)(pos * 12.0f), 0, GROUND_DX.Length - 1);
+            }
+        }
+        var rate = high_on_chocolate ? 12.0f : 6.0f;
+        return GROUND_DX[frame] * rate * GROUND_SPEED_FACTOR;
+    }
+
+    /// <summary>
+    /// 纵速（px/秒）：原版 0.5 / 1.0 px/tick，再按 `TodAnimateCurveFloatTime(20, 5, |dy|, 1.0, 0.2)`
+    /// 压一下（离目标 20px 以上全速，5px 以内只剩两成）
+    /// </summary>
+    private float _speed_y()
+    {
+        var dy = Mathf.Abs(_goal.Y - Position.Y);
+        var warped = Mathf.Clamp((dy - 20.0f) / (5.0f - 20.0f), 0.0f, 1.0f);
+        var factor = Mathf.Lerp(1.0f, 0.2f, warped);
+        return (high_on_chocolate ? SPEED_Y_FAST : SPEED_Y) * factor;
+    }
+
+    private void _refresh_crawl_speed()
+    {
+        if (state == StinkyState.WalkingLeft || state == StinkyState.WalkingRight)
+        {
+            _play_loop(ANIM_CRAWL, _crawl_speed());
+        }
+    }
+
+    private void _play(StringName anim, bool loop, float speed)
+    {
+        if (_animator == null)
+        {
+            return;
+        }
+        _animator.set_frozen(false);
+        _animator.play(anim, loop, speed);
+    }
+
+    /// <summary>
+    /// 已经在播这个动作就别重播（原版 `IsAnimPlaying()` 的判断），免得每帧回到第 0 帧
+    /// </summary>
+    private void _play_loop(StringName anim, float speed)
+    {
+        if (_animator == null)
+        {
+            return;
+        }
+        if (_animator.get_current_animation() == anim && !_animator.is_frozen())
+        {
+            return;
+        }
+        _play(anim, true, speed);
+    }
+
+    //endregion
+
+    //region 状态
+
+    public void set_asleep(bool value)
+    {
+        if (_animator == null)
+        {
+            asleep = value;
+            return;
+        }
+        if (value)
+        {
+            if (state == StinkyState.Sleeping)
+            {
+                return;
+            }
+            _idle_time = 0.0f;
+            _hold_sleep_pose();
+            return;
+        }
+        asleep = false;
+        _idle_time = 0.0f;
+        _animator.set_frozen(false);
+        state = StinkyState.WalkingLeft;
+        _refresh_facing();
+        _play_loop(ANIM_CRAWL, _crawl_speed());
+        _goal_coin = null;
+        _pick_wander_goal();
+    }
+
+    public void wake_up()
+    {
+        if (!asleep)
+        {
+            return;
+        }
+        asleep = false;
+        _idle_time = 0.0f;
+        state = StinkyState.WakingUp;
+        _refresh_facing();
+        if (_sleep_z != null)
+        {
+            _sleep_z.Visible = false;
+        }
+        _play(ANIM_OUT, false, SPEED_OUT);
+        EmitSignal(SignalName.woke);
+    }
+
+    public void feed_chocolate()
+    {
+        high_on_chocolate = true;
+        _chocolate_left = GardenDefs.STINKY_CHOCOLATE_LASTS;
+        if (asleep)
+        {
+            wake_up();
+        }
+        _refresh_crawl_speed();
+    }
+
+    /// <summary>
+    /// 蜗牛当前的世界坐标（界面落盘 `stinky_pos` 用）
+    /// </summary>
+    public Vector2 save_position()
+    {
+        return GlobalPosition;
+    }
+
+    //endregion
 
     private GardenCoin _nearest_coin()
     {
@@ -192,43 +672,15 @@ public partial class GardenStinky : Node2D
         return best;
     }
 
-    //endregion
-
-    //region 状态
-
-    public void set_asleep(bool value)
+    /// <summary>
+    /// 睡觉 / 醒来这一路都按朝左摆（原版只在这两个状态下改位置，镜像不参与）
+    /// </summary>
+    private void _refresh_facing_asleep()
     {
-        asleep = value;
-        _zzz.Visible = value;
-        _shell.Rotation = value ? 0.12f : 0.0f;
-        if (!value)
+        if (_animator == null)
         {
-            _idle_time = 0.0f;
+            return;
         }
+        _animator.set_facing_left(false);
     }
-
-    public void wake_up()
-    {
-        var was = asleep;
-        set_asleep(false);
-        if (was)
-        {
-            EmitSignal(SignalName.woke);
-        }
-    }
-
-    public void feed_chocolate()
-    {
-        high_on_chocolate = true;
-        _chocolate_left = GardenDefs.STINKY_CHOCOLATE_LASTS;
-        set_asleep(false);
-    }
-
-    /// <summary>蜗牛当前的世界坐标（界面落盘 `stinky_pos` 用）</summary>
-    public Vector2 save_position()
-    {
-        return GlobalPosition;
-    }
-
-    //endregion
 }
