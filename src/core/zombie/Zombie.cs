@@ -4505,6 +4505,7 @@ public partial class Zombie : Entity
 		}
 		if (DamageKeys.has_flag(damage, (int)DamageFlag.BYPASSES_SHIELD))
 		{
+			_drop_head_if_lethal(amount);
 			return amount;
 		}
 		int remaining = amount;
@@ -4537,7 +4538,39 @@ public partial class Zombie : Entity
 		{
 			return 0;
 		}
+		_drop_head_if_lethal(remaining);
 		return remaining;
+	}
+
+	/// <summary>
+	/// 一击必杀时**先把头摘下来**（原版 `Zombie::TakeBodyDamage()` 的顺序：
+	/// `mBodyHealth -= dmg; UpdateDamageStates(); if (mBodyHealth <= 0) PlayDeathAnim();`）
+	///
+	/// `UpdateDamageStates()` 只看血量阈值，不过 `IsDeadOrDying()`：这一发把血打到 0，
+	/// `0 &lt; mBodyMaxHealth / 3` 成立 → `DropHead()` 在**还站着**的时候就把头粒子喷出去，
+	/// 之后 `PlayDeathAnim()` 演的才是无头尸体（保龄球 1800 / 巨人 1800 / 一次性爆炸都是这一支）。
+	/// 胳膊不吃这一支：原版 `DropArm` 另有 `mBodyHealth &gt; 0` 的门槛，必杀那一发不掉胳膊。
+	///
+	/// 本作死亡演出由血量组件的 `died` 信号在 `apply_damage()` 里先跑，等 `_on_damaged()`
+	/// 走到 `_update_damage_states()` 时尸体已经在倒地、`health.is_alive()` 早就是 false，
+	/// 那条路会直接返回 —— 所以致命那一击的掉头必须在这里补，时序才对得上原版。
+	/// [param body_damage] 这一发真正落到本体血量的量（`_modify_damage` 的返回值）
+	/// </summary>
+	private void _drop_head_if_lethal(int body_damage)
+	{
+		if (body_damage <= 0 || health == null || !health.is_alive() || !_has_head)
+		{
+			return;
+		}
+		if (health.current - body_damage > 0)
+		{
+			return;
+		}
+		if (definition != null && !definition.can_lose_body_parts())
+		{
+			return;
+		}
+		_drop_head();
 	}
 
 	/// <summary>
