@@ -26,6 +26,13 @@ public partial class GardenTree : Node2D
     public const string BG = "res://pak/reanim/tree_bg.jpg";
     public const string GRASS = "res://assets/reanim/tree/tree_grass.png";
     public const float GRASS_Y = 393.0f;
+
+    /// <summary>
+    /// 树顶云（`REANIM_TREEOFWISDOM_CLOUDS`，R2Ga 把 6 朵云烘成一条 52 秒的
+    /// `ALL_ANIMS`；原版是 6 个独立 reanim 按 −60~20 秒的随机计数错开播）
+    /// </summary>
+    public const string CLOUDS_SCENE = "res://assets/reanim/garden/tree_of_wisdom/TreeOfWisdomClouds.tscn";
+    public static readonly StringName CLOUD_ANIM = "ALL_ANIMS";
     public const string BUBBLE = "res://pak/images/Store_SpeechBubble2.png";
     public const string HEIGHT_TEXT = "{0}英尺高";
     public const int MAX_HEIGHT = 1000;
@@ -126,12 +133,16 @@ public partial class GardenTree : Node2D
     public int height = 0;
 
     private Sprite2D _trunk = null;
+    private Sprite2D _hover = null;
     private Sprite2D _root = null;
     private Label _height_label = null;
     private Sprite2D _bubble = null;
     private Label _bubble_label = null;
     private float _bubble_left = 0.0f;
     private float _pulse = 0.0f;
+
+    /// <summary>下次自言自语还有多久（原版 `mChallengeStateCounter = RandRangeInt(700,1500)`，7~15 秒）</summary>
+    private float _babble_left = 0.0f;
 
     //region 装配
 
@@ -141,14 +152,25 @@ public partial class GardenTree : Node2D
         ZIndex = 5;
         _add_background();
         _add_grass();
+        _add_clouds();
         _trunk = new Sprite2D { Centered = false };
         AddChild(_trunk);
+        // 原版 `mEnableExtraOverlayDraw`：鼠标拿树肥料指着树时给树身叠一层加色白
+        _hover = new Sprite2D
+        {
+            Centered = false,
+            Visible = false,
+            Name = "HoverOverlay",
+            Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
+        };
+        AddChild(_hover);
         _root = new Sprite2D { Centered = false, ZIndex = 1 };
         AddChild(_root);
         _build_label();
         _build_bubble();
         build_hit();
         set_height(p_height, false);
+        _babble_left = (float)GD.RandRange(7.0, 15.0);
     }
 
     private void _add_background()
@@ -172,6 +194,31 @@ public partial class GardenTree : Node2D
             ZIndex = 2,
             Name = "Grass",
         });
+    }
+
+    /// <summary>
+    /// 树顶云：原版 `TreeOfWisdomInit()` 建 6 个 `REANIM_TREEOFWISDOM_CLOUDS`，各自
+    /// `PlayReanim("Cloud1..6")` 并把 `mAnimTime` 随机错开到 −60~20 秒。这里实例化烘好的
+    /// 一条合动画循环播（`TreeOfWisdomClouds.tscn` 里 6 朵云的贴图轨道都在这条 52 秒动画里）。
+    /// </summary>
+    private void _add_clouds()
+    {
+        var clouds = AssetRegistry.instantiate(CLOUDS_SCENE) as Node2D;
+        if (clouds == null)
+        {
+            Log.Warn("智慧树：云场景实例化失败，跳过树顶云");
+            return;
+        }
+        clouds.Name = "Clouds";
+        clouds.ZIndex = -1;
+        AddChild(clouds);
+        var player = clouds.GetNodeOrNull<AnimationPlayer>("AnimLib");
+        if (player == null)
+        {
+            Log.Warn("智慧树：云场景里没有 AnimLib，跳过云动画");
+            return;
+        }
+        player.Play(CLOUD_ANIM);
     }
 
     private void _build_label()
@@ -231,6 +278,22 @@ public partial class GardenTree : Node2D
 
     //region 高度 / 台词
 
+    /// <summary>
+    /// 鼠标拿树肥料指着树时的加色白（原版 `mExtraOverlayColor = Color(255,255,255, aHeight < 18 ? 128 : 48)`）
+    /// </summary>
+    public void set_hover(bool on, bool small)
+    {
+        if (_hover == null)
+        {
+            return;
+        }
+        _hover.Visible = on && _trunk.Visible;
+        if (_hover.Visible)
+        {
+            _hover.Modulate = new Color(1, 1, 1, small ? 128.0f / 255.0f : 48.0f / 255.0f);
+        }
+    }
+
     public void set_height(int value, bool animate = true)
     {
         height = Math.Clamp(value, 0, MAX_HEIGHT);
@@ -238,6 +301,9 @@ public partial class GardenTree : Node2D
         _trunk.Texture = AssetRegistry.get_texture(info.trunk);
         _trunk.Position = info.trunk_pos;
         _trunk.Scale = info.trunk_scale;
+        _hover.Texture = _trunk.Texture;
+        _hover.Position = info.trunk_pos;
+        _hover.Scale = info.trunk_scale;
         _root.Visible = !string.IsNullOrEmpty(info.root);
         if (_root.Visible)
         {
@@ -274,6 +340,22 @@ public partial class GardenTree : Node2D
                 _bubble.Visible = false;
             }
         }
+        else
+        {
+            // 原版 `TreeOfWisdomUpdate()`：说完话等 7~15 秒再自言自语一句
+            _babble_left -= (float)delta;
+            if (_babble_left <= 0.0f)
+            {
+                babble();
+            }
+        }
+    }
+
+    /// <summary>原版 `TreeOfWisdomBabble()`：没长大先骂自己一句，长大了就说句台词（4 秒）</summary>
+    private void babble()
+    {
+        _babble_left = (float)GD.RandRange(7.0, 15.0);
+        say(height <= 0 ? "我还只是一棵小苗……给我点树肥料吧。" : WISDOM[(int)GD.RandRange(0, WISDOM.Length - 1)], 4.0f);
     }
 
     public void grow()
@@ -293,17 +375,18 @@ public partial class GardenTree : Node2D
         }
     }
 
-    public void say(string text)
+    public void say(string text, float seconds = 6.0f)
     {
         _bubble_label.Text = text;
         _bubble.Visible = true;
-        _bubble_left = 6.0f;
+        _bubble_left = seconds;
         EmitSignal(SignalName.spoke, text);
     }
 
+    /// <summary>点树赐智慧：原版 `TreeOfWisdomGiveWisdom()` 说完停 10 秒（1000 tick）</summary>
     public void talk()
     {
-        say(height <= 0 ? "我还只是一棵小苗……给我点树肥料吧。" : WISDOM[(int)GD.RandRange(0, WISDOM.Length - 1)]);
+        say(height <= 0 ? "我还只是一棵小苗……给我点树肥料吧。" : WISDOM[(int)GD.RandRange(0, WISDOM.Length - 1)], 10.0f);
     }
 
     /// <summary>该高度显示第几档外观</summary>

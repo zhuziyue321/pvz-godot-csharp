@@ -580,6 +580,13 @@ public partial class ZenGardenScreen : Control
             var mouse = _stage.GetLocalMousePosition();
             _carry_preview.Position = mouse - new Vector2(GardenDefs.CELL_SIZE.X * 0.5f, GardenDefs.PLANT_SOIL_Y);
         }
+        // 原版 `TreeOfWisdomMouseOn()`：拿树肥料指着树时树身加一层白（<18 英尺更亮）
+        if (_tree != null && IsInstanceValid(_tree) && _area == GardenDefs.Area.TREE)
+        {
+            var over = _tool == (int)GardenDefs.Tool.TREE_FOOD
+                && _tree.can_hit(_stage.GetLocalMousePosition());
+            _tree.set_hover(over, _tree.height < 18);
+        }
     }
 
     private void _handle_left_click(Vector2 point)
@@ -801,6 +808,11 @@ public partial class ZenGardenScreen : Control
     private void _set_tool(int tool)
     {
         _tool = tool;
+        // 原版光标感知：拿着巧克力时蜗牛会停步 / 藏 Zzz
+        if (_stinky != null && IsInstanceValid(_stinky))
+        {
+            _stinky.set_cursor_chocolate(tool == (int)GardenDefs.Tool.CHOCOLATE);
+        }
         _refresh_toolbar();
         _update_cursor();
     }

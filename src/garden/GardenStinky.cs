@@ -22,8 +22,9 @@ namespace Pvz;
 /// 点它 / 巧克力 → 出壳醒。计时一律按 `_process(delta)` 的**秒**口径（源版同）：
 /// `SLEEP_AFTER = 180` 秒、巧克力加速 1 小时、醒着时每摸一下好感-2 秒（`_idle_time` 减 2）。
 ///
-/// 与原版的差异：原版「手里拿着巧克力时停住播 `anim_idle`」没接（界面没把光标状态传进来），
-/// 停下时播 `anim_idle` 兜底。
+/// 光标感知（原版 `Board::MouseMove` 与 `StinkyUpdate()` 里那两处）：
+/// 拿着巧克力停在蜗牛头上时它会停下播 `anim_idle`（已吃过巧克力、正在加速时不停），
+/// 睡着时把巧克力移到它身上会把壳上的 Zzz 收起来。
 ///
 /// 移植自 `src/garden/garden_stinky.gd`（`extends Node2D`）。源版的 `coins_provider: Callable`
 /// 在 C# 里换成 `Func&lt;List&lt;GardenCoin&gt;&gt;`（界面传 `_get_coins`）。
@@ -127,7 +128,8 @@ public partial class GardenStinky : Node2D
 
     public const float SLEEP_AFTER = 180.0f;
 
-    public const float PICK_RADIUS = 26.0f;
+    /// <summary>原版 `StinkyUpdate()` 的捡钱半径：`Distance2D(钱 +30y, 蜗牛) < 20`</summary>
+    public const float PICK_RADIUS = 20.0f;
 
     /// <summary>
     /// 原版 `StinkyPickGoal()` 里所有距离都拿 `coin->mPosY + 30` 算（钱在蜗牛眼里“偏下 30”），
@@ -170,6 +172,9 @@ public partial class GardenStinky : Node2D
     private GardenCoin _goal_coin = null;
 
     private bool _going_to_sleep = false;
+
+    /// <summary>原版 `mCursorObject->mCursorType == CURSOR_TYPE_CHOCOLATE`：界面拿着巧克力就是 true</summary>
+    private bool _cursor_chocolate = false;
 
     private Func<List<GardenCoin>> _coins_provider = null;
 
@@ -463,6 +468,12 @@ public partial class GardenStinky : Node2D
             _play_loop(ANIM_IDLE, SPEED_IDLE);
             return;
         }
+        // 原版 `StinkyUpdate()`：手里举着巧克力（且没正在加速）时速度清零、播 `anim_idle`
+        if (_cursor_chocolate && !high_on_chocolate)
+        {
+            _play_loop(ANIM_IDLE, SPEED_IDLE);
+            return;
+        }
         _play_loop(ANIM_CRAWL, _crawl_speed());
         var dir = state == StinkyState.WalkingLeft ? -1.0f : 1.0f;
         var speed_x = _speed_x() * d;
@@ -536,7 +547,8 @@ public partial class GardenStinky : Node2D
         _animator.set_frozen(true);
         if (_sleep_z != null)
         {
-            _sleep_z.Visible = true;
+            // 原版 `StinkyUpdate()` 睡着分支：光标拿着巧克力时把 Zzz 那组轨道藏掉
+            _sleep_z.Visible = !_cursor_chocolate;
         }
     }
 
@@ -686,9 +698,25 @@ public partial class GardenStinky : Node2D
         _pick_wander_goal();
     }
 
-    public void wake_up()
+    /// <summary>
+    /// 界面拿着巧克力（原版 `CURSOR_TYPE_CHOCOLATE`）：醒着会停步播 `anim_idle`，
+    /// 睡着则把壳上的 Zzz 收起来；松手恢复。
+    /// </summary>
+    public void set_cursor_chocolate(bool value)
     {
-        if (!asleep)
+        if (_cursor_chocolate == value)
+        {
+            return;
+        }
+        _cursor_chocolate = value;
+        if (asleep && _sleep_z != null && IsInstanceValid(_sleep_z))
+        {
+            _sleep_z.Visible = !value;
+        }
+    }
+
+    public void wake_up()
+    {        if (!asleep)
         {
             return;
         }

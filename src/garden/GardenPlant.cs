@@ -44,6 +44,10 @@ public partial class GardenPlant : Node2D
     public const string NEED_ICONS_TEXTURE = "res://pak/images/zen_need_icons.png";
     public const string WATER_DROP_TEXTURE = "res://pak/images/waterdrop.png";
 
+    /// <summary>花盆土面（`IMAGE_REANIM_POT_TOP` / `IMAGE_REANIM_POT_TOP_DARK`）</summary>
+    public const string POT_TOP_TEXTURE = "res://pak/reanim/Pot_top.png";
+    public const string POT_TOP_DARK_TEXTURE = "res://pak/reanim/Pot_top_dark.png";
+
     public GodotDictionary data = new();
     public GardenDefs.Area area = GardenDefs.Area.GREENHOUSE;
     public int cell = 0;
@@ -64,8 +68,7 @@ public partial class GardenPlant : Node2D
     private float _refresh_left = 0.0f;
     private float _bubble_hide_left = 0.0f;
     private bool _sleeping = false;
-    private bool _flashing = false;
-    private float _flash_phase = 0.0f;
+    private Node2D _happy_glow = null;
 
     //region 装配
 
@@ -250,6 +253,7 @@ public partial class GardenPlant : Node2D
             _visual.Scale = new Vector2(_visual.Scale.X * -1.0f, _visual.Scale.Y);
         }
         _apply_sleep_state();
+        _sync_happy_glow();
         EmitSignal(SignalName.visual_changed);
     }
 
@@ -390,39 +394,65 @@ public partial class GardenPlant : Node2D
         }
         _tick_production(d);
         _tick_flash(d);
+        _sync_happy_glow();
     }
 
     /// <summary>
-    /// 快产出时整株闪一下（原版 `mEatenFlashCountdown`：剩不到 1 秒开始闪）。
-    /// 原版是叠一层白色描边光，这里用透明度脉动近似。
+    /// 快产出时整株闪白：原版 `PlantUpdateProduction()` 在 `mLaunchCounter <= 100`（剩不到 1 秒）时
+    /// 把 `mEatenFlashCountdown` 按 `TodAnimateCurve(100,0,counter,0,100)` 顶上去，走的是受击白闪那一套。
+    /// 这里直接换算成 `set_flash(1 - 剩余秒)`（0 → 1 线性变白）。
     /// </summary>
     private void _tick_flash(float delta)
     {
-        if (_visual == null)
+        if (_plant == null || !IsInstanceValid(_plant))
         {
             return;
         }
         var stage = gd_int(data.GetValueOrDefault("stage", 0));
-        var left = gd_float(data.GetValueOrDefault("launch_counter", 0.0));
-        var blinking = stage == (int)GardenDefs.Stage.FULL && is_need_fulfilled_today() && left > 0.0f && left <= 1.0f;
-        if (blinking)
+        var left = (float)gd_float(data.GetValueOrDefault("launch_counter", 0.0));
+        var blinking = stage == (int)GardenDefs.Stage.FULL && is_need_fulfilled_today()
+            && left > 0.0f && left <= 1.0f;
+        _plant.set_flash(blinking ? Mathf.Clamp(1.0f - left, 0.0f, 1.0f) : 0.0f);
+    }
+
+    /// <summary>
+    /// 开心光效（原版 `ZenGarden::AddHappyEffect` / `RemoveHappyEffect`）：
+    /// 需求满足且已长成时挂一组 `PottedZenGlow`（有花盆时先叠 `Pot_glow` / 水盆 `Pot_water_top_glow`
+    /// 那圈常驻光圈），需求过期就整组收掉。
+    /// </summary>
+    private void _sync_happy_glow()
+    {
+        var happy = gd_int(data.GetValueOrDefault("stage", 0)) == (int)GardenDefs.Stage.FULL
+            && is_need_fulfilled_today();
+        if (happy)
         {
-            _flash_phase += delta * 12.0f;
-            var alpha = 0.55f + 0.45f * Mathf.Abs(Mathf.Sin(_flash_phase));
-            _visual.Modulate = new Color(1, 1, 1, alpha);
-            _flashing = true;
+            if (_happy_glow != null && IsInstanceValid(_happy_glow))
+            {
+                return;
+            }
+            var aquatic = gd_int(data.GetValueOrDefault("condition", 2)) == 0;
+            var pot_area = area == (GardenDefs.Area)(-1) ? GardenDefs.Area.GREENHOUSE : area;
+            var with_pot = GardenDefs.uses_pot(pot_area, aquatic);
+            // 原版挂点：无盆 `+40,+60`；有盆挂在花盆 `+40,+63`（水生 `+61`）
+            var anchor = with_pot
+                ? new Vector2(40.0f, aquatic ? 61.0f : 63.0f)
+                : new Vector2(40.0f, 60.0f);
+            _happy_glow = GardenEffects.happy_glow(this, anchor, with_pot, aquatic);
             return;
         }
-        if (_flashing)
+        if (_happy_glow != null)
         {
-            _flashing = false;
-            _visual.Modulate = Colors.White;
+            if (IsInstanceValid(_happy_glow))
+            {
+                _happy_glow.QueueFree();
+            }
+            _happy_glow = null;
         }
     }
 
     /// <summary>
-    /// 原版 `ZenGarden::SetPlantState` 的花盆土面：幼苗是普通土，长大后换
-    /// `IMAGE_REANIM_POT_TOP_DARK`；水生的水盆没有土面，不动。
+    /// 原版 `ZenGarden::SetPlantState` 的花盆土面：幼苗是普通土，长大后换成
+    /// `IMAGE_REANIM_POT_TOP_DARK`（`pak/reanim/Pot_top_dark.png`）；水生的水盆没有土面，不动。
     /// </summary>
     private void _paint_pot()
     {
@@ -440,9 +470,22 @@ public partial class GardenPlant : Node2D
             return;
         }
         var stage = gd_int(data.GetValueOrDefault("stage", 0));
-        top.Modulate = stage == (int)GardenDefs.Stage.SPROUT
-            ? Colors.White
-            : new Color(0.55f, 0.5f, 0.45f);
+        var dark = AssetRegistry.get_texture(POT_TOP_DARK_TEXTURE);
+        var normal = AssetRegistry.get_texture(POT_TOP_TEXTURE);
+        if (stage == (int)GardenDefs.Stage.SPROUT)
+        {
+            if (normal != null)
+            {
+                top.Texture = normal;
+            }
+            top.Modulate = Colors.White;
+            return;
+        }
+        if (dark != null)
+        {
+            top.Texture = dark;
+        }
+        top.Modulate = Colors.White;
     }
 
     /// <summary>
