@@ -386,8 +386,9 @@ void fragment() {
 				/* 循环口径按实例换副本，不写共享资源（否则卡面一播静态就把全场待机停住） */
 				_apply_loop_variant(player, anim_name, animation, loop);
 			}
-			/* 定格期间换动作也保持静止（原版 `mAnimRate = 0` 是挂在 reanim 上的，换层也不解除） */
-			player.Play(anim_name, -1.0f, _frozen ? 0.0f : speed);
+			/* 定格期间换动作也保持静止（原版 `mAnimRate = 0` 是挂在 reanim 上的，换层也不解除）
+			   负倍率 = 原版 `mAnimRate < 0`（潜水僵尸从啃食姿势沉回水里）：从末帧倒放 */
+			player.Play(anim_name, -1.0f, _frozen ? 0.0f : speed, speed < 0.0f);
 			_current_name = anim_name;
 			_posed = true;
 			_speed = speed;
@@ -443,7 +444,8 @@ void fragment() {
 	/// </summary>
 	public void set_play_rate(float rate)
 	{
-		_speed = Mathf.Max(rate, 0.0f);
+		/* 不夹掉负号：原版 `mAnimRate < 0` 是「倒放」（潜水僵尸 DOWN_FROM_EAT） */
+		_speed = rate;
 		foreach (AnimationPlayer player in _players)
 		{
 			player.SpeedScale = _speed;
@@ -1118,9 +1120,9 @@ void fragment() {
 			}
 			GodotDictionary from = (GodotDictionary)_blend_pose[key];
 			sprite.Position = from["position"].AsVector2().Lerp(sprite.Position, weight);
-			sprite.Rotation = Mathf.Lerp(from["rotation"].AsSingle(), sprite.Rotation, weight);
+			sprite.Rotation = _blend_angle(from["rotation"].AsSingle(), sprite.Rotation, weight);
 			sprite.Scale = from["scale"].AsVector2().Lerp(sprite.Scale, weight);
-			sprite.Skew = Mathf.Lerp(from["skew"].AsSingle(), sprite.Skew, weight);
+			sprite.Skew = _blend_angle(from["skew"].AsSingle(), sprite.Skew, weight);
 			sprite.SelfModulate = from["self_modulate"].AsColor().Lerp(sprite.SelfModulate, weight);
 		}
 		if (_blend_left <= 0.0f)
@@ -1128,6 +1130,18 @@ void fragment() {
 			_blend_pose.Clear();
 			_blend_total = 0.0f;
 		}
+	}
+
+	/// <summary>
+	/// 角度插值走**最短弧**：原版 `Reanimation::BlendTransform()` 先把两帧的
+	/// `mSkewX/mSkewY` 折进对方的 ±180° 区间再 `FloatLerp`（`Reanimator.cpp:542`）。
+	/// 不折的话，戴夫 `anim_crazy` 的锅转过一整圈（烘出来结尾停在 -362°），
+	/// 播完转待机时会被直接 Lerp 回 -2.5°，帽子落地后再倒转一整圈。
+	/// </summary>
+	private static float _blend_angle(float from, float to, float weight)
+	{
+		float delta = Mathf.Wrap(from - to, -Mathf.Pi, Mathf.Pi);
+		return to + delta * (1.0f - weight);
 	}
 
 	public void _collect_nodes(Node root)
