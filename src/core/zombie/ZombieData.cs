@@ -654,6 +654,8 @@ public partial class ZombieData : RefCounted
 			{ (Variant)"wave", (Variant)10 },
 			{ (Variant)"weight", (Variant)2000 },
 			{ (Variant)"health", (Variant)270 },
+			{ (Variant)"speed_min", (Variant)0.79f },
+			{ (Variant)"speed_max", (Variant)0.81f },
 			{ (Variant)"attack_rect", (Variant)new GodotArray { (Variant)20, (Variant)0, (Variant)50, (Variant)115 } },
 			{ (Variant)"zombotany", (Variant)"squash" },
 			{ (Variant)"flags", (Variant)new GodotDictionary {  } },
