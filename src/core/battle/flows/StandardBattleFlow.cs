@@ -15,7 +15,7 @@ namespace Pvz;
 ///     波数 / 出怪 / 卡组这些参数**全从关卡自己读**（JSON 关卡就是读那份 `level.json`）。
 ///
 /// 为什么标准流程不写进关卡脚本：JSON 关卡没有脚本，`JsonBattleLevel.run_flow()` 只能委托给
-/// `battle_flow` 表里登记的标准流程。三个子类各管一类关：
+/// `level_flow` 表里登记的标准流程。三个子类各管一类关：
 ///   · `NormalBattleFlow`（`pvz:normal`）—— 普通战斗（原版常规关 / 自制关）；
 ///   · `PotBattleFlow`（`pvz:pot`）—— 砸罐子（花瓶终结者 / 冒险 4-5 那套罐子玩法）；
 ///   · `IzombieBattleFlow`（`pvz:izombie`）—— 我是僵尸（僵尸卡 / 脑子）。

@@ -491,7 +491,7 @@ public partial class BattleScreen : Control
 	private ZombieSpawner _spawner = null;
 
 	/// <summary>
-	/// 战斗段执行器（`battle_flow` 表里的流程实例；与 `_manager.get_flow()` 同一个对象）
+	/// 流程实例（`battle_flow` 的战斗段，或 `level_flow` 的整场流程；与 `_manager.get_flow()` 同一个对象）
 	/// </summary>
 	private BattleFlow _flow = null;
 
@@ -1115,7 +1115,8 @@ public partial class BattleScreen : Control
 
 	private bool _create_flow()
 	{
-		_flow = BattleFlows.create(ModLoader.Instance.registries, _entry_name("flow_id"));
+		// 脚本关的 flow_id 在 `battle_flow`，JSON 关在 `level_flow`，宿主两条都认
+		_flow = BattleFlows.create_any(ModLoader.Instance.registries, _entry_name("flow_id"));
 		if (_flow == null)
 		{
 			_abort($"战斗流程取不到：{_entry_name("flow_id")}");

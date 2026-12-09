@@ -28,7 +28,7 @@ namespace Pvz;
 ///
 /// 分工：
 ///   · 本类只**读参数**，把它们填进 `BattleLevel` 的普通字段（场景 / 波数 / 卡组 / 罐子 / 植物盘）；
-///   · 流程编排交给 `flow` 选的**标准流程**（`battle_flow` 表的 `pvz:normal` / `pvz:pot` / `pvz:izombie`）；
+///   · 流程编排交给 `flow` 选的**标准流程**（`level_flow` 表的 `pvz:normal` / `pvz:pot` / `pvz:izombie`）；
 ///   · `run_flow()` 就是把宿主配好的那条标准流程跑起来，参数仍然从本类的字段 / `json_data` 读。
 ///
 /// 登记：`level` 表里一条 `{json: "res://.../level.json", display_name, adventure_level}`。

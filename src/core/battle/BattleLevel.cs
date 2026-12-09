@@ -134,7 +134,7 @@ public partial class BattleLevel : RefCounted
 	public StringName scene_id = "";
 
 	/// <summary>
-	/// 使用哪一条战斗流程（`battle_flow` 表 id）
+	/// 使用哪一条战斗段（`battle_flow` 表 id；JSON 关卡存 `level_flow` 表 id）
 	/// </summary>
 	public StringName flow_id = DEFAULT_FLOW_ID;
 

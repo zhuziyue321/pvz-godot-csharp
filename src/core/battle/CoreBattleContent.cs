@@ -45,7 +45,9 @@ public partial class CoreBattleContent : RefCounted
 		// 死亡方法最先登记：实体 `die()` 的派发不依赖别的表
 		var deaths = DeathMethods.register_into(registries);
 		var scenes = BattleScenes.register_into(registries);
-		var flows = BattleFlows.register_into(registries);
+		BattleFlows.register_into(registries);
+		var flow_count = registries.get_registry(BattleFlows.TABLE)?.size() ?? 0;
+		var level_flow_count = registries.get_registry(BattleFlows.LEVEL_TABLE)?.size() ?? 0;
 		var levels = BattleLevels.register_into(registries);
 		var plants = PlantRegistry.register_into(registries);
 		var zombies = ZombieRegistry.register_into(registries);
@@ -55,11 +57,12 @@ public partial class CoreBattleContent : RefCounted
 		cards += ZombieCardData.register_into(registries);
 		// 战利品要排在植物之后：种子包类是一株植物派生一条（见 `LootRegistry`）
 		var loots = LootRegistry.register_into(registries);
-		Log.Info(string.Format("CoreBattleContent：核心战斗内容已登记（死亡方法 {0} 条 / 场景 {1} 条 / 流程 {2} 条 / 关卡 {3} 条 / 植物 {4} 条 / 僵尸 {5} 条 / 子弹 {6} 条 / 卡片 {7} 条 / 战利品 {8} 条）",
-			deaths, scenes, flows, levels, plants, zombies, bullets, cards, loots));
+		Log.Info(string.Format("CoreBattleContent：核心战斗内容已登记（死亡方法 {0} 条 / 场景 {1} 条 / 战斗段 {2} 条 / 整场流程 {3} 条 / 关卡 {4} 条 / 植物 {5} 条 / 僵尸 {6} 条 / 子弹 {7} 条 / 卡片 {8} 条 / 战利品 {9} 条）",
+			deaths, scenes, flow_count, level_flow_count, levels, plants, zombies, bullets, cards, loots));
 		return new GodotDictionary
 		{
-			{ "death_method", deaths }, { "battle_scene", scenes }, { "battle_flow", flows },
+			{ "death_method", deaths }, { "battle_scene", scenes },
+			{ "battle_flow", flow_count }, { "level_flow", level_flow_count },
 			{ "level", levels }, { "plant", plants }, { "zombie", zombies }, { "bullet", bullets },
 			{ "card", cards }, { "loot", loots },
 		};
@@ -120,15 +123,19 @@ public partial class CoreBattleContent : RefCounted
 		}
 
 		var flows = registries.get_registry(BattleFlows.TABLE);
-		foreach (var flow_id in new[]
-		{
-			BattleFlows.ADVENTURE, BattleFlows.SURVIVAL,
-			BattleFlows.NORMAL, BattleFlows.POT, BattleFlows.IZOMBIE,
-		})
+		foreach (var flow_id in new[] { BattleFlows.ADVENTURE, BattleFlows.SURVIVAL })
 		{
 			if (flows == null || !flows.has(flow_id))
 			{
-				problems.Add($"战斗流程 {flow_id} 没登记");
+				problems.Add($"战斗段 {flow_id} 没登记（battle_flow）");
+			}
+		}
+		var level_flows = registries.get_registry(BattleFlows.LEVEL_TABLE);
+		foreach (var flow_id in new[] { BattleFlows.NORMAL, BattleFlows.POT, BattleFlows.IZOMBIE })
+		{
+			if (level_flows == null || !level_flows.has(flow_id))
+			{
+				problems.Add($"整场流程 {flow_id} 没登记（level_flow）");
 			}
 		}
 

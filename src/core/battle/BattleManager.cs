@@ -398,7 +398,7 @@ public partial class BattleManager : Node
 		}
 		else
 		{
-			flow = BattleFlows.create(registries, level.flow_id);
+			flow = BattleFlows.create_any(registries, level.flow_id);
 			if (flow == null)
 			{
 				Log.Error($"BattleManager：战斗流程取不到（{level.flow_id}）");

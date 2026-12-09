@@ -18,7 +18,8 @@ registries.register(&"level", &"mymod:demo", {
 
 `BattleLevels.create()` 看到 `json` 键就造 `JsonBattleLevel`（`src/core/battle/JsonBattleLevel.cs`），
 不再加载脚本。JSON 关的 `run_flow()` 只有两步：`bind_host()` → 把宿主配好的**标准流程**跑起来。
-流程 id 从 JSON 的 `flow` 读，宿主 `BattleScreen` 进关时按它 `BattleFlows.create_standard()`。
+流程 id 从 JSON 的 `flow` 读，登记在 `level_flow` 表（整场流程）；宿主 `BattleScreen` 进关时
+用 `BattleFlows.create_any()` 取到它（先 `battle_flow`、后 `level_flow`）。
 
 - 自定义 / 模组关卡：放进 `mods/<模组>/levels/<关名>/level.json` 或 `user://custom_level/<关名>/level.json`，
   `mods/custom_level` 会扫到（同一目录里 `level.cs` 优先于 `level.json`）。
@@ -123,8 +124,9 @@ registries.register(&"level", &"mymod:demo", {
 | `pot` | `PotBattleFlow` | 摆第一批罐 → 戴夫 → 设卡槽 → 砸完 → 结算 |
 | `izombie` | `IzombieBattleFlow` | 设僵尸卡槽 → 戴夫 → 吃完 → 非无尽关结算 |
 
-三者都继承 `StandardBattleFlow`（`src/core/battle/flows/`）：既能在战斗段数波次，又能
-`run_level(level, host)` 串整场。流程只按 `BattleLevel` 字段走，参数从 JSON 读进字段，
+三者都继承 `StandardBattleFlow`（`src/core/battle/flows/`），登记在 `level_flow` 表：既能在战斗段数波次，又能
+`run_level(level, host)` 串整场。`battle_flow` 表只放 `pvz:adventure` / `pvz:survival` 这类纯战斗段；
+JSON 的 `flow` 不要指向 `battle_flow`。流程只按 `BattleLevel` 字段走，参数从 JSON 读进字段，
 所以改 JSON 不用改流程。
 
 ## 4. 示例
@@ -135,10 +137,8 @@ registries.register(&"level", &"mymod:demo", {
 
 - **导出**：`export_filter="all_resources"` 不含裸 `.json`；带 JSON 的模组要导出，得把
   `mods/*/levels/*.json` 加进 `export_presets.cfg` 的 `include_filter`（玩家目录的 JSON 不受影响）。
-- **`adventure_level` 保持 0**：JSON 关不占冒险序号；写成非 0 的登记值会被 `BattleLevels.create()`
-  的序号校验拦下（仅当登记值 `adventure_level` > 0 时校验）。
-- **罐 / 僵尸关不能套普通流程**：`flow` 写错会走错编排；`JsonBattleLevel.run_flow()` 只认
-  `StandardBattleFlow`，纯战斗段流程会打错误日志并拒绝开打。
+- **`adventure_level` 保持 0**：JSON 关不占冒险序号；登记值写成非 0 会被序号校验拦下。
+- **罐 / 僵尸关不能套普通流程**：`flow` 写错会走错编排；`JsonBattleLevel.run_flow()` 只认 `StandardBattleFlow`，纯战斗段流程会打日志并拒绝开打。
 - **JSON 没有关卡钩子**：`on_wave_started()` / `has_custom_victory()` 这类一关专属机制仍要写脚本。
 
 ## 6. 人工回归
