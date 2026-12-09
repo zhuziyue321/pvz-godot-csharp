@@ -443,6 +443,28 @@ public partial class BattleLevel : RefCounted
 	private string _battle_loot = "";
 
 	/// <summary>
+	/// 宿主配给本关的流程实例（`configure_flow()` 记下；JSON 关卡要拿它跑「标准流程」整场）
+	/// </summary>
+	protected BattleFlow _flow_instance = null;
+
+	/// <summary>
+	/// 取本关当前配置的流程实例（没配过 / 宿主没调 `configure_flow()` 时返回 null）
+	/// </summary>
+	public BattleFlow get_flow_instance()
+	{
+		return _flow_instance;
+	}
+
+	/// <summary>
+	/// 流程可选参数：JSON 关卡把整份 `level.json` 交出来，标准流程按需读；
+	/// 普通脚本关返回空字典（流程编排写在自己的 `run_flow()` 里）。
+	/// </summary>
+	public virtual GodotDictionary get_flow_options()
+	{
+		return new GodotDictionary();
+	}
+
+	/// <summary>
 	/// 本周目实际波数（原版 `Board::PickZombieWaves()` 的二周目分支）
 	/// </summary>
 	public int get_wave_count(int round_index = 1)
@@ -1580,6 +1602,7 @@ public partial class BattleLevel : RefCounted
 			Log.Error(string.Format("BattleLevel({0})：configure_flow 收到空流程", level_id.ToString()));
 			return;
 		}
+		_flow_instance = flow;
 		var base_waves = base_wave_override > 0 ? base_wave_override : wave_count;
 		flow.setup(scene, adventure_level, round_index, convert_wave_count(base_waves, round_index), get_first_wave_delay(round_index));
 		flow.use_flag_wave_gap = flag_wave_gap;

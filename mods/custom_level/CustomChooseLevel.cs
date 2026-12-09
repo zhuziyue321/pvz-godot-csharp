@@ -165,7 +165,7 @@ public partial class CustomChooseLevel : Control
             TexturePressed = AssetRegistry.get_texture(WINDOW_HIGHLIGHT_TEXTURE),
             MouseDefaultCursorShape = Control.CursorShape.PointingHand,
             FocusMode = Control.FocusModeEnum.None,
-            TooltipText = $"关卡 id：{level_id}\n脚本：{(entry.ContainsKey("source") ? entry["source"].AsString() : "")}",
+            TooltipText = $"关卡 id：{level_id}\n关卡文件：{(entry.ContainsKey("source") ? entry["source"].AsString() : "")}",
         };
         card.AddChild(button);
 

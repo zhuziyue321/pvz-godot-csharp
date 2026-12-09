@@ -1,0 +1,21 @@
+{
+	"name": "JSON · 我是僵尸",
+	"flow": "izombie",
+	"scene": "pvz:front_day",
+	"izombie": {
+		"columns": 4,
+		"cards": [
+			"pvz:normal",
+			"pvz:bucket",
+			"pvz:football"
+		],
+		"layout": [
+			{ "plant": "pvz:sunflower", "col": 3, "row": 2 },
+			{ "plant": "pvz:sunflower", "col": 3, "row": 3 },
+			{ "plant": "pvz:sunflower", "count": 7 },
+			{ "plant": "pvz:squash", "count": 3 },
+			{ "plant": "pvz:peashooter", "count": 6 },
+			{ "plant": "pvz:snow_pea", "count": 2 }
+		]
+	}
+}

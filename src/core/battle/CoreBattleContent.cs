@@ -120,7 +120,11 @@ public partial class CoreBattleContent : RefCounted
 		}
 
 		var flows = registries.get_registry(BattleFlows.TABLE);
-		foreach (var flow_id in new[] { BattleFlows.ADVENTURE, BattleFlows.SURVIVAL })
+		foreach (var flow_id in new[]
+		{
+			BattleFlows.ADVENTURE, BattleFlows.SURVIVAL,
+			BattleFlows.NORMAL, BattleFlows.POT, BattleFlows.IZOMBIE,
+		})
 		{
 			if (flows == null || !flows.has(flow_id))
 			{

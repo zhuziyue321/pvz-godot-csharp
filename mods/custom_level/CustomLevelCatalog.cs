@@ -10,11 +10,15 @@ namespace Pvz.Mods.CustomLevel;
 ///
 /// 移植自 `../pvz-dream-refactor/mods/custom_level/custom_level_catalog.gd`
 /// （源：`../Dream/mods_builtin/custom_level/custom_choose_level.gd` 的扫描口径）。
-/// 本工程的关卡只有一种形态：`extends BattleLevel` 的脚本：
+/// 本工程的关卡有两种形态：
 ///
 ///   1）关卡包（推荐）：`custom_level/&lt;关卡名&gt;/` —— 一个子目录 = 一个关卡，目录名就是关卡 id；
-///      目录里的关卡脚本当关卡，其余文件全是它的依赖（只 load 进缓存，不进选关列表）。
-///   2）散装文件：`custom_level/xxx.cs` —— 文件名 basename 就是关卡 id。
+///      目录里的关卡脚本（`level.cs`）或 `level.json` 当关卡，其余文件全是它的依赖；
+///   2）散装文件：`custom_level/xxx.cs` 或 `custom_level/xxx.json` —— 文件名 basename 就是关卡 id。
+///
+/// 脚本形态：`extends BattleLevel`，参数写在构造函数、流程写 `run_flow()`；
+/// JSON 形态：`{flow, scene, waves, ...}`，流程选 `pvz:normal` / `pvz:pot` / `pvz:izombie`
+/// 之一，见 `JsonBattleLevel` 与 `docs/模块/JSON关卡.md`。同一目录里脚本优先于 JSON。
 ///
 /// 扫两类目录：
 ///   · 玩家目录 `user://custom_level`（编辑器里跑与导出后跑同址，玩家往这里丢关卡）；
@@ -37,10 +41,14 @@ public static class CustomLevelCatalog
     public const string MOD_LEVEL_DIR = "levels";
     /// <summary>关卡脚本后缀（关卡只有这一种形态；`.cs` 是本仓库口径，`.gd` 兼容旧关卡包）</summary>
     public static readonly string[] SCRIPT_EXT = { "cs", "gd" };
+    /// <summary>数据化关卡后缀：`level.json`（不需要编译，改完重启即可）</summary>
+    public static readonly string[] JSON_EXT = { "json" };
     /// <summary>依赖文件后缀：只加载、不进选关列表</summary>
     public static readonly string[] DEP_EXT = { "cs", "gd", "tres", "res", "scn" };
     /// <summary>关卡包里的入口脚本名约定：优先取它，其次取目录里唯一的关卡脚本</summary>
     public static readonly string[] ENTRY_SCRIPT_NAMES = { "level", "main" };
+    /// <summary>关卡包里的入口 JSON 名约定：优先取它，其次取目录里唯一的 JSON</summary>
+    public static readonly string[] ENTRY_JSON_NAMES = { "level", "main" };
     /// <summary>关卡 id 允许的字符（`ModId` 的路径规则）</summary>
     public const string ID_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789_.-/";
     /// <summary>通关记录（本模组私有；不进个人档，删掉即回到「全部未通关」）</summary>
@@ -183,6 +191,15 @@ public static class CustomLevelCatalog
                     continue;
                 }
             }
+            if (_has_ext(file_name, JSON_EXT))
+            {
+                var one = load_level_json(file_path, _base_name(file_name));
+                if (one.Count > 0)
+                {
+                    levels.Add(one);
+                    continue;
+                }
+            }
             loose_deps.Add(file_path);
         }
         load_dependencies(loose_deps);
@@ -199,14 +216,20 @@ public static class CustomLevelCatalog
         return levels;
     }
 
-    /// <summary>一个关卡包目录 = 一个关卡：目录里挑出关卡脚本，其余文件当依赖</summary>
+    /// <summary>一个关卡包目录 = 一个关卡：目录里挑出关卡脚本（优先）或 level.json，其余文件当依赖</summary>
     public static GodotDictionary load_level_package(string dir_path, string dir_name)
     {
         var files = list_files(dir_path);
         var level_path = pick_level_script(files);
         if (level_path.Length == 0)
         {
-            return new GodotDictionary();
+            var json_path = pick_level_json(files);
+            if (json_path.Length == 0)
+            {
+                return new GodotDictionary();
+            }
+            load_dependencies(files, json_path);
+            return load_level_json(json_path, dir_name);
         }
         load_dependencies(files, level_path);
         return load_level_file(level_path, dir_name);
@@ -239,6 +262,60 @@ public static class CustomLevelCatalog
             }
         }
         return candidates[0];
+    }
+
+    /// <summary>从一堆文件里挑出关卡 JSON：先按约定名（level / main），再取第一个 JSON</summary>
+    public static string pick_level_json(Godot.Collections.Array<string> files)
+    {
+        var candidates = new List<string>();
+        foreach (var file in files)
+        {
+            if (_has_ext(file, JSON_EXT))
+            {
+                candidates.Add(file);
+            }
+        }
+        if (candidates.Count == 0)
+        {
+            return "";
+        }
+        foreach (var file in candidates)
+        {
+            if (Array.IndexOf(ENTRY_JSON_NAMES, _base_name(file).ToLowerInvariant()) >= 0)
+            {
+                return file;
+            }
+        }
+        return candidates[0];
+    }
+
+    /// <summary>加载单个 JSON 关卡；读不出来 / 不是关卡返回空字典</summary>
+    public static GodotDictionary load_level_json(string full_path, string level_id)
+    {
+        if (!ResourceLoader.Exists(full_path) && !FileAccess.FileExists(full_path))
+        {
+            return new GodotDictionary();
+        }
+        var level = JsonBattleLevel.load(full_path);
+        if (level == null || !level.is_valid())
+        {
+            return new GodotDictionary();
+        }
+        var name_text = level.display_name.StripEdges();
+        if (name_text.Length == 0 || name_text == _base_name(full_path))
+        {
+            // JSON 里没写名字时用关卡 id（目录名），不要显示成 "level"
+            name_text = level_id;
+            level.display_name = name_text;
+        }
+        return new GodotDictionary
+        {
+            { "id", sanitize_id(level_id) },
+            { "source", full_path },
+            { "json", full_path },
+            { "name", name_text },
+            { "level", level },
+        };
     }
 
     /// <summary>加载单个关卡文件；不是关卡 / 加载失败返回空字典</summary>

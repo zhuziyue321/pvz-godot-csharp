@@ -6,7 +6,7 @@ namespace Pvz.Mods.CustomLevel;
 
 /// <summary>
 /// 自制关卡模组：把玩家目录（`user://custom_level`）与**各已装载模组目录下的 `levels/`**
-/// 里的 `BattleLevel` 关卡脚本登记成可玩的关卡，并在主菜单加一个入口
+/// 里的 `BattleLevel` 关卡脚本（或一份 `level.json`）登记成可玩的关卡，并在主菜单加一个入口
 ///
 /// 移植自 `../pvz-dream-refactor/mods/custom_level/main.gd`（源：`../Dream/mods_builtin/custom_level`，同构）。
 /// 原版没有「玩家自制关卡」这个功能，所以整条链路都在模组里：
@@ -109,6 +109,11 @@ public partial class Main : ModBase
                 { "display_name", entry.ContainsKey("name") ? entry["name"].AsString() : "" },
                 { "custom", true },
             };
+            // JSON 关卡：`BattleLevels.create()` 看到 json 键就造 `JsonBattleLevel`，不再加载脚本
+            if (entry.ContainsKey("json"))
+            {
+                definition["json"] = entry["json"].AsString();
+            }
             if (register(LEVEL_TABLE, raw_id, definition))
             {
                 _registered_count += 1;

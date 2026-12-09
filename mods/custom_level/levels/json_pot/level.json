@@ -1,0 +1,23 @@
+{
+	"name": "JSON · 砸罐子",
+	"flow": "pot",
+	"scene": "pvz:front_night",
+	"pot": {
+		"batches": [
+			{
+				"columns": [4, 5, 6, 7, 8],
+				"hint_pots": 2,
+				"plants": {
+					"pvz:peashooter": 5,
+					"pvz:snow_pea": 5,
+					"pvz:squash": 5
+				},
+				"zombies": {
+					"pvz:normal": 6,
+					"pvz:bucket": 3,
+					"pvz:jack_in_the_box": 1
+				}
+			}
+		]
+	}
+}

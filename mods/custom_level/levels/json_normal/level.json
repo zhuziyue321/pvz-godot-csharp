@@ -1,0 +1,24 @@
+{
+	"name": "JSON · 白天 10 波",
+	"flow": "normal",
+	"scene": "pvz:front_day",
+	"waves": 10,
+	"first_wave_delay": 10.0,
+	"starting_sun": 150,
+	"card_slots": 6,
+	"cards": [
+		"pvz:peashooter",
+		"pvz:sunflower",
+		"pvz:wall_nut",
+		"pvz:potato_mine",
+		"pvz:snow_pea",
+		"pvz:cherry_bomb"
+	],
+	"allowed_zombies": [
+		"pvz:normal",
+		"pvz:cone",
+		"pvz:bucket",
+		"pvz:flag"
+	],
+	"choose_cards": true
+}

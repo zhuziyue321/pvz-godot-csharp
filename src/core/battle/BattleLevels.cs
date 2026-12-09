@@ -12,6 +12,10 @@ namespace Pvz;
 /// 场景 / 波数 / 首波 / 特殊标记都写在脚本里 —— 脚本决定这一关的流程参数，
 /// 也能覆写 `on_wave_started()` 这类钩子做关卡级机制。
 ///
+/// **也可以是一份 JSON**：登记值写 `{json: "res://.../level.json", display_name, adventure_level}`，
+/// `create()` 会造一份 `JsonBattleLevel`（参数全在文件里，流程由 `flow` 选标准流程）。
+/// 见 `docs/模块/JSON关卡.md`。
+///
 /// 为什么登记脚本路径而不是实例：
 ///   · 启动期只登记 50 条字符串，不编译 50 个脚本（Dream 那种静态注册表实测要好几秒）；
 ///   · 关卡脚本有状态（`BattleLevel` 是 `RefCounted`，`configure_flow()` 会写流程），
@@ -48,6 +52,11 @@ public partial class BattleLevels : RefCounted
 	/// 关卡 id 的命名空间前缀
 	/// </summary>
 	public const string ID_NAMESPACE = "pvz";
+
+	/// <summary>
+	/// 登记值里指向 JSON 文件的键（有它就不再走 `script`，见 `JsonBattleLevel`）
+	/// </summary>
+	public const string JSON_KEY = "json";
 
 	/// <summary>
 	/// 二周目关卡变体后缀（`adventure_01_01_round2.gd` → `pvz:adventure_01_01_round2`）
@@ -256,6 +265,38 @@ public partial class BattleLevels : RefCounted
 	}
 
 	/// <summary>
+	/// 登记一条 JSON 关卡（`{json, display_name, adventure_level}`）；返回是否登记成功
+	///
+	/// 本体 50 关不用这条（仍是脚本）；模组 / 自制关卡想数据化时调它，或者直接
+	/// `registries.register("level", id, {json: path, display_name: ...})`。
+	/// </summary>
+	public static bool register_json_level(ModRegistries registries, StringName level_id, string json_path,
+		string display_name = "", int adventure_level = 0)
+	{
+		if (registries == null || level_id == "" || string.IsNullOrEmpty(json_path))
+		{
+			Log.Error(string.Format("BattleLevels：JSON 关卡登记参数不完整（{0} → {1}）",
+				level_id.ToString(), json_path ?? ""));
+			return false;
+		}
+		var name = display_name;
+		if (string.IsNullOrEmpty(name))
+		{
+			var probe = JsonBattleLevel.load(json_path);
+			if (probe != null)
+				name = probe.display_name;
+		}
+		return registries.register(TABLE, level_id, new GodotDictionary
+		{
+			// schema 要求 script 键存在；JSON 关卡留空，`create()` 看到 json 就优先走 JSON
+			{ "script", "" },
+			{ JSON_KEY, json_path },
+			{ "adventure_level", adventure_level },
+			{ "display_name", name },
+		});
+	}
+
+	/// <summary>
 	/// 生存关卡 id → 脚本路径（`pvz:survival_01_normal` → `…/survival_01_normal.gd`）
 	/// </summary>
 	public static string survival_script_path(StringName level_id)
@@ -309,25 +350,40 @@ public partial class BattleLevels : RefCounted
 			Log.Error(string.Format("BattleLevels：没有登记关卡 {0}", key));
 			return null;
 		}
-		var script_path_value = definition.TryGetValue("script", out var script_value) ? script_value.AsString() : "";
-		if (string.IsNullOrEmpty(script_path_value))
+		var json_path_value = definition.TryGetValue(JSON_KEY, out var json_value) ? json_value.AsString() : "";
+		BattleLevel level;
+		if (!string.IsNullOrEmpty(json_path_value))
 		{
-			Log.Error(string.Format("BattleLevels：关卡 {0} 没写 script 路径", key));
-			return null;
+			// JSON 关卡：参数全在文件里，不再有脚本
+			level = JsonBattleLevel.load(json_path_value);
+			if (level == null)
+			{
+				Log.Error(string.Format("BattleLevels：关卡 {0} 的 JSON 读不出来（{1}）", key, json_path_value));
+				return null;
+			}
 		}
-		var script = AssetRegistry.get_resource(script_path_value) as Script;
-		if (script == null)
+		else
 		{
-			Log.Error(string.Format("BattleLevels：关卡脚本取不到（{0} → {1}）", key, script_path_value));
-			return null;
-		}
-		// 待核对：`Script` 的 C# 绑定没有 `New()`，走 `call("new")`（与源版 `script.new()` 同义）
-		var instance = script.Call("new");
-		var level = instance.VariantType == Variant.Type.Nil ? null : instance.AsGodotObject() as BattleLevel;
-		if (level == null)
-		{
-			Log.Error(string.Format("BattleLevels：关卡脚本不是 BattleLevel 子类（{0}）", script_path_value));
-			return null;
+			var script_path_value = definition.TryGetValue("script", out var script_value) ? script_value.AsString() : "";
+			if (string.IsNullOrEmpty(script_path_value))
+			{
+				Log.Error(string.Format("BattleLevels：关卡 {0} 没写 script 路径（也没有 json）", key));
+				return null;
+			}
+			var script = AssetRegistry.get_resource(script_path_value) as Script;
+			if (script == null)
+			{
+				Log.Error(string.Format("BattleLevels：关卡脚本取不到（{0} → {1}）", key, script_path_value));
+				return null;
+			}
+			// 待核对：`Script` 的 C# 绑定没有 `New()`，走 `call("new")`（与源版 `script.new()` 同义）
+			var instance = script.Call("new");
+			level = instance.VariantType == Variant.Type.Nil ? null : instance.AsGodotObject() as BattleLevel;
+			if (level == null)
+			{
+				Log.Error(string.Format("BattleLevels：关卡脚本不是 BattleLevel 子类（{0}）", script_path_value));
+				return null;
+			}
 		}
 		level.level_id = new StringName(key);
 		if (!level.is_valid())
