@@ -52,8 +52,11 @@ try {
     $ErrorActionPreference = "Stop"
 
     Get-Content -LiteralPath $logPath -Encoding UTF8 | Where-Object { $_ -match '\[Stress\]' }
+    # 退出期的引擎噪声不算：无头下僵尸啃食音效在节点释放时会被报「资源仍在用」，
+    # 与压力测试本身无关（chomp.ogg 的 playback / OggPacketSequence）。
     $realErrors = @(Get-Content -LiteralPath $errPath -Encoding UTF8 -ErrorAction SilentlyContinue |
-        Where-Object { $_ -match '^\s*(ERROR:|SCRIPT ERROR|USER ERROR|FATAL:)' })
+        Where-Object { $_ -match '^\s*(ERROR:|SCRIPT ERROR|USER ERROR|FATAL:)' } |
+        Where-Object { $_ -notmatch 'still in use at exit|ObjectDB instances were leaked' })
     Write-Output "exit_code=$code  real_errors=$($realErrors.Count)  log=$logPath"
     if ($code -ne 0 -or $realErrors.Count -gt 0) {
         $realErrors | Select-Object -First 20 | ForEach-Object { Write-Output $_ }

@@ -8,23 +8,23 @@ CoreBattleContent：核心战斗内容已登记（死亡方法 7 条 / 场景 7 
 [Stress] 开始：每种 1000 个，预热 15 帧、计时 60 帧，场景 全部，引擎 4.7.2-stable (official)，渲染 无头
 [Stress][baseline] 空场景 帧间隔 均 0.01 ms
 [Stress][bullet] 单个样本：节点 4 / Sprite2D 2 / AnimationPlayer 0 / 动画轨道合计 0
-[Stress][bullet] 创建 1000 个 139.4 ms（0.139 ms/个）
-[Stress][bullet] 入树 1000 个 88.0 ms（0.088 ms/个）
-[Stress][bullet] 运行 60 帧 总 746.3 ms；帧间隔 均 12.44 / 中位 11.39 / p95 20.51 / 最大 45.91 ms
-[Stress][bullet] 销毁 排队 0.3 ms，回收完成 63.6 ms；节点 4245，静态内存 98.1 MB
+[Stress][bullet] 创建 1000 个 118.2 ms（0.118 ms/个）
+[Stress][bullet] 入树 1000 个 69.2 ms（0.069 ms/个）
+[Stress][bullet] 运行 60 帧 总 636.8 ms；帧间隔 均 10.61 / 中位 10.06 / p95 15.15 / 最大 40.65 ms
+[Stress][bullet] 销毁 排队 0.3 ms，回收完成 54.7 ms；节点 4245，静态内存 98.1 MB
 [Stress][plant] 单个样本：节点 93 / Sprite2D 55 / AnimationPlayer 27 / 动画轨道合计 252
-[Stress][plant] 创建 1000 个 8080.9 ms（8.081 ms/个）
-[Stress][plant] 入树 1000 个 1135.8 ms（1.136 ms/个）
-[Stress][plant] 运行 60 帧 总 42364.9 ms；帧间隔 均 706.08 / 中位 707.89 / p95 754.97 / 最大 841.69 ms
-[Stress][plant] 销毁 排队 0.4 ms，回收完成 2029.9 ms；节点 93245，静态内存 539.5 MB
+[Stress][plant] 创建 1000 个 4539.2 ms（4.539 ms/个）
+[Stress][plant] 入树 1000 个 533.1 ms（0.533 ms/个）
+[Stress][plant] 运行 60 帧 总 24648.3 ms；帧间隔 均 410.80 / 中位 370.90 / p95 691.75 / 最大 704.95 ms
+[Stress][plant] 销毁 排队 0.3 ms，回收完成 1098.9 ms；节点 93245，静态内存 539.5 MB
 [Stress][zombie] 单个样本：节点 76 / Sprite2D 43 / AnimationPlayer 22 / 动画轨道合计 294
-[Stress][zombie] 创建 1000 个 14596.5 ms（14.596 ms/个）
-[Stress][zombie] 入树 1000 个 5472.8 ms（5.473 ms/个）
-[Stress][zombie] 运行 60 帧 总 229338.3 ms；帧间隔 均 3822.30 / 中位 2904.12 / p95 5605.07 / 最大 5635.13 ms
-[Stress][zombie] 销毁 排队 0.5 ms，回收完成 4110.2 ms；节点 76245，静态内存 552.3 MB
+[Stress][zombie] 创建 1000 个 9760.9 ms（9.761 ms/个）
+[Stress][zombie] 入树 1000 个 2581.2 ms（2.581 ms/个）
+[Stress][zombie] 运行 60 帧 总 57398.7 ms；帧间隔 均 956.64 / 中位 635.06 / p95 2898.55 / 最大 4001.43 ms
+[Stress][zombie] 销毁 排队 0.4 ms，回收完成 1964.2 ms；节点 76245，静态内存 572.3 MB
 [Stress] ==== 汇总（ms；帧间隔含引擎自身开销，baseline 为参照）====
 [Stress] 场景        创建      入树     帧均    中位     p95     最大   销毁(回收)
-[Stress] baseline         0.0       0.0    0.01   0.01   0.02    0.10       0.0
-[Stress] bullet         139.4      88.0   12.44  11.39  20.51   45.91      63.6
-[Stress] plant         8080.9    1135.8  706.08 707.89 754.97  841.69    2029.9
-[Stress] zombie       14596.5    5472.8 3822.30 2904.12 5605.07 5635.13    4110.2
+[Stress] baseline         0.0       0.0    0.01   0.01   0.01    0.09       0.0
+[Stress] bullet         118.2      69.2   10.61  10.06  15.15   40.65      54.7
+[Stress] plant         4539.2     533.1  410.80 370.90 691.75  704.95    1098.9
+[Stress] zombie        9760.9    2581.2  956.64 635.06 2898.55 4001.43    1964.2

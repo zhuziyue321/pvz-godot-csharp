@@ -106,6 +106,20 @@ public partial class ZombieAnimator : ReanimAnimator
 	private GodotDictionary _hit_recoil = new GodotDictionary {  };
 
 	/// <summary>
+	/// 回弹用精灵表 + 同序分组名（`_setup_hit_flash()` 建一次）
+	///
+	/// 以前每帧 `_all_sprites()` 重建：递归 `GetChildren()` + 每精灵 `Name.ToString()`，
+	/// 1000 只时是 1 ms/只 级的纯浪费（见 `docs/模块/压力测试.md`）。
+	/// </summary>
+	private List<Sprite2D> _recoil_sprites = new List<Sprite2D>();
+
+	/// <summary>与 `_recoil_sprites` 同序的分组（`helmet` / `shield` / `body`），省掉每帧查字典</summary>
+	private StringName[] _recoil_groups = System.Array.Empty<StringName>();
+
+	/// <summary>回弹量是否有非 0（全 0 时整段跳过；`helmet` / `shield` 都是 0 就没人要位移）</summary>
+	private bool _recoil_active = false;
+
+	/// <summary>
 	/// 出土裁剪线（世界 y）：像素画到这条线以下就 discard（原版 `DrawReanim()` 的 `g-&gt;SetClipRect`）
 	/// </summary>
 	private float _clip_bottom = CLIP_OFF;
@@ -421,6 +435,7 @@ public partial class ZombieAnimator : ReanimAnimator
 	{
 		_hit_recoil["helmet"] = Mathf.Max(helmet, 0.0f);
 		_hit_recoil["shield"] = Mathf.Max(shield, 0.0f);
+		_recoil_active = helmet > 0.0f || shield > 0.0f;
 	}
 
 	/// <summary>
@@ -641,8 +656,10 @@ public partial class ZombieAnimator : ReanimAnimator
 		string shield_track = ZombieParticles.TRACKS.ContainsKey(definition.shield_kind)
 			? ZombieParticles.TRACKS[definition.shield_kind].AsString()
 			: "";
-		foreach (Sprite2D sprite in sprites)
+		var groups = new StringName[sprites.Count];
+		for (var i = 0; i < sprites.Count; i++)
 		{
+			Sprite2D sprite = sprites[i];
 			string name_text = sprite.Name.ToString();
 			StringName group = "body";
 			if (helmet_track != "" && name_text == helmet_track)
@@ -653,6 +670,7 @@ public partial class ZombieAnimator : ReanimAnimator
 			{
 				group = "shield";
 			}
+			groups[i] = group;
 			_sprite_groups[name_text] = group;
 			if (!_hit_flash.ContainsKey(group))
 			{
@@ -661,6 +679,9 @@ public partial class ZombieAnimator : ReanimAnimator
 			}
 			sprite.Material = _flash_material(group);
 		}
+		/* 回弹表在这里定死：每帧再走一遍 Body 子树纯属浪费（原来占 1 ms/只） */
+		_recoil_sprites = sprites;
+		_recoil_groups = groups;
 	}
 
 	public ShaderMaterial _flash_material(StringName group)
@@ -702,19 +723,20 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public void _apply_hit_recoil()
 	{
-		if (_hit_recoil.Count == 0 || !is_playing())
+		/* 回弹量全 0（绝大多数帧）直接走人：不重建精灵表、不查字典 */
+		if (!_recoil_active || _recoil_sprites.Count == 0 || !is_playing())
 		{
 			return;
 		}
-		foreach (Sprite2D sprite in _all_sprites())
+		float helmet = _hit_recoil.ContainsKey("helmet") ? _hit_recoil["helmet"].AsSingle() : 0.0f;
+		float shield = _hit_recoil.ContainsKey("shield") ? _hit_recoil["shield"].AsSingle() : 0.0f;
+		for (var i = 0; i < _recoil_sprites.Count; i++)
 		{
-			StringName group = _sprite_groups.ContainsKey(sprite.Name.ToString())
-				? _sprite_groups[sprite.Name.ToString()].AsStringName()
-				: "body";
-			float offset = _hit_recoil.ContainsKey(group) ? _hit_recoil[group].AsSingle() : 0.0f;
+			StringName group = _recoil_groups[i];
+			float offset = group == "helmet" ? helmet : group == "shield" ? shield : 0.0f;
 			if (!Mathf.IsZeroApprox(offset))
 			{
-				sprite.Position += new Vector2(offset, 0.0f);
+				_recoil_sprites[i].Position += new Vector2(offset, 0.0f);
 			}
 		}
 	}
