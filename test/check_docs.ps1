@@ -5,31 +5,41 @@
         powershell -ExecutionPolicy Bypass -File test/check_docs.ps1
 
     Catches:
-      1. a .gd file left in src/ or test/      (repo red line: GDScript does not live here)
-      2. current docs still pointing at deleted scripts
+      1. a .gd file left in src/ or test/        (repo red line: GDScript does not live here)
+      2. a nav doc that still points at GDScript, or at a src/ test/ path that no
+         longer exists. Nav docs = docs/README.md, docs/<module>/README.md,
+         docs/rules, docs/verify, docs/arch. These are the pages a reader follows
+         before editing code, so a dead path or a .gd ref here fails the gate.
       3. a module doc that is not listed in the module index
+      4. memo.md over its own cap (30 active one-line entries)
 
-    The module index is docs/<module>/README.md, not docs/README.md: with one row
-    per module, two agents adding a module each touch their own line instead of
-    the same line, so the change merges without a conflict.
+    Module docs under docs/<module>/ are allowed to keep historical refs
+    ("ported from xxx.gd"); their dead paths are counted into module_stale=<n>
+    and reported, but do not fail the gate.
 
     Historical archives (memo folder, parallel-*.md, port.md) are exempt.
 
     This file is ASCII-only on purpose (PowerShell 5.1 reads BOM-less scripts as ANSI);
-    the two non-ASCII directory names are built from code points.
+    the non-ASCII file and directory names are built from code points.
 #>
 $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot -Parent
 $docs = Join-Path $project 'docs'
-## modules dir: 模块
+## modules dir: 模块      memo dir: 备忘
 $moduleDirName = [string]::Concat([char]0x6A21, [char]0x5757)
-## memo dir: 备忘
 $memoDirName = [string]::Concat([char]0x5907, [char]0x5FD8)
+## nav docs: 规范 / 验证 / 架构
+$rulesName = [string]::Concat([char]0x89C4, [char]0x8303, '.md')
+$verifyName = [string]::Concat([char]0x9A8C, [char]0x8BC1, '.md')
+$archName = [string]::Concat([char]0x67B6, [char]0x6784, '.md')
 $moduleDir = Join-Path $docs $moduleDirName
 $moduleIndex = Join-Path $moduleDir 'README.md'
 $readme = Join-Path $docs 'README.md'
+$memo = Join-Path $docs ($memoDirName + '.md')
 
 $failures = @()
+$moduleStale = 0
+$memoItems = 0
 
 ## 1) no .gd files under src/ or test/
 $gdFiles = @(Get-ChildItem -LiteralPath (Join-Path $project 'src'), (Join-Path $project 'test') `
@@ -38,19 +48,28 @@ foreach ($f in $gdFiles) {
     $failures += ('gd file in repo: {0}' -f $f.FullName)
 }
 
-## 2) current docs must not reference deleted mod-layer / probe scripts
-$stalePattern = '(?:src/core/mod/[A-Za-z0-9_]+|test/[A-Za-z0-9_]+)\.gd'
-$docFiles = @(Get-ChildItem -LiteralPath $docs -Recurse -Filter *.md -File)
-## archive name prefixes: 并行 (parallel) / 移植 (port)
-$parallelPrefix = [string]::Concat([char]0x5E76, [char]0x884C)
-$portPrefix = [string]::Concat([char]0x79FB, [char]0x690D)
-foreach ($doc in $docFiles) {
-    if ($doc.FullName -match ('\\' + [regex]::Escape($memoDirName) + '\\')) { continue }
-    if ($doc.Name.StartsWith($parallelPrefix)) { continue }
-    if ($doc.Name.StartsWith($portPrefix)) { continue }
-    $text = [System.IO.File]::ReadAllText($doc.FullName)
-    foreach ($m in [regex]::Matches($text, $stalePattern)) {
-        $failures += ('stale script ref: {0} -> {1}' -f $doc.Name, $m.Value)
+## 2) nav docs: no GDScript refs, every src/ test/ path must exist
+##    (scenario.gd is a runtime switch the title screen probes, not a script ref)
+$gdAllow = @('test/inject/scenario.gd')
+$gdPattern = '(?:src|test)/[A-Za-z0-9_\-/\.]+\.gd'
+$pathPattern = '(?:src|test)/[A-Za-z0-9_\-/\.]+\.(?:cs|tscn|ps1|json|cfg)'
+$navFiles = @()
+foreach ($p in @($readme, $moduleIndex, (Join-Path $docs $rulesName),
+                 (Join-Path $docs $verifyName), (Join-Path $docs $archName))) {
+    if (Test-Path -LiteralPath $p) { $navFiles += $p }
+}
+foreach ($f in $navFiles) {
+    $text = [System.IO.File]::ReadAllText($f)
+    foreach ($m in [regex]::Matches($text, $gdPattern)) {
+        if ($gdAllow -contains $m.Value) { continue }
+        $failures += ('gd ref in nav doc: {0} -> {1}' -f (Split-Path $f -Leaf), $m.Value)
+    }
+    foreach ($m in [regex]::Matches($text, $pathPattern)) {
+        $rel = $m.Value
+        if ($rel -match '[*<>]') { continue }
+        if (-not (Test-Path -LiteralPath (Join-Path $project ($rel -replace '/', '\')))) {
+            $failures += ('missing path in nav doc: {0} -> {1}' -f (Split-Path $f -Leaf), $rel)
+        }
     }
 }
 
@@ -67,11 +86,35 @@ if (Test-Path -LiteralPath $moduleIndex) {
     $failures += 'missing module index: docs/<module>/README.md'
 }
 
+## 4) module docs: count dead paths / lingering .gd refs (report only)
+if (Test-Path -LiteralPath $moduleDir) {
+    foreach ($doc in @(Get-ChildItem -LiteralPath $moduleDir -Filter *.md -File)) {
+        $text = [System.IO.File]::ReadAllText($doc.FullName)
+        foreach ($m in [regex]::Matches($text, $pathPattern + '|' + $gdPattern)) {
+            $rel = $m.Value
+            if ($rel -match '[*<>]') { continue }
+            if ($gdAllow -contains $rel) { continue }
+            if (-not (Test-Path -LiteralPath (Join-Path $project ($rel -replace '/', '\')))) { $moduleStale++ }
+        }
+    }
+}
+
+## 5) memo.md must stay inside its own cap (30 active one-line entries)
+if (Test-Path -LiteralPath $memo) {
+    $lines = [System.IO.File]::ReadAllLines($memo, [System.Text.Encoding]::UTF8)
+    $bar = [char]0xFF5C
+    $memoItems = @($lines | Where-Object { $_.StartsWith('- ') -and $_.Contains($bar) }).Count
+    if ($memoItems -gt 30) {
+        $failures += ('memo over cap: {0} active items (max 30)' -f $memoItems)
+    }
+}
+
 if (-not (Test-Path -LiteralPath $readme)) {
     $failures += 'missing: docs/README.md'
 }
 
-Write-Host ('[docs] gd_files={0}  stale_refs={1}  failures={2}' -f $gdFiles.Count, ($failures.Count - $gdFiles.Count), $failures.Count)
+Write-Host ('[docs] gd_files={0}  module_stale={1}  memo_items={2}  failures={3}' -f `
+        $gdFiles.Count, $moduleStale, $memoItems, $failures.Count)
 if ($failures.Count -gt 0) {
     $failures | ForEach-Object { Write-Host ('  {0}' -f $_) -ForegroundColor Red }
     Write-Host '[docs] result=FAIL'
