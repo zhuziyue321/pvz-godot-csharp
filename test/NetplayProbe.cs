@@ -154,12 +154,20 @@ public partial class NetplayProbe : Node
                     { "i", 7003 }, { "d", "pvz:pea" }, { "l", 1 }, { "x", 500.0f }, { "y", 120.0f },
                 },
             };
+            var coins = new Godot.Collections.Array<GodotDictionary>
+            {
+                new GodotDictionary
+                {
+                    { "i", 7004 }, { "k", "silver" }, { "x", 640.0f }, { "y", 470.0f },
+                },
+            };
             var payload = new GodotDictionary
             {
                 { "z", zombies },
                 { "p", plants },
                 { "b", bullets },
                 { "sn", new Godot.Collections.Array<GodotDictionary>() },
+                { "co", coins },
                 { "c", cards },
                 { "s", 50 },
                 { "w", 2 },
@@ -210,10 +218,11 @@ public partial class NetplayProbe : Node
         int zombies = payload.ContainsKey("z") ? payload["z"].AsGodotArray().Count : -1;
         int plants = payload.ContainsKey("p") ? payload["p"].AsGodotArray().Count : -1;
         int bullets = payload.ContainsKey("b") ? payload["b"].AsGodotArray().Count : -1;
+        int coins = payload.ContainsKey("co") ? payload["co"].AsGodotArray().Count : -1;
         int sun = payload.ContainsKey("s") ? payload["s"].AsInt32() : -1;
         int wave = payload.ContainsKey("w") ? payload["w"].AsInt32() : -1;
         int cards = payload.ContainsKey("c") ? payload["c"].AsGodotArray().Count : -1;
-        Log.Info($"probe: snapshot z={zombies} p={plants} b={bullets} s={sun} w={wave} c={cards}");
+        Log.Info($"probe: snapshot z={zombies} p={plants} b={bullets} co={coins} s={sun} w={wave} c={cards}");
     }
 
     private void _on_room_closed()

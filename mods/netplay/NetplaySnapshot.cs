@@ -16,6 +16,7 @@ namespace Pvz.Mods.Netplay;
 ///   "p":  [{ i = entity_id, d = 植物 id, l = 行, c = 列, h = 当前血量, m = 最大血量 }, ...],
 ///   "b":  [{ i = entity_id, d = 子弹 id, l = 行, x, y }, ...],
 ///   "sn": [{ i = drop_id, x, y, v = 面值, s = 倍率 }, ...],
+///   "co": [{ i = drop_id, k = 币种, x, y }, ...],
 ///   "c":  [{ id = 卡 id, cd = 剩余冷却, total = 总冷却 }, ...],
 ///   "s":  可用阳光,
 ///   "w":  当前波号, "aw": 最后一波已发完, "fin": 是否已分胜负, "won": 赢了没有
@@ -27,11 +28,13 @@ namespace Pvz.Mods.Netplay;
 ///      开波 —— 所有这些「生成权」都归房主。少了任何一道，两端就会各打各的。
 ///   2. **对齐**（<see cref="_apply()"/>）：僵尸按 `entity_id` 认领（没见过的补一只木偶）、
 ///      位置 / 血量照抄（不再重算伤害），阳光按 `drop_id` 认领，卡槽整表覆盖；
-///      植物 / 子弹也按 `entity_id` 认领（没见过的补一株 / 一颗纯画面），所以中途加入的客户端
-///      到场就能看到整片草坪 —— 不再只会「从这一笔种植往后」有植物。
+///      植物 / 子弹 / 钱币也按编号认领（没见过的补一株 / 一颗 / 一枚纯画面），所以中途加入的客户端
+///      到场就能看到整片草坪和场上的钱 —— 不再只会「从这一笔种植往后」有植物。
 ///
-/// 已知边界：**钱币不同步**（客户端不落钱也不捡钱，钱包只在房主那边涨）；子弹只同步画面、
-/// 不算伤害（镜像是 `Bullet.puppet`，不飞、不判命中、不判过期）；僵尸命中谁、掉多少血全在房主那边算。
+/// 已知边界：**钱只同步金 / 银 / 钻三种的画面**（礼盒 / 钱袋没有独立场景，客户端不画），
+/// 点镜像钱只上传坐标、入账在房主那边（`applied` 里带 `coins_after` 把余额拉齐）；
+/// 子弹只同步画面、不算伤害（镜像是 `Bullet.puppet`，不飞、不判命中、不判过期）；
+/// 僵尸命中谁、掉多少血全在房主那边算。
 ///
 /// 关联：NetplayBattle.cs ｜ NetplaySession.cs ｜ src/core/battle/BattleManager.cs
 /// </summary>
@@ -59,6 +62,12 @@ public sealed partial class NetplaySnapshot : Node
     /// <summary>客户端：每颗镜像子弹的目标点（帧间插值，直接硬套 15Hz 坐标会一跳一跳）</summary>
     private readonly System.Collections.Generic.Dictionary<int, Vector2> _bullet_targets = new();
 
+    /// <summary>客户端：这一拍见过的钱编号（按 `drop_id` 认房主那一枚）</summary>
+    private readonly System.Collections.Generic.HashSet<int> _seen_coins = new();
+
+    /// <summary>客户端：每枚镜像钱的目标点（只有还在下落的那几枚会动，停下就不再看）</summary>
+    private readonly System.Collections.Generic.Dictionary<int, Vector2> _coin_targets = new();
+
     /// <summary>客户端：房主那边的胜负只收一次（`apply_host_finished()` 自己也幂等）</summary>
     private bool _finished_applied;
 
@@ -75,6 +84,8 @@ public sealed partial class NetplaySnapshot : Node
         _seen_bullets.Clear();
         _bullet_mirrors.Clear();
         _bullet_targets.Clear();
+        _seen_coins.Clear();
+        _coin_targets.Clear();
         if (!_is_host)
         {
             install_gates();
@@ -96,6 +107,7 @@ public sealed partial class NetplaySnapshot : Node
             // 客户端的僵尸 / 子弹位置每帧往房主给的目标点靠（15 次/秒的坐标直接硬套会一跳一跳）
             _smooth_zombies((float)delta);
             _smooth_bullets((float)delta);
+            _smooth_coins((float)delta);
             return;
         }
         _accum += delta;
@@ -175,9 +187,31 @@ public sealed partial class NetplaySnapshot : Node
         }
     }
 
-    /// <summary>退关 / 卸载：镜像子弹连着场景一起没，这里只清表</summary>
-    private void _clear_bullet_mirrors()
+    /// <summary>
+    /// 客户端：镜像钱的位置往目标点插值（还在下落的那几枚；停稳后目标点不变，插值自然收敛）
+    /// </summary>
+    private void _smooth_coins(float delta)
     {
+        if (_coin_targets.Count == 0)
+        {
+            return;
+        }
+        float blend = 1.0f - Mathf.Exp(-20.0f * delta);
+        foreach (System.Collections.Generic.KeyValuePair<int, Vector2> pair in _coin_targets)
+        {
+            var coin = DropItem.find_by_drop_id(pair.Key) as CoinBase;
+            if (coin == null || !GodotObject.IsInstanceValid(coin))
+            {
+                continue;
+            }
+            coin.Position = new Vector2(
+                Mathf.Lerp(coin.Position.X, pair.Value.X, blend),
+                Mathf.Lerp(coin.Position.Y, pair.Value.Y, blend));
+        }
+    }
+
+    /// <summary>退关 / 卸载：镜像子弹连着场景一起没，这里只清表</summary>
+    private void _clear_bullet_mirrors()    {
         foreach (Bullet bullet in _bullet_mirrors.Values)
         {
             if (bullet != null && GodotObject.IsInstanceValid(bullet))
@@ -196,6 +230,8 @@ public sealed partial class NetplaySnapshot : Node
         {
             uninstall_gates();
             _clear_bullet_mirrors();
+            _seen_coins.Clear();
+            _coin_targets.Clear();
         }
         _session = null;
         _screen = null;
@@ -369,6 +405,31 @@ public sealed partial class NetplaySnapshot : Node
         }
         payload["sn"] = suns;
 
+        // 钱币：只同步「能捡的那一枚」的画面（金 / 银 / 钻），客户端补 puppet 镜像、点它上传坐标。
+        // 礼盒 / 钱袋没有独立场景（是代码里 new 出来的），客户端先不画，等房主回执把余额拉齐。
+        var coins = new Godot.Collections.Array<GodotDictionary>();
+        foreach (CoinBase coin in _screen.get_coins())
+        {
+            if (coin == null || !GodotObject.IsInstanceValid(coin) || coin.drop_id <= 0
+                || !coin.can_be_picked())
+            {
+                continue;
+            }
+            StringName kind = coin.get_kind();
+            if (!BattleScreen.COIN_SCENES.ContainsKey(kind))
+            {
+                continue;
+            }
+            coins.Add(new GodotDictionary
+            {
+                { "i", coin.drop_id },
+                { "k", kind },
+                { "x", coin.Position.X },
+                { "y", coin.Position.Y },
+            });
+        }
+        payload["co"] = coins;
+
         SeedBank bank = _screen.get_seed_bank();
         if (bank != null && GodotObject.IsInstanceValid(bank))
         {
@@ -413,6 +474,7 @@ public sealed partial class NetplaySnapshot : Node
         _apply_plants(manager, payload);
         _apply_bullets(manager, payload);
         _apply_suns(payload);
+        _apply_coins(payload);
         _apply_cards(payload);
         _apply_wave(manager, payload);
     }
@@ -733,6 +795,71 @@ public sealed partial class NetplaySnapshot : Node
         foreach (Sun sun in gone)
         {
             sun.QueueFree();
+        }
+    }
+
+    /// <summary>
+    /// 客户端：钱币按 `drop_id` 认房主那一枚 —— 没见过的补一枚纯画面镜像（`CoinBase.puppet`：
+    /// 不落、不淡、不进账），位置每拍照抄，房主那边没了（被捡 / 淡掉）就收掉。
+    ///
+    /// 只认金 / 银 / 钻三种（礼盒 / 钱袋没有场景）；点镜像走 `DropItem.collect_gate` 上传坐标，
+    /// 入账与余额以房主的 `applied` 为准。
+    /// </summary>
+    private void _apply_coins(GodotDictionary payload)
+    {
+        _seen_coins.Clear();
+        _coin_targets.Clear();
+        if (payload.ContainsKey("co") && payload["co"].VariantType == Variant.Type.Array)
+        {
+            foreach (Variant raw in payload["co"].AsGodotArray())
+            {
+                if (raw.VariantType != Variant.Type.Dictionary)
+                {
+                    continue;
+                }
+                GodotDictionary entry = raw.AsGodotDictionary();
+                int id = entry.ContainsKey("i") ? entry["i"].AsInt32() : 0;
+                if (id <= 0 || !entry.ContainsKey("k"))
+                {
+                    continue;
+                }
+                var at = new Vector2(
+                    entry.ContainsKey("x") ? entry["x"].AsSingle() : 0.0f,
+                    entry.ContainsKey("y") ? entry["y"].AsSingle() : 0.0f);
+                _seen_coins.Add(id);
+                var coin = DropItem.find_by_drop_id(id) as CoinBase;
+                if (coin == null || !GodotObject.IsInstanceValid(coin) || !coin.puppet)
+                {
+                    var kind = new StringName(entry["k"].AsString());
+                    coin = _screen.spawn_coin_from_host(id, kind, at);
+                    if (coin == null)
+                    {
+                        continue;
+                    }
+                }
+                _coin_targets[id] = at;
+            }
+        }
+        // 房主那边没了的：只收本端的镜像（本地真钱不归快照管）
+        System.Collections.Generic.List<CoinBase> stale = null;
+        foreach (CoinBase coin in _screen.get_coins())
+        {
+            if (coin == null || !GodotObject.IsInstanceValid(coin) || !coin.puppet)
+            {
+                continue;
+            }
+            if (!_seen_coins.Contains(coin.drop_id))
+            {
+                stale ??= new System.Collections.Generic.List<CoinBase>();
+                stale.Add(coin);
+            }
+        }
+        if (stale != null)
+        {
+            foreach (CoinBase coin in stale)
+            {
+                coin.QueueFree();
+            }
         }
     }
 

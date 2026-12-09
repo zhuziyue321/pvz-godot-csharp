@@ -41,6 +41,7 @@ public partial class BattleCommandProbe : Node
 		_check_anim_mirror();
 		_check_generation_gates();
 		_check_bullet_mirror();
+		_check_coin_mirror();
 		_check_slot_layout();
 
 		AnimationStateMachine.broadcast_enabled = false;
@@ -240,6 +241,40 @@ public partial class BattleCommandProbe : Node
 			_fail($"puppet bullet moved on its own: {mirror.Position}");
 		}
 		mirror.Free();
+	}
+
+	/// <summary>
+	/// 联机镜像钱币：`setup_puppet()` 之后不落、不淡、不自己进账；点它只走 `collect_gate`
+	/// （位置与存亡全听房主快照，进账在房主那边）
+	/// </summary>
+	private void _check_coin_mirror()
+	{
+		var coin = new GoldCoin();
+		coin.setup_puppet();
+		AddChild(coin);
+		coin.Position = new Vector2(120.0f, 260.0f);
+		coin._Process(0.5);
+		bool stayed = coin.Position.IsEqualApprox(new Vector2(120.0f, 260.0f));
+		bool idle = coin.get_state() == CoinBase.State.IDLE;
+		bool untouched = !coin.is_picked();
+		coin.request_collect();
+		bool no_score = coin.get_state() == CoinBase.State.IDLE && !coin.is_picked();
+
+		bool gated = false;
+		DropItem.collect_gate = _ =>
+		{
+			gated = true;
+			return true;
+		};
+		coin.try_request_collect();
+		DropItem.collect_gate = null;
+		Log.Info($"probe: coin_puppet stayed={stayed} idle={idle} no_score={no_score} gate={gated}");
+		if (!coin.puppet || !stayed || !idle || !untouched || !no_score || !gated)
+		{
+			_fail($"coin puppet misbehaved: puppet={coin.puppet} stayed={stayed} idle={idle}"
+				+ $" picked={coin.is_picked()} state={coin.get_state()} gate={gated}");
+		}
+		coin.QueueFree();
 	}
 
 	private void _on_anim_event(GodotDictionary payload)

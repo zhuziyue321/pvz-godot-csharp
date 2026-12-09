@@ -193,6 +193,14 @@ public partial class CoinBase : DropItem
 	private bool _armed = false;
 
 	/// <summary>
+	/// 联机客户端：这一枚只是房主那枚的画面镜像 —— 不跑物理、不淡出、不入账
+	///
+	/// 位置由快照每拍给（[method NetplaySnapshot 的 _apply_coins]）；点它走 `DropItem.collect_gate`
+	/// 把坐标交上去，真正进账在房主那边。跟 `Bullet.puppet` 是同一套分工。
+	/// </summary>
+	public bool puppet = false;
+
+	/// <summary>
 	/// 转面动画（金币 / 银币才有；钻石的动画在自己那个场景里）
 	/// </summary>
 	private AnimationPlayer _anim_player = null;
@@ -226,6 +234,11 @@ public partial class CoinBase : DropItem
 	/// </summary>
 	public override void request_collect()
 	{
+		// 镜像不自作主张进账：它该走 collect_gate（联机上传），漏到这里就当没点
+		if (puppet)
+		{
+			return;
+		}
 		play_sfx(PICK_SOUND);
 		_start_collect();
 	}
@@ -351,6 +364,22 @@ public partial class CoinBase : DropItem
 		_start_collect();
 	}
 
+	/// <summary>
+	/// 装配一枚「联机镜像」的币（**在 `add_child()` 之前调**）：只建外观与点击框，不摆落点
+	///
+	/// 外观 / 转面动画照常起播（看着和房主那一枚一样），但 [member puppet] 一支的 `_Process`
+	/// 直接早退，所以不落、不淡、不进账。
+	/// </summary>
+	public void setup_puppet()
+	{
+		_value = coin_value();
+		build_face();
+		fit_hit_box(_size, 0.0f, HIT_MIN_SIZE);
+		_state = State.IDLE;
+		puppet = true;
+		_armed = true;
+	}
+
 	#endregion
 
 	#region 取用（宿主 / 探针）
@@ -390,8 +419,9 @@ public partial class CoinBase : DropItem
 	public override void _Process(double delta)
 	{
 		var d = (float)delta;
-		if (d <= 0.0f)
+		if (d <= 0.0f || puppet)
 		{
+			// 镜像的位置由快照给：落 / 淡 / 收集一律不在本端跑
 			return;
 		}
 		_age += d;

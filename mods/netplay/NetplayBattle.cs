@@ -94,6 +94,8 @@ public sealed class NetplayBattle
             AnimationStateMachine.broadcast_enabled = false;
             AnimationStateMachine.mirror_enabled = true;
             Entity.reset_entity_id_allocator(MIRROR_ID_BASE);
+            // 掉落编号同理：阳光 / 钱的镜像是房主的小号，本端自己造的战利品从高位起，别撞
+            DropItem.reset_drop_id_allocator(MIRROR_ID_BASE);
             BattleCommands.upstream = _upload_command;
             DropItem.collect_gate = _upload_pick;
         }
@@ -141,6 +143,7 @@ public sealed class NetplayBattle
         AnimationStateMachine.mirror_enabled = false;
         BattleCommands.upstream = null;
         DropItem.collect_gate = null;
+        DropItem.reset_drop_id_allocator(1);
         NetplaySnapshot.uninstall_gates();
     }
 
@@ -310,6 +313,7 @@ public sealed class NetplayBattle
             { "args", args },
             { "peer", peer_id },
             { "sun_after", _sun_after() },
+            { "coins_after", _coins_after() },
         });
         // 种植要把房主分配的实体编号带下去：客户端给镜像实体套上，两端动画消息才对得上
         if (op_text == BattleCommands.OP_PLANT)
@@ -363,13 +367,18 @@ public sealed class NetplayBattle
             return;
         }
         int sun_after = args.ContainsKey("sun_after") ? args["sun_after"].AsInt32() : -1;
+        int coins_after = args.ContainsKey("coins_after") ? args["coins_after"].AsInt32() : -1;
         var inner = args.ContainsKey("op") ? args["op"].AsString() : "";
         var inner_args = args.ContainsKey("args") ? args["args"].AsGodotDictionary() : new GodotDictionary();
-        // 阳光先按房主的值拉齐：补种要过本体的阳光校验，本端少一格就会白丢一株
+        // 阳光 / 本关已捡的钱都按房主的值拉齐：入账只在房主那边发生
         var bank = _screen.get_seed_bank();
         if (bank != null && sun_after >= 0)
         {
             bank.set_sun(sun_after);
+        }
+        if (coins_after >= 0)
+        {
+            _screen.set_level_coins(coins_after);
         }
         if (inner == BattleCommands.OP_PLANT)
         {
@@ -412,6 +421,11 @@ public sealed class NetplayBattle
     {
         var bank = _screen != null && GodotObject.IsInstanceValid(_screen) ? _screen.get_seed_bank() : null;
         return bank != null ? bank.get_available_sun() : 0;
+    }
+
+    private int _coins_after()
+    {
+        return _screen != null && GodotObject.IsInstanceValid(_screen) ? _screen.get_level_coins() : 0;
     }
 
     #endregion

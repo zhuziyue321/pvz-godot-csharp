@@ -2559,15 +2559,17 @@ public partial class BattleScreen : Control
 	///
 	/// [param kind] `COIN_SCENES` 里的名（`gold` / `silver` / `diamond`…），或 [`KIND_AWARD_BAG`]；
 	/// [param present_content] 非空 = 造礼盒（`plant` / `chocolate`，此时不看 `kind`）；
-	/// [param diamond_bag] 只在 `KIND_AWARD_BAG` 时有意义：钻石袋还是金币袋。
+	/// [param diamond_bag] 只在 `KIND_AWARD_BAG` 时有意义：钻石袋还是金币袋；
+	/// [param from_host] 联机客户端补镜像时的后门（不过 `coin_spawn_gate`，与 `BulletRegistry` 的 `from_host` 同款）。
 	/// </summary>
-	private CoinBase _make_coin(StringName kind, string present_content = "", bool diamond_bag = false)
+	private CoinBase _make_coin(StringName kind, string present_content = "", bool diamond_bag = false,
+		bool from_host = false)
 	{
 		if (_ui_layer == null || _leaving)
 		{
 			return null;
 		}
-		if (coin_spawn_gate != null && coin_spawn_gate())
+		if (!from_host && coin_spawn_gate != null && coin_spawn_gate())
 		{
 			return null;
 		}
@@ -2663,6 +2665,77 @@ public partial class BattleScreen : Control
 		_finish_coin(coin);
 		return coin;
 	}
+
+	#region 联机镜像（客户端）
+
+	/// <summary>
+	/// 场上所有钱（联机快照按它采样）。礼盒 / 钱袋也在里面，调用方自己按 `kind` 筛。
+	/// </summary>
+	public Godot.Collections.Array<CoinBase> get_coins()
+	{
+		var coins = new Godot.Collections.Array<CoinBase>();
+		if (_ui_layer == null || !IsInstanceValid(_ui_layer))
+		{
+			return coins;
+		}
+		foreach (var child in _ui_layer.GetChildren())
+		{
+			if (child is CoinBase coin && IsInstanceValid(coin) && !coin.is_picked())
+			{
+				coins.Add(coin);
+			}
+		}
+		return coins;
+	}
+
+	/// <summary>本关已经捡到的钱（联机时这份账只有房主说了算）</summary>
+	public int get_level_coins()
+	{
+		return _level_coins;
+	}
+
+	/// <summary>
+	/// 照房主的值覆盖「本关已捡的钱」（客户端 only：入账在房主那边，本端只把数字对上）
+	/// </summary>
+	public void set_level_coins(int value)
+	{
+		var clamped = Mathf.Max(value, 0);
+		if (clamped == _level_coins)
+		{
+			return;
+		}
+		_level_coins = clamped;
+		_hud?.set_coins(_wallet_coins() + _level_coins);
+	}
+
+	/// <summary>
+	/// 联机客户端：按房主的编号补一枚**纯画面**钱币（`CoinBase.puppet`）
+	///
+	/// 不过 `coin_spawn_gate`（这是房主那一枚，不是本地生成），只当画面：位置每拍由快照给，
+	/// 点它走 `DropItem.collect_gate` 上传坐标。也**不计入** `_coins_in_flight`。
+	///
+	/// 只认 `COIN_SCENES` 里那三种（金 / 银 / 钻）：礼盒 / 钱袋没有独立场景，客户端就先不画。
+	/// </summary>
+	public CoinBase spawn_coin_from_host(int drop_id, StringName kind, Vector2 at)
+	{
+		if (drop_id <= 0 || _ui_layer == null || !IsInstanceValid(_ui_layer) || !COIN_SCENES.ContainsKey(kind))
+		{
+			return null;
+		}
+		var coin = _make_coin(kind, "", false, true);
+		if (coin == null)
+		{
+			return null;
+		}
+		coin.setup_puppet();
+		coin.Position = at;
+		coin.drop_id = drop_id;
+		coin.Name = "CoinMirror";
+		_ui_layer.AddChild(coin);
+		return coin;
+	}
+
+	#endregion
 
 	private Vector2 _coin_bank_target()
 	{
