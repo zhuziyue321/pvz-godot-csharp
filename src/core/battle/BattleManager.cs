@@ -1735,7 +1735,7 @@ public partial class BattleManager : Node
 	/// </summary>
 	public static bool is_upgrade_plant(StringName plant_id)
 	{
-		return UPGRADE_BASES.ContainsKey(plant_id);
+		return UPGRADE_BASES.ContainsKey(plant_id.ToString());
 	}
 
 	/// <summary>
@@ -1743,11 +1743,11 @@ public partial class BattleManager : Node
 	/// </summary>
 	public static bool _is_upgrade_target(Plant top, StringName plant_id)
 	{
-		if (top == null || top.definition == null || !UPGRADE_BASES.ContainsKey(plant_id))
+		if (top == null || top.definition == null || !UPGRADE_BASES.ContainsKey(plant_id.ToString()))
 		{
 			return false;
 		}
-		return top.id == new StringName(UPGRADE_BASES[plant_id].AsString());
+		return top.id == new StringName(UPGRADE_BASES[plant_id.ToString()].AsString());
 	}
 
 	/// <summary>
@@ -1762,11 +1762,11 @@ public partial class BattleManager : Node
 	/// </summary>
 	private void _consume_upgrade_base(int lane, int col, StringName plant_id)
 	{
-		if (!UPGRADE_BASES.ContainsKey(plant_id))
+		if (!UPGRADE_BASES.ContainsKey(plant_id.ToString()))
 		{
 			return;
 		}
-		var base_id = new StringName(UPGRADE_BASES[plant_id].AsString());
+		var base_id = new StringName(UPGRADE_BASES[plant_id.ToString()].AsString());
 		var base_plant = get_plant_at(lane, col);
 		if (base_plant == null || base_plant.id != base_id)
 		{
