@@ -724,6 +724,20 @@ public partial class Zombie : Entity
 	public int adventure_level = 0;
 
 	/// <summary>
+	/// 雪橇车散架 / 下车时跟着下来的队员数（原版 `NUM_BOBSLED_FOLLOWERS = 3`）；
+	/// 由 `BattleManager.spawn_zombie()` 按当前关卡写，0 = 只散架不下人（3-6~3-9 的现状）
+	/// </summary>
+	public int bobsled_rider_count = 0;
+
+	/// <summary>
+	/// 整只不画（原版 `Zombie::Draw()` 的隐形战争分支）：本体与影子都不画，碰撞 / 索敌 / 血量照旧。
+	///
+	/// 由 `BattleManager._admit_zombie()` 按关卡 `BattleLevel.zombies_invisible` 写，入树时生效。
+	/// 矿工入地那种「临时藏一下」仍走 `set_animator_hidden()`，与此无关。
+	/// </summary>
+	public bool body_hidden = false;
+
+	/// <summary>
 	/// 本场是不是坚果保龄球（原版 `IsWallnutBowlingLevel()`）：撑杆跳的攻击框换 `(-229,0,270,115)`
 	/// </summary>
 	public bool is_bowling_level = false;
@@ -852,6 +866,32 @@ public partial class Zombie : Entity
 	/// 是否处于「空中形态」（气球：受击框抬高 30 px、只吃 DAMAGES_FLYING）
 	/// </summary>
 	private bool _airborne = false;
+
+	/// <summary>
+	/// 距离上一次挨伤害过了多少秒（原版 `mJustGotShotCounter` 的正向版本：受击清零、每帧累加）
+	/// </summary>
+	private float _seconds_since_damage = 999.0f;
+
+	/// <summary>
+	/// 啃防守卡（坚果 / 高坚果 / 南瓜）时多啃一倍 —— **对战平衡开关**，默认关，由模式方打开。
+	///
+	/// 照原版 `Zombie::EatPlant()` 的 `absorbedEating()`：对战「新平衡」下，
+	/// 除普通 / 雪橇 / 豌豆头 / 狗 / 鸽子以外，啃 `Plant::IsDefender()` 的植物一口顶两口；
+	/// 但**这只僵尸 5 秒内挨过射击就不算**（原版 `mJustGotShotCounter >= -500` 直接返回），
+	/// 免得刚被豌豆压制又瞬间啃穿坚果。判定见 `ZombieEatComponent._bite()`。
+	/// </summary>
+	public bool defender_bite_bonus = false;
+
+	/// <summary>
+	/// 「刚挨过射击」的窗口（原版 `mJustGotShotCounter` 的 500 tick）：窗口内不享受防守卡翻倍
+	/// </summary>
+	public const float DEFENDER_BITE_BONUS_SHOT_SECONDS = 5.0f;
+
+	/// <summary>距离上一次挨伤害过了多少秒（0 = 刚挨打）</summary>
+	public float get_seconds_since_damage()
+	{
+		return _seconds_since_damage;
+	}
 
 	/// <summary>
 	/// 是否倒着走（矿工出土 / 雪人逃跑：镜像身体、朝右走、攻击框镜像）
@@ -1782,6 +1822,11 @@ public partial class Zombie : Entity
 				dancer.begin();
 			}
 			_start_special_components();
+			// 隐形战争：动画 / 影子建好之后再藏（`_admit_zombie()` 在入树前写好字段）
+			if (body_hidden)
+			{
+				set_body_hidden(true);
+			}
 		}
 	}
 
@@ -1872,6 +1917,7 @@ public partial class Zombie : Entity
 	public override void _Process(double delta)
 	{
 		float dt = (float)delta;
+		_seconds_since_damage += dt;
 		_refresh_shadow_state();
 		if (bungee != null)
 		{
@@ -2548,6 +2594,20 @@ public partial class Zombie : Entity
 		if (animator != null)
 		{
 			animator.Visible = !hidden;
+		}
+	}
+
+	/// <summary>
+	/// 整只连同影子一起藏起来（原版 `Zombie::Draw()` 在隐形战争里直接 return）：
+	/// 冰封 / 黄油之类挂在动画节点上的附件也一起看不见（原版这几种仍画，差异记在模块文档里）
+	/// </summary>
+	public void set_body_hidden(bool hidden)
+	{
+		body_hidden = hidden;
+		set_animator_hidden(hidden);
+		if (shadow != null && GodotObject.IsInstanceValid(shadow))
+		{
+			shadow.Visible = !hidden;
 		}
 	}
 
@@ -4992,7 +5052,8 @@ public partial class Zombie : Entity
 		{
 			if (balloon.is_flying_phase())
 			{
-				return (damage_flags & DamageRangeFlags.FLYING) != 0;
+				// 正常模式只有 `FLYING` 位能碰；贴地飞行（原版对战 `mAltitude = 0`）时什么都行
+				return balloon.accepts_hit(damage_flags);
 			}
 			if (balloon.is_popping())
 			{
@@ -5188,6 +5249,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public override void _on_damaged(GodotDictionary damage)
 	{
+		_seconds_since_damage = 0.0f;
 		int applied = damage.ContainsKey(DamageKeys.APPLIED)
 			? damage[DamageKeys.APPLIED].AsInt32()
 			: 0;
@@ -5706,6 +5768,12 @@ public partial class Zombie : Entity
 				pole_animator.add_hidden_prefixes(VAULT_POLE_TRACKS);
 			}
 			ZombieParticles.drop_pole(this);
+		}
+		// 原版 `PlayDeathAnim()` 对 `ZOMBIE_FLAG` 先 `DropFlag()`：旗子甩出去、杆脱手，
+		// 别让尸体举着旗倒下
+		if (definition != null && definition.has_flag_pole())
+		{
+			_drop_flag_for_mow();
 		}
 		if (shadow != null)
 		{
