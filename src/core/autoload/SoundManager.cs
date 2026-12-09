@@ -129,8 +129,13 @@ public partial class SoundManager : Node
     /// <summary>
     /// 播一条「同族音效 0.1 秒内不叠加」的音效（原版 TodFoley::PlayFoleyPitch()）。
     /// gate_key 是限流键：一个 FoleyType 的多个样本要传同一个 key；空 = 按音源路径。
+    ///
+    /// [param pitchRange] 原版 `FoleyParams::mPitchRange`：每次播放随机升
+    /// `[0, pitchRange)` 个半音（`PlayFoley()` 里 `Rand(mPitchRange)` → `AdjustPitch()`）。
+    /// 0 = 原调；常见档位：挥锤 / bonk 2、塑料 5、铁桶 / 掉阳光 10。
     /// </summary>
-    public void play_foley(AudioStream stream, float volumeDb = 0.0f, StringName gateKey = default)
+    public void play_foley(AudioStream stream, float volumeDb = 0.0f, StringName gateKey = default,
+        float pitchRange = 0.0f)
     {
         if (stream == null)
         {
@@ -153,7 +158,14 @@ public partial class SoundManager : Node
             return;
         }
         _foleyLastPlayed[key] = now;
-        play_sfx_with_pool(stream, volumeDb);
+        // 原版 `AdjustPitch(theNumSteps)`：频率 × 2^(半音 / 12)，这里折成 play_sfx_with_pool 的百分比口径
+        var pitch = 0.0f;
+        if (pitchRange > 0.0f)
+        {
+            var steps = (float)GD.RandRange(0.0, (double)pitchRange);
+            pitch = (Mathf.Pow(2.0f, steps / 12.0f) - 1.0f) * 100.0f;
+        }
+        play_sfx_with_pool(stream, volumeDb, pitch);
     }
 
     /// <summary>
