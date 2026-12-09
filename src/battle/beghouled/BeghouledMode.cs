@@ -1173,6 +1173,8 @@ public partial class BeghouledMode : BattleMode
 		var texture = AssetRegistry.get_texture(CRATER_TEXTURE);
 		var sprite = new Sprite2D();
 		sprite.Name = "BeghouledCrater";
+		// 原版 `Challenge::Draw()` 这一支也是 `DrawImageCel`：坐标给的是左上角（格子左上 + (-8, 40)）
+		sprite.Centered = false;
 		if (texture != null)
 		{
 			// crater.png 是 3 帧横排（每帧 60x61），裁第一帧
@@ -1181,7 +1183,7 @@ public partial class BeghouledMode : BattleMode
 			atlas.Region = new Rect2(0.0f, 0.0f, 60.0f, 61.0f);
 			sprite.Texture = atlas;
 		}
-		sprite.Position = map.get_plant_anchor(cell.X, cell.Y);
+		sprite.Position = map.get_plant_anchor(cell.X, cell.Y) + BattleManager.CRATER_OFFSET;
 		sprite.ZIndex = cell.Y * 50 + 5;
 		manager.get_battlefield().AddChild(sprite);
 		_craters[cell] = sprite;
