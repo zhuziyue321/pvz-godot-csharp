@@ -347,6 +347,13 @@ public partial class BattleCrazyDave : Node2D
 		_build_press_panel();
 		_build_animator();
 		_build_bubble();
+		// 原版 `DrawCrazyDave()` 是「先画气泡、最后 `aCrazyDaveReanim->Draw(g)`」：
+		// 戴夫压在气泡上面。这里气泡是后加的子节点，得把角色挪到最后，
+		// 否则 `anim_crazy` 里锅飞起来横穿气泡那几帧会被气泡整块切掉。
+		if (_animator != null && _bubble != null)
+		{
+			MoveChild(_animator, -1);
+		}
 	}
 
 	/// <summary>

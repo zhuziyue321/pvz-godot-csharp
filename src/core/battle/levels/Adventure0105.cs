@@ -57,6 +57,11 @@ public partial class Adventure0105 : BattleLevel
 
 	/// <summary>
 	/// 铲光之后 6 句惊喜；第 2 句原版 `on_talk_event = show_bowling_stripe`
+	///
+	/// **「因为我疯了」这句补了 `{SHAKE}`**（`[CRAZY_DAVE_2414]`）：中文包的 LawnStrings
+	/// 把这句的控制词丢成了只剩 `{MOUTH_BIG_SMILE}`，照抄原文的话 `CrazyDaveTalkMessage()`
+	/// 会走到「按字数挑动作」那条，锅不会飞。原版这一句是「锅飞起来、空中翻一圈、落回头上」
+	/// （`anim_crazy` + `crazydavecrazy` 音效），表现按原版补回控制词。
 	/// </summary>
 	public static readonly GodotArray DAVE_SURPRISE = new GodotArray
 	{
@@ -64,7 +69,7 @@ public partial class Adventure0105 : BattleLevel
 		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"我们去玩保龄球！{MOUTH_SMALL_SMILE}" }, { (Variant)"event", (Variant)"show_bowling_stripe" } },
 		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"{SHOW_WALLNUT}嘿，拿好这个坚果！" } },
 		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"为什么我要给你坚果？{MOUTH_SMALL_OH}" } },
-		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"因为我疯了！！！！！{MOUTH_BIG_SMILE}" } },
+		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"{SHAKE}因为我疯了！！！！！{MOUTH_BIG_SMILE}" } },
 		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"现在出发！快给我赢个冠军回来！！！{MOUTH_BIG_SMILE} {SCREAM}" } },
 	};
 
@@ -76,7 +81,7 @@ public partial class Adventure0105 : BattleLevel
 		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"我们去玩保龄球！{MOUTH_SMALL_SMILE}" }, { (Variant)"event", (Variant)"show_bowling_stripe" } },
 		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"{SHOW_WALLNUT}嘿，拿好这个坚果！" } },
 		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"为什么我要给你坚果？{MOUTH_SMALL_OH}" } },
-		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"因为我疯了！！！！！{MOUTH_BIG_SMILE}" } },
+		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"{SHAKE}因为我疯了！！！！！{MOUTH_BIG_SMILE}" } },
 		(Variant)new GodotDictionary { { (Variant)"text", (Variant)"现在出发！快给我赢个冠军回来！！！{MOUTH_BIG_SMILE} {SCREAM}" } },
 	};
 
