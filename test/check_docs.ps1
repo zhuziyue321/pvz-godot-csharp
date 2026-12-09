@@ -4,15 +4,16 @@
 
         powershell -ExecutionPolicy Bypass -File test/check_docs.ps1
 
-    Catches the three drifts that actually bit us:
+    Catches:
       1. a .gd file left in src/ or test/      (repo red line: GDScript does not live here)
-      2. docs still pointing at a deleted mod-layer / probe .gd script
-         (test/event_bus_probe.tscn once pointed at test/event_bus_probe.gd;
-          test/check_events.ps1 once read src/core/mod/core_events.gd)
-      3. a module doc that is not listed in docs/README.md (agents cannot find it)
+      2. current docs still pointing at deleted scripts
+      3. a module doc that is not listed in the module index
 
-    Historical archives (docs/memo/, docs/parallel-*.md, docs/port.md) are exempt:
-    they describe the GDScript era on purpose.
+    The module index is docs/<module>/README.md, not docs/README.md: with one row
+    per module, two agents adding a module each touch their own line instead of
+    the same line, so the change merges without a conflict.
+
+    Historical archives (memo folder, parallel-*.md, port.md) are exempt.
 
     This file is ASCII-only on purpose (PowerShell 5.1 reads BOM-less scripts as ANSI);
     the two non-ASCII directory names are built from code points.
@@ -25,6 +26,7 @@ $moduleDirName = [string]::Concat([char]0x6A21, [char]0x5757)
 ## memo dir: 备忘
 $memoDirName = [string]::Concat([char]0x5907, [char]0x5FD8)
 $moduleDir = Join-Path $docs $moduleDirName
+$moduleIndex = Join-Path $moduleDir 'README.md'
 $readme = Join-Path $docs 'README.md'
 
 $failures = @()
@@ -52,15 +54,20 @@ foreach ($doc in $docFiles) {
     }
 }
 
-## 3) every module doc is listed in docs/README.md
-if (Test-Path -LiteralPath $readme) {
-    $index = [System.IO.File]::ReadAllText($readme)
+## 3) every module doc is listed in the module index (module dir README.md)
+if (Test-Path -LiteralPath $moduleIndex) {
+    $index = [System.IO.File]::ReadAllText($moduleIndex)
     foreach ($doc in @(Get-ChildItem -LiteralPath $moduleDir -Filter *.md -File)) {
+        if ($doc.Name -eq 'README.md') { continue }
         if (-not $index.Contains($doc.BaseName)) {
             $failures += ('module doc not in index: {0}.md' -f $doc.BaseName)
         }
     }
 } else {
+    $failures += 'missing module index: docs/<module>/README.md'
+}
+
+if (-not (Test-Path -LiteralPath $readme)) {
     $failures += 'missing: docs/README.md'
 }
 
@@ -70,6 +77,5 @@ if ($failures.Count -gt 0) {
     Write-Host '[docs] result=FAIL'
     exit 1
 }
-
 Write-Host '[docs] result=PASS' -ForegroundColor Green
 exit 0

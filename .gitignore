@@ -11,6 +11,8 @@ obj/
 
 # 临时探针产物（test/tmp_*.gd / 日志 / uid）
 test/tmp_*
+# 探针日志输出目录：并发跑时同名互撞，一律不入库（要留证据就贴进文档或附件）
+test/out/
 
 # 扩图工作目录：= pak 原版 1:1 拷贝，只做批量扩图的输入 / 回滚对照，成品放上一层同名覆盖
 assets/image/ui/ui_achievements/source/
