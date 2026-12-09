@@ -166,21 +166,45 @@ public partial class WhackAZombieDirector : Node
 
 	public const string SFX_BONK = "res://pak/sounds/bonk.ogg";
 
-	public const string SFX_PLASTIC = "res://pak/sounds/plastichit.ogg";
-
-	public const string SFX_SHIELD = "res://pak/sounds/shieldhit.ogg";
-
 	/// <summary>
 	/// 掉阳光的音效（原版 `FOLEY_SPAWN_SUN`，与向日葵产阳光同一个）
 	/// </summary>
 	public const string SFX_SPAWN_SUN = "res://pak/sounds/throw.ogg";
 
 	/// <summary>
-	/// 命中特效（`Pow.xml`：0.2→0.5 倍、50 tick 淡出）
+	/// 原版 `FoleyParams::mPitchRange`：每次播放随机升 0~N 个半音
+	/// （`TodFoley.cpp`：挥锤 / bonk 2、塑料 5、铁桶 / 掉阳光 10）
+	/// </summary>
+	public const float PITCH_SWING = 2.0f;
+
+	public const float PITCH_BONK = 2.0f;
+
+	public const float PITCH_PLASTIC = 5.0f;
+
+	public const float PITCH_SHIELD = 10.0f;
+
+	public const float PITCH_SPAWN_SUN = 10.0f;
+
+	/// <summary>
+	/// 原版 `FOLEY_SHIELD_HIT` / `FOLEY_PLASTIC_HIT` 各有两个随机样本
+	/// （`shieldhit / shieldhit2`、`plastichit / plastichit2`），和子弹命中共用一张表
+	/// </summary>
+	public static readonly StringName SHIELD_GATE = "whack_shield";
+
+	public static readonly StringName PLASTIC_GATE = "whack_plastic";
+
+	/// <summary>
+	/// 命中特效落在 `UILayer`（原版 `RENDER_LAYER_ABOVE_UI`）：压住 HUD / 种子栏 / 金币，
+	/// 但仍在锤子（4091）之下、结算面板 Overlay（4096）之下
+	/// </summary>
+	public const int POW_Z_INDEX = 4090;
+
+	/// <summary>
+	/// 命中特效（`Pow.xml`：0.2→0.5 倍、7% 寿命内弹到 0.5、50 tick 淡出）
 	///
-	/// **不给 `z_index`**：缺省就是 `TodParticle.DEFAULT_Z_INDEX`(4000) 的粒子带，
-	/// 已经压在行实体（最高 295）之上；同一层的先后靠入树顺序（`_Draw` 后画的在上），
-	/// 不需要也不该去贴 4096 那个上限写层号 —— 越界一次 Godot 直接丢掉赋值，特效会埋进实体里。
+	/// 原版 `AddTodParticle(theX - 3, theY + 9, RENDER_LAYER_ABOVE_UI, PARTICLE_POW)`；
+	/// 本作由 [member fx_layer]（`BattleScreen` 的 `UILayer`）承载，坐标先换算成屏幕坐标，
+	/// 所以这里直接写 `z_index` —— 同一 CanvasLayer 内和锤子 / HUD 比先后，不是跨层。
 	/// </summary>
 	public static readonly GodotDictionary POW_PARTICLE = new GodotDictionary
 	{
@@ -192,7 +216,10 @@ public partial class WhackAZombieDirector : Node
 		{ (Variant)"scale_start_max", (Variant)0.2f },
 		{ (Variant)"scale_min", (Variant)0.5f },
 		{ (Variant)"scale_max", (Variant)0.5f },
+		/* `ParticleScale .2 .5,7`：7% 寿命（≈3.5 tick）就弹到 0.5，不写就变成整段 50 tick 慢慢胀 */
+		{ (Variant)"scale_ramp_end", (Variant)0.07f },
 		{ (Variant)"alpha_fade_from", (Variant)0.9f },
+		{ (Variant)"z_index", (Variant)POW_Z_INDEX },
 	};
 
 	public BattleManager manager = null;
@@ -201,6 +228,13 @@ public partial class WhackAZombieDirector : Node
 	/// 锤子光标（宿主建好后注入；`whack_at()` 只负责命中，挥击动画归它）
 	/// </summary>
 	public HammerCursor cursor = null;
+
+	/// <summary>
+	/// 命中 Pow 的落点（宿主建好后注入 = `BattleScreen` 的 `UILayer`）：
+	/// 原版 POW 在 `RENDER_LAYER_ABOVE_UI`，本作挂 UI 层 + 屏幕坐标复刻同一层级；
+	/// 空则退回草坪层（缺省粒子带）
+	/// </summary>
+	public CanvasLayer fx_layer = null;
 
 	private Node _host = null;
 
@@ -373,7 +407,8 @@ public partial class WhackAZombieDirector : Node
 			});
 			remaining -= 1;
 		}
-		manager.spawn_graves(columns, true);
+		// 原版 `WhackAZombiePlaceGraves()`：补碑只落位、不撒土也不响（只有过场那一拍才撒）
+		manager.spawn_graves(columns, true, silent_rise: true);
 	}
 
 	/// <summary>
@@ -535,7 +570,7 @@ public partial class WhackAZombieDirector : Node
 		{
 			return;
 		}
-		_play_sfx(SFX_SWING);
+		_play_sfx(SFX_SWING, PITCH_SWING);
 		var zombie = manager.whack_zombie_at(point, HAMMER_RADIUS);
 		if (zombie == null)
 		{
@@ -543,19 +578,53 @@ public partial class WhackAZombieDirector : Node
 		}
 		if (zombie.is_alive())
 		{
-			// 头盔吃掉了这一下：铁桶金属声 / 路障塑料声
+			// 头盔吃掉了这一下：铁桶金属声 / 路障塑料声（原版各有两个随机样本，只有这两种盔出声）
 			var helmet = zombie.definition != null ? zombie.definition.helmet_kind : new StringName("");
-			_play_sfx(helmet == "bucket" ? SFX_SHIELD : SFX_PLASTIC);
+			if (helmet == "bucket")
+			{
+				_play_variants(BulletImpactEffect.SHIELD_FOLEY, SHIELD_GATE, PITCH_SHIELD);
+			}
+			else if (helmet == "cone")
+			{
+				_play_variants(BulletImpactEffect.PLASTIC_FOLEY, PLASTIC_GATE, PITCH_PLASTIC);
+			}
 			return;
 		}
-		_play_sfx(SFX_BONK);
-		if (manager.get_map() != null)
-		{
-			TodParticle.spawn(manager.get_map().get_lawn(),
-				point + new Vector2(-3.0f, 9.0f), POW_PARTICLE);
-		}
+		_play_sfx(SFX_BONK, PITCH_BONK);
+		_spawn_pow(point);
+		// 原版这里接着调 `mBoard->ClearCursor()`，但 `Challenge::ClearCursor()` 在打僵尸关里
+		// 立刻把 `mCursorType` 设回 `CURSOR_TYPE_HAMMER`（`!HasLevelAwardDropped()` 时），
+		// 锤子是构造期建好的一只常驻 reanim —— 所以**每锤死一只锤子不会消失**，
+		// 只有清场掉奖杯那一下才转成普通光标（本作由 `_level_finished` 收锤）。
 		// 战利品不用在这里补：`Zombie.take_hammer_hit()` 走的是 `die_with_loot()`，
 		// 已经先 `request_loot()` 进了 `BattleScreen` 的打僵尸支（先判阳光、没中落金币）。
+	}
+
+	/// <summary>
+	/// 命中 Pow：原版 `AddTodParticle(theX - 3, theY + 9, RENDER_LAYER_ABOVE_UI, PARTICLE_POW)`
+	///
+	/// 挂了 [member fx_layer] 时把草坪坐标换算成屏幕坐标再挂 UI 层（压 HUD、仍压不过锤子）；
+	/// 没挂就退回草坪层（和旧行为一致）。
+	/// </summary>
+	private void _spawn_pow(Vector2 point)
+	{
+		var map = manager.get_map();
+		if (map == null)
+		{
+			return;
+		}
+		var lawn = map.get_lawn();
+		if (lawn == null)
+		{
+			return;
+		}
+		var world = point + new Vector2(-3.0f, 9.0f);
+		if (fx_layer != null)
+		{
+			TodParticle.spawn(fx_layer, lawn.GetGlobalTransformWithCanvas() * world, POW_PARTICLE);
+			return;
+		}
+		TodParticle.spawn(lawn, world, POW_PARTICLE);
 	}
 
 	/// <summary>
@@ -588,7 +657,7 @@ public partial class WhackAZombieDirector : Node
 		{
 			return false;
 		}
-		_play_sfx(SFX_SPAWN_SUN);
+		_play_sfx(SFX_SPAWN_SUN, PITCH_SPAWN_SUN);
 		var rect = zombie.get_zombie_rect();
 		var center = new Vector2(rect.Position.X + rect.Size.X * 0.5f,
 			rect.Position.Y + rect.Size.Y * 0.25f);
@@ -605,12 +674,30 @@ public partial class WhackAZombieDirector : Node
 
 	#endregion
 
-	public void _play_sfx(string path)
+	public void _play_sfx(string path, float pitchRange = 0.0f)
 	{
 		var stream = AssetRegistry.get_audio(path);
 		if (stream != null)
 		{
-			SoundManager.Instance.play_foley(stream);
+			SoundManager.Instance.play_foley(stream, 0.0f, default, pitchRange);
+		}
+	}
+
+	/// <summary>
+	/// 一个 FoleyType 有多个随机样本时（原版 `SoundSystemGetNextVariation()` 随机挑一发），
+	/// 所有样本共用同一个限流键 —— 0.1 秒内整族只响一次。
+	/// </summary>
+	private void _play_variants(GodotArray paths, StringName gateKey, float pitchRange)
+	{
+		if (paths == null || paths.Count == 0)
+		{
+			return;
+		}
+		var path = paths[(int)(GD.Randi() % (uint)paths.Count)].AsString();
+		var stream = AssetRegistry.get_audio(path);
+		if (stream != null)
+		{
+			SoundManager.Instance.play_foley(stream, 0.0f, gateKey, pitchRange);
 		}
 	}
 }

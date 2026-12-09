@@ -134,6 +134,7 @@ public partial class HammerCursor : Node2D
 			allowed = (bool)_can_show.Call();
 		}
 		Visible = allowed;
+		// 游戏内箭头一律藏掉
 		_set_system_cursor_hidden(allowed);
 		if (Visible)
 		{
