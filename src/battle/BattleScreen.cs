@@ -1274,7 +1274,8 @@ public partial class BattleScreen : Control
 			return;
 		}
 		var drop_sky = _level_def == null || _level_def.drop_sky_sun;
-		_sun_spawner.setup(_manager, _scene_setting, _sun_layer, drop_sky);
+		var large_sun = _level_def != null && _level_def.large_sky_sun;
+		_sun_spawner.setup(_manager, _scene_setting, _sun_layer, drop_sky, large_sun);
 		_sun_spawner.set_pick_gate(Callable.From((Vector2 at) => _can_pick_sun(at)));
 	}
 

@@ -348,6 +348,11 @@ public partial class ZombieBossComponent : Node
 	/// </summary>
 	private bool _finale_done = false;
 
+	/// <summary>
+	/// 机甲上挂着的冒烟（原版 `mSmokeParticleID`，二阶段起才有；关的时候逐支 `release()`）
+	/// </summary>
+	private readonly System.Collections.Generic.List<TodParticle> _smoke = new();
+
 	private bool _flag_done = false;
 
 	/// <summary>
@@ -591,7 +596,11 @@ public partial class ZombieBossComponent : Node
 				}
 				break;
 			case Phase.HEAD_ENTER:
-				// 原版 `PHASE_BOSS_HEAD_ENTER`：0.55 播液压声
+				// 原版 `PHASE_BOSS_HEAD_ENTER`：0.55 播液压声；2 档在 0.37 重新点一把冒烟
+				if (_stage >= 2 && _smoke.Count == 0 && _phase_time >= _phase_length * 0.37f)
+				{
+					_enable_smoke();
+				}
 				if (!_hydraulic_done && _phase_time >= _phase_length * HEAD_ENTER_HYDRAULIC_POINT)
 				{
 					_hydraulic_done = true;
@@ -647,6 +656,8 @@ public partial class ZombieBossComponent : Node
 				}
 				if (_phase_time >= _phase_length)
 				{
+					// 原版 `PHASE_BOSS_HEAD_LEAVE` 收尾：`ApplyBossSmokeParticles(false)`
+					_disable_smoke();
 					_start_idle();
 				}
 				break;
@@ -1004,6 +1015,7 @@ public partial class ZombieBossComponent : Node
 	{
 		_vulnerable = false;
 		_dead = true;
+		_disable_smoke();
 		_call("kill_all", new GodotArray {  });
 		_call("kill_balls", new GodotArray {  });
 		// 原版 `BossStartDeath()` 第一件事：`AddTodParticle(700, 150, 400000, BOSS_EXPLOSION)`
@@ -1112,6 +1124,64 @@ public partial class ZombieBossComponent : Node
 			_animator.set_texture_override(track,
 				AssetRegistry.get_texture(table[key].AsString()));
 		}
+		// 原版 `EffectedByDamage()`：跨到 2 档那一发 `ApplyBossSmokeParticles(true)`
+		if (_stage >= 2)
+		{
+			_enable_smoke();
+		}
+	}
+
+	/// <summary>
+	/// 机甲冒烟（原版 `ApplyBossSmokeParticles()`）：挂在 `Boss_head` 的三个排气口上，
+	/// 血量见底（&lt; 1/5）再补第三支；重复调用不会叠加
+	/// </summary>
+	public void _enable_smoke()
+	{
+		if (_smoke.Count > 0 || _animator == null || _zombie == null || _dead)
+		{
+			return;
+		}
+		Node parent = _zombie.GetParent();
+		Sprite2D head = _animator.get_sprite("Boss_head");
+		if (parent == null || head == null)
+		{
+			return;
+		}
+		int count = BossParticles.SMOKE_ATTACHMENTS.Count;
+		if (_zombie.get_health() * 5 >= _zombie.get_max_health())
+		{
+			count = Mathf.Min(2, count);
+		}
+		for (int index = 0; index < count; index++)
+		{
+			var data = BossParticles.SMOKE_ATTACHMENTS[index].AsGodotDictionary();
+			TodParticle smoke = BossParticles.attach_smoke(parent, head, data["offset"].AsVector2());
+			if (smoke != null)
+			{
+				_smoke.Add(smoke);
+			}
+		}
+		Log.Info($"僵王：二阶段冒烟 x{_smoke.Count}");
+	}
+
+	/// <summary>
+	/// 关冒烟（原版 `ApplyBossSmokeParticles(false)` / 收头 / 死亡）：发射器停、已出的烟自己淡完
+	/// </summary>
+	public void _disable_smoke()
+	{
+		foreach (TodParticle smoke in _smoke)
+		{
+			if (GodotObject.IsInstanceValid(smoke))
+			{
+				smoke.release();
+			}
+		}
+		_smoke.Clear();
+	}
+
+	public override void _ExitTree()
+	{
+		_disable_smoke();
 	}
 
 	/// <summary>

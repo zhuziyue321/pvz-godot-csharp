@@ -77,7 +77,9 @@ public partial class BossParticles : RefCounted
 		{ (Variant)"count", (Variant)1 },
 		{ (Variant)"duration", (Variant)50.0f },
 		{ (Variant)"system_duration", (Variant)50 },
-		{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.5f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)0.5f } } },
+		/* `ParticleAlpha .5,50 0`：0.5 保持到 50% 再淡到 0 */
+		{ (Variant)"alpha", (Variant)0.5f },
+		{ (Variant)"particle_alpha_fade_from", (Variant)0.5f },
 		{ (Variant)"scale_start_min", (Variant)0.7f },
 		{ (Variant)"scale_start_max", (Variant)0.9f },
 		{ (Variant)"scale_min", (Variant)1.0f },
@@ -95,7 +97,8 @@ public partial class BossParticles : RefCounted
 		{ (Variant)"count", (Variant)1 },
 		{ (Variant)"duration", (Variant)50.0f },
 		{ (Variant)"system_duration", (Variant)50 },
-		{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)0.8f } } },
+		{ (Variant)"alpha", (Variant)1.0f },
+		{ (Variant)"particle_alpha_fade_from", (Variant)0.8f },
 		{ (Variant)"scale_start_min", (Variant)0.7f },
 		{ (Variant)"scale_start_max", (Variant)0.8f },
 		{ (Variant)"scale_min", (Variant)0.85f },
@@ -216,6 +219,69 @@ public partial class BossParticles : RefCounted
 	};
 
 	/// <summary>
+	/// `BossExplosion.xml` 的 `Flash`（`FullScreen 1`）：一颗白像素撑到 1600 倍、0.2 不透明糊满屏幕
+	/// （原版靠 `FullScreen` 直接铺屏幕，这里用超大尺寸白方块近似，差异见 `docs/模块/粒子.md`）
+	/// </summary>
+	public static readonly GodotDictionary EXPLOSION_FLASH = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/particles/WhitePixel.png" },
+		{ (Variant)"count", (Variant)1 },
+		{ (Variant)"duration", (Variant)50.0f },
+		{ (Variant)"system_duration", (Variant)50 },
+		{ (Variant)"scale_min", (Variant)1600.0f },
+		{ (Variant)"scale_max", (Variant)1600.0f },
+		{ (Variant)"alpha", (Variant)0.2f },
+		{ (Variant)"tint", (Variant)new Color(1.0f, 0.75f, 0.1f) },
+		{ (Variant)"additive", (Variant)true },
+		{ (Variant)"z_index", (Variant)TOP_Z_INDEX },
+	};
+
+	/// <summary>
+	/// `ZamboniSmoke.xml`：僵王机甲冒烟（二阶段起三处排气口各挂一支）
+	///
+	/// 原版 `SystemDuration 20` + `SystemLoops 1` = 每 0.2 秒重开一轮发射器（粒子不删），
+	/// 这里照抄；`ParticlesDontFollow 1` 让烟留在原地往上飘。
+	/// </summary>
+	public static readonly GodotDictionary ZAMBONI_SMOKE = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/particles/ZamboniSmoke.png" },
+		{ (Variant)"cols", (Variant)3 },
+		{ (Variant)"frames", (Variant)3 },
+		{ (Variant)"spawn_rate", (Variant)30.0f },
+		/* `ParticleAlpha 1 [.4 .8],80 0`：出生 1，80% 收到 0.4~0.8，末尾 0 */
+		{ (Variant)"alpha", (Variant)1.0f },
+		{ (Variant)"particle_alpha_fade_from", (Variant)0.8f },
+		{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.6f, (Variant)0.8f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
+		/* `ParticleScale .3,0 [.5 .8],20 [.8 1.0],60 0,100` */
+		{ (Variant)"scale_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.3f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.65f, (Variant)0.2f }, (Variant)new GodotArray { (Variant)0.9f, (Variant)0.6f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
+		{ (Variant)"radius_min", (Variant)0.0f },
+		{ (Variant)"radius_max", (Variant)4.0f },
+		{ (Variant)"speed_min", (Variant)10.0f },
+		{ (Variant)"speed_max", (Variant)10.0f },
+		{ (Variant)"duration_min", (Variant)40.0f },
+		{ (Variant)"duration_max", (Variant)60.0f },
+		{ (Variant)"system_duration", (Variant)20 },
+		{ (Variant)"loop", (Variant)true },
+		{ (Variant)"dont_follow", (Variant)true },
+		{ (Variant)"accel_y", (Variant)(-1.0f) },
+		{ (Variant)"pos_y_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)(-20.0f), (Variant)1.0f } } },
+		{ (Variant)"random_launch_spin", (Variant)true },
+		{ (Variant)"spin_min", (Variant)(-800.0f) },
+		{ (Variant)"spin_max", (Variant)800.0f },
+		{ (Variant)"z_index", (Variant)TOP_Z_INDEX },
+	};
+
+	/// <summary>
+	/// 僵王机甲身上的三个排气口（`ReanimZombieBoss` 的轨名 + 偏移，原版 `ApplyBossSmokeParticles()`）
+	/// </summary>
+	public static readonly GodotArray SMOKE_ATTACHMENTS = new GodotArray
+	{
+		(Variant)new GodotDictionary { { (Variant)"track", (Variant)"Boss_head" }, { (Variant)"offset", (Variant)new Vector2(120.0f, 30.0f) } },
+		(Variant)new GodotDictionary { { (Variant)"track", (Variant)"Boss_head" }, { (Variant)"offset", (Variant)new Vector2(205.0f, 58.0f) } },
+		(Variant)new GodotDictionary { { (Variant)"track", (Variant)"Boss_head" }, { (Variant)"offset", (Variant)new Vector2(193.0f, 27.0f) } },
+	};
+
+	/// <summary>
 	/// 死亡那一发：四个发射器同点起（原版一个 `BossExplosion.xml` 就是四支一起播）
 	/// </summary>
 	public static void explode(Node parent, Vector2 at)
@@ -224,10 +290,34 @@ public partial class BossParticles : RefCounted
 		{
 			return;
 		}
-		foreach (GodotDictionary definition in new GodotDictionary[] { EXPLOSION_PARTS, EXPLOSION_CORE_1, EXPLOSION_CORE_2, EXPLOSION_CORE_3 })
+		foreach (GodotDictionary definition in new GodotDictionary[] { EXPLOSION_PARTS, EXPLOSION_CORE_1, EXPLOSION_CORE_2, EXPLOSION_CORE_3, EXPLOSION_FLASH })
 		{
 			TodParticle.spawn(parent, at, definition);
 		}
+	}
+
+	/// <summary>
+	/// 给冒烟挂到机甲某个 track 的偏移点（原版 `ApplyBossSmokeParticles()` 的 `AttachParticle`）
+	///
+	/// 返回的粒子要由调用方留着，关烟时 `release()`；被挂的 reanim 节点先没了就停在最后位置
+	/// </summary>
+	public static TodParticle attach_smoke(Node parent, Node2D anchor, Vector2 offset)
+	{
+		if (parent == null || anchor == null || !GodotObject.IsInstanceValid(anchor))
+		{
+			return null;
+		}
+		Vector2 last = anchor.GlobalPosition + offset;
+		var definition = (GodotDictionary)ZAMBONI_SMOKE.Duplicate();
+		definition["follow"] = Callable.From(() =>
+		{
+			if (GodotObject.IsInstanceValid(anchor))
+			{
+				last = anchor.GlobalPosition + offset;
+			}
+			return last;
+		});
+		return TodParticle.spawn(parent, last, definition);
 	}
 
 	/// <summary>

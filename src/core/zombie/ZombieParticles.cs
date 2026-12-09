@@ -79,6 +79,11 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"bounce", (Variant)0.3f },
 		{ (Variant)"collision_spin_min", (Variant)(-3.0f) },
 		{ (Variant)"collision_spin_max", (Variant)(-6.0f) },
+		/* `ParticleSpinSpeed [-720 720] 0,40`：40% 寿命内转到停 */
+		{ (Variant)"spin_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)0.4f } } },
+		/* `CollisionReflect .3 .3,40 0,50` / `CollisionSpin [-3 -6] 0,40` 的倍率轨道 */
+		{ (Variant)"bounce_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.4f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)0.5f } } },
+		{ (Variant)"collision_spin_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)0.4f } } },
 		{ (Variant)"alpha_fade_from", (Variant)0.95f },
 	};
 
@@ -111,6 +116,7 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"spin_min", (Variant)(-720.0f) },
 		{ (Variant)"spin_max", (Variant)720.0f },
 		{ (Variant)"random_launch_spin", (Variant)false },
+		{ (Variant)"spin_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)0.4f } } },
 		{ (Variant)"alpha_fade_from", (Variant)0.8f },
 	};
 
@@ -145,15 +151,16 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"bounce", (Variant)0.5f },
 		{ (Variant)"collision_spin_min", (Variant)3.0f },
 		{ (Variant)"collision_spin_max", (Variant)6.0f },
+		{ (Variant)"spin_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)0.4f } } },
 		{ (Variant)"alpha_fade_from", (Variant)0.9f },
 	};
 
 	/// <summary>
 	/// `particles/Dust_Foot.xml` 逐字段翻译（撑杆跳跑动扬尘；6~8 颗、0.2 秒）
 	///
-	/// 原版用 `Field Position X 0 EaseOut [10 20] / Y 0 EaseOut [-10 0]` 让尘土往右上方飘，
-	/// 这里没有 Position 场，折成「角度 100~110°、速度 10~22」的初速（方向 x 正 / y 略负）。
-	/// `ParticleAlpha [.4 .6],20 0` 的起始随机值也折成固定 0.5（`alpha_track`）。
+	/// `Field Position X 0 EaseOut [10 20] / Y 0 EaseOut [-10 0]` 走 `pos_x_track` /
+	/// `pos_y_track`（每颗粒子抽一次插值，整段寿命漂 10~20 px 往右上）；
+	/// `ParticleAlpha [.4 .6],20 0` = 0.5 保持到 20%，余下 80% 淡到 0。
 	/// </summary>
 	public static readonly GodotDictionary DUST_FOOT = new GodotDictionary
 	{
@@ -172,14 +179,16 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"scale_start_max", (Variant)0.3f },
 		{ (Variant)"scale_min", (Variant)0.6f },
 		{ (Variant)"scale_max", (Variant)0.8f },
-		{ (Variant)"scale_ramp_ticks", (Variant)14.0f },
-		{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.5f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)0.2f } } },
+		{ (Variant)"scale_ramp_from", (Variant)0.7f },
+		{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.5f, (Variant)0.2f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
+		{ (Variant)"pos_x_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f, (Variant)0.0f, (Variant)"ease_out" }, (Variant)new GodotArray { (Variant)10.0f, (Variant)20.0f, (Variant)1.0f } } },
+		{ (Variant)"pos_y_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f, (Variant)0.0f, (Variant)"ease_out" }, (Variant)new GodotArray { (Variant)(-10.0f), (Variant)0.0f, (Variant)1.0f } } },
 		{ (Variant)"tint", (Variant)new Color(0.5f, 0.4f, 0.1f) },
 		{ (Variant)"random_angle", (Variant)false },
-		{ (Variant)"angle_min", (Variant)100.0f },
-		{ (Variant)"angle_max", (Variant)110.0f },
-		{ (Variant)"speed_min", (Variant)10.0f },
-		{ (Variant)"speed_max", (Variant)22.0f },
+		{ (Variant)"angle_min", (Variant)0.0f },
+		{ (Variant)"angle_max", (Variant)0.0f },
+		{ (Variant)"speed_min", (Variant)0.0f },
+		{ (Variant)"speed_max", (Variant)0.0f },
 		{ (Variant)"friction_x", (Variant)0.0f },
 		{ (Variant)"friction_y", (Variant)0.0f },
 		{ (Variant)"accel_x", (Variant)0.0f },
@@ -251,11 +260,9 @@ public partial class ZombieParticles : RefCounted
 	}
 
 	/// <summary>
-	/// 从墓碑里爬出来：`particles/ZombieRise.xml` 的「土块飞溅」一支（`SpawnRate 50→70`、撒到 90 tick）
+	/// 从墓碑里爬出来：`particles/ZombieRise.xml` 的「土块飞溅」一支（`SpawnRate 50,70 0,90`）
 	///
-	/// 原版同一系统还有一簇 `DIRTBIG` 大土块；这里按原版位置（`EmitterBoxX [5 15]`、
-	/// `EmitterBoxY [-18 -12]`、6 颗、2 秒、`ParticleScale 0 → [.7 .9]`）补一把，
-	/// 但省掉 `Position` 轨道（本作粒子只支持速度 / 加速度），用 0 速度落定。
+	/// 原版同一系统还有一簇 `DIRTBIG` 大土块，见下面的 `GRAVE_RISE_CLUMPS`。
 	/// </summary>
 	public static readonly GodotDictionary GRAVE_RISE_SPLASH = new GodotDictionary
 	{
@@ -266,6 +273,8 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"frames", (Variant)8 },
 		{ (Variant)"spawn_rate", (Variant)50.0f },
 		{ (Variant)"spawn_rate_end", (Variant)70.0f },
+		{ (Variant)"spawn_rate_end_at", (Variant)0.9f },
+		{ (Variant)"max_active", (Variant)50 },
 		{ (Variant)"duration_min", (Variant)30.0f },
 		{ (Variant)"duration_max", (Variant)40.0f },
 		{ (Variant)"system_duration", (Variant)200 },
@@ -289,7 +298,8 @@ public partial class ZombieParticles : RefCounted
 	};
 
 	/// <summary>
-	/// `ZombieRise.xml` 的 `DirtClumps`：6 颗大土块、2 秒、从 0 长到 [.7 .9]
+	/// `ZombieRise.xml` 的 `DirtClumps`：6 颗大土块、2 秒、`ParticleScale 0 → [.7 .9],10`
+	/// （爬到寿命的 10% 就到位），横向漂 `-25~25`、下沉 `12~18`、带 `Shake 2 0` 的抖动
 	/// </summary>
 	public static readonly GodotDictionary GRAVE_RISE_CLUMPS = new GodotDictionary
 	{
@@ -309,12 +319,63 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"scale_start_max", (Variant)0.0f },
 		{ (Variant)"scale_min", (Variant)0.7f },
 		{ (Variant)"scale_max", (Variant)0.9f },
-		{ (Variant)"scale_ramp_ticks", (Variant)10.0f },
+		{ (Variant)"scale_ramp_end", (Variant)0.1f },
+		{ (Variant)"pos_x_track", (Variant)new GodotArray
+			{
+				new GodotArray { (Variant)(-5.0f), (Variant)5.0f, (Variant)0.0f },
+				new GodotArray { (Variant)(-25.0f), (Variant)25.0f, (Variant)0.5f },
+			} },
+		{ (Variant)"pos_y_track", (Variant)new GodotArray
+			{
+				new GodotArray { (Variant)0.0f, (Variant)0.0f, (Variant)0.0f },
+				new GodotArray { (Variant)12.0f, (Variant)18.0f, (Variant)0.5f },
+			} },
+		{ (Variant)"shake_x", (Variant)2.0f },
+		{ (Variant)"shake_y", (Variant)2.0f },
 		{ (Variant)"alpha_fade_from", (Variant)0.94f },
 	};
 
 	/// <summary>
-	/// 打僵尸关从墓碑冒出来的土（原版 `PARTICLE_WHACK_A_ZOMBIE_RISE`，`WhackAZombieRise.xml`）
+	/// 打僵尸关的 `DirtClumps`（`WhackAZombieRise.xml`）：和普通关同一把大土块，
+	/// 但寿命 / 系统都是 100 tick，`SystemAlpha` 收到 94%
+	/// </summary>
+	public static readonly GodotDictionary WHACK_RISE_CLUMPS = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/images/dirtbig.png" },
+		{ (Variant)"cols", (Variant)4 },
+		{ (Variant)"rows", (Variant)2 },
+		{ (Variant)"row", (Variant)1 },
+		{ (Variant)"frames", (Variant)4 },
+		{ (Variant)"count", (Variant)6 },
+		{ (Variant)"duration", (Variant)100 },
+		{ (Variant)"system_duration", (Variant)100 },
+		{ (Variant)"box_x", (Variant)new GodotArray { (Variant)5.0f, (Variant)15.0f } },
+		{ (Variant)"box_y", (Variant)new GodotArray { (Variant)(-18.0f), (Variant)(-12.0f) } },
+		{ (Variant)"speed_min", (Variant)0.0f },
+		{ (Variant)"speed_max", (Variant)0.0f },
+		{ (Variant)"scale_start_min", (Variant)0.0f },
+		{ (Variant)"scale_start_max", (Variant)0.0f },
+		{ (Variant)"scale_min", (Variant)0.7f },
+		{ (Variant)"scale_max", (Variant)0.9f },
+		{ (Variant)"scale_ramp_end", (Variant)0.1f },
+		{ (Variant)"pos_x_track", (Variant)new GodotArray
+			{
+				new GodotArray { (Variant)(-5.0f), (Variant)5.0f, (Variant)0.0f },
+				new GodotArray { (Variant)(-25.0f), (Variant)25.0f, (Variant)0.5f },
+			} },
+		{ (Variant)"pos_y_track", (Variant)new GodotArray
+			{
+				new GodotArray { (Variant)0.0f, (Variant)0.0f, (Variant)0.0f },
+				new GodotArray { (Variant)12.0f, (Variant)18.0f, (Variant)0.5f },
+			} },
+		{ (Variant)"shake_x", (Variant)2.0f },
+		{ (Variant)"shake_y", (Variant)2.0f },
+		{ (Variant)"alpha_fade_from", (Variant)0.94f },
+	};
+
+	/// <summary>
+	/// 打僵尸关从墓碑冒出来的土（原版 `PARTICLE_WHACK_A_ZOMBIE_RISE`，`WhackAZombieRise.xml`
+	/// 的 `DirtSplash`；同文件还有一支大土块，见 `WHACK_RISE_CLUMPS`）
 	/// </summary>
 	public static readonly GodotDictionary WHACK_RISE = new GodotDictionary
 	{
@@ -325,6 +386,8 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"frames", (Variant)8 },
 		{ (Variant)"spawn_rate", (Variant)50.0f },
 		{ (Variant)"spawn_rate_end", (Variant)60.0f },
+		{ (Variant)"spawn_rate_end_at", (Variant)0.8f },
+		{ (Variant)"max_active", (Variant)50 },
 		{ (Variant)"duration_min", (Variant)30.0f },
 		{ (Variant)"duration_max", (Variant)40.0f },
 		{ (Variant)"system_duration", (Variant)100 },
@@ -353,30 +416,61 @@ public partial class ZombieParticles : RefCounted
 	public const string DIRT_RISE_FOLEY = "res://pak/sounds/dirt_rise.ogg";
 
 	/// <summary>
+	/// 同一 foley 的最小间隔（原版 `SoundSystemHasFoleyPlayedTooRecently()`：10 cs 内不再叠一遍）
+	/// </summary>
+	private const ulong RISE_FOLEY_GAP_MS = 100;
+
+	private static readonly System.Collections.Generic.Dictionary<string, ulong> _rise_foley_last =
+		new System.Collections.Generic.Dictionary<string, ulong>();
+
+	/// <summary>
+	/// 出土 foley 的去重闸：同一组 2~3 只僵尸同一帧冒出来时，原版只响一次
+	/// </summary>
+	private static bool _rise_foley_ready(string path)
+	{
+		if (path.Length == 0)
+		{
+			return false;
+		}
+		ulong now = Time.GetTicksMsec();
+		if (_rise_foley_last.TryGetValue(path, out ulong last) && now - last < RISE_FOLEY_GAP_MS)
+		{
+			return false;
+		}
+		_rise_foley_last[path] = now;
+		return true;
+	}
+
+	/// <summary>
 	/// 从墓碑里爬出来的一拍：脚下撒土 + 播对应 foley（原版 `Zombie::RiseFromGrave()` 的地面分支）
 	///
-	/// [param whack] 打僵尸关换 `WhackAZombieRise` + `FOLEY_DIRT_RISE`；普通关走
-	/// `ZombieRise` + `FOLEY_GRAVESTONE_RUMBLE`。
+	/// [param whack] 打僵尸关换 `WhackAZombieRise`（细土 + 大土块两支）+ `FOLEY_DIRT_RISE`；
+	/// 普通关走 `ZombieRise`（同样两支）+ `FOLEY_GRAVESTONE_RUMBLE`。
+	///
+	/// 粒子不写 `z_index`：原版这支落在 `RENDER_LAYER_PARTICLE`（压住僵尸 / 植物），
+	/// 本作同样走缺省的粒子带（`TodParticle.DEFAULT_Z_INDEX`）。
 	/// </summary>
-	public static void grave_rise(Node parent, Vector2 at, int z_index_, bool whack = false)
+	public static void grave_rise(Node parent, Vector2 at, bool whack = false)
 	{
 		if (parent == null)
 		{
 			return;
 		}
-		var splash = (GodotDictionary)(whack ? WHACK_RISE : GRAVE_RISE_SPLASH).Duplicate();
-		splash["z_index"] = z_index_ - 1;
-		TodParticle.spawn(parent, at, splash, whack ? DIRT_RISE_FOLEY : GRAVESTONE_RUMBLE_FOLEY);
-		if (!whack)
+		string foley = whack ? DIRT_RISE_FOLEY : GRAVESTONE_RUMBLE_FOLEY;
+		if (!_rise_foley_ready(foley))
 		{
-			var clumps = (GodotDictionary)GRAVE_RISE_CLUMPS.Duplicate();
-			clumps["z_index"] = z_index_ - 1;
-			TodParticle.spawn(parent, at, clumps);
+			foley = "";
 		}
+		var splash = (GodotDictionary)(whack ? WHACK_RISE : GRAVE_RISE_SPLASH).Duplicate();
+		TodParticle.spawn(parent, at, splash, foley);
+		var clumps = (GodotDictionary)(whack ? WHACK_RISE_CLUMPS : GRAVE_RISE_CLUMPS).Duplicate();
+		TodParticle.spawn(parent, at, clumps);
 	}
 
 	/// <summary>
-	/// `particles/TallNutBlock.xml` 逐字段翻译（撑杆跳撞高坚果那一下的星星）	/// </summary>
+	/// `particles/TallNutBlock.xml` 逐字段翻译（撑杆跳撞高坚果那一下的星星）
+	/// `ParticleAlpha 1,40 0` = 前 40% 不透明，剩下 60% 淡到 0
+	/// </summary>
 	public static readonly GodotDictionary TALL_NUT_BLOCK = new GodotDictionary
 	{
 		{ (Variant)"texture", (Variant)"res://pak/particles/Star40.png" },
@@ -396,7 +490,7 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"angle_max", (Variant)0.0f },
 		{ (Variant)"scale_min", (Variant)0.2f },
 		{ (Variant)"scale_max", (Variant)0.4f },
-		{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)0.4f } } },
+		{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.4f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
 		{ (Variant)"alpha_fade_from", (Variant)0.8f },
 		{ (Variant)"tint", (Variant)new Color(1.0f, 0.9f, 0.0f) },
 		{ (Variant)"friction_x", (Variant)0.0f },
@@ -435,6 +529,8 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"bounce", (Variant)0.3f },
 		{ (Variant)"collision_spin_min", (Variant)(-6.0f) },
 		{ (Variant)"collision_spin_max", (Variant)(-3.0f) },
+		/* 四张文具 xml 都是 `ParticleSpinSpeed … 0,40`：40% 寿命内转到停 */
+		{ (Variant)"spin_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)0.4f } } },
 	};
 
 	/// <summary>
@@ -449,6 +545,9 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"newspaper", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_paper_paper1.png", (Variant)"res://pak/reanim/Zombie_paper_paper2.png", (Variant)"res://pak/reanim/Zombie_paper_paper3.png" } },
 		{ (Variant)"pole", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_polevaulter_pole.png" } },
 		{ (Variant)"digger_hardhat", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_digger_hardhat.png", (Variant)"res://pak/reanim/Zombie_digger_hardhat2.png", (Variant)"res://pak/reanim/Zombie_digger_hardhat3.png" } },
+		/* 磁力菇吸走的杆 / 镐（原版 `IMAGE_ZOMBIEPOGO` 图集没导出，用 reanim 里同名的单帧） */
+		{ (Variant)"pogo", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_pogo_stick.png", (Variant)"res://pak/reanim/Zombie_pogo_stick2.png", (Variant)"res://pak/reanim/Zombie_pogo_stick3.png" } },
+		{ (Variant)"pickaxe", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_digger_pickaxe.png" } },
 	};
 
 	/// <summary>
@@ -463,6 +562,8 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"newspaper", (Variant)"Zombie_paper_paper" },
 		{ (Variant)"pole", (Variant)"Zombie_polevaulter_pole" },
 		{ (Variant)"digger_hardhat", (Variant)"Zombie_digger_hardhat" },
+		{ (Variant)"pogo", (Variant)"Zombie_pogo_stick" },
+		{ (Variant)"pickaxe", (Variant)"Zombie_digger_pickaxe" },
 	};
 
 	/// <summary>
@@ -470,12 +571,49 @@ public partial class ZombieParticles : RefCounted
 	/// </summary>
 	public static void drop_gear(Zombie zombie, StringName kind, int damage_index)
 	{
+		if (kind == "digger_hardhat")
+		{
+			drop_headlight(zombie);
+			return;
+		}
 		GodotDictionary definition = _gear_definition(kind, damage_index);
 		if (definition.Count == 0)
 		{
 			return;
 		}
 		_spawn(zombie, definition, TRACKS.ContainsKey(kind) ? TRACKS[kind].AsStringName() : "", Vector2.Zero, "");
+	}
+
+	/// <summary>
+	/// `ZombieHeadLight.xml`：矿工安全帽被打掉（原版 `DropHelm()` 的 `HELMTYPE_DIGGER` 分支，
+	/// 用 `IMAGE_REANIM_ZOMBIE_DIGGER_HARDHAT3` + `PARTICLE_ZOMBIE_HEADLIGHT`，帽子带自转弹出去）
+	/// </summary>
+	public static void drop_headlight(Zombie zombie)
+	{
+		var definition = new GodotDictionary
+		{
+			{ (Variant)"texture", (Variant)"res://pak/reanim/Zombie_digger_hardhat3.png" },
+			{ (Variant)"spawn_min_active", (Variant)1 },
+			{ (Variant)"speed_min", (Variant)200.0f },
+			{ (Variant)"speed_max", (Variant)200.0f },
+			{ (Variant)"system_duration", (Variant)50 },
+			{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)1.0f, (Variant)0.8f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
+			{ (Variant)"stretch", (Variant)(-1.0f) },
+			{ (Variant)"scale_start_min", (Variant)0.8f },
+			{ (Variant)"scale_start_max", (Variant)0.8f },
+			{ (Variant)"scale_min", (Variant)0.8f },
+			{ (Variant)"scale_max", (Variant)0.8f },
+			{ (Variant)"angle_min", (Variant)180.0f },
+			{ (Variant)"angle_max", (Variant)240.0f },
+			{ (Variant)"accel_y", (Variant)17.0f },
+			{ (Variant)"ground_y", (Variant)90.0f },
+			{ (Variant)"spin_min", (Variant)200.0f },
+			{ (Variant)"spin_max", (Variant)400.0f },
+			{ (Variant)"bounce", (Variant)0.3f },
+			{ (Variant)"collision_spin_min", (Variant)3.0f },
+			{ (Variant)"collision_spin_max", (Variant)6.0f },
+		};
+		_spawn(zombie, definition, "Zombie_digger_hardhat", Vector2.Zero, "");
 	}
 
 	/// <summary>
@@ -637,6 +775,19 @@ public partial class ZombieParticles : RefCounted
 				definition["angle_max"] = 180.0f;
 				definition["system_duration"] = 40;
 				definition["alpha_fade_from"] = 0.6f;
+				// `ParticleScale .8 .33`：整段寿命从 0.8 缩到 0.33
+				definition["scale_track"] = new GodotArray
+				{
+					(Variant)new GodotArray { (Variant)0.8f, (Variant)0.0f },
+					(Variant)new GodotArray { (Variant)0.33f, (Variant)1.0f },
+				};
+				// `ParticleStretch 1 3`：Y 轴越拉越长（画的时候是 scale × stretch）
+				definition["stretch_track"] = new GodotArray
+				{
+					(Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f },
+					(Variant)new GodotArray { (Variant)3.0f, (Variant)1.0f },
+				};
+				definition["bounce"] = 0.0f;
 				break;
 		}
 		return definition;
@@ -708,6 +859,8 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"scale_start_max", (Variant)0.5f },
 		{ (Variant)"scale_min", (Variant)0.5f },
 		{ (Variant)"scale_max", (Variant)0.5f },
+		/* `ParticleScale .5,60 0`：60% 寿命起收成 0 */
+		{ (Variant)"scale_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.5f, (Variant)0.6f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
 		{ (Variant)"particle_alpha_fade_from", (Variant)0.7f },
 		{ (Variant)"alpha_fade_from", (Variant)0.8f },
 		{ (Variant)"tint", (Variant)new Color(0.4f, 0.0f, 0.6f) },
@@ -737,41 +890,75 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"scale_start_max", (Variant)1.6f },
 		{ (Variant)"scale_min", (Variant)1.2f },
 		{ (Variant)"scale_max", (Variant)1.6f },
+		/* `ParticleScale [.6 .8],60 0`（这里整体放大过）：60% 寿命起收成 0 */
+		{ (Variant)"scale_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.4f, (Variant)0.6f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
 		{ (Variant)"particle_alpha_fade_from", (Variant)0.7f },
 		{ (Variant)"alpha_fade_from", (Variant)0.8f },
 		{ (Variant)"tint", (Variant)new Color(0.4f, 0.0f, 0.6f) },
 	};
 
 	/// <summary>
-	/// `DiggerTunnel.xml` / `DiggerRise.xml` 用的泥土（`IMAGE_DIRTSMALL`）在 `pak/particles` 里没有，
-	/// 借用扬尘 `Dust_puffs`：挖地时小把、钻出时大把
+	/// `DiggerTunnel.xml` 的「Tossed Rocks」：`IMAGE_DIRTSMALL` = `pak/images/dirtsmall.png`
+	/// （320×80 = 8 列 × 2 行，每格 40×40，`ImageRow 0` / `ImageFrames 8`）
+	/// 原版 `SpawnRate 20` + `SystemLoops 1`；这里靠组件每 0.1 秒撒一把 2 颗 ≈ 20 颗/秒
 	/// </summary>
 	public static readonly GodotDictionary DIGGER_DIRT = new GodotDictionary
 	{
-		{ (Variant)"texture", (Variant)"res://pak/particles/Dust_puffs.png" },
-		{ (Variant)"cols", (Variant)3 },
-		{ (Variant)"rows", (Variant)1 },
+		{ (Variant)"texture", (Variant)"res://pak/images/dirtsmall.png" },
+		{ (Variant)"cols", (Variant)8 },
+		{ (Variant)"rows", (Variant)2 },
 		{ (Variant)"row", (Variant)0 },
-		{ (Variant)"frames", (Variant)3 },
-		{ (Variant)"count_min", (Variant)4 },
-		{ (Variant)"count_max", (Variant)6 },
-		{ (Variant)"duration", (Variant)30 },
-		{ (Variant)"system_duration", (Variant)30 },
-		{ (Variant)"box_x", (Variant)new GodotArray { (Variant)(-25.0f), (Variant)5.0f } },
-		{ (Variant)"box_y", (Variant)new GodotArray { (Variant)(-10.0f), (Variant)0.0f } },
-		{ (Variant)"scale_start_min", (Variant)0.4f },
-		{ (Variant)"scale_start_max", (Variant)0.6f },
+		{ (Variant)"frames", (Variant)8 },
+		{ (Variant)"count", (Variant)2 },
+		{ (Variant)"duration_min", (Variant)40.0f },
+		{ (Variant)"duration_max", (Variant)50.0f },
+		{ (Variant)"system_duration", (Variant)50 },
+		{ (Variant)"box_x", (Variant)new GodotArray { (Variant)(-35.0f), (Variant)10.0f } },
+		{ (Variant)"box_y", (Variant)new GodotArray { (Variant)(-2.0f), (Variant)2.0f } },
 		{ (Variant)"scale_min", (Variant)0.5f },
 		{ (Variant)"scale_max", (Variant)0.8f },
-		{ (Variant)"scale_ramp_ticks", (Variant)15.0f },
-		{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.8f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)0.6f } } },
-		{ (Variant)"tint", (Variant)new Color(0.5f, 0.4f, 0.1f) },
-		{ (Variant)"random_angle", (Variant)false },
+		{ (Variant)"alpha_fade_from", (Variant)0.7f },
+		{ (Variant)"random_angle", (Variant)true },
+		{ (Variant)"angle_min", (Variant)140.0f },
+		{ (Variant)"angle_max", (Variant)175.0f },
+		{ (Variant)"speed_min", (Variant)150.0f },
+		{ (Variant)"speed_max", (Variant)300.0f },
+		{ (Variant)"friction_x", (Variant)0.02f },
+		{ (Variant)"friction_y", (Variant)0.02f },
+		{ (Variant)"accel_y", (Variant)10.0f },
+		{ (Variant)"spin_min", (Variant)(-720.0f) },
+		{ (Variant)"spin_max", (Variant)720.0f },
+		{ (Variant)"random_launch_spin", (Variant)true },
+	};
+
+	/// <summary>
+	/// `DiggerRise.xml` 的「Rocks」：钻出地面的一大把土
+	/// `SpawnMinActive 20,0 0,5`（50% 寿命内从 20 颗衰减到 0，这里按 20 颗一次撒替代）
+	/// </summary>
+	public static readonly GodotDictionary DIGGER_RISE_DIRT = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/images/dirtsmall.png" },
+		{ (Variant)"cols", (Variant)8 },
+		{ (Variant)"rows", (Variant)2 },
+		{ (Variant)"row", (Variant)0 },
+		{ (Variant)"frames", (Variant)8 },
+		{ (Variant)"count", (Variant)20 },
+		{ (Variant)"duration_min", (Variant)30.0f },
+		{ (Variant)"duration_max", (Variant)40.0f },
+		{ (Variant)"system_duration", (Variant)500 },
+		{ (Variant)"box_x", (Variant)new GodotArray { (Variant)(-35.0f), (Variant)35.0f } },
+		{ (Variant)"box_y", (Variant)new GodotArray { (Variant)(-16.0f), (Variant)(-12.0f) } },
+		{ (Variant)"scale_min", (Variant)0.7f },
+		{ (Variant)"scale_max", (Variant)0.9f },
+		{ (Variant)"alpha_fade_from", (Variant)0.7f },
+		{ (Variant)"random_angle", (Variant)true },
 		{ (Variant)"angle_min", (Variant)140.0f },
 		{ (Variant)"angle_max", (Variant)220.0f },
-		{ (Variant)"speed_min", (Variant)150.0f },
-		{ (Variant)"speed_max", (Variant)350.0f },
-		{ (Variant)"accel_y", (Variant)1000.0f },
+		{ (Variant)"speed_min", (Variant)50.0f },
+		{ (Variant)"speed_max", (Variant)400.0f },
+		{ (Variant)"friction_x", (Variant)0.015f },
+		{ (Variant)"friction_y", (Variant)0.015f },
+		{ (Variant)"accel_y", (Variant)5.0f },
 		{ (Variant)"spin_min", (Variant)(-720.0f) },
 		{ (Variant)"spin_max", (Variant)720.0f },
 		{ (Variant)"random_launch_spin", (Variant)true },
@@ -779,14 +966,16 @@ public partial class ZombieParticles : RefCounted
 
 	/// <summary>
 	/// `ZombiePogo.xml` 的掉棒：1 根、0.4 秒、落地弹一下
+	/// 贴图 132×86 = 3 格 44 宽，`ImageCol 2` 取第 3 格
 	/// </summary>
 	public static readonly GodotDictionary POGO_STICK = new GodotDictionary
 	{
 		{ (Variant)"texture", (Variant)"res://pak/particles/ZombiePogo.png" },
-		{ (Variant)"cols", (Variant)2 },
+		{ (Variant)"cols", (Variant)3 },
 		{ (Variant)"rows", (Variant)1 },
 		{ (Variant)"row", (Variant)0 },
 		{ (Variant)"frames", (Variant)1 },
+		{ (Variant)"frame_start", (Variant)2 },
 		{ (Variant)"count", (Variant)1 },
 		{ (Variant)"duration", (Variant)40 },
 		{ (Variant)"system_duration", (Variant)40 },
@@ -796,11 +985,15 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"speed_max", (Variant)200.0f },
 		{ (Variant)"angle_min", (Variant)100.0f },
 		{ (Variant)"angle_max", (Variant)120.0f },
-		{ (Variant)"accel_y", (Variant)1700.0f },
+		{ (Variant)"accel_y", (Variant)17.0f },
 		{ (Variant)"ground_y", (Variant)30.0f },
 		{ (Variant)"bounce", (Variant)0.3f },
-		{ (Variant)"spin_min", (Variant)(-200.0f) },
-		{ (Variant)"spin_max", (Variant)(-400.0f) },
+		{ (Variant)"spin_min", (Variant)(-400.0f) },
+		{ (Variant)"spin_max", (Variant)(-200.0f) },
+		/* `ParticleSpinSpeed [-200 -400] 0,40`：40% 寿命内转到停 */
+		{ (Variant)"spin_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)0.4f } } },
+		{ (Variant)"collision_spin_min", (Variant)(-6.0f) },
+		{ (Variant)"collision_spin_max", (Variant)(-3.0f) },
 		{ (Variant)"alpha_fade_from", (Variant)0.6f },
 	};
 
@@ -854,10 +1047,8 @@ public partial class ZombieParticles : RefCounted
 		{
 			return;
 		}
-		GodotDictionary definition = (GodotDictionary)DIGGER_DIRT.Duplicate();
+		GodotDictionary definition = (GodotDictionary)DIGGER_RISE_DIRT.Duplicate();
 		definition["z_index"] = zombie.ZIndex + 1;
-		definition["count_min"] = 10;
-		definition["count_max"] = 14;
 		TodParticle.spawn(parent, zombie.Position + new Vector2(60.0f, 118.0f), definition);
 	}
 
@@ -896,7 +1087,8 @@ public partial class ZombieParticles : RefCounted
 	public static readonly GodotDictionary MOWER_CLOUD_SMALL = new GodotDictionary
 	{
 		{ (Variant)"texture", (Variant)"res://pak/particles/ExplosionCloud.png" },
-		{ (Variant)"count", (Variant)3 },
+		/* 原版 `SpawnRate 150` + `SpawnMaxLaunched 3`：瞬间撒 3 颗就停 */
+		{ (Variant)"max_launched", (Variant)3 },
 		{ (Variant)"spawn_rate", (Variant)150.0f },
 		{ (Variant)"duration_min", (Variant)40.0f },
 		{ (Variant)"duration_max", (Variant)60.0f },
@@ -915,6 +1107,8 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"scale_start_max", (Variant)0.5f },
 		{ (Variant)"scale_min", (Variant)0.5f },
 		{ (Variant)"scale_max", (Variant)0.5f },
+		/* `ParticleScale .5,60 0`：60% 寿命起收成 0 */
+		{ (Variant)"scale_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.5f, (Variant)0.6f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
 		{ (Variant)"particle_alpha_fade_from", (Variant)0.7f },
 		{ (Variant)"alpha_fade_from", (Variant)0.8f },
 		{ (Variant)"tint", (Variant)new Color(0.5f, 0.55f, 0.45f) },
@@ -926,7 +1120,8 @@ public partial class ZombieParticles : RefCounted
 	public static readonly GodotDictionary MOWER_CLOUD_BIG = new GodotDictionary
 	{
 		{ (Variant)"texture", (Variant)"res://pak/particles/ExplosionCloud.png" },
-		{ (Variant)"count", (Variant)10 },
+		/* 原版 `SpawnRate 150` + `SpawnMaxLaunched 10` */
+		{ (Variant)"max_launched", (Variant)10 },
 		{ (Variant)"spawn_rate", (Variant)150.0f },
 		{ (Variant)"duration_min", (Variant)40.0f },
 		{ (Variant)"duration_max", (Variant)60.0f },
@@ -945,6 +1140,8 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"scale_start_max", (Variant)0.8f },
 		{ (Variant)"scale_min", (Variant)0.6f },
 		{ (Variant)"scale_max", (Variant)0.8f },
+		/* `ParticleScale [0.6 0.8],60 0`：60% 寿命起收成 0 */
+		{ (Variant)"scale_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.7f, (Variant)0.6f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
 		{ (Variant)"particle_alpha_fade_from", (Variant)0.7f },
 		{ (Variant)"alpha_fade_from", (Variant)0.8f },
 		{ (Variant)"tint", (Variant)new Color(0.5f, 0.55f, 0.45f) },
@@ -982,6 +1179,10 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"random_launch_spin", (Variant)false },
 		{ (Variant)"ground_y", (Variant)0.0f },
 		{ (Variant)"bounce", (Variant)0.3f },
+		/* `ParticleSpinSpeed [-720 720] 0,30`：30% 寿命内转到停 */
+		{ (Variant)"spin_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)0.3f } } },
+		/* `CollisionReflect .3 .3,40 0,50` */
+		{ (Variant)"bounce_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.4f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)0.5f } } },
 		{ (Variant)"alpha_fade_from", (Variant)0.95f },
 	};
 
@@ -1007,8 +1208,10 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"angle_max", (Variant)220.0f },
 		{ (Variant)"accel_y", (Variant)15.0f },
 		{ (Variant)"spin_start", (Variant)(-90.0f) },
-		{ (Variant)"spin_min", (Variant)(-180.0f) },
-		{ (Variant)"spin_max", (Variant)(-360.0f) },
+		{ (Variant)"spin_min", (Variant)(-360.0f) },
+		{ (Variant)"spin_max", (Variant)(-180.0f) },
+		/* `ParticleSpinSpeed [-180 -360] 0,40` */
+		{ (Variant)"spin_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)0.4f } } },
 		{ (Variant)"random_launch_spin", (Variant)false },
 		{ (Variant)"ground_y", (Variant)0.0f },
 		{ (Variant)"bounce", (Variant)0.5f },
@@ -1043,9 +1246,13 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"angle_min", (Variant)120.0f },
 		{ (Variant)"angle_max", (Variant)160.0f },
 		{ (Variant)"accel_y", (Variant)17.0f },
+		/* `Field Velocity X 100`：旗子插地过程中一直往右飘 100 px/秒 */
+		{ (Variant)"vel_x", (Variant)100.0f },
 		{ (Variant)"spin_start", (Variant)30.0f },
-		{ (Variant)"spin_min", (Variant)(-200.0f) },
-		{ (Variant)"spin_max", (Variant)(-600.0f) },
+		{ (Variant)"spin_min", (Variant)(-600.0f) },
+		{ (Variant)"spin_max", (Variant)(-200.0f) },
+		/* `ParticleSpinSpeed [-200 -600] [-100 -300]`：整段寿命角速度减半 */
+		{ (Variant)"spin_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.5f, (Variant)1.0f } } },
 		{ (Variant)"random_launch_spin", (Variant)false },
 		{ (Variant)"ground_y", (Variant)90.0f },
 		{ (Variant)"bounce", (Variant)0.3f },
@@ -1075,7 +1282,8 @@ public partial class ZombieParticles : RefCounted
 	public static readonly GodotDictionary VEHICLE_CLOUD_SMALL = new GodotDictionary
 	{
 		{ (Variant)"texture", (Variant)"res://pak/particles/ExplosionCloud.png" },
-		{ (Variant)"count", (Variant)14 },
+		/* 原版 `SpawnRate 150` + `SpawnMaxLaunched 14` */
+		{ (Variant)"max_launched", (Variant)14 },
 		{ (Variant)"spawn_rate", (Variant)150.0f },
 		{ (Variant)"duration_min", (Variant)40.0f },
 		{ (Variant)"duration_max", (Variant)60.0f },
@@ -1094,6 +1302,8 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"scale_max", (Variant)0.5f },
 		{ (Variant)"scale_start_min", (Variant)0.5f },
 		{ (Variant)"scale_start_max", (Variant)0.5f },
+		/* `ParticleScale .5,60 0` */
+		{ (Variant)"scale_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.5f, (Variant)0.6f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
 		{ (Variant)"particle_alpha_fade_from", (Variant)0.7f },
 		{ (Variant)"alpha_fade_from", (Variant)0.8f },
 	};
@@ -1101,7 +1311,8 @@ public partial class ZombieParticles : RefCounted
 	public static readonly GodotDictionary VEHICLE_CLOUD_BIG = new GodotDictionary
 	{
 		{ (Variant)"texture", (Variant)"res://pak/particles/ExplosionCloud.png" },
-		{ (Variant)"count", (Variant)14 },
+		/* 原版 `SpawnRate 150` + `SpawnMaxLaunched 14` */
+		{ (Variant)"max_launched", (Variant)14 },
 		{ (Variant)"spawn_rate", (Variant)150.0f },
 		{ (Variant)"duration_min", (Variant)40.0f },
 		{ (Variant)"duration_max", (Variant)60.0f },
@@ -1120,6 +1331,8 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"scale_max", (Variant)1.6f },
 		{ (Variant)"scale_start_min", (Variant)1.2f },
 		{ (Variant)"scale_start_max", (Variant)1.6f },
+		/* `ParticleScale [1.2 1.6],60 0` */
+		{ (Variant)"scale_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.4f, (Variant)0.6f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
 		{ (Variant)"particle_alpha_fade_from", (Variant)0.7f },
 		{ (Variant)"alpha_fade_from", (Variant)0.8f },
 	};

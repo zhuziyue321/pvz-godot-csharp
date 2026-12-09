@@ -1554,6 +1554,43 @@ public partial class Zombie : Entity
 	}
 
 	/// <summary>
+	/// 泳池里的僵尸影子换 `whitewater_shadow`（原版 `DrawShadow()` 的 `mInPool` 分支）
+	/// </summary>
+	public override bool _shadow_in_water()
+	{
+		return _in_pool;
+	}
+
+	/// <summary>
+	/// 影子跟高度走的状态（原版 `aShadowOffsetY += mAltitude`）：
+	/// 弹跳中的跳跳 / 飞行中的气球 / 蹦极 / 撑杆腾空 / 被抛的小鬼
+	/// </summary>
+	public override bool _shadow_follows_altitude()
+	{
+		if (pogo != null && pogo.is_bouncing())
+		{
+			return true;
+		}
+		if (balloon != null && balloon.is_flying_phase())
+		{
+			return true;
+		}
+		if (bungee != null && bungee.is_airborne_phase())
+		{
+			return true;
+		}
+		return _airborne;
+	}
+
+	/// <summary>
+	/// 离地高度 = 画面上抬量（`set_visual_offset` 传的是负数）
+	/// </summary>
+	public override float _shadow_altitude()
+	{
+		return -_body_offset_y;
+	}
+
+	/// <summary>
 	/// 僵尸原画朝左：`facing = -1` 时不镜像，掉头朝右才翻
 	/// </summary>
 	public override int _native_facing()
@@ -1646,6 +1683,11 @@ public partial class Zombie : Entity
 	public override void _Process(double delta)
 	{
 		float dt = (float)delta;
+		_refresh_shadow_state();
+		if (bungee != null)
+		{
+			_refresh_bungee_shadow_scale();
+		}
 		if (state == State.MOWERED)
 		{
 			_advance_mowed(dt);
@@ -2383,7 +2425,8 @@ public partial class Zombie : Entity
 	#region 磁力菇：金属件剥离
 
 	/// <summary>
-	/// 身上还有可以吸走的金属件（铁桶 / 橄榄球头盔 / 铁网门；原版还有梯子 / 跳跳杆 / 镐，未移植）
+	/// 身上还有可以吸走的金属件（铁桶 / 橄榄球头盔 / 铁网门 / 跳跳杆 / 矿工镐；原版还有梯子、
+	/// 杰克盒子，前者盾牌表里没有梯子道具，后者未移植）
 	/// </summary>
 	public bool has_metal_item()
 	{
@@ -2395,7 +2438,15 @@ public partial class Zombie : Entity
 		{
 			return true;
 		}
-		return shield_health > 0 && definition.shield_kind == "door";
+		if (shield_health > 0 && definition.shield_kind == "door")
+		{
+			return true;
+		}
+		if (pogo != null && pogo.is_bouncing())
+		{
+			return true;
+		}
+		return digger != null && digger.has_pickaxe();
 	}
 
 	/// <summary>
@@ -2411,23 +2462,45 @@ public partial class Zombie : Entity
 		StringName kind = "";
 		int index = 0;
 		StringName track = "";
+		Vector2 at = Vector2.Zero;
 		if (helmet_health > 0 && _is_metal_kind(definition.helmet_kind))
 		{
 			kind = definition.helmet_kind;
 			index = _damage_index(helmet_health, helmet_max_health);
 			track = GEAR_TRACKS.ContainsKey(kind) ? GEAR_TRACKS[kind].AsStringName() : "";
 			helmet_health = 0;
+			at = _gear_global_position(track);
 			_strip_helm_visual(track);
 		}
-		else
+		else if (shield_health > 0 && definition.shield_kind == "door")
 		{
 			kind = "door";
 			index = _damage_index(shield_health, shield_max_health);
 			track = "Anim_screendoor";
+			at = _gear_global_position(track);
 			shield_health = 0;
 			_strip_shield_visual();
 		}
-		Vector2 at = _gear_global_position(track);
+		else if (pogo != null && pogo.is_bouncing())
+		{
+			// 原版 `MagnetShroomAttactItem()` 的 `ZOMBIE_POGO`：`PogoBreak(16)` 后再取杆的位置
+			kind = "pogo";
+			index = _has_arm ? 0 : 2;
+			at = _gear_global_position("Zombie_pogo_stick") + new Vector2(40.0f, 84.0f);
+			pogo.break_now();
+		}
+		else if (digger != null && digger.has_pickaxe())
+		{
+			// 原版 `ZOMBIE_DIGGER`：`DiggerLoseAxe()` 后镐飞向磁力菇
+			kind = "pickaxe";
+			index = 0;
+			at = _gear_global_position("Zombie_digger_pickaxe");
+			digger.lose_pickaxe();
+		}
+		else
+		{
+			return new GodotDictionary();
+		}
 		return new GodotDictionary
 		{
 			{ "kind", (Variant)kind },
@@ -2441,7 +2514,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public bool _is_metal_kind(StringName kind)
 	{
-		return kind == "bucket" || kind == "football" || kind == "digger_hardhat";
+		return kind == "bucket" || kind == "football";
 	}
 
 	/// <summary>
@@ -5137,6 +5210,15 @@ public partial class Zombie : Entity
 		{
 			_dispose();
 			return;
+		}
+		// 原版 `PlayDeathAnim()` 只有 `TakeBodyDamage()` 一支会调，而它前面必过
+		// `UpdateDamageStates()` —— 血量 ≤ 0 一定 < 1/3，头早就飞了，所以原版的倒地尸体
+		// 一律无头。伤害致死那一发已由 `_drop_head_if_lethal()` 摘过头；调试「全部杀死」
+		// 这类**非伤害致死**直接 `die(DEFAULT)` 时没人补，尸体就会带着头倒下。
+		// 这里统一补齐（冰车 / 蹦极 / 投石车 / 巨人 / 飞行 / 僵王本来就不能掉部件，照旧跳过）。
+		if (_has_head && definition != null && definition.can_lose_body_parts())
+		{
+			_drop_head();
 		}
 		bool pole_dropped = false;
 		if (definition != null && definition.is_pole_vaulter() && !_vaulted)

@@ -42,9 +42,37 @@ public partial class ShadowSprite : Sprite2D
 	public const string NIGHT_TEXTURE = "res://pak/images/plantshadow2.png";
 
 	/// <summary>
+	/// 泳池水面影子（原版 `IMAGE_WHITEWATER_SHADOW`，140x62；`mInPool` 时替掉昼夜影子）
+	/// </summary>
+	public const string WATER_TEXTURE = "res://pak/images/whitewater_shadow.png";
+
+	/// <summary>
+	/// 原版 `DrawShadow()` 两种影子的中心差：普通影子画在 `offsetY + 92`、水面影子画在 `offsetY + 67`，
+	/// 都按**中心**锚（`TodDrawImageCenterScaledF`）。本类的 `_center` 是「普通影子左上角 + 半尺寸」口径，
+	/// 水面模式下中心改为 `offset + (43, -7)`（92 - 67 = 25，18 - 25 = -7）。
+	/// </summary>
+	public static readonly Vector2 WATER_CENTER_DELTA = new Vector2(43.0f, -7.0f);
+
+	/// <summary>
+	/// 离地高度（正数 = 影子跟着往上抬；原版 `aShadowOffsetY += mAltitude`）：
+	/// 跳跳弹跳 / 气球飞行 / 蹦极下落 / 撑杆 / 被抛的小鬼
+	/// </summary>
+	private float _altitude = 0.0f;
+
+	/// <summary>
+	/// 泳池水面影子（原版 `mInPool` 分支）
+	/// </summary>
+	private bool _water = false;
+
+	/// <summary>
 	/// 影子中心（已含贴图半尺寸；未镜像）
 	/// </summary>
 	private Vector2 _center = Vector2.Zero;
+
+	/// <summary>
+	/// 原版 `aShadowOffsetX/Y`（左上角口径，水面模式要用它重算中心）
+	/// </summary>
+	private Vector2 _offset = Vector2.Zero;
 
 	/// <summary>
 	/// 影子缩放（原版 `aScale`）
@@ -78,7 +106,8 @@ public partial class ShadowSprite : Sprite2D
 		Visible = profile.visible;
 		// 原版按中心摆、按中心缩放
 		Centered = true;
-		_center = profile.offset + TEXTURE_SIZE * 0.5f;
+		_offset = profile.offset;
+		_center = _center_for(_offset);
 		_scale_factor = profile.scale_factor;
 		_scale_y_factor = profile.scale_y_factor;
 		_apply_position();
@@ -109,8 +138,45 @@ public partial class ShadowSprite : Sprite2D
 	/// </summary>
 	public void set_shadow_offset(Vector2 offset)
 	{
-		_center = offset + TEXTURE_SIZE * 0.5f;
+		_offset = offset;
+		_center = _center_for(offset);
 		_apply_position();
+	}
+
+	/// <summary>
+	/// 离地高度：正数把影子一起往上抬（原版 `aShadowOffsetY += mAltitude`，跳跳 / 气球 / 蹦极 / 撑杆 / 抛小鬼）
+	/// </summary>
+	public void set_altitude(float altitude)
+	{
+		if (Mathf.IsEqualApprox(_altitude, altitude))
+		{
+			return;
+		}
+		_altitude = altitude;
+		_apply_position();
+	}
+
+	/// <summary>
+	/// 泳池水面影子（原版 `mInPool` → `IMAGE_WHITEWATER_SHADOW`，中心比普通影子低 25 px）
+	/// </summary>
+	public void set_water(bool water)
+	{
+		if (_water == water)
+		{
+			return;
+		}
+		_water = water;
+		_center = _center_for(_offset);
+		_apply_texture();
+		_apply_position();
+	}
+
+	/// <summary>
+	/// 中心口径：普通影子 = 左上角 + 半尺寸；水面影子按原版中心 `(offsetX, offsetY + 67)`
+	/// </summary>
+	public Vector2 _center_for(Vector2 offset)
+	{
+		return _water ? offset + WATER_CENTER_DELTA : offset + TEXTURE_SIZE * 0.5f;
 	}
 
 	/// <summary>
@@ -124,18 +190,21 @@ public partial class ShadowSprite : Sprite2D
 
 	public void _apply_position()
 	{
+		var center = new Vector2(_center.X, _center.Y - _altitude);
 		if (_mirrored)
 		{
 			Scale = new Vector2(-_scale_factor, _scale_factor * _scale_y_factor);
-			Position = new Vector2(-_center.X, _center.Y);
+			Position = new Vector2(-center.X, center.Y);
 			return;
 		}
 		Scale = new Vector2(_scale_factor, _scale_factor * _scale_y_factor);
-		Position = _center;
+		Position = center;
 	}
 
 	public void _apply_texture()
 	{
-		Texture = AssetRegistry.get_texture(_night ? NIGHT_TEXTURE : DAY_TEXTURE);
+		Texture = AssetRegistry.get_texture(_water
+			? WATER_TEXTURE
+			: (_night ? NIGHT_TEXTURE : DAY_TEXTURE));
 	}
 }

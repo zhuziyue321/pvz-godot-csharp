@@ -234,6 +234,9 @@ public partial class SeedPacketWidget : Control
 			MouseFilter = MouseFilterEnum.Ignore,
 		};
 		AddChild(_flash_overlay);
+		// 悬停提示（原版 `SeedChooserScreen::ShowToolTip()` / 卡槽同款）：卡片正下方出植物名 + 图鉴描述
+		_button.MouseEntered += _on_hover_enter;
+		_button.MouseExited += _on_hover_exit;
 	}
 
 	/// <summary>
@@ -303,6 +306,7 @@ public partial class SeedPacketWidget : Control
 		_background.Texture = _make_packet_texture(def.get_packet_style());
 		_cost_label.Text = def.sun_cost.ToString();
 		_spawn_thumbnail(def);
+		_hide_tooltip();
 		return true;
 	}
 
@@ -386,6 +390,7 @@ public partial class SeedPacketWidget : Control
 		Modulate = Colors.White;
 		SelfModulate = Colors.White;
 		_pickable = true;
+		_hide_tooltip();
 	}
 
 	/// <summary>
@@ -406,6 +411,7 @@ public partial class SeedPacketWidget : Control
 		Modulate = Colors.White;
 		SelfModulate = Colors.White;
 		_pickable = true;
+		_hide_tooltip();
 	}
 
 	/// <summary>
@@ -678,5 +684,42 @@ public partial class SeedPacketWidget : Control
 	public void _on_button_pressed()
 	{
 		EmitSignal(SignalName.clicked, index);
+	}
+
+	/// <summary>
+	/// 悬停：卡片正下方出提示（原版 `mToolTip->mY = aSeedY + 70`，即贴着 70 高的卡片底边）
+	/// </summary>
+	public void _on_hover_enter()
+	{
+		if (card == null || _slot_prize_style != 0)
+		{
+			return;
+		}
+		var tip = ToolTipPanel.For(this);
+		if (tip == null)
+		{
+			return;
+		}
+		Rect2 rect = GetGlobalRect();
+		var bottom_center = new Vector2(rect.Position.X + rect.Size.X * 0.5f,
+			rect.Position.Y + CARD_SIZE.Y);
+		tip.show_card(card, bottom_center);
+	}
+
+	public void _on_hover_exit()
+	{
+		var tip = ToolTipPanel.For(this);
+		if (tip != null)
+		{
+			tip.hide_tip();
+		}
+	}
+
+	/// <summary>
+	/// 切卡 / 换奖面时把提示收掉（不然卡片变了提示还停在旧内容上）
+	/// </summary>
+	public void _hide_tooltip()
+	{
+		_on_hover_exit();
 	}
 }

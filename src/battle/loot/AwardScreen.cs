@@ -19,7 +19,7 @@ namespace Pvz;
 /// 用法（`AwardLauncher.enter()` 切进来的整屏场景）：
 ///   AwardLauncher.enter({loot_id, level, adventure, award_override, next_level})
 ///   ## 本场景 _ready() 里 AwardLauncher.take()，填版面、接按钮
-///   ## 「下一关 / 继续」→ 下一关战斗场景（`BattleLauncher`）/ 终关第二屏（制作名单纸条）
+///   ## 「下一关 / 继续 / 查看图鉴」→ 下一关战斗场景（`BattleLauncher`）/ 终关第二屏（制作名单纸条 → 制作名单屏）
 ///   ## 右上角「主菜单」→ 主菜单
 ///
 /// 也可以直接 `AwardScreen.new()` 叠在某个宿主上（旧用法）：不取参数、只发两个信号，
@@ -65,6 +65,16 @@ public partial class AwardScreen : Control
 	public const string BUTTON2_GLOW_TEXTURE = "res://pak/images/SeedChooser_Button2_Glow.png";
 
 	public const string PACKET_SCENE = "res://src/battle/card/seed_packet_ui.tscn";
+
+	/// <summary>
+	/// 图鉴场景（第 15 关颁奖屏的「查看图鉴」按原版叠成模态层，关掉后接着进第 15 关）
+	/// </summary>
+	public const string ALMANAC_SCENE = "res://src/menus/almanac_screen/almanac_screen.tscn";
+
+	/// <summary>
+	/// 制作名单屏（原版 `ShowCreditScreen()`；终点制作名单纸条按「继续」进）
+	/// </summary>
+	public const string CREDITS_SCENE = "res://src/menus/credits_screen/credits_screen.tscn";
 
 	/// <summary>
 	/// 标题 / 奖励名的**基线**（原版 `DrawBottom()` 的 `TodDrawString(..., 400, 58)` / `(..., 400, 326)`；
@@ -625,7 +635,7 @@ public partial class AwardScreen : Control
 	/// <summary>
 	/// 按钮文案与右上角按钮的显隐（原版 `AwardScreen::AwardScreen()` 的分支）
 	///
-	/// 原版按 `GetLevel()`（= 通关关号 + 1）判：15 / 25 / 35 / 45 是「继续」（15 原本是「查看图鉴」），
+	/// 原版按 `GetLevel()`（= 通关关号 + 1）判：15（首通）是「查看图鉴」、25 / 35 / 45 是「继续」，
 	/// 其余「下一关」；已经通关过一轮（`HasFinishedAdventure()`）或非冒险模式一律「继续」且不给右上角。
 	/// </summary>
 	public void _style_buttons()
@@ -645,8 +655,11 @@ public partial class AwardScreen : Control
 			_menu.Visible = false;
 			return;
 		}
-		// 本项目没有图鉴屏：第 15 关那张（原版「查看图鉴」）也走「继续」
-		if (next_level == 15 || next_level == 25 || next_level == 35 || next_level == 45)
+		if (next_level == 15)
+		{
+			_start_label.Text = "查看图鉴";
+		}
+		else if (next_level == 25 || next_level == 35 || next_level == 45)
 		{
 			_start_label.Text = "继续";
 		}
@@ -703,7 +716,8 @@ public partial class AwardScreen : Control
 	/// 主按钮（原版 `AwardScreen::StartButtonPressed()`）：下一关 / 继续 / 主菜单
 	///
 	/// 首通第 50 关要**连看两张**：先银向日葵，按「继续」再盖制作名单纸条（原版那一支），
-	/// 看完纸条回主菜单（原版进滚名单屏，本项目没做）。
+	/// 纸条看完按「继续」进制作名单屏（`CreditsScreen`；原版是整段 reanim 演出，这里是简化版）。
+	/// 首通第 15 关例外：按钮是「查看图鉴」，先弹图鉴、关掉再进第 15 关（原版 `DoAlmanacDialog()->WaitForResult()`）。
 	/// </summary>
 	public void _on_start_pressed()
 	{
@@ -713,12 +727,20 @@ public partial class AwardScreen : Control
 		}
 		if (_kind == (int)LootDef.Award.CREDITS_NOTE)
 		{
-			_leave_to_menu();
+			// 原版 `AwardScreen::ShowCreditScreen()`：纸条看完进滚名单屏
+			_closing = true;
+			GlobalUtils.Instance.change_scene(CREDITS_SCENE);
 			return;
 		}
 		if (_adventure && _level == 50)
 		{
 			present(_loot, _level, _adventure, (int)LootDef.Award.CREDITS_NOTE);
+			return;
+		}
+		// 原版第 15 关：先弹图鉴（`DoAlmanacDialog()->WaitForResult()`），关掉后同一次按压继续进下一关
+		if (_adventure && _next_level == 15 && !_has_finished_adventure())
+		{
+			_open_almanac_then_next();
 			return;
 		}
 		if (_adventure && _next_level > 0)
@@ -736,10 +758,65 @@ public partial class AwardScreen : Control
 	}
 
 	/// <summary>
+	/// 已经通关过一轮冒险（`finished_adventure &gt; 0`）：图鉴只给首通那次，重打不再弹
+	/// </summary>
+	private bool _has_finished_adventure()
+	{
+		var profile = UserManager.Instance.get_current_profile();
+		return profile != null && profile.finished_adventure > 0;
+	}
+
+	/// <summary>
+	/// 第 15 关的「查看图鉴」：图鉴按 overlay 叠上来，关掉（`TreeExited`）后接着进第 15 关
+	///
+	/// 原版 `AwardScreen::StartButtonPressed()` 在 `aLevel == 15` 时调
+	/// `DoAlmanacDialog()->WaitForResult()`，等图鉴关掉才继续 `KillAwardScreen + PreNewGame`。
+	/// 图鉴 overlay 关闭时是 `QueueFree()`、不发信号，所以只能挂 `TreeExited`。
+	/// </summary>
+	private void _open_almanac_then_next()
+	{
+		var instance = AssetRegistry.instantiate(ALMANAC_SCENE);
+		var almanac = instance as Control;
+		if (almanac == null)
+		{
+			Log.Error($"颁奖屏：图鉴场景实例化失败（{ALMANAC_SCENE}），直接进下一关");
+			instance?.Free();
+			_continue_next_level();
+			return;
+		}
+		almanac.Name = "AlmanacOverlay";
+		almanac.Set("overlay_mode", true);
+		almanac.TreeExited += _continue_next_level;
+		AddChild(almanac);
+	}
+
+	/// <summary>
+	/// 图鉴关掉后的收尾：进下一关（没下一关就回主菜单）
+	/// </summary>
+	private void _continue_next_level()
+	{
+		if (_closing)
+		{
+			return;
+		}
+		if (_next_level > 0)
+		{
+			_closing = true;
+			var entry = AdventureProgress.build_entry(_next_level);
+			if (entry.Count == 0 || !BattleLauncher.enter(entry))
+			{
+				Log.Error($"颁奖屏：图鉴关掉后第 {_next_level} 关进不去，回主菜单");
+				BattleLauncher.leave_to_start_menu();
+			}
+			return;
+		}
+		_leave_to_menu();
+	}
+
+	/// <summary>
 	/// 右上角「主菜单」
 	/// </summary>
-	public void _on_menu_pressed()
-	{
+	public void _on_menu_pressed()	{
 		if (_closing)
 		{
 			return;

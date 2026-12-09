@@ -110,6 +110,27 @@ public partial class ZombiePogoComponent : Node
 		return _phase == Phase.BOUNCING || _phase == Phase.LEAP;
 	}
 
+	/// <summary>
+	/// 磁力菇吸杆（原版 `PogoBreak(16)`）：16 = `DAMAGE_DOESNT_LEAVE_BODY`，
+	/// 所以不喷断杆碎片（杆本体由磁力菇那边飞走），只切回普通走路
+	/// </summary>
+	public void break_now()
+	{
+		if (!is_bouncing())
+		{
+			return;
+		}
+		_phase = Phase.BREAKING;
+		_t = 0.0f;
+		_break_from = _current_height();
+		_zombie.set_eat_blocked(false);
+		if (_zombie.walk != null)
+		{
+			_zombie.walk.passive = true;
+		}
+		_zombie.play_walk(0.0f);
+	}
+
 	public override void _Process(double delta)
 	{
 		if (_zombie == null || !_zombie.is_alive())

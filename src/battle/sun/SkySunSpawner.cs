@@ -35,9 +35,19 @@ public partial class SkySunSpawner : Node
 	public const int SUN_VALUE = Sun.DEFAULT_VALUE;
 
 	/// <summary>
-	/// 天降阳光的倍率（原版 `COIN_SUN` = 1.0；阳光雨那类掉 `COIN_LARGESUN` 的模式还没接）
+	/// 天降阳光的倍率（原版 `COIN_SUN` = 1.0）
 	/// </summary>
 	public const float SUN_SCALE = Sun.DEFAULT_SCALE;
+
+	/// <summary>
+	/// 大太阳面值（原版 `COIN_LARGESUN`：`GetSunValue()` = 50）
+	/// </summary>
+	public const int LARGE_SUN_VALUE = 50;
+
+	/// <summary>
+	/// 大太阳倍率（原版 `GetSunScale()` 的 `COIN_LARGESUN` = 2.0）
+	/// </summary>
+	public const float LARGE_SUN_SCALE = 2.0f;
 
 	/// <summary>
 	/// 横向出生范围（原版 `AddCoin(RandRangeInt(100, 649), 60, ...)`）
@@ -99,6 +109,11 @@ public partial class SkySunSpawner : Node
 	private int _fallen = 0;
 
 	/// <summary>
+	/// 掉大太阳（原版 `GAMEMODE_CHALLENGE_SUNNY_DAY` 的天降太阳是 `COIN_LARGESUN`）
+	/// </summary>
+	private bool _large_sun = false;
+
+	/// <summary>
 	/// 宿主注入的「这一下点击归不归阳光」策略（见 `Sun.set_pick_gate()`）
 	/// </summary>
 	private Callable _pick_gate = default;
@@ -122,11 +137,12 @@ public partial class SkySunSpawner : Node
 	/// 植物产的阳光照样要能落（夜晚关 / 传送带关）。
 	/// 返回是否真的会掉天空阳光（false 不是错误）。
 	/// </summary>
-	public bool setup(BattleManager manager, BattleSceneSetting scene_setting, Control layer, bool drop_sky = true)
+	public bool setup(BattleManager manager, BattleSceneSetting scene_setting, Control layer, bool drop_sky = true, bool large_sun = false)
 	{
 		_manager = manager;
 		_layer = layer;
 		_fallen = 0;
+		_large_sun = large_sun;
 		_rng.Randomize();
 		if (_manager == null || _layer == null)
 		{
@@ -249,7 +265,8 @@ public partial class SkySunSpawner : Node
 	public void _spawn_sun()
 	{
 		_fallen += 1;
-		var sun = _create_sun(SUN_VALUE, SUN_SCALE);
+		var sun = _create_sun(_large_sun ? LARGE_SUN_VALUE : SUN_VALUE,
+			_large_sun ? LARGE_SUN_SCALE : SUN_SCALE);
 		if (sun == null)
 		{
 			return;

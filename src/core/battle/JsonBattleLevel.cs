@@ -158,6 +158,7 @@ public partial class JsonBattleLevel : BattleLevel
 		has_lawn_mowers = _bool(data, "has_lawn_mowers", _bool(data, "mowers", !(pot_mode || izombie_mode)));
 		allow_rake = _bool(data, "allow_rake", true);
 		drop_sky_sun = _bool(data, "drop_sky_sun", !(pot_mode || izombie_mode));
+		large_sky_sun = _bool(data, "large_sky_sun", false);
 		flag_wave_gap = _bool(data, "flag_wave_gap", false);
 		is_mini_boss = _bool(data, "mini_boss", false);
 		is_final_boss = _bool(data, "final_boss", false);

@@ -129,6 +129,15 @@ public partial class Entity : Node2D
 	private float _draw_offset_y = 0.0f;
 
 	/// <summary>
+	/// 在 `_draw_offset_y` 之上再叠的临时偏移（原版 `Plant::Draw()` / `UpdateReanim()` 里
+	/// `aOffsetY += ...` 的那些分支：咬咬碑啃食下沉 0→30 等）。
+	///
+	/// 单独存一份：`_draw_offset_y` 每帧都会被 `PlantDrawHeightOffset()` 重算，
+	/// 啃食下沉要是也写进那一档，下一帧就被抹掉了。
+	/// </summary>
+	private float _extra_draw_offset_y = 0.0f;
+
+	/// <summary>
 	/// 影子在「偏移 0」时的位置（`ShadowSprite.apply()` 算好的那份），偏移时拿它加
 	/// </summary>
 	private Vector2 _shadow_base_position = Vector2.Zero;
@@ -283,6 +292,65 @@ public partial class Entity : Node2D
 	}
 
 	/// <summary>
+	/// 子类覆盖：影子要不要换成泳池水面那张（原版 `DrawShadow()` 的 `mInPool` 分支）
+	/// </summary>
+	public virtual bool _shadow_in_water()
+	{
+		return false;
+	}
+
+	/// <summary>
+	/// 子类覆盖：影子跟不跟着离地高度走（原版 `aShadowOffsetY += mAltitude` 的那几种状态）
+	/// </summary>
+	public virtual bool _shadow_follows_altitude()
+	{
+		return false;
+	}
+
+	/// <summary>
+	/// 子类覆盖：当前离地高度（正数 = 影子往上抬；默认取画面上抬量）
+	/// </summary>
+	public virtual float _shadow_altitude()
+	{
+		return 0.0f;
+	}
+
+	/// <summary>
+	/// 每帧刷新影子的水面 / 高度（状态变了才真正动子节点）
+	/// </summary>
+	public void _refresh_shadow_state()
+	{
+		if (shadow == null || !IsInstanceValid(shadow))
+		{
+			return;
+		}
+		shadow.set_water(_shadow_in_water());
+		shadow.set_altitude(_shadow_follows_altitude() ? _shadow_altitude() : 0.0f);
+	}
+
+	/// <summary>
+	/// 蹦极影子的缩放（原版 `aScale = TodAnimateCurveFloat(BUNGEE_HEIGHT-1000, 100, mAltitude, 0.1, 1.5)`）：
+	/// 画面上高度 400 → 0.1、20 → 1.5，落地回影子自身的基础缩放
+	/// </summary>
+	public void _refresh_bungee_shadow_scale()
+	{
+		if (shadow == null || !IsInstanceValid(shadow))
+		{
+			return;
+		}
+		float altitude = _shadow_altitude();
+		var profile = _shadow_profile();
+		float base_scale = profile != null ? profile.scale_factor : 1.0f;
+		if (altitude <= 0.0f)
+		{
+			shadow.set_scale_factor(base_scale);
+			return;
+		}
+		float t = Mathf.Clamp((400.0f - altitude) / 380.0f, 0.0f, 1.0f);
+		shadow.set_scale_factor(Mathf.Lerp(0.1f, 1.5f, t));
+	}
+
+	/// <summary>
 	/// 夜晚场景换夜影（原版 `StageIsNight()` → `IMAGE_PLANTSHADOW2`）；建好实体后、入树前调
 	/// </summary>
 	public void set_shadow_night(bool night)
@@ -309,6 +377,7 @@ public partial class Entity : Node2D
 		AddChild(shadow);
 		shadow.apply(profile);
 		shadow.set_night(_shadow_night);
+		shadow.set_water(_shadow_in_water());
 		_shadow_base_position = shadow.Position;
 		_shadow_base_captured = true;
 	}
@@ -322,6 +391,25 @@ public partial class Entity : Node2D
 	public void set_draw_offset_y(float y)
 	{
 		_draw_offset_y = y;
+		_apply_draw_offset();
+	}
+
+	/// <summary>
+	/// 设「基础绘制偏移之上」的临时叠加（原版 `aOffsetY += ...`）：咬咬碑啃食下沉 0→30 走这里，
+	/// `PlantDrawHeightOffset()` 那档不受影响。
+	/// </summary>
+	public void set_extra_draw_offset_y(float y)
+	{
+		_extra_draw_offset_y = y;
+		_apply_draw_offset();
+	}
+
+	/// <summary>
+	/// 把两档偏移合起来落到画面（`Animator` / 影子 / 子类叠层）；`Position` 永远不动
+	/// </summary>
+	private void _apply_draw_offset()
+	{
+		var y = _draw_offset_y + _extra_draw_offset_y;
 		if (animator != null)
 		{
 			animator.Position = new Vector2(animator.Position.X, y);
@@ -339,11 +427,11 @@ public partial class Entity : Node2D
 	}
 
 	/// <summary>
-	/// 当前绘制高度偏移（子类建自己的叠层时要把这个值跟上）
+	/// 当前绘制高度偏移（基础档 + 临时叠加；子类建自己的叠层时要把这个值跟上）
 	/// </summary>
 	public float get_draw_offset_y()
 	{
-		return _draw_offset_y;
+		return _draw_offset_y + _extra_draw_offset_y;
 	}
 
 	/// <summary>
@@ -547,15 +635,19 @@ public partial class Entity : Node2D
 		{
 			return get_health();
 		}
-		// ① 模组：事件总线。payload 就是这本字典，监听可在原地增删改
-		CoreEvents.emit(CoreEvents.ENTITY_DAMAGE, damage);
-		if (CoreEvents.is_cancelled(damage))
+		// ① 模组：事件总线。payload 就是这本字典，监听可在原地增删改。
+		// 没人听就整条跳过：这是每帧可能几十次的路径，省掉分发与字典访问
+		if (CoreEvents.has_listeners(CoreEvents.ENTITY_DAMAGE))
 		{
-			return get_health();
-		}
-		if (DamageKeys.amount(damage) <= 0)
-		{
-			return get_health();
+			CoreEvents.emit(CoreEvents.ENTITY_DAMAGE, damage);
+			if (CoreEvents.is_cancelled(damage))
+			{
+				return get_health();
+			}
+			if (DamageKeys.amount(damage) <= 0)
+			{
+				return get_health();
+			}
 		}
 		// ② 宿主：继承钩子。护甲 / 无敌在这里扣，剩下的才落到血量
 		var body_damage = Math.Max(_modify_damage(damage), 0);
@@ -567,7 +659,10 @@ public partial class Entity : Node2D
 		damage[DamageKeys.HEALTH] = left;
 		damage[DamageKeys.MAXIMUM] = health.maximum;
 		// ④ 扣血之后：事件 + 宿主反应。死亡流程可能已在 apply 里跑完，两个回调都允许碰到已死实体
-		CoreEvents.emit(CoreEvents.ENTITY_DAMAGED, damage);
+		if (CoreEvents.has_listeners(CoreEvents.ENTITY_DAMAGED))
+		{
+			CoreEvents.emit(CoreEvents.ENTITY_DAMAGED, damage);
+		}
 		_on_damaged(damage);
 		return left;
 	}

@@ -321,6 +321,11 @@ public partial class BattleLevel : RefCounted
 	public bool drop_sky_sun = true;
 
 	/// <summary>
+	/// 天降阳光掉大太阳（原版 `GAMEMODE_CHALLENGE_SUNNY_DAY` 的 `COIN_LARGESUN`：面值 50、2 倍大）
+	/// </summary>
+	public bool large_sky_sun = false;
+
+	/// <summary>
 	/// 是否显示铲子（原版坚果保龄球不画铲子）
 	/// </summary>
 	public bool show_shovel = true;

@@ -35,6 +35,9 @@ namespace Pvz;
 ///
 /// 铺草皮粒子（`SodRoll.xml`）再补四样持续发射器的键（旧调用方不给时行为不变）：
 ///   · `spawn_rate` / `spawn_rate_end`：`SpawnRate 200 100` = 每秒 200→100 个，按 0.01 积到每 tick；
+///   · `spawn_rate_end_at`：`SpawnRate 50,60 0,80` 的第二个节点位置（0.8）：速率在系统寿命的
+///     80% 处就爬到终点、后面持平，省略 = 铺满整段寿命；
+///   · `max_active`：`SpawnMaxActive` 的常量上限（存活粒子不超过这么多；原版是轨道，这里取稳态值）；
 ///   · `box_x` / `box_y`：`EmitterBoxX` / `EmitterBoxY`，[min,max] 或
 ///     [起点min,起点max,终点min,终点max]，按系统进度插值后随机取点；
 ///   · `system_position_x` / `system_position_y`：`SystemPosition` 的 [起点,终点]，
@@ -66,6 +69,27 @@ namespace Pvz;
 /// 还有一个键 `follow`：一个返回 `Vector2` 的 `Callable`，每帧把整个系统挪到那个点
 /// （原版 `AttachParticle()` —— 战利品被点开后飞向棋盘中心，光芒得跟着走）。
 ///
+/// 对齐原版剩下那批机制的键（2026-12 补齐，旧调用方不给时行为不变）：
+///   · `max_launched`：`SpawnMaxLaunched`，**整条发射器总共**只发这么多颗（云类靠它封顶，
+///     和 `spawn_rate` 一起用才等价原版「150/s 撒 14 颗就停」）；
+///   · `loop`：`SystemLoops`，系统寿命到点后 `age` 归零重来、粒子不删（拖尾一直冒）；
+///   · `dont_follow`：`ParticlesDontFollow`，`follow` 挪系统时已经出生的粒子钉在原地（拖尾留在身后）；
+///   · `spin_track`：`ParticleSpinSpeed` 的**倍率**轨道（`[[1,0],[0,0.4]]` = 40% 寿命内转到停）；
+///   · `stretch` / `stretch_track`：`ParticleStretch`，只压 Y 轴（`TodScaleRotateTransformMatrix`）；
+///   · `scale_ramp_from`：缩放爬升段的起点进度（`ParticleScale [.2 .3] [.6 .8],70` 从 70% 开始长）；
+///   · `scale_ramp_end`：爬升段的终点进度（`ParticleScale 0,0 [.7 .9],10` 爬到 10% 就到位，省略 = 1.0）；
+///   · `shake_x` / `shake_y`：`FieldType.Shake` 的起始振幅（`2 0` = 出生 ±2 px、随寿命线性收到 0）；
+///   · `pos_x_track` / `pos_y_track`：`FieldType.Position`，节点写 `[低, 高, 时间, 曲线?]`，
+///     每颗粒子抽一次 `interp`（`X 0 EaseOut [10 20]` = 随机漂 10~20 px）；
+///   · `vel_x` / `vel_y`：`FieldType.Velocity`，每秒位移（`Velocity X 100` = 每秒右移 100 px）；
+///   · `bounce_track` / `collision_spin_track`：`CollisionReflect` / `CollisionSpin` 的倍率轨道
+///     （`CollisionReflect .3 .3,40 0,50` = 50% 寿命后不再反弹）；
+///   · `die_fade_ticks`：`CrossFadeDuration` 的等价物 —— 寿命走完后再留这么多 tick 的
+///     淡出鬼影（原版那段 `FadeOut` 发射器 `ParticleAlpha 1 0`）。
+///   · `frame_start`：`ImageCol`，从贴图第几列开始取帧（`ImageCol 2` + `ImageFrames 1` = 只取第 3 格）。
+///
+/// `ParticleDuration` 缺省按原版回落 100 tick；`SystemDuration` 缺省回落 `ParticleDuration` 在 t=0 的值。
+///
 /// 绘制：`draw_set_transform()` + `draw_texture_rect_region()`，挂在实体层（原版板坐标），
 /// `z_index` 默认压在植物 / 僵尸之上（原版 `RENDER_LAYER_TOP`）。
 ///
@@ -78,6 +102,11 @@ public partial class TodParticle : Node2D
 	/// 只在把 `.xml` 的 tick 口径换成秒时用得到）
 	/// </summary>
 	public const float TICKS_PER_SECOND = 100.0f;
+
+	/// <summary>
+	/// 原版 `ParticleDuration` 缺省值（`Definition.cpp` 里默认 100 tick）
+	/// </summary>
+	public const float DEFAULT_PARTICLE_DURATION = 100.0f;
 
 	/// <summary>
 	/// 画在所有行实体之上（`RENDER_LAYER_TOP`，与 `PlantingEffect.Z_INDEX` 同值）。
@@ -138,6 +167,46 @@ public partial class TodParticle : Node2D
 	/// </summary>
 	private int _spawn_serial = 0;
 
+	/// <summary>
+	/// 这条发射器总共已经发了几颗（原版 `mParticlesSpawned`，配 `SpawnMaxLaunched`）
+	/// </summary>
+	private int _spawned_total = 0;
+
+	/// <summary>
+	/// 原版 `SystemLoops`：系统寿命到点后从头再来，不销毁
+	/// </summary>
+	private bool _loop = false;
+
+	/// <summary>
+	/// 贴图总帧数（`ImageFrames`）与是否按时间逐帧（`Animated` / `AnimationRate`）
+	/// </summary>
+	private int _frame_count = 1;
+
+	private bool _animated = false;
+
+	private float _animation_rate = 0.0f;
+
+	/// <summary>
+	/// 原版 `ParticlesDontFollow`：系统跟着目标走时，已经出生的粒子钉在原地
+	/// </summary>
+	private bool _dont_follow = false;
+
+	private GodotArray _scale_track = null;
+
+	private GodotArray _alpha_track = null;
+
+	private GodotArray _spin_track = null;
+
+	private GodotArray _stretch_track = null;
+
+	private GodotArray _pos_x_track = null;
+
+	private GodotArray _pos_y_track = null;
+
+	private GodotArray _bounce_track = null;
+
+	private GodotArray _collision_spin_track = null;
+
 	#region 对外入口
 
 	/// <summary>
@@ -170,6 +239,16 @@ public partial class TodParticle : Node2D
 	public override void _Ready()
 	{
 		ZIndex = Mathf.Clamp(_get_int("z_index", DEFAULT_Z_INDEX), Z_INDEX_MIN, Z_INDEX_MAX);
+		_loop = _get_bool("loop", false);
+		_dont_follow = _get_bool("dont_follow", false);
+		_scale_track = _get_array_or_null("scale_track");
+		_alpha_track = _get_array_or_null("alpha_track");
+		_spin_track = _get_array_or_null("spin_track");
+		_stretch_track = _get_array_or_null("stretch_track");
+		_pos_x_track = _get_array_or_null("pos_x_track");
+		_pos_y_track = _get_array_or_null("pos_y_track");
+		_bounce_track = _get_array_or_null("bounce_track");
+		_collision_spin_track = _get_array_or_null("collision_spin_track");
 		/* `Additive`：原版发光粒子（星爆 / 光线）走加色混合 */
 		if (_get_bool("additive", false))
 		{
@@ -206,8 +285,15 @@ public partial class TodParticle : Node2D
 		_cel_size = new Vector2(texture_size.X / cols, texture_size.Y / rows);
 		int frames = Mathf.Min(_get_int("frames", cols), cols);
 		int row = Mathf.Clamp(_get_int("row", 0), 0, rows - 1);
+		/* 原版 `ImageCol`：从第几列起取帧（`ZombiePogo.xml` 的 `ImageCol 2` = 三连图里的第 3 格） */
+		int frame_start = Mathf.Clamp(_get_int("frame_start", 0), 0, cols - 1);
+		frames = Mathf.Min(frames, cols - frame_start);
+		_frame_count = Mathf.Max(frames, 1);
+		/* 原版 `Animated` / `AnimationRate`：开着的粒子按时间逐帧播，没开的整条命定格在随机一帧 */
+		_animated = _get_bool("animated", false);
+		_animation_rate = _get_float("animation_rate", 0.0f);
 		_regions.Clear();
-		for (int frame = 0; frame < frames; frame++)
+		for (int frame = frame_start; frame < frame_start + frames; frame++)
 		{
 			_regions.Add(new Rect2(new Vector2(frame * _cel_size.X, row * _cel_size.Y), _cel_size));
 		}
@@ -227,6 +313,11 @@ public partial class TodParticle : Node2D
 		{
 			/* 有时间轴的那支从 0 起，交给 `_spawn_min_active()` 逐 tick 补 */
 			count = 0;
+		}
+		int max_launched = _get_int("max_launched", -1);
+		if (max_launched >= 0)
+		{
+			count = Mathf.Min(count, max_launched);
 		}
 		for (int i = 0; i < count; i++)
 		{
@@ -261,7 +352,10 @@ public partial class TodParticle : Node2D
 		float radius = (float)GD.RandRange(_get_float("radius_min", 0.0f), _get_float("radius_max", 0.0f));
 		/* `.xml` 的 `LaunchSpeed` 是「px/0.01 秒」：直接就是 px/秒 */
 		float speed = (float)GD.RandRange(_get_float("speed_min", 0.0f), _get_float("speed_max", 0.0f));
-		particle.region = _regions[(int)(GD.Randi() % (uint)_regions.Count)];
+		particle.region = (_animated || _animation_rate > 0.0f)
+			? _regions[0]
+			: _regions[(int)(GD.Randi() % (uint)_regions.Count)];
+		particle.frame_index = _regions.IndexOf(particle.region);
 		if (_definition.ContainsKey("box_x") || _definition.ContainsKey("box_y"))
 		{
 			particle.offset = _random_box_offset();
@@ -271,6 +365,16 @@ public partial class TodParticle : Node2D
 			particle.offset = direction * radius;
 		}
 		particle.velocity = direction * speed;
+		/* 原版 `EmitterOffsetX/Y`：整个发射器相对系统中心的偏移（`PortalCircle.xml` 的 30 / [40 100]） */
+		float emitter_x = _get_float("offset_x", 0.0f);
+		float emitter_y = _definition.ContainsKey("offset_y_min") || _definition.ContainsKey("offset_y_max")
+			? (float)GD.RandRange(_get_float("offset_y_min", 0.0f), _get_float("offset_y_max", 0.0f))
+			: _get_float("offset_y", 0.0f);
+		particle.offset += new Vector2(emitter_x, emitter_y);
+		particle.spawn_origin = Position;
+		particle.pos_interp_x = GD.Randf();
+		particle.pos_interp_y = GD.Randf();
+		particle.stretch = _get_float("stretch", 1.0f);
 		particle.scale_end = (float)GD.RandRange(_get_float("scale_min", 1.0f), _get_float("scale_max", 1.0f));
 		if (_definition.ContainsKey("scale_start_min") || _definition.ContainsKey("scale_start_max"))
 		{
@@ -280,16 +384,26 @@ public partial class TodParticle : Node2D
 		{
 			particle.scale_start = particle.scale_end;
 		}
-		float duration_base = _get_float("duration", _get_float("system_duration", 1.0f));
+		float duration_base = _get_float("duration", DEFAULT_PARTICLE_DURATION);
 		float duration_min = _get_float("duration_min", duration_base);
 		float duration_max = _get_float("duration_max", duration_min);
 		float duration_ticks = (float)GD.RandRange(duration_min, duration_max);
 		particle.duration = Mathf.Max(duration_ticks, 1.0f) / TICKS_PER_SECOND;
 		particle.scale_ramp = Mathf.Max(_get_float("scale_ramp_ticks", duration_ticks), 1.0f) / TICKS_PER_SECOND;
 		particle.scale = particle.scale_start;
-		if (_definition.TryGetValue("scale_track", out Variant scale_track) && scale_track.VariantType == Variant.Type.Array)
+		if (_scale_track != null)
 		{
-			particle.scale = _track_eval(scale_track.AsGodotArray(), 0.0f);
+			particle.scale = _track_eval(_scale_track, 0.0f);
+		}
+		if (_stretch_track != null)
+		{
+			particle.stretch = _track_eval(_stretch_track, 0.0f);
+		}
+		/* 原版 `CrossFadeDuration`：寿命走完后留一层等时长的淡出鬼影（`FadeOut` 发射器同一效果） */
+		float die_fade = _get_float("die_fade_ticks", 0.0f);
+		if (die_fade > 0.0f)
+		{
+			particle.ghost_duration = die_fade / TICKS_PER_SECOND;
 		}
 		if (_get_bool("random_launch_spin", false))
 		{
@@ -300,11 +414,13 @@ public partial class TodParticle : Node2D
 			particle.spin = Mathf.DegToRad(_get_float("spin_start", 0.0f));
 		}
 		particle.spin_speed = _random_spin_speed(_get_float("spin_min", 0.0f), _get_float("spin_max", 0.0f));
+		particle.spin_speed0 = particle.spin_speed;
 		/* 原版 `CollisionSpin` 轨道按 `mParticleInterp` 每颗粒子取一个固定随机值，
 		   落地那一下才用；这里同样整条命只抽一次 */
 		particle.collision_spin = (float)GD.RandRange(
 			_get_float("collision_spin_min", 0.0f), _get_float("collision_spin_max", 0.0f));
 		/* 原版 `SpawnParticle()` 末尾也调一次更新，这里按一个 tick 的量先走一步 */
+		_spawned_total++;
 		_advance(particle, 1.0f / TICKS_PER_SECOND);
 		return particle;
 	}
@@ -342,11 +458,19 @@ public partial class TodParticle : Node2D
 		}
 		_sync_follow();
 		_system_age += step;
-		/* 原版系统活到 `SystemDuration` 就整个删掉（此时 `SystemAlpha` 一般已淡到 0） */
 		if (_system_age >= _system_duration())
 		{
-			QueueFree();
-			return;
+			/* 原版 `SystemLoops`：发射器寿命到点后 `mSystemAge = 0` 从头再来，粒子不删 */
+			if (_loop)
+			{
+				_system_age = Mathf.Max(_system_age - _system_duration(), 0.0f);
+			}
+			else
+			{
+				/* 原版活到 `SystemDuration` 就整个删掉（此时 `SystemAlpha` 一般已淡到 0） */
+				QueueFree();
+				return;
+			}
 		}
 		_alpha = _evaluate_alpha();
 		_apply_system_position();
@@ -371,11 +495,24 @@ public partial class TodParticle : Node2D
 	}
 
 	/// <summary>
-	/// 系统寿命（秒）
+	/// 系统寿命（秒）。原版没写 `SystemDuration` 时回落「`ParticleDuration` 在 t=0 的取值」（≥1 tick）
 	/// </summary>
 	public float _system_duration()
 	{
-		return Mathf.Max(_get_float("system_duration", 1.0f), 1.0f) / TICKS_PER_SECOND;
+		float ticks;
+		if (_definition.ContainsKey("system_duration"))
+		{
+			ticks = _get_float("system_duration", 1.0f);
+		}
+		else if (_definition.ContainsKey("duration"))
+		{
+			ticks = _get_float("duration", 1.0f);
+		}
+		else
+		{
+			ticks = _get_float("duration_min", DEFAULT_PARTICLE_DURATION);
+		}
+		return Mathf.Max(ticks, 1.0f) / TICKS_PER_SECOND;
 	}
 
 	/// <summary>
@@ -408,7 +545,7 @@ public partial class TodParticle : Node2D
 	}
 
 	/// <summary>
-	/// 系统还没到寿命、且后面还有粒子要补
+	/// 系统还没到寿命、且后面还有粒子要补（`SystemLoops` 的发射器永远「还没完」）
 	/// </summary>
 	public bool _has_pending_spawn()
 	{
@@ -417,7 +554,7 @@ public partial class TodParticle : Node2D
 		{
 			return false;
 		}
-		return _system_age < _system_duration();
+		return _loop || _system_age < _system_duration();
 	}
 
 	/// <summary>
@@ -428,7 +565,14 @@ public partial class TodParticle : Node2D
 	{
 		if (particle.age >= particle.duration)
 		{
-			return false;
+			/* 原版 `CrossFadeDuration`：寿命到点后粒子停在最后一帧，由 `FadeOut` 发射器
+			   用同一段时长把它淡到 0（这里直接在原粒子上做鬼影淡出） */
+			if (particle.ghost_duration <= 0.0f)
+			{
+				return false;
+			}
+			particle.ghost_age = particle.ghost_age < 0.0f ? delta : particle.ghost_age + delta;
+			return particle.ghost_age < particle.ghost_duration;
 		}
 		/* 原版先算 `mParticleTimeValue = age / (duration - 1)`，再更新场、最后 age++
 		   ——所以「画出来的这一帧」用的是加一之前的年龄 */
@@ -447,17 +591,80 @@ public partial class TodParticle : Node2D
 		   少了它重力小 100 倍，掉头喷出来的头会一直往上飞、飞出屏幕 */
 		particle.velocity += new Vector2(_get_float("accel_x", 0.0f), _get_float("accel_y", 0.0f))
 			* TICKS_PER_SECOND * delta;
-		particle.offset += particle.velocity * delta;
-		particle.spin += particle.spin_speed * delta;
-		particle.age += delta;
-		if (_definition.TryGetValue("scale_track", out Variant scale_track) && scale_track.VariantType == Variant.Type.Array)
+		/* 原版 `FieldType.Velocity`：每 tick 直接把 `0.01 * 值` 加进坐标，所以值本身就是 px/秒 */
+		float vel_x = _get_float("vel_x", 0.0f);
+		float vel_y = _get_float("vel_y", 0.0f);
+		if (!Mathf.IsZeroApprox(vel_x) || !Mathf.IsZeroApprox(vel_y))
 		{
-			particle.scale = _track_eval(scale_track.AsGodotArray(), particle.time_value);
+			particle.offset += new Vector2(vel_x, vel_y) * delta;
+		}
+		particle.offset += particle.velocity * delta;
+		/* 原版 `FieldType.Position`：坐标加的是「轨道求值差量」，所以最终位移 = 轨道终点值 */
+		if (_pos_x_track != null || _pos_y_track != null)
+		{
+			var current = new Vector2(
+				_pos_x_track != null ? _track_eval_range(_pos_x_track, particle.time_value, particle.pos_interp_x) : 0.0f,
+				_pos_y_track != null ? _track_eval_range(_pos_y_track, particle.time_value, particle.pos_interp_y) : 0.0f);
+			if (particle.pos_field_started)
+			{
+				particle.offset += current - particle.pos_field_last;
+			}
+			particle.pos_field_last = current;
+			particle.pos_field_started = true;
+		}
+		/* 原版 `FieldType.Shake`（`Shake 2 0`）：每个 tick 先撤掉上一 tick 的随机偏移，
+		   再按当前振幅抽一个新的（振幅随寿命线性收到 0） */
+		float shake_x = _get_float("shake_x", 0.0f);
+		float shake_y = _get_float("shake_y", 0.0f);
+		if (!Mathf.IsZeroApprox(shake_x) || !Mathf.IsZeroApprox(shake_y))
+		{
+			float shake_amp = Mathf.Max(0.0f, 1.0f - particle.time_value);
+			Vector2 shaken = new Vector2(
+				(GD.Randf() * 2.0f - 1.0f) * shake_x * shake_amp,
+				(GD.Randf() * 2.0f - 1.0f) * shake_y * shake_amp);
+			particle.offset += shaken - particle.shake_last;
+			particle.shake_last = shaken;
+		}
+		/* 原版 `ParticleSpinSpeed` 是轨道：`spin_track` 是倍率，乘在出生抽到的角速度上 */
+		if (_spin_track != null)
+		{
+			particle.spin_speed = particle.spin_speed0 * _track_eval(_spin_track, particle.time_value);
+		}
+		particle.spin += particle.spin_speed * delta;
+		/* 原版 `Animated` / `AnimationRate`：帧号 = 时间值 × 总帧数；开速率时时间值按 `rate/100` 每 tick 推进并循环 */
+		if (_animated || _animation_rate > 0.0f)
+		{
+			if (_animation_rate > 0.0f)
+			{
+				particle.anim_time = Mathf.PosMod(particle.anim_time + _animation_rate * delta, 1.0f);
+			}
+			float frame_time = _animation_rate > 0.0f ? particle.anim_time : particle.time_value;
+			int frame = Mathf.Clamp((int)(frame_time * _frame_count), 0, _frame_count - 1);
+			frame = Mathf.Min(frame, _regions.Count - 1);
+			if (frame != particle.frame_index)
+			{
+				particle.frame_index = frame;
+				particle.region = _regions[frame];
+			}
+		}
+		particle.age += delta;
+		if (_scale_track != null)
+		{
+			particle.scale = _track_eval(_scale_track, particle.time_value);
 		}
 		else if (!Mathf.IsEqualApprox(particle.scale_start, particle.scale_end))
 		{
-			float t = Mathf.Clamp(particle.age / particle.scale_ramp, 0.0f, 1.0f);
+			float ramp_from = Mathf.Clamp(_get_float("scale_ramp_from", 0.0f), 0.0f, 1.0f);
+			/* 原版 `ParticleScale 0,0 [.7 .9],10`：爬到寿命的 10% 就到位，后面保持不变。
+			   省略 `scale_ramp_end` 时依旧是「整段寿命慢慢长」的老行为 */
+			float ramp_end = Mathf.Clamp(_get_float("scale_ramp_end", 1.0f), ramp_from, 1.0f);
+			float span = Mathf.Max(ramp_end - ramp_from, 0.0001f);
+			float t = Mathf.Clamp((particle.time_value - ramp_from) / span, 0.0f, 1.0f);
 			particle.scale = Mathf.Lerp(particle.scale_start, particle.scale_end, t);
+		}
+		if (_stretch_track != null)
+		{
+			particle.stretch = _track_eval(_stretch_track, particle.time_value);
 		}
 		_apply_ground_constraint(particle);
 		return true;
@@ -467,6 +674,9 @@ public partial class TodParticle : Node2D
 	/// 原版 `GroundConstraint` + `CollisionReflect` / `CollisionSpin`：掉到地面就夹住，
 	/// 按系数反弹并把自转换成「落地自转」。原版这个场**每个 tick 都判一次**（`mPosition.y`
 	/// 一旦又低于地面就再弹），所以头会在地面上越弹越低，而不是贴住不动、也不会再飞回去。
+	///
+	/// `bounce_track` / `collision_spin_track` 是倍率轨道（`CollisionReflect .3 .3,40 0,50`
+	/// 就是 0.3 保持到 40%、50% 后不再反弹），按落地那一刻的粒子进度取值。
 	/// </summary>
 	public void _apply_ground_constraint(Particle particle)
 	{
@@ -481,10 +691,31 @@ public partial class TodParticle : Node2D
 		}
 		particle.offset = new Vector2(particle.offset.X, ground_y);
 		float bounce = Mathf.Clamp(_get_float("bounce", 0.0f), 0.0f, 1.0f);
+		float collision_spin = particle.collision_spin;
+		if (_bounce_track != null)
+		{
+			bounce = Mathf.Clamp(bounce * _track_eval(_bounce_track, particle.time_value), 0.0f, 1.0f);
+		}
+		if (_collision_spin_track != null)
+		{
+			collision_spin *= _track_eval(_collision_spin_track, particle.time_value);
+		}
 		/* 原版 `mSpinVelocity = mVelocity.y * (CollisionSpin / 1000)`（px/tick × 弧度/tick）；
 		   本作速度是 px/秒、自转是弧度/秒，两边各差 100 倍正好抵消，公式数值不变 */
-		particle.spin_speed = particle.velocity.Y * particle.collision_spin / 1000.0f;
+		particle.spin_speed = particle.velocity.Y * collision_spin / 1000.0f;
 		particle.velocity = new Vector2(particle.velocity.X * bounce, -particle.velocity.Y * bounce);
+	}
+
+	/// <summary>
+	/// 外部收场：`loop` 的发射器不会自己死，弹体消失时要把它一起收掉
+	/// （原版 `AttachParticle` 挂的拖尾跟随宿主 `DetachParticle`，这里等价）
+	/// </summary>
+	public void release()
+	{
+		if (GodotObject.IsInstanceValid(this) && !IsQueuedForDeletion())
+		{
+			QueueFree();
+		}
 	}
 
 	/// <summary>
@@ -556,7 +787,7 @@ public partial class TodParticle : Node2D
 		{
 			/* 原版 `FloatTrackEvaluate(..., mSystemTimeValue, ...)` → 取整后补到这么多 */
 			int target = (int)_track_eval(track_v.AsGodotArray(), _system_progress());
-			while (_particles.Count < target)
+			while (_particles.Count < target && _remaining_launch() > 0)
 			{
 				_particles.Add(_make_particle());
 			}
@@ -580,7 +811,7 @@ public partial class TodParticle : Node2D
 				step_target = Mathf.Max(step_target, entry[0].AsInt32());
 			}
 		}
-		while (_particles.Count < step_target)
+		while (_particles.Count < step_target && _remaining_launch() > 0)
 		{
 			_particles.Add(_make_particle());
 		}
@@ -623,11 +854,68 @@ public partial class TodParticle : Node2D
 	}
 
 	/// <summary>
-	/// 原版 `TodCurveEvaluate` 的四种曲线（`EaseIn` = t²、`EaseOut` = 2t-t²）
+	/// 区间轨道的求值（原版 `FloatTrackEvaluate(..., theInterp)`）：节点写
+	/// `[低, 高, 时间(0~1), 曲线?]`，每颗粒子开局抽一个固定的 `interp`（0~1），
+	/// 节点取值 = `lerp(低, 高, interp)`，节点之间按前一个节点的曲线过渡。
+	///
+	/// `Position` 场用它（`X 0 EaseOut [10 20]` = 每颗随机漂 10~20 px）。
+	/// </summary>
+	public static float _track_eval_range(GodotArray track, float t, float interp)
+	{
+		if (track.Count == 0)
+		{
+			return 0.0f;
+		}
+		float clamped = Mathf.Clamp(t, 0.0f, 1.0f);
+		if (clamped < track[0].AsGodotArray()[2].AsSingle())
+		{
+			return _node_range_value(track[0].AsGodotArray(), interp);
+		}
+		for (int index = 1; index < track.Count; index++)
+		{
+			GodotArray node = track[index].AsGodotArray();
+			float node_time = node[2].AsSingle();
+			if (clamped > node_time)
+			{
+				continue;
+			}
+			GodotArray prev = track[index - 1].AsGodotArray();
+			float prev_time = prev[2].AsSingle();
+			if (Mathf.IsEqualApprox(prev_time, node_time))
+			{
+				return _node_range_value(node, interp);
+			}
+			float fraction = (clamped - prev_time) / (node_time - prev_time);
+			return _track_curve(prev, fraction, _node_range_value(prev, interp), _node_range_value(node, interp));
+		}
+		return _node_range_value(track[track.Count - 1].AsGodotArray(), interp);
+	}
+
+	/// <summary>
+	/// 区间轨道一个节点的取值：`[低, 高, 时间]` → `lerp(低, 高, interp)`
+	/// </summary>
+	public static float _node_range_value(GodotArray node, float interp)
+	{
+		float low = node[0].AsSingle();
+		float high = node.Count > 1 ? node[1].AsSingle() : low;
+		return Mathf.Lerp(low, high, Mathf.Clamp(interp, 0.0f, 1.0f));
+	}
+
+	/// <summary>
+	/// 原版 `TodCurveEvaluate` 的四种曲线（`EaseIn` = t²、`EaseOut` = 2t-t²）。
+	/// 节点里曲线名可以落在第 3 位（`[值, 时间, 曲线]`）或第 4 位（`[低, 高, 时间, 曲线]`）。
 	/// </summary>
 	public static float _track_curve(GodotArray node, float t, float from_value, float to_value)
 	{
-		string curve = node.Count > 2 ? node[2].AsString() : "linear";
+		string curve = "linear";
+		for (int index = 2; index < node.Count; index++)
+		{
+			if (node[index].VariantType == Variant.Type.String)
+			{
+				curve = node[index].AsString();
+				break;
+			}
+		}
 		float warped = t;
 		if (curve == "ease_in")
 		{
@@ -645,7 +933,8 @@ public partial class TodParticle : Node2D
 	}
 
 	/// <summary>
-	/// 原版 `SpawnRate`：每秒粒子数，直接按秒积
+	/// 原版 `SpawnRate`：每秒粒子数，直接按秒积；`max_launched` 是这条发射器总共能发几颗
+	/// （`SpawnMaxLaunched`，云类只靠它封顶），`max_active` 是同时存活的上限（`SpawnMaxActive`）
 	/// </summary>
 	public void _spawn_by_rate(float delta)
 	{
@@ -657,15 +946,37 @@ public partial class TodParticle : Node2D
 		{
 			return;
 		}
+		/* 原版 `SpawnRate 50,60 0,80`：第二个节点在系统寿命的 80% 处，后面持平 */
+		float ramp_at = Mathf.Clamp(_get_float("spawn_rate_end_at", 1.0f), 0.0001f, 1.0f);
+		float progress = Mathf.Min(_system_progress() / ramp_at, 1.0f);
 		float rate = Mathf.Lerp(_get_float("spawn_rate", 0.0f),
-			_get_float("spawn_rate_end", _get_float("spawn_rate", 0.0f)), _system_progress());
+			_get_float("spawn_rate_end", _get_float("spawn_rate", 0.0f)), progress);
 		_spawn_accum += rate * delta;
 		int count = (int)_spawn_accum;
 		_spawn_accum -= count;
+		int max_active = _get_int("max_active", -1);
+		if (max_active >= 0)
+		{
+			count = Mathf.Min(count, max_active - _particles.Count);
+		}
+		count = Mathf.Min(count, _remaining_launch());
 		for (int i = 0; i < count; i++)
 		{
 			_particles.Add(_make_particle());
 		}
+	}
+
+	/// <summary>
+	/// 还能再发几颗（`max_launched` 缺省 / -1 = 不限）
+	/// </summary>
+	private int _remaining_launch()
+	{
+		int max_launched = _get_int("max_launched", -1);
+		if (max_launched < 0)
+		{
+			return int.MaxValue;
+		}
+		return Mathf.Max(max_launched - _spawned_total, 0);
 	}
 
 	#endregion
@@ -673,7 +984,12 @@ public partial class TodParticle : Node2D
 	#region 绘制
 
 	/// <summary>
-	/// 每颗粒子画一张居中、旋转、缩放的 cel（原版 `RenderParticle()` 的变换）
+	/// 每颗粒子画一张居中、旋转、缩放的 cel（原版 `RenderParticle()` 的变换）。
+	///
+	/// 三个细节照原版：
+	///   · `ParticleStretch` 只压 Y 轴（`TodScaleRotateTransformMatrix` 的 scaleY = stretch × scale）；
+	///   · `ParticlesDontFollow`：系统跟着目标走时，粒子按**出生那一刻**的系统位置定位；
+	///   · `CrossFadeDuration`：淡出鬼影阶段不透明度 1→0（`FadeOut` 发射器那条 `ParticleAlpha 1 0`）。
 	/// </summary>
 	public override void _Draw()
 	{
@@ -686,16 +1002,17 @@ public partial class TodParticle : Node2D
 		Color tint = _definition.TryGetValue("tint", out Variant tint_v) ? tint_v.AsColor() : Colors.White;
 		float particle_fade_from = Mathf.Clamp(_get_float("particle_alpha_fade_from", 1.0f), 0.0f, 1.0f);
 		int particle_fade_in = Mathf.Max(_get_int("particle_alpha_fade_in", 0), 0);
-		GodotArray alpha_track = _definition.TryGetValue("alpha_track", out Variant alpha_track_v) && alpha_track_v.VariantType == Variant.Type.Array
-			? alpha_track_v.AsGodotArray()
-			: null;
 		foreach (Particle particle in _particles)
 		{
 			float particle_alpha = 1.0f;
-			if (alpha_track != null)
+			if (particle.ghost_age >= 0.0f)
+			{
+				particle_alpha = 1.0f - Mathf.Clamp(particle.ghost_age / Mathf.Max(particle.ghost_duration, 0.0001f), 0.0f, 1.0f);
+			}
+			else if (_alpha_track != null)
 			{
 				/* 原版 `ParticleAlpha` 轨道（`ParticleAlpha .7 .9,50`） */
-				particle_alpha = _track_eval(alpha_track, particle.time_value);
+				particle_alpha = _track_eval(_alpha_track, particle.time_value);
 			}
 			else if (particle_fade_from < 1.0f)
 			{
@@ -704,13 +1021,23 @@ public partial class TodParticle : Node2D
 					: 1.0f - (life - particle_fade_from) / (1.0f - particle_fade_from);
 			}
 			/* 原版 `ParticleAlpha 0 1,20 ...`：开头这段从 0 淡进来 */
-			if (particle_fade_in > 0)
+			if (particle_fade_in > 0 && particle.ghost_age < 0.0f)
 			{
 				particle_alpha *= Mathf.Clamp(particle.age / (particle_fade_in / TICKS_PER_SECOND), 0.0f, 1.0f);
 			}
+			float final_alpha = system_alpha * particle_alpha;
+			if (final_alpha <= 0.002f)
+			{
+				continue;
+			}
 			Color color = tint;
-			color.A = system_alpha * particle_alpha;
-			DrawSetTransform(particle.offset, particle.spin, new Vector2(particle.scale, particle.scale));
+			color.A = final_alpha;
+			Vector2 draw_offset = particle.offset;
+			if (_dont_follow)
+			{
+				draw_offset += particle.spawn_origin - Position;
+			}
+			DrawSetTransform(draw_offset, particle.spin, new Vector2(particle.scale, particle.scale * particle.stretch));
 			DrawTextureRectRegion(_texture, new Rect2(-_cel_size * 0.5f, _cel_size), particle.region, color);
 		}
 	}
@@ -747,6 +1074,13 @@ public partial class TodParticle : Node2D
 			: fallback;
 	}
 
+	private GodotArray _get_array_or_null(string key)
+	{
+		return _definition.TryGetValue(key, out Variant value) && value.VariantType == Variant.Type.Array
+			? value.AsGodotArray()
+			: null;
+	}
+
 	/// <summary>
 	/// 对应 GDScript 的 `callable.is_valid()`：4.7 的 C# `Callable` 没有 `IsValid()`，
 	/// 绑对象方法的有 `Target`、`Callable.From(...)` 的有 `Delegate`
@@ -766,6 +1100,10 @@ public partial class TodParticle : Node2D
 		/// </summary>
 		public Rect2 region = new Rect2();
 		/// <summary>
+		/// 当前帧号（`Animated` / `AnimationRate` 时逐帧推进，否则固定）
+		/// </summary>
+		public int frame_index = 0;
+		/// <summary>
 		/// 相对特效原点的位置，原版 `mPosition`
 		/// </summary>
 		public Vector2 offset = Vector2.Zero;
@@ -782,6 +1120,38 @@ public partial class TodParticle : Node2D
 		/// </summary>
 		public float spin_speed = 0.0f;
 		/// <summary>
+		/// 出生时抽到的旋转速度（`spin_track` 是倍率轨道，乘在它上面）
+		/// </summary>
+		public float spin_speed0 = 0.0f;
+		/// <summary>
+		/// 出生那一刻的节点位置（`dont_follow` 用它把粒子钉在世界坐标上）
+		/// </summary>
+		public Vector2 spawn_origin = Vector2.Zero;
+		/// <summary>
+		/// `Position` 场上一次求值的结果（原版只把轨道插值差量加进坐标）
+		/// </summary>
+		public Vector2 pos_field_last = Vector2.Zero;
+		public bool pos_field_started = false;
+		/// <summary>
+		/// `FieldType.Shake` 上一次加进去的随机偏移（每帧先减掉旧的、再抽新的）
+		/// </summary>
+		public Vector2 shake_last = Vector2.Zero;
+		/// <summary>
+		/// 两轴各抽一次的 `Position` 场插值（原版 `mParticleFieldInterp`）
+		/// </summary>
+		public float pos_interp_x = 0.0f;
+		public float pos_interp_y = 0.0f;
+		/// <summary>
+		/// 非等比拉伸（原版 `ParticleStretch`，乘在 Y 轴上）
+		/// </summary>
+		public float stretch = 1.0f;
+		/// <summary>
+		/// 淡出鬼影：粒子寿命走完后还留多少秒、以及已经留了多少秒（原版 `CrossFadeDuration`）
+		/// 负数 = 没在淡出
+		/// </summary>
+		public float ghost_duration = -1.0f;
+		public float ghost_age = -1.0f;
+		/// <summary>
 		/// 等比缩放，原版 `ParticleScale` 当前值
 		/// </summary>
 		public float scale = 1.0f;
@@ -795,6 +1165,10 @@ public partial class TodParticle : Node2D
 		/// 原版 `mParticleTimeValue` = age / (duration - 1 tick)，轨道求值都用它
 		/// </summary>
 		public float time_value = 0.0f;
+		/// <summary>
+		/// 动画时间值（原版 `mAnimationTimeValue`，`AnimationRate` 时按 0~1 循环）
+		/// </summary>
+		public float anim_time = 0.0f;
 		/// <summary>
 		/// 已经活了多少秒
 		/// </summary>

@@ -58,10 +58,16 @@ public partial class ZombieDiggerComponent : Node
 	public enum Phase
 	{
 		TUNNELING,
+		PAUSE_WITHOUT_AXE,
 		RISING,
 		STUNNED,
 		WALKING,
 	}
+
+	/// <summary>
+	/// 无镐停顿（原版 `PHASE_DIGGER_TUNNELING_PAUSE_WITHOUT_AXE` 的 `mPhaseCounter = 200`）
+	/// </summary>
+	public const float PAUSE_TICKS = 200.0f;
 
 	private Zombie _zombie = null;
 
@@ -76,6 +82,18 @@ public partial class ZombieDiggerComponent : Node
 	private bool _landing_played = false;
 
 	private bool _started = false;
+
+	/// <summary>
+	/// 还拿着镐（原版 `mHasObject`；被磁力菇吸掉后一直为 false）
+	/// </summary>
+	private bool _has_pickaxe = true;
+
+	/// <summary>
+	/// 这一轮出土是不是「空手」（原版 `PHASE_DIGGER_RISE_WITHOUT_AXE`：落地不播 `anim_dizzy`）
+	/// </summary>
+	private bool _rise_without_axe = false;
+
+	private float _pause_left = 0.0f;
 
 	public void setup(Zombie host)
 	{
@@ -120,6 +138,56 @@ public partial class ZombieDiggerComponent : Node
 		return _phase == Phase.RISING;
 	}
 
+	/// <summary>
+	/// 还拿着镐（磁力菇判定 `MagnetShroomAttactItem()` 的 `ZOMBIE_DIGGER` 分支）
+	/// </summary>
+	public bool has_pickaxe()
+	{
+		return _has_pickaxe;
+	}
+
+	/// <summary>
+	/// 磁力菇吸走镐（原版 `DiggerLoseAxe()`）：地下挖到一半就原地愣 200 tick 再空手爬出来，
+	/// 已经出土的只把镐 / 土块藏掉
+	/// </summary>
+	public void lose_pickaxe()
+	{
+		if (!_has_pickaxe || _zombie == null)
+		{
+			return;
+		}
+		_has_pickaxe = false;
+		if (_phase == Phase.TUNNELING)
+		{
+			_phase = Phase.PAUSE_WITHOUT_AXE;
+			_pause_left = PAUSE_TICKS;
+			_rise_without_axe = true;
+			if (_zombie.animator != null)
+			{
+				_zombie.animator.set_play_rate(0.0f);
+			}
+			// 原版 `StopZombieSound()`：挖掘的循环 Foley 停掉
+			_zombie.animator?.set_play_rate(0.0f);
+		}
+		_hide_pickaxe_tracks();
+	}
+
+	/// <summary>
+	/// 藏 `Zombie_digger_pickaxe` / `Zombie_digger_dirt`（原版 `ReanimShowTrack(..., HIDDEN)`）
+	/// </summary>
+	public void _hide_pickaxe_tracks()
+	{
+		var zombie_animator = _zombie != null ? _zombie.animator as ZombieAnimator : null;
+		if (zombie_animator == null)
+		{
+			return;
+		}
+		var hidden = new Godot.Collections.Array<StringName> { "Zombie_digger_pickaxe", "Zombie_digger_dirt" };
+		zombie_animator.remove_shown_prefix("Zombie_digger_pickaxe");
+		zombie_animator.remove_shown_prefix("Zombie_digger_dirt");
+		zombie_animator.add_hidden_prefixes(hidden);
+	}
+
 	public override void _Process(double delta)
 	{
 		if (_zombie == null || !_zombie.is_alive())
@@ -131,6 +199,13 @@ public partial class ZombieDiggerComponent : Node
 		{
 			case Phase.TUNNELING:
 				_advance_tunnel(dt);
+				break;
+			case Phase.PAUSE_WITHOUT_AXE:
+				_pause_left = Mathf.Max(_pause_left - (float)delta * TICKS_PER_SECOND, 0.0f);
+				if (_pause_left <= 0.0f)
+				{
+					_begin_rise();
+				}
 				break;
 			case Phase.RISING:
 				_advance_rise(dt);
@@ -178,7 +253,20 @@ public partial class ZombieDiggerComponent : Node
 		_landing_played = false;
 		_zombie.set_animator_hidden(false);
 		_zombie.set_visual_offset(TUNNEL_DEPTH);
-		_zombie.play_digger_drill();
+		if (_zombie.animator != null)
+		{
+			_zombie.animator.set_play_rate(1.0f);
+		}
+		if (_rise_without_axe)
+		{
+			// 原版 `PHASE_DIGGER_RISE_WITHOUT_AXE`：没有镐可挥，直接播 `anim_landing`
+			_zombie.play_digger_landing();
+			_landing_played = true;
+		}
+		else
+		{
+			_zombie.play_digger_drill();
+		}
 		ZombieParticles.digger_rise(_zombie);
 		_play(SOUND_RISE);
 	}
@@ -199,7 +287,15 @@ public partial class ZombieDiggerComponent : Node
 		}
 		if (_rise_left <= 0.0f)
 		{
-			_begin_stun();
+			if (_rise_without_axe)
+			{
+				// 原版 `PHASE_DIGGER_RISE_WITHOUT_AXE` 落地直接走（没有 `anim_dizzy` 那两圈）
+				_begin_walking();
+			}
+			else
+			{
+				_begin_stun();
+			}
 		}
 	}
 
