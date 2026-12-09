@@ -806,16 +806,12 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// <summary>
 	/// 这一拍有没有可打的目标
 	///
-	/// 传送门关的豌豆 / 双发先走「隔门瞄准」（原版 `FindTargetZombie()` 的 `needPortalCheck`：
-	/// 能隔着门看到就算数，不再查攻击框），看不到再退回本行攻击框。
+	/// 传送门关的豌豆 / 双发只看「隔门可见」（原版 `FindTargetZombie()` 的 `needPortalCheck`
+	/// 是**替代**本行攻击框，不是兜底），判定在 `has_attack_target()` 里。
 	/// </summary>
 	public bool _has_target()
 	{
-		if (find_zombie_across_portals(_damage_flags) != null)
-		{
-			return true;
-		}
-		return find_zombie_in_rect(get_attack_rect(), _damage_flags) != null;
+		return has_attack_target(get_attack_rect(), _damage_flags);
 	}
 
 	/// <summary>

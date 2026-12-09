@@ -39,6 +39,13 @@ public partial class Portal : Node2D
 	public const string PORTAL_FOLEY = "res://pak/sounds/portal.ogg";
 
 	/// <summary>
+	/// 门的绘制层偏移：原版门挂在 `RENDER_LAYER_PARTICLE`（307000），比植物 302000 / 僵尸 303000 /
+	/// 子弹 305000 / 小推车 306000 都高 —— 光晕是盖在走进来的僵尸身上的。
+	/// 本作行实体是 `行 * Entity.Z_INDEX_STEP + 类型偏移`（僵尸 30、小推车 40），门取 45。
+	/// </summary>
+	public const int Z_OFFSET = 45;
+
+	/// <summary>
 	/// 门所在行 / 列（原版 `mGridX` / `mGridY`，列 2~9、行 0~4）
 	/// </summary>
 	public int lane = 0;
@@ -61,10 +68,18 @@ public partial class Portal : Node2D
 
 	private bool _open = false;
 
+	/// <summary>
+	/// appear 播完、已经切到 pulse 并补上粒子（原版 `PLAY_ONCE_AND_HOLD && mLoopCount > 0`）
+	/// </summary>
+	private bool _pulsed = false;
+
 	private bool _closing = false;
 
 	/// <summary>
-	/// 原版 `IsOpenPortal()`：还在、而且已经切到 pulse（出现动画播完）
+	/// 原版 `IsOpenPortal()`：`mGridItemState != PORTAL_CLOSED` —— 门**一创建就算开着**，
+	/// 出现动画那一秒多里照样能穿门、能被 `GetPortalAt()` 数到、计入行权重。
+	/// 本作同样在 `setup()` 里就置开，脉冲与粒子另等 appear 播完（`_pulsed`）——
+	/// 那是原版 `UpdatePortal()` 补粒子 / 切 pulse 的时机，不影响传送判定。
 	/// </summary>
 	public bool is_open()
 	{
@@ -80,6 +95,9 @@ public partial class Portal : Node2D
 		col = portal_col;
 		square = is_square;
 		row_pixel_y = row_y;
+		// 原版 `IsOpenPortal()` 只判 state != CLOSED，`OpenPortal()` 不改 state ⇒ 创建即可穿门
+		_open = true;
+		ZIndex = lane * Entity.Z_INDEX_STEP + Z_OFFSET;
 		float x = (float)col * COL_WIDTH - 6.0f;
 		float y = row_y - 65.0f;
 		if (square)
@@ -140,10 +158,10 @@ public partial class Portal : Node2D
 			QueueFree();
 			return;
 		}
-		if (!_open && anim_name == _anim_name("appear"))
+		if (!_pulsed && anim_name == _anim_name("appear"))
 		{
 			// 出现播完 → 常亮脉冲 + 粒子（原版 `UpdatePortal()` 的 `PLAY_ONCE_AND_HOLD && mLoopCount > 0`）
-			_open = true;
+			_pulsed = true;
 			_animator.play(_anim_name("pulse"), true);
 			float px = (float)col * COL_WIDTH + 13.0f;
 			float py = row_pixel_y - 39.0f;

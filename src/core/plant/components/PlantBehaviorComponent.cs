@@ -186,19 +186,21 @@ public partial class PlantBehaviorComponent : Node
 	}
 
 	/// <summary>
-	/// 隔着传送门找同行 / 别行的僵尸（原版 `Plant::FindTargetZombie()` 的 `CanTargetZombieWithPortals()` 分支）
+	/// 这一拍有没有该打的目标（原版 `Plant::FindTargetZombie()` 的取目标口径）
 	///
-	/// 只对豌豆 / 双发 / 仙人掌生效；不是传送门关、或本株不吃这套口径时返回 null，
-	/// 调用方照常退回 `find_zombie_in_rect()`。
+	/// 传送门关里的豌豆 / 双发 / 仙人掌**完全**走 `CanTargetZombieWithPortals()`：
+	/// 隔着门看不到就真的没目标，**不**再退回本行攻击框（原版 `needPortalCheck` 是替代，不是兜底）——
+	/// 否则会朝「本行、但在最近一扇右门右侧」被门挡住的僵尸开火，子弹过门飞到别的行去。
+	/// 其余情况照 [param attack_rect] 找同行僵尸（攻击框由各组件自己给，仙人掌两个姿态同一框）。
 	/// </summary>
-	public Zombie find_zombie_across_portals(int damage_flags = DamageRangeFlags.ALL)
+	public bool has_attack_target(Rect2 attack_rect, int damage_flags = DamageRangeFlags.ALL)
 	{
 		var mode = get_portal_combat();
-		if (mode == null || !PortalCombat.needs_portal_check(plant))
+		if (mode != null && PortalCombat.needs_portal_check(plant))
 		{
-			return null;
+			return mode.find_target_across_portals(plant, damage_flags) != null;
 		}
-		return mode.find_target_across_portals(plant, damage_flags);
+		return find_zombie_in_rect(attack_rect, damage_flags) != null;
 	}
 
 	/// <summary>
@@ -236,6 +238,17 @@ public partial class PlantBehaviorComponent : Node
 	public virtual bool handles_own_blink()
 	{
 		return false;
+	}
+
+	/// <summary>
+	/// 把自己还在走的「状态倒计时」压到 [param seconds] 秒以内
+	///
+	/// 只有坚不可摧的阶间会用（原版 `Challenge::LastStandCompletedStage()`：把大嘴花消化 /
+	/// 玉米炮装填 / 磁力菇吸铁与充能的 `mStateCountdown` 压到 200 tick，让它们赶在下一阶前就绪）。
+	/// 默认什么都不做。
+	/// </summary>
+	public virtual void cap_state_countdown(float seconds)
+	{
 	}
 
 	/// <summary>
