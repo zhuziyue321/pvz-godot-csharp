@@ -6,7 +6,8 @@ using System;
 namespace Pvz;
 
 /// <summary>
-/// 坚果墙：照原版 `Plant::AnimateNuts()` 的「三段裂纹脸」+ 裂纹出现那一下的大碎屑。
+/// 坚果墙 / 高坚果 / 南瓜头：照原版 `Plant::AnimateNuts()`（南瓜头是 `AnimatePumpkin()`）的
+/// 「三段裂纹脸」+ 裂纹出现那一下的大碎屑。
 ///
 /// 原版不是换整张图，而是把 `anim_face` 轨的贴图**覆盖**掉（`SetImageOverride("anim_face", ...)`）：
 ///   · 血量 &lt; 2/3 → `Wallnut_cracked1`（100x100，整颗带裂纹 + 裂开的表情）；
@@ -18,6 +19,10 @@ namespace Pvz;
 /// 0.7 缩放 + 摇晃），`anim_idle` 是空轨（原版给高坚果留的覆盖口）。所以这里直接每帧把
 /// `Anim_face` 的 `texture` 顶掉 —— 姿势 / 摇晃 / 眨眼仍由动画轨道给，位置天然对齐；
 /// 动画播放器每帧都会重新写贴图，所以必须每帧重顶，和原版「override 一直挂着」等价。
+///
+/// 南瓜头复用同一套口径（数据表给 `crack_track = "Pumpkin_front"`、
+/// 贴图 `[Pumpkin_front, Pumpkin_damage1, Pumpkin_damage3]`、`crack_particles = false`）：
+/// 原版 `AnimatePumpkin()` 只有两档（`< 2/3` → damage1、`< 1/3` → damage3），且不撒碎屑。
 ///
 /// 移植自 `src/core/plant/components/plant_nut_component.gd`（`extends PlantBehaviorComponent`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>
@@ -93,6 +98,11 @@ public partial class PlantNutComponent : PlantBehaviorComponent
 
 	private GodotDictionary _particle_definition = CRACK_PARTICLES;
 
+	/// <summary>
+	/// 换档时撒不撒碎屑：坚果撒（原版 `AnimateNuts()`），南瓜头不撒（原版 `AnimatePumpkin()` 只换图）
+	/// </summary>
+	private bool _spawn_particles = true;
+
 	public override void _Ready()
 	{
 		// 排在 `PlantAnimator` 之后：每帧先让动画写自己的贴图，再顶掉这一帧的
@@ -117,6 +127,7 @@ public partial class PlantNutComponent : PlantBehaviorComponent
 		{
 			_particle_definition = particle.AsGodotDictionary();
 		}
+		_spawn_particles = param("crack_particles", true).AsBool();
 		_face = plant.animator.get_sprite(_crack_track);
 		if (_face == null)
 		{
@@ -144,7 +155,7 @@ public partial class PlantNutComponent : PlantBehaviorComponent
 			return;
 		}
 		_stage = stage;
-		if (stage > 0)
+		if (stage > 0 && _spawn_particles)
 		{
 			_spawn_crack_particles();
 		}

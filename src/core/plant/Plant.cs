@@ -341,8 +341,9 @@ public partial class Plant : Entity
 		{
 			component = new PlantChomperComponent();
 		}
-		else if (behavior_key == PlantDef.BEHAVIOR_NUT)
+		else if (behavior_key == PlantDef.BEHAVIOR_NUT || behavior_key == PlantDef.BEHAVIOR_PUMPKIN)
 		{
+			// 坚果 / 高坚果 / 南瓜头同一套裂纹覆盖（南瓜头核 `Pumpkin_front`、不撒碎屑）
 			component = new PlantNutComponent();
 		}
 		else if (behavior_key == PlantDef.BEHAVIOR_SQUASH)
@@ -413,9 +414,9 @@ public partial class Plant : Entity
 		{
 			component = new PlantImitaterComponent();
 		}
-		else if (behavior_key == PlantDef.BEHAVIOR_HYPNOSIS || behavior_key == PlantDef.BEHAVIOR_LILY_PAD || behavior_key == PlantDef.BEHAVIOR_PUMPKIN)
+		else if (behavior_key == PlantDef.BEHAVIOR_HYPNOSIS || behavior_key == PlantDef.BEHAVIOR_LILY_PAD)
 		{
-			// 没有每帧行为：迷糊菇等被吃、莲叶 / 南瓜头等别人叠上来
+			// 没有每帧行为：迷糊菇等被吃、莲叶等别人叠上来
 			component = new PlantBehaviorComponent();
 		}
 		else
