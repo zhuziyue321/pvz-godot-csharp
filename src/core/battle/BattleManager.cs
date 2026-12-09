@@ -95,6 +95,13 @@ public partial class BattleManager : Node
 	public delegate void zombie_loot_requestedEventHandler(Zombie zombie, StringName reason);
 
 	/// <summary>
+	/// 关卡奖励的落点换了：魅惑掉最后一只敌方僵尸时，奖励要掉在这只僵尸脚下
+	/// （原版 `TrySpawnLevelAward()` 用 `mZombieRect` 中心 `SpawnLevelAward`）
+	/// </summary>
+	[Signal]
+	public delegate void level_award_sourceEventHandler(Zombie zombie);
+
+	/// <summary>
 	/// 我是僵尸：吃掉一颗脑子（lane = 行号，total = 累计吃掉几颗）
 	/// </summary>
 	[Signal]
@@ -161,6 +168,11 @@ public partial class BattleManager : Node
 	public const float GRAVE_RISE_DELAY = 2.1f;
 
 	/// <summary>
+	/// 冰川菇整屏冰冻时长（原版 `Plant::IceZombies()` 写 `mIceTrapCounter = 300`）
+	/// </summary>
+	public const float ICE_TRAP_SECONDS = 3.0f;
+
+	/// <summary>
 	/// 泳池关最后一波冒僵尸的候选列（原版 `SpawnZombiesFromPool()`：第 5~8 列 × 水道行）
 	/// </summary>
 	public const int POOL_RISE_FIRST_COL = 5;
@@ -178,6 +190,12 @@ public partial class BattleManager : Node
 	/// 蹦极僵尸（原版 `ZOMBIE_BUNGEE`；屋顶空投与 5-5 共用）
 	/// </summary>
 	public static readonly StringName BUNGEE_ZOMBIE_ID = "pvz:bungee";
+
+	/// <summary>
+	/// 弹坑贴图左上角相对格子左上角的偏移（原版 `GridItem::DrawCrater()`：
+	/// `aXPos = GridToPixelX - 8`、`aYPos = GridToPixelY + 40`，是 `DrawImageCel` 的**左上角**不是图心）
+	/// </summary>
+	public static readonly Vector2 CRATER_OFFSET = new Vector2(-8.0f, 40.0f);
 
 	/// <summary>
 	/// 僵尸出生点相对棋盘右沿的偏移（原版 `mPosX = 780 + Rand(40)`，棋盘右沿 800）
@@ -283,6 +301,12 @@ public partial class BattleManager : Node
 	private int _grave_rise_wave = 0;
 
 	/// <summary>
+	/// 冰川菇整屏冰冻的剩余秒数（原版 `Board::mIceTrapCounter = 300`）：
+	/// 这段时间里原版**不补**最后一波的池子 / 空投僵尸（`SpawnZombiesFromPool/Sky` 开头就 return）
+	/// </summary>
+	public float ice_trap_left = 0.0f;
+
+	/// <summary>
 	/// 弹坑：格子 key → `{"left": 剩余秒数, "node": Sprite2D}`（末日菇留 180 秒，期间不能种）
 	/// </summary>
 	private GodotDictionary _craters = new GodotDictionary {  };
@@ -291,6 +315,12 @@ public partial class BattleManager : Node
 	/// 本场累计出过的僵尸数（清场判定的门槛：从没出过怪就不算「打完」）
 	/// </summary>
 	private int _spawned_zombies = 0;
+
+	/// <summary>
+	/// 本关奖励是否已经结算过（原版 `Board::mLevelAwardSpawned` / `mLevelComplete`）：
+	/// 魅惑判胜与正常清场只允许触发一次
+	/// </summary>
+	private bool _level_award_spawned = false;
 
 	/// <summary>
 	/// `battle_started` 是否已经发过
@@ -378,6 +408,7 @@ public partial class BattleManager : Node
 		_brains_eaten = 0;
 		_grave_rise_left = -1.0f;
 		_grave_rise_wave = 0;
+		ice_trap_left = 0.0f;
 		_craters.Clear();
 		_mowers.Clear();
 		_mowers_built = false;
@@ -385,6 +416,7 @@ public partial class BattleManager : Node
 		_rake_placed = false;
 		_mower_wave_by_lane.Clear();
 		_spawned_zombies = 0;
+		_level_award_spawned = false;
 		boss = null;
 		_started_emitted = false;
 		_finished_emitted = false;
@@ -476,13 +508,26 @@ public partial class BattleManager : Node
 		{
 			seed_bank.advance(dt);
 		}
+		if (ice_trap_left > 0.0f)
+		{
+			ice_trap_left = Mathf.Max(ice_trap_left - dt, 0.0f);
+		}
+		// 墓碑补怪的倒计时只在战斗段走：原版 `mRiseFromGraveCounter` 在 `HasLevelAwardDropped()`
+		// 之后就冻住（已经赢/输了，这一批不再冒出来）
 		if (_grave_rise_left > 0.0f)
 		{
-			_grave_rise_left -= dt;
-			if (_grave_rise_left <= 0.0f)
+			if (flow != null && !flow.is_running())
 			{
 				_grave_rise_left = -1.0f;
-				_spawn_zombies_from_graves();
+			}
+			else
+			{
+				_grave_rise_left -= dt;
+				if (_grave_rise_left <= 0.0f)
+				{
+					_grave_rise_left = -1.0f;
+					_spawn_zombies_from_graves();
+				}
 			}
 		}
 		_advance_craters(dt);
@@ -614,6 +659,29 @@ public partial class BattleManager : Node
 			}
 		}
 		return count;
+	}
+
+	/// <summary>
+	/// 场上还有没有「敌方」僵尸（原版 `Board::AreEnemyZombiesOnScreen()`）
+	///
+	/// 口径：活着 + 还有头 + 没被魅惑。砸罐子判「本批清完」用它，不是「所有活僵尸」——
+	/// 被魅惑菇策反的僵尸不算敌人，换批时会被 `clear_pot_field()` 一起收掉（原版也是）。
+	/// </summary>
+	public bool has_enemy_zombie_on_screen()
+	{
+		foreach (var zombie in _zombies)
+		{
+			if (!IsInstanceValid(zombie) || !zombie.is_alive())
+			{
+				continue;
+			}
+			if (!zombie.has_head() || zombie.is_mind_controlled())
+			{
+				continue;
+			}
+			return true;
+		}
+		return false;
 	}
 
 	/// <summary>
@@ -947,6 +1015,31 @@ public partial class BattleManager : Node
 	}
 
 	/// <summary>
+	/// 冰川菇整屏冰冻开闸（原版 `Plant::IceZombies()` 的 `mIceTrapCounter = 300`）：
+	/// 冰冻没解之前，最后一波的池子 / 空投补怪整体跳过
+	/// </summary>
+	public void note_ice_freeze(float seconds = ICE_TRAP_SECONDS)
+	{
+		ice_trap_left = Mathf.Max(ice_trap_left, seconds);
+	}
+
+	/// <summary>
+	/// 冰川菇冰冻还没解（原版 `mIceTrapCounter &gt; 0`）：水面停帧、进水改冻在冰面都由它派生
+	/// </summary>
+	public bool is_ice_frozen()
+	{
+		return ice_trap_left > 0.0f;
+	}
+
+	/// <summary>
+	/// 冰冻还剩多少秒（原版 `mIceTrapCounter / 100`；`ZombiePoolComponent` 每帧抄这个值冻僵尸）
+	/// </summary>
+	public float get_ice_left()
+	{
+		return ice_trap_left;
+	}
+
+	/// <summary>
 	/// 记一个弹坑（末日菇 `mGridItemCounter = 18000`）：同一格重复覆盖计时
 	///
 	/// 弹坑只挡种植，不挡僵尸；画面用 `crater.png`（水面用 `crater_water_night.png`），
@@ -967,20 +1060,29 @@ public partial class BattleManager : Node
 		var sprite = new Sprite2D
 		{
 			Name = "Crater",
+			// 原版 `DrawImageCel` 的坐标是左上角，按图心摆会整块往左上串到上一格
+			Centered = false,
 		};
+		var pool = map != null && map.is_pool_row(lane);
 		var path = "res://pak/images/crater.png";
-		if (map != null && map.is_pool_row(lane))
+		if (pool)
 		{
 			path = "res://pak/images/crater_water_night.png";
 		}
 		var texture = AssetRegistry.get_texture(path);
 		if (texture != null)
 		{
-			sprite.Texture = texture;
+			// 原版按 cel 取一帧：陆地横排 3 帧（60x61）、泳池夜横排 2 帧（85x53），第 0 帧就是不裂的那张
+			var columns = pool ? 2 : 3;
+			sprite.Texture = new AtlasTexture
+			{
+				Atlas = texture,
+				Region = new Rect2(0.0f, 0.0f, texture.GetSize().X / columns, texture.GetSize().Y),
+			};
 		}
 		if (map != null)
 		{
-			sprite.Position = map.get_plant_anchor(col, lane);
+			sprite.Position = map.get_plant_anchor(col, lane) + CRATER_OFFSET;
 		}
 		sprite.ZIndex = lane * 50 + 5;
 		get_battlefield().AddChild(sprite);
@@ -1518,23 +1620,23 @@ public partial class BattleManager : Node
 			return null;
 		}
 		// 可取消 + 可改值：模组据此做「禁种区 / 额外费用 / 换成别的植物」
-		var placing = CoreEvents.emit(CoreEvents.BATTLE_PLANT_PLACING, new GodotDictionary
+		var placing = new PlantPlacingPayload
 		{
-			{ "card_index", card_index },
-			{ "lane", lane },
-			{ "col", col },
-			{ "plant_id", card.plant_id },
-			{ "sun_cost", card.sun_cost },
-			{ "cancelled", false },
-		});
-		if (CoreEvents.is_cancelled(placing))
+			card_index = card_index,
+			lane = lane,
+			col = col,
+			plant_id = card.plant_id,
+			sun_cost = card.sun_cost,
+		};
+		CoreEvents.emit_typed(CoreEvents.BATTLE_PLANT_PLACING, placing);
+		if (placing.cancelled)
 		{
 			Log.Info($"战斗管理器：种植物被模组取消（{lane}, {col} / {card.plant_id}）");
 			return null;
 		}
 		// 监听可以换植物 / 改费用：换出来的 id 必须先登记，改出来的费用按实际值扣
-		var target_plant_id = placing.ContainsKey("plant_id") ? placing["plant_id"].AsStringName() : card.plant_id;
-		var sun_cost = placing.ContainsKey("sun_cost") ? placing["sun_cost"].AsInt32() : card.sun_cost;
+		var target_plant_id = placing.plant_id;
+		var sun_cost = placing.sun_cost;
 		// 模仿者：卡面带的是被模仿的植物，**种下去的却是模仿者本体**（原版 `mSeedType =
 		// SEED_IMITATER` + `mImitaterType`）；约 3 秒后本体播 `explode` 才原地变身成目标
 		var body_id = card.is_imitater_copy ? new StringName("pvz:imitater") : target_plant_id;
@@ -1616,22 +1718,22 @@ public partial class BattleManager : Node
 			Log.Warn($"战斗管理器：免费种子种植被拒（{lane}, {col}）：{reason}");
 			return null;
 		}
-		var placing = CoreEvents.emit(CoreEvents.BATTLE_PLANT_PLACING, new GodotDictionary
+		var placing = new PlantPlacingPayload
 		{
-			{ "card_index", -1 },
-			{ "lane", lane },
-			{ "col", col },
-			{ "plant_id", plant_id },
-			{ "sun_cost", 0 },
-			{ "free_seed", true },
-			{ "cancelled", false },
-		});
-		if (CoreEvents.is_cancelled(placing))
+			card_index = -1,
+			lane = lane,
+			col = col,
+			plant_id = plant_id,
+			sun_cost = 0,
+			free_seed = true,
+		};
+		CoreEvents.emit_typed(CoreEvents.BATTLE_PLANT_PLACING, placing);
+		if (placing.cancelled)
 		{
 			Log.Info($"战斗管理器：免费种子种植被模组取消（{lane}, {col} / {plant_id}）");
 			return null;
 		}
-		var target_plant_id = placing.ContainsKey("plant_id") ? placing["plant_id"].AsStringName() : plant_id;
+		var target_plant_id = placing.plant_id;
 		var plant = PlantRegistry.create_plant(registries, target_plant_id);
 		if (plant == null)
 		{
@@ -1915,10 +2017,15 @@ public partial class BattleManager : Node
 	/// 原版先按「这一列还能放几行」把数量收一下，再循环随机行直到放满（没有次数上限）。
 	/// [param kill_plants] 立碑前先清掉该格植物：原版 `WhackAZombiePlaceGraves()` /
 	/// `GraveDangerSpawnGraveAt()` 会 `aPlant->Die()`，普通 `AddGraveStones()` 不会。
+	/// [param silent_rise] 立起来时**不自动撒土**（打僵尸关的补碑：原版 `WhackAZombiePlaceGraves()`
+	/// 不调 `AddGraveStoneParticles()`）。
+	/// [param dust_now] 立起来就**立刻**给每座碑撒一把土（原版 `CutScene` 统一升碑那一拍：
+	/// 9 座同帧各撒一把、`FOLEY_DIRT_RISE` 靠 100 ms 去重只响一声）。
 	/// 摆出来只是**开始升起**（原版 `mEnableGraveStones` 那一拍），升起动画自己走。
 	/// 返回实际立起来的数量。
 	/// </summary>
-	public int spawn_graves(Godot.Collections.Array<GodotDictionary> entries, bool kill_plants = false)
+	public int spawn_graves(Godot.Collections.Array<GodotDictionary> entries, bool kill_plants = false,
+		bool silent_rise = false, bool dust_now = false)
 	{
 		if (_closing || map == null)
 		{
@@ -1954,7 +2061,13 @@ public partial class BattleManager : Node
 				{
 					_kill_plants_at(lane, col);
 				}
-				_create_grave(lane, col);
+				var grave = _create_grave(lane, col, !silent_rise && !dust_now);
+				// 打僵尸关：原版 `CutScene` 在同一拍给全场碑各撒一把土 + 播一次 `FOLEY_DIRT_RISE`；
+				// 补碑（`WhackAZombiePlaceGraves()`）则两种都没有
+				if (dust_now && grave != null)
+				{
+					grave.play_rise_dust();
+				}
 				placed += 1;
 				created += 1;
 			}
@@ -2023,7 +2136,7 @@ public partial class BattleManager : Node
 		candidates[_spawn_rng.RandiRange(0, candidates.Count - 1)].make_special();
 	}
 
-	public GraveStone _create_grave(int lane, int col)
+	public GraveStone _create_grave(int lane, int col, bool auto_rise_particle = true)
 	{
 		// 原版 `mGridCelOffset` 是逐格随机的 ±5 px，碑 / 土包 / 土粒共用同一个偏移
 		var cel_offset = new Vector2(
@@ -2042,7 +2155,7 @@ public partial class BattleManager : Node
 		// 特殊碑在立完之后由 `_pick_special_grave()` 换行，这里先按普通碑选。
 		var row = lane == 0 ? 1 : _spawn_rng.RandiRange(2, 3);
 		grave.setup(lane, col, _spawn_rng.RandiRange(0, GraveStone.LOOK_COLUMNS - 1)
-			+ GraveStone.LOOK_COLUMNS * row);
+			+ GraveStone.LOOK_COLUMNS * row, -1.0f, auto_rise_particle);
 		_graves[cell_key(lane, col)] = grave;
 		grave.removed += () => _on_grave_removed(grave);
 		return grave;
@@ -2113,6 +2226,11 @@ public partial class BattleManager : Node
 		{
 			return;
 		}
+		// 原版 `mRiseFromGraveCounter` 到点前若已经分胜负（颁奖掉了 / 控场失败），整批不补
+		if (flow != null && !flow.is_running())
+		{
+			return;
+		}
 		if (_stage_has_roof())
 		{
 			_spawn_zombies_from_sky();
@@ -2172,6 +2290,11 @@ public partial class BattleManager : Node
 	public void _spawn_zombies_from_pool()
 	{
 		if (map == null || _closing)
+		{
+			return;
+		}
+		// 原版 `SpawnZombiesFromPool()` 开头：冰川菇整屏冰冻还没解就整支跳过（这一批永远不补）
+		if (ice_trap_left > 0.0f)
 		{
 			return;
 		}
@@ -2237,6 +2360,11 @@ public partial class BattleManager : Node
 	public void _spawn_zombies_from_sky()
 	{
 		if (map == null || _closing)
+		{
+			return;
+		}
+		// 原版 `SpawnZombiesFromSky()` 开头同样被 `mIceTrapCounter > 0` 挡掉
+		if (ice_trap_left > 0.0f)
 		{
 			return;
 		}
@@ -2378,14 +2506,16 @@ public partial class BattleManager : Node
 		// 原版 `Zombie::RiseFromGrave()`：脚下 (mPosX + 60, mPosY + 110) 撒 `ZombieRise` 土粒 +
 		// `FOLEY_GRAVESTONE_RUMBLE`（打僵尸关换成 `WhackAZombieRise` + `FOLEY_DIRT_RISE`）
 		ZombieParticles.grave_rise(get_battlefield(), zombie.Position + new Vector2(60.0f, 110.0f),
-			zombie.ZIndex - 1, level != null && level.is_whack_a_zombie);
+			level != null && level.is_whack_a_zombie);
 		return zombie;
 	}
 
 	/// <summary>
-	/// 墓碑 / 水面 / 空投出来的僵尸类型：只在「本关允许 + 有权重」的普通 / 路障里按权重抽
+	/// 墓碑 / 水面 / 空投出来的僵尸类型：普通 / 路障（+ 需要时铁桶）按 `pick_weight` 抽
 	/// （原版 `PickGraveRisingZombieType()`）
 	///
+	/// 原版只看 `mPickWeight`，唯一会清零的情况是「首周目冒险 & 本关号 &lt; 该僵尸的起始关」；
+	/// 本关允许表（`mZombieAllowed`）只有 DS 分支才查，所以 2-1 的墓碑也能爬出路障。
 	/// [param include_pail] 原版这一支只在 `!StageHasGraveStones()`（泳池 / 屋顶）时把铁桶也放进候选，
 	/// 夜晚前院的墓碑只出普 / 路障。原版传进来的僵尸点数其实没参与抽取（函数体不读），这里同样忽略。
 	/// </summary>
@@ -2396,18 +2526,20 @@ public partial class BattleManager : Node
 		{
 			ids.Add("pvz:bucket");
 		}
+		var first_time_adventure = level != null && level.adventure_level > 0 && !level.is_survival
+			&& AdventureProgress.get_round() <= 1;
 		var candidates = new Godot.Collections.Array<StringName>();
 		var weights = new Godot.Collections.Array<int>();
 		var total = 0;
-		var allowed = level.get_allowed_zombies(registries);
 		foreach (var zombie_id in ids)
 		{
-			if (!allowed.Contains(zombie_id))
+			var def = ZombieRegistry.find(registries, zombie_id);
+			if (def == null || def.pick_weight <= 0)
 			{
 				continue;
 			}
-			var def = ZombieRegistry.find(registries, zombie_id);
-			if (def == null || def.pick_weight <= 0)
+			// 原版 `IsFirstTimeAdventureMode() && mLevel < aZombieDef.mStartingLevel` → 权重 0
+			if (first_time_adventure && level.adventure_level < def.starting_level)
 			{
 				continue;
 			}
@@ -2502,21 +2634,20 @@ public partial class BattleManager : Node
 			return null;
 		}
 		// 可取消 + 可改值：模组可以禁掉这一只，或换成别的僵尸 / 换行
-		var spawning = CoreEvents.emit(CoreEvents.BATTLE_ZOMBIE_SPAWNING, new GodotDictionary
+		var spawning = new ZombieSpawningPayload
 		{
-			{ "zombie_id", zombie_id },
-			{ "lane", lane },
-			{ "wave", Mathf.Max(wave_number, 0) },
-			{ "summoned", false },
-			{ "cancelled", false },
-		});
-		if (CoreEvents.is_cancelled(spawning))
+			zombie_id = zombie_id,
+			lane = lane,
+			wave = Mathf.Max(wave_number, 0),
+		};
+		CoreEvents.emit_typed(CoreEvents.BATTLE_ZOMBIE_SPAWNING, spawning);
+		if (spawning.cancelled)
 		{
 			Log.Info($"战斗管理器：僵尸出场被模组取消（{zombie_id} / 第 {lane} 行）");
 			return null;
 		}
-		var spawn_id = spawning.ContainsKey("zombie_id") ? spawning["zombie_id"].AsStringName() : zombie_id;
-		var spawn_lane = spawning.ContainsKey("lane") ? spawning["lane"].AsInt32() : lane;
+		var spawn_id = spawning.zombie_id;
+		var spawn_lane = spawning.lane;
 		if (spawn_lane < 0 || spawn_lane >= get_row_count())
 		{
 			Log.Warn($"战斗管理器：僵尸行号越界（{spawn_lane} / 共 {get_row_count()} 行）");
@@ -2531,18 +2662,47 @@ public partial class BattleManager : Node
 		zombie.set_shadow_night(is_night_stage());
 		_apply_level_zombie_scale(zombie);
 		zombie.from_wave = Mathf.Max(wave_number, 0);
+		// 原版初始化读 `mBoard->mLevel` / `IsWallnutBowlingLevel()` / `IsScaryPotterLevel()` 的几个特例，
+		// 由这里统一把当前关卡口径写进僵尸
+		zombie.adventure_level = level != null ? level.adventure_level : 0;
+		zombie.is_bowling_level = level != null && level.is_bowling;
+		zombie.is_potter_level = level != null && level.is_pot_mode;
 		zombie.set_cell(spawn_lane);
 		var offset = _spawn_offset_x(spawn_id) + extra_offset_x;
 		zombie.Position = get_zombie_spawn_position(spawn_lane) + new Vector2(offset, 0.0f);
 		_register_zombie(zombie);
+		_play_appear_foley(spawn_id);
 		EmitSignal(SignalName.zombie_spawned, zombie);
-		CoreEvents.emit(CoreEvents.BATTLE_ZOMBIE_SPAWNED, new GodotDictionary
+		if (CoreEvents.has_listeners(CoreEvents.BATTLE_ZOMBIE_SPAWNED))
 		{
-			{ "zombie", zombie },
-			{ "lane", spawn_lane },
-			{ "zombie_id", spawn_id },
-		});
+			CoreEvents.emit(CoreEvents.BATTLE_ZOMBIE_SPAWNED, new GodotDictionary
+			{
+				{ "zombie", zombie },
+				{ "lane", spawn_lane },
+				{ "zombie_id", spawn_id },
+			});
+		}
 		return zombie;
+	}
+
+	/// <summary>
+	/// 僵尸出场音（原版 `Zombie::PlayZombieAppearSound()`）
+	///
+	/// 只有海豚骑士这一支在 `pak/sounds` 里有专属音源（`FOLEY_DOLPHIN_APPEARS`），
+	/// 其余类型的出场人群声本作还没有对应文件，先不接。
+	/// </summary>
+	private void _play_appear_foley(StringName zombie_id)
+	{
+		if (zombie_id != "pvz:dolphin_rider")
+		{
+			return;
+		}
+		var stream = AssetRegistry.get_audio("res://pak/sounds/dolphin_appears.ogg");
+		if (stream == null)
+		{
+			return;
+		}
+		SoundManager.Instance.play_foley(stream);
 	}
 
 	/// <summary>
@@ -2557,20 +2717,20 @@ public partial class BattleManager : Node
 		{
 			return null;
 		}
-		var spawning = CoreEvents.emit(CoreEvents.BATTLE_ZOMBIE_SPAWNING, new GodotDictionary
+		var spawning = new ZombieSpawningPayload
 		{
-			{ "zombie_id", zombie_id },
-			{ "lane", lane },
-			{ "wave", Mathf.Max(wave_number, 0) },
-			{ "summoned", true },
-			{ "cancelled", false },
-		});
-		if (CoreEvents.is_cancelled(spawning))
+			zombie_id = zombie_id,
+			lane = lane,
+			wave = Mathf.Max(wave_number, 0),
+			summoned = true,
+		};
+		CoreEvents.emit_typed(CoreEvents.BATTLE_ZOMBIE_SPAWNING, spawning);
+		if (spawning.cancelled)
 		{
 			Log.Info($"战斗管理器：召唤僵尸被模组取消（{zombie_id} / 第 {lane} 行）");
 			return null;
 		}
-		var spawn_id = spawning.ContainsKey("zombie_id") ? spawning["zombie_id"].AsStringName() : zombie_id;
+		var spawn_id = spawning.zombie_id;
 		if (lane < 0 || lane >= get_row_count())
 		{
 			Log.Warn($"战斗管理器：召唤僵尸行号越界（{lane} / 共 {get_row_count()} 行）");
@@ -2584,6 +2744,9 @@ public partial class BattleManager : Node
 		zombie.set_shadow_night(is_night_stage());
 		_apply_level_zombie_scale(zombie);
 		zombie.from_wave = Mathf.Max(wave_number, 0);
+		zombie.adventure_level = level != null ? level.adventure_level : 0;
+		zombie.is_bowling_level = level != null && level.is_bowling;
+		zombie.is_potter_level = level != null && level.is_pot_mode;
 		zombie.set_cell(lane);
 		var y = at.Y;
 		if (map != null)
@@ -2593,13 +2756,16 @@ public partial class BattleManager : Node
 		zombie.Position = new Vector2(at.X, y);
 		_register_zombie(zombie);
 		EmitSignal(SignalName.zombie_spawned, zombie);
-		CoreEvents.emit(CoreEvents.BATTLE_ZOMBIE_SPAWNED, new GodotDictionary
+		if (CoreEvents.has_listeners(CoreEvents.BATTLE_ZOMBIE_SPAWNED))
 		{
-			{ "zombie", zombie },
-			{ "lane", lane },
-			{ "zombie_id", spawn_id },
-			{ "summoned", true },
-		});
+			CoreEvents.emit(CoreEvents.BATTLE_ZOMBIE_SPAWNED, new GodotDictionary
+			{
+				{ "zombie", zombie },
+				{ "lane", lane },
+				{ "zombie_id", spawn_id },
+				{ "summoned", true },
+			});
+		}
 		return zombie;
 	}
 
@@ -2631,6 +2797,8 @@ public partial class BattleManager : Node
 		// 战利品：掉头 / 魅惑雪人 / 倒地三处共用，真正生成金币在战斗界面
 		zombie.loot_service = Callable.From((Zombie source, StringName reason) =>
 			request_zombie_loot(source, reason));
+		// 判胜：魅惑掉最后一只敌方僵尸时用它（原版 `StartMindControlled()` 后的 `TrySpawnLevelAward()`）
+		zombie.level_award_service = Callable.From((Zombie source) => try_spawn_level_award(source));
 		// 巨人投小鬼的距离按原版 `StageHasRoof()` 缩 180 px
 		zombie.stage_has_roof = map != null && map.is_roof_stage();
 	}
@@ -2692,13 +2860,35 @@ public partial class BattleManager : Node
 	/// <summary>
 	/// 入场时相对出生点的横向错开（原版 `ZombieInitialize()` 的 `mPosX` 口径）
 	///
-	/// 撑杆跳单独一支：`WIDE_BOARD_WIDTH + 70 + Rand(10)`，比普通僵尸多站 90px、随机只有 10px。
+	/// 除撑杆跳外，几个大型僵尸的出生点也比 780 靠外。原版值（`800 = WIDE_BOARD_WIDTH`）：
+	/// 撑杆跳 `+70+Rand(10)`、巨人 `+45+Rand(10)`、投石车 `+25+Rand(10)`、冰车 `+Rand(10)`、
+	/// 雪橇 `+80`（固定）、旗手 `0`（固定 800）。基准点是 `800-20=780`，所以这里写的是「相对 780 的补差」。
 	/// </summary>
 	public float _spawn_offset_x(StringName zombie_id)
 	{
 		if (zombie_id == "pvz:pole_vaulter")
 		{
 			return POLE_VAULTER_SPAWN_EXTRA + _spawn_rng.RandfRange(0.0f, POLE_VAULTER_SPAWN_RANDOM);
+		}
+		if (zombie_id == "pvz:gargantuar" || zombie_id == "pvz:redeye_gargantuar")
+		{
+			return 65.0f + _spawn_rng.RandfRange(0.0f, 10.0f);
+		}
+		if (zombie_id == "pvz:catapult")
+		{
+			return 45.0f + _spawn_rng.RandfRange(0.0f, 10.0f);
+		}
+		if (zombie_id == "pvz:zomboni")
+		{
+			return 20.0f + _spawn_rng.RandfRange(0.0f, 10.0f);
+		}
+		if (zombie_id == "pvz:bobsled")
+		{
+			return 100.0f;
+		}
+		if (zombie_id == "pvz:flag")
+		{
+			return 20.0f;
 		}
 		return _spawn_rng.RandfRange(0.0f, ZOMBIE_SPAWN_RANDOM_OFFSET);
 	}
@@ -3036,6 +3226,8 @@ public partial class BattleManager : Node
 		{
 			return;
 		}
+		// 地图是本类的兄弟节点，植物 / 僵尸从父链搜不到本类；把「冰川菇冻住没」这条问路接到地图上
+		map.manager = this;
 		// 浓雾的左沿按冒险关号分档（原版 `LeftFogColumn()`）：4-1 / 4-2~4-6 / 4-7 起各不同
 		map.set_fog_stage_level(level != null ? level.adventure_level : 0,
 			level != null ? level.fog_left_column() : 0);
@@ -3391,6 +3583,65 @@ public partial class BattleManager : Node
 	public bool hold_battle_clear = false;
 
 	/// <summary>
+	/// 原版 `Zombie::TrySpawnLevelAward()`：魅惑掉最后一只敌方僵尸 → 当场判胜
+	///
+	/// 原版口径：
+	///   · 只认「所有波次已出 + 场上没有敌方僵尸（`AreEnemyZombiesOnScreen()`，被策反的不算）」；
+	///   · `IsContinuousChallenge()`（生存 / 无限）里这段直接 return，不走这条；
+	///   · 条件满足就记 `mLevelAwardSpawned`、把奖励掉在这只僵尸的矩形中心，`BOARDRESULT_WON`，
+	///     然后 `RemoveAllZombies()` —— 不等被策反的僵尸自己走出右沿。
+	/// </summary>
+	public bool try_spawn_level_award(Zombie source)
+	{
+		if (source == null || !IsInstanceValid(source) || !source.is_alive())
+		{
+			return false;
+		}
+		if (_level_award_spawned)
+		{
+			return false;
+		}
+		if (flow == null || !flow.is_running() || flow is BattleFlowSurvival)
+		{
+			return false;
+		}
+		if (!flow.all_waves_are_spawned || _spawned_zombies <= 0 || hold_battle_clear)
+		{
+			return false;
+		}
+		if (has_enemy_zombie_on_screen())
+		{
+			return false;
+		}
+		_level_award_spawned = true;
+		// 先让战斗界面把奖励落点记成这只僵尸（信号是同步的，紧接着的结算就用得到）
+		EmitSignal(SignalName.level_award_source, source);
+		flow.notify_battle_cleared();
+		// 原版 `RemoveAllZombies()`：被策反的那只也一起收掉，不等它走完
+		if (!flow.is_running())
+		{
+			remove_all_zombies_for_award();
+		}
+		return true;
+	}
+
+	/// <summary>
+	/// 判胜那一拍清场（原版 `Board::RemoveAllZombies()`）：直接消失、不掉战利品、不播倒地
+	/// </summary>
+	private void remove_all_zombies_for_award()
+	{
+		// 倒着走：`leave_field()` → 释放 → `_on_zombie_removed()` 会从 `_zombies` 里删掉自己
+		for (int i = _zombies.Count - 1; i >= 0; i--)
+		{
+			Zombie zombie = _zombies[i];
+			if (zombie != null && IsInstanceValid(zombie) && zombie.is_alive())
+			{
+				zombie.leave_field();
+			}
+		}
+	}
+
+	/// <summary>
 	/// 清场判定：最后一波已发完 + 本场确实出过怪 + 场上没有存活僵尸 → 判胜
 	///
 	/// 「出过怪」这个门槛是故意的：出怪系统没接时场上永远没有僵尸，
@@ -3410,26 +3661,34 @@ public partial class BattleManager : Node
 		{
 			return;
 		}
-		// 墓碑里还有僵尸没爬出来（原版 `AreAnyZombiesOnScreen()` 把 `mRiseFromGraveCounter` 也算在场）
-		if (_grave_rise_left > 0.0f)
-		{
-			return;
-		}
+		// 原版判胜（`Zombie::TrySpawnLevelAward()`）只看「最后一波已出 + 场上没活僵尸」，
+		// 不等 `mRiseFromGraveCounter`：最后一波在 2.1 秒内被清空就直接结算，这批补怪不会来。
+		// 「没活僵尸」是 `AreEnemyZombiesOnScreen()`：**被策反的不算敌人**，掉头的也不算
 		if (_spawned_zombies <= 0)
 		{
 			return;
 		}
-		if (get_living_zombie_count() > 0)
+		if (has_enemy_zombie_on_screen())
 		{
 			return;
 		}
+		_level_award_spawned = true;
 		flow.notify_battle_cleared();
+		// 原版 `TrySpawnLevelAward()` 最后 `RemoveAllZombies()`：场上还剩被策反的同类时一起收掉
+		if (!flow.is_running())
+		{
+			remove_all_zombies_for_award();
+		}
 	}
 
 	public void _on_sun_changed(int value)
 	{
 		EmitSignal(SignalName.sun_changed, value);
-		CoreEvents.emit(CoreEvents.BATTLE_SUN_CHANGED, new GodotDictionary { { "value", value } });
+		// 高频事件：没人听就连 payload 都不构造
+		if (CoreEvents.has_listeners(CoreEvents.BATTLE_SUN_CHANGED))
+		{
+			CoreEvents.emit_typed(CoreEvents.BATTLE_SUN_CHANGED, new SunChangedPayload { value = value });
+		}
 	}
 
 	public void _on_card_ready(int index)
