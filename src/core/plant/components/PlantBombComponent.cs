@@ -1012,11 +1012,11 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 		{
 			return;
 		}
-		// 待核对：`BattleCamera` 类归 D 波次，这里按 `shake()` 方法认
-		var camera = plant.GetViewport().GetCamera2D();
-		if (camera != null && camera.HasMethod("shake"))
+		// 直接按类型认：C# 的 `shake(amount, seconds = 0.12)` 默认参数不进方法表，
+		// 字符串 `Call("shake", amount)` 会少一个实参而被判成「没有这个方法」
+		if (plant.GetViewport().GetCamera2D() is BattleCamera camera)
 		{
-			camera.Call("shake", SHAKE_AMOUNT);
+			camera.shake(SHAKE_AMOUNT);
 		}
 	}
 

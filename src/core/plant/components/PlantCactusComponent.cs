@@ -83,6 +83,14 @@ public partial class PlantCactusComponent : PlantBehaviorComponent
 
 	private RandomNumberGenerator _rng;
 
+	/// <summary>
+	/// 抬到高位（原版 `STATE_CACTUS_HIGH`）：海豚骑士跃不过去，见 `ZombieDolphinComponent`
+	/// </summary>
+	public bool is_high()
+	{
+		return _state == State.HIGH;
+	}
+
 	public override void setup(Plant host, PlantDef def)
 	{
 		base.setup(host, def);

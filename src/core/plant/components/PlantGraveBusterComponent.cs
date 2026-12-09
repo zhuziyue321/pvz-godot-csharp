@@ -8,10 +8,13 @@ namespace Pvz;
 /// <summary>
 /// 咬咬碑：照原版 `Plant::UpdateGraveBuster()`。
 ///
-///   · `STATE_GRAVEBUSTER_LANDING`：播 `anim_land`，播完（`mLoopCount &gt; 0`）→ 换 `anim_idle`
-///     （12 fps 循环）+ `PARTICLE_GRAVE_BUSTER`（每 tick 撒碎石），`mStateCountdown = 400`；
-///   · 400 tick（4 秒）后：咬掉本格墓碑（原版 `GetGraveStoneAt()`；本作走 `pvz:gravestone` 组 +
-///     本格矩形，节点需暴露 `remove_grave()`），撒 `PARTICLE_GRAVE_BUSTER_DIE`，`Die()`。
+///   · `STATE_GRAVEBUSTER_LANDING`：播 `anim_land`（原版构造时 `mAnimRate = RandRangeFloat(10,15)`，
+///     所以每次落地的快慢都不一样），播完（`mLoopCount &gt; 0`）→ 换 `anim_idle`（12 fps 循环）
+///     + `PARTICLE_GRAVE_BUSTER`（每 tick 撒碎石、整团随本体一起下沉 30 px），`mStateCountdown = 400`；
+///   · 400 tick（4 秒）后：咬掉本格墓碑（原版 `GetGraveStoneAt(mPlantCol, mRow)` 按格取；本作走
+///     `pvz:gravestone` 组但按 `lane/col` 精确匹配，节点需暴露 `remove_grave()`），
+///     撒 `PARTICLE_GRAVE_BUSTER_DIE`、按原版 `DropLootPiece(mX+40, mY, 12)` **掉一枚钱**（12 是
+///     中奖率倍数，不是阳光数），`Die()`。
 ///
 /// 墓碑的生成 / 占位 / 校验在 `grave_stone.gd` + `BattleManager`（见 `docs/模块/墓碑.md`）。
 ///
@@ -32,7 +35,8 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 	public const float REANIM_FPS = 12.0f;
 
 	/// <summary>
-	/// `GraveBuster.xml`：每 tick 20 颗、方块发射器（±25 / -10~-18）、向上 140°~220°
+	/// `GraveBuster.xml`：每 tick 20 颗、方块发射器（±25 / -10~-18）、向上 140°~220°，
+	/// `SystemPosition Y 0 30` —— 整团碎石跟着本体一起往下沉 30 px
 	/// </summary>
 	public static readonly GodotDictionary GRAVE_BUSTER_PARTICLE = new GodotDictionary
 	{
@@ -46,6 +50,7 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 		{ (Variant)"duration_min", (Variant)40.0f },
 		{ (Variant)"duration_max", (Variant)50.0f },
 		{ (Variant)"system_duration", (Variant)400 },
+		{ (Variant)"system_position_y", (Variant)new GodotArray { (Variant)0.0f, (Variant)30.0f } },
 		{ (Variant)"scale_min", (Variant)0.3f },
 		{ (Variant)"scale_max", (Variant)0.8f },
 		{ (Variant)"box_x", (Variant)new GodotArray { (Variant)(-25.0f), (Variant)25.0f } },
@@ -65,35 +70,37 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 	};
 
 	/// <summary>
-	/// 原版 `PARTICLE_GRAVE_BUSTER_DIE`：一撮碎石（不再持续，短促一把）
+	/// `GraveBusterDie.xml`：原版是**一把土**（`IMAGE_DIRTSMALL` 第 1 行）——
+	/// `SpawnMinActive 20,0 0,5` 就是开局瞬间 20 颗、之后不再补；
+	/// 速度 50~400、时长 30~40、系统 500 tick、横向 ±35、摩擦 0.015
 	/// </summary>
 	public static readonly GodotDictionary GRAVE_BUSTER_DIE = new GodotDictionary
 	{
-		{ (Variant)"texture", (Variant)"res://pak/images/RockSmall.png" },
+		{ (Variant)"texture", (Variant)"res://pak/images/dirtsmall.png" },
 		{ (Variant)"cols", (Variant)8 },
-		{ (Variant)"rows", (Variant)1 },
-		{ (Variant)"row", (Variant)0 },
+		{ (Variant)"rows", (Variant)2 },
+		{ (Variant)"row", (Variant)1 },
 		{ (Variant)"frames", (Variant)8 },
-		{ (Variant)"count_min", (Variant)10 },
-		{ (Variant)"count_max", (Variant)14 },
-		{ (Variant)"duration_min", (Variant)40.0f },
-		{ (Variant)"duration_max", (Variant)50.0f },
-		{ (Variant)"system_duration", (Variant)60 },
-		{ (Variant)"scale_min", (Variant)0.3f },
-		{ (Variant)"scale_max", (Variant)0.8f },
-		{ (Variant)"radius_min", (Variant)0.0f },
-		{ (Variant)"radius_max", (Variant)25.0f },
-		{ (Variant)"speed_min", (Variant)100.0f },
-		{ (Variant)"speed_max", (Variant)200.0f },
+		{ (Variant)"count", (Variant)20 },
+		{ (Variant)"duration_min", (Variant)30.0f },
+		{ (Variant)"duration_max", (Variant)40.0f },
+		{ (Variant)"system_duration", (Variant)500 },
+		{ (Variant)"scale_min", (Variant)0.7f },
+		{ (Variant)"scale_max", (Variant)0.9f },
+		{ (Variant)"box_x", (Variant)new GodotArray { (Variant)(-35.0f), (Variant)35.0f } },
+		{ (Variant)"box_y", (Variant)new GodotArray { (Variant)(-14.0f), (Variant)(-14.0f) } },
+		{ (Variant)"speed_min", (Variant)50.0f },
+		{ (Variant)"speed_max", (Variant)400.0f },
 		{ (Variant)"angle_min", (Variant)140.0f },
 		{ (Variant)"angle_max", (Variant)220.0f },
 		{ (Variant)"accel_y", (Variant)5.0f },
-		{ (Variant)"friction_x", (Variant)0.02f },
-		{ (Variant)"friction_y", (Variant)0.02f },
+		{ (Variant)"friction_x", (Variant)0.015f },
+		{ (Variant)"friction_y", (Variant)0.015f },
 		{ (Variant)"random_launch_spin", (Variant)true },
 		{ (Variant)"spin_min", (Variant)(-720.0f) },
 		{ (Variant)"spin_max", (Variant)720.0f },
 		{ (Variant)"particle_alpha_fade_from", (Variant)0.7f },
+		{ (Variant)"alpha_fade_from", (Variant)0.92f },
 	};
 
 	/// <summary>
@@ -128,13 +135,32 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 	/// </summary>
 	private GraveStone _grave = null;
 
+	/// <summary>
+	/// 啃食粒子（原版 `AddAttachedParticle`：挂在本体上，本体一没粒子跟着消失）
+	/// </summary>
+	private TodParticle _eat_particle = null;
+
 	public override void _Ready()
 	{
 		if (plant != null && plant.animator != null)
 		{
 			plant.animator.Connect("animation_finished", Callable.From<StringName>(_on_animation_finished));
 		}
+		// 原版碑顶裁切是「每帧查本格最上层植物是否还在吃」：
+		// 本体中途被啃死 / 被清场时碑要立刻恢复满高，不能把缺角留在场上
+		if (plant != null)
+		{
+			plant.died += _on_host_died;
+		}
 		Callable.From(_start_landing).CallDeferred();
+	}
+
+	/// <summary>
+	/// 本体离开场景（主动消失 / 换关清场）时同样把碑恢复满高、摘掉啃食粒子
+	/// </summary>
+	public override void _ExitTree()
+	{
+		_release_grave();
 	}
 
 	public override void _Process(double delta)
@@ -155,7 +181,8 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 	#region 内部
 
 	/// <summary>
-	/// 落地：`anim_land` 播完再开始啃（缺动画就直接啃）；原版在种下这一拍就播咬的音效
+	/// 落地：`anim_land` 播完再开始啃（缺动画就直接啃）；原版在种下这一拍就播咬的音效。
+	/// 原版构造时 `mAnimRate = RandRangeFloat(10,15)`，所以落地快慢每次不同（0.4~0.6 秒）。
 	/// </summary>
 	public void _start_landing()
 	{
@@ -165,7 +192,8 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 		}
 		_state = GraveState.LANDING;
 		SoundManager.Instance.play_foley(AssetRegistry.get_audio(CHOMP_FOLEY));
-		if (!play_action("land", false, 1.0f))
+		var land_speed = (float)GD.RandRange(10.0, 15.0) / REANIM_FPS;
+		if (!play_action("land", false, land_speed))
 		{
 			_start_eating();
 		}
@@ -199,11 +227,11 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 		play_action("idle", true, IDLE_FPS / REANIM_FPS, Plant.SHORT_BLEND_SECONDS);
 		_grave = _find_gravestone();
 		_update_eat_visual(0.0f);
-		_spawn_particle(GRAVE_BUSTER_PARTICLE);
+		_spawn_particle(GRAVE_BUSTER_PARTICLE, true);
 	}
 
 	/// <summary>
-	/// 4 秒到：咬掉本格墓碑（有的话），撒一把碎石，消失
+	/// 4 秒到：咬掉本格墓碑（有的话），撒一把土，掉一枚钱，消失
 	/// </summary>
 	public void _finish()
 	{
@@ -215,15 +243,30 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 		_eat_gravestone();
 		_reset_eat_visual();
 		_spawn_particle(GRAVE_BUSTER_DIE);
-		// 原版 `mBoard->DropLootPiece(mX + 40, mY, 12)`：咬完在顶上掉一颗 12 阳光
-		CoreEvents.emit(CoreEvents.BATTLE_SUN_SPAWN_REQUESTED, new GodotDictionary
+		_drop_loot();
+		plant.die();
+	}
+
+	/// <summary>
+	/// 原版 `mBoard-&gt;DropLootPiece(mX + 40, mY, 12)`：第三个参数是**中奖率倍数**，不是阳光数 ——
+	/// 12 倍之后银币档已经吃掉整个 `Rand(30000)` 区间，所以实际是「几乎必掉一枚银币，
+	/// 偶尔金币 / 钻石」；钱落点 = `AddCoin(thePosX - 40, thePosY)`，即本株原点（格子左上）。
+	///
+	/// 倍率下的三档阈值：钻石 26×12、金币 276×12、银币 2776×12（盆栽 / 巧克力那两档本作没有对应物）。
+	/// 必须在 `plant.die()` **之前**发：收钱的口子会拿 `plant` 判存活。
+	/// </summary>
+	private void _drop_loot()
+	{
+		var roll = (int)(GD.Randi() % 30000u);
+		var kind = roll < 312 ? new StringName("diamond")
+			: roll < 3312 ? new StringName("gold")
+			: new StringName("silver");
+		CoreEvents.emit(CoreEvents.BATTLE_COIN_SPAWN_REQUESTED, new GodotDictionary
 		{
-			{ (Variant)"position", (Variant)(plant.Position + new Vector2(40.0f, 0.0f)) },
-			{ (Variant)"value", (Variant)12 },
-			{ (Variant)"scale", (Variant)0.5f },
+			{ (Variant)"position", (Variant)plant.Position },
+			{ (Variant)"kind", (Variant)kind },
 			{ (Variant)"plant", (Variant)plant },
 		});
-		plant.die();
 	}
 
 	/// <summary>
@@ -237,10 +280,9 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 			return;
 		}
 		var clamped = Mathf.Clamp(progress, 0.0f, 1.0f);
-		if (plant.animator != null)
-		{
-			plant.animator.Position = new Vector2(plant.animator.Position.X, EAT_SINK * clamped);
-		}
+		// 原版 `Plant::UpdateReanim()`：`aOffsetY += TodAnimateCurveFloat(400, 0, countdown, 0, 30)`
+		// —— 是在 `PlantDrawHeightOffset()`（咬咬碑 -40）**之上叠加**，不是覆盖整档绘制偏移
+		plant.set_extra_draw_offset_y(EAT_SINK * clamped);
 		if (_grave != null && IsInstanceValid(_grave) && !_grave.is_dying())
 		{
 			_grave.set_eat_progress(clamped);
@@ -249,18 +291,26 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 
 	public void _reset_eat_visual()
 	{
-		if (plant != null && plant.animator != null)
+		if (plant != null)
 		{
-			plant.animator.Position = new Vector2(plant.animator.Position.X, 0.0f);
+			plant.set_extra_draw_offset_y(0.0f);
 		}
 	}
 
 	/// <summary>
-	/// 找本格的墓碑（节点组 + 同一格）；没有就是咬空
+	/// 找本格的墓碑（原版 `GetGraveStoneAt(mPlantCol, mRow)`：**按格精确**，不看像素）
+	///
+	/// 以前用「节点组 + 80x100 矩形（还放宽 20 px）」：墓碑落点是格子左上 `+(-4,-9)±5`，
+	/// 自己那座根本不落在基础框里，只能靠放宽后的框命中 —— 而放宽后的框同时套得住
+	/// 右邻列（x +71~80）和下一行（y +86~95）的墓碑，按建碑顺序取第一个就会咬错碑。
 	/// </summary>
 	public GraveStone _find_gravestone()
 	{
-		var parent = plant != null ? plant.GetParent() : null;
+		if (plant == null || !IsInstanceValid(plant))
+		{
+			return null;
+		}
+		var parent = plant.GetParent();
 		if (parent == null)
 		{
 			return null;
@@ -272,7 +322,7 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 			{
 				continue;
 			}
-			if (_same_cell(grave))
+			if (grave.lane == plant.lane && grave.col == plant.col)
 			{
 				return grave;
 			}
@@ -281,59 +331,63 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 	}
 
 	/// <summary>
-	/// 找本格的墓碑节点并移除（节点组 + 同一格；没有就是咬空）
+	/// 咬掉本格墓碑（只有一座；没有就是咬空）
 	/// </summary>
 	public void _eat_gravestone()
 	{
-		var known = _grave != null && IsInstanceValid(_grave) ? _grave : null;
-		if (known != null)
+		var target = _grave != null && IsInstanceValid(_grave) && !_grave.is_dying()
+			? _grave
+			: _find_gravestone();
+		if (target != null)
 		{
-			known.remove_grave();
-			return;
+			target.remove_grave();
 		}
-		var parent = plant.GetParent();
-		if (parent == null)
+		_grave = null;
+	}
+
+	/// <summary>
+	/// 本体死了 / 被清场：把碑顶裁切收回 0（原版 `DrawGraveStone()` 每帧现查植物状态，
+	/// 植物一没就恢复满高），并把挂在身上的啃食粒子一起摘掉。
+	/// </summary>
+	public void _release_grave()
+	{
+		if (_grave != null && IsInstanceValid(_grave) && !_grave.is_dying())
 		{
-			return;
+			_grave.clear_eat_progress();
 		}
-		foreach (Node node in GetTree().GetNodesInGroup(GRAVESTONE_GROUP))
+		_grave = null;
+		if (_eat_particle != null && IsInstanceValid(_eat_particle))
 		{
-			var item = node as Node2D;
-			if (item == null || item.GetParent() != parent)
-			{
-				continue;
-			}
-			if (!_same_cell(item))
-			{
-				continue;
-			}
-			if (item.HasMethod("remove_grave"))
-			{
-				item.Call("remove_grave");
-			}
-			else
-			{
-				item.QueueFree();
-			}
+			_eat_particle.QueueFree();
+		}
+		_eat_particle = null;
+	}
+
+	private void _on_host_died()
+	{
+		_release_grave();
+	}
+
+	public void _spawn_particle(GodotDictionary definition, bool attach = false)
+	{
+		var particle = _spawn_particle_node(definition);
+		if (attach)
+		{
+			_eat_particle = particle;
 		}
 	}
 
 	/// <summary>
-	/// 墓碑节点落在本格（80x100 的格子框与植物原点对齐）
+	/// 在原地播一次粒子，返回节点（啃食那团要跟着本体一起消失）
 	/// </summary>
-	public bool _same_cell(Node2D item)
-	{
-		var cell = new Rect2(plant.Position, new Vector2(Plant.COLLISION_SIZE.X, 100.0f));
-		return cell.HasPoint(item.Position) || cell.Grow(20.0f).HasPoint(item.Position);
-	}
-
-	public void _spawn_particle(GodotDictionary definition)
+	public TodParticle _spawn_particle_node(GodotDictionary definition)
 	{
 		var parent = plant.GetParent();
-		if (parent != null)
+		if (parent == null)
 		{
-			TodParticle.spawn(parent, plant.Position + new Vector2(40.0f, 40.0f), definition);
+			return null;
 		}
+		return TodParticle.spawn(parent, plant.Position + new Vector2(40.0f, 40.0f), definition);
 	}
 
 	/// <summary>

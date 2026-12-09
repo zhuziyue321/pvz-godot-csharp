@@ -476,6 +476,9 @@ public partial class Plant : Entity
 	/// <summary>种在花盆里的植物往上抬 5 px（原版 `PlantFlowerPotHeightOffset()` 的基准 `-5`）</summary>
 	private const float FLOWERPOT_PLANT_DRAW_Y = -5.0f;
 
+	/// <summary>咬咬碑往上抬 40 px（原版 `PlantDrawHeightOffset()` 的 `SEED_GRAVEBUSTER → -40`）；预览也用它</summary>
+	public const float GRAVE_BUSTER_DRAW_Y = -40.0f;
+
 	/// <summary>水池格浮动幅度 ±2 px（原版 `sin(...) * 2`）</summary>
 	private const float POOL_FLOAT_AMPLITUDE = 2.0f;
 
@@ -495,11 +498,10 @@ public partial class Plant : Entity
 
 	/// <summary>
 	/// 每帧算一次绘制高度偏移（原版 `PlantDrawHeightOffset()`）：
-	/// 花盆 +26 / 莲叶 +25、盆里的植物 −5、水池格再叠一层 ±2 的浮动。
+	/// 花盆 +26 / 莲叶 +25、盆里的植物 −5、咬咬碑 −40、水池格再叠一层 ±2 的浮动。
 	///
 	/// 只影响画面（`Entity.set_draw_offset_y()`），`Position` 仍是格子原点。
-	/// 原版还有一批单体微调（杨桃 +10、水草 +24、海蘑菇 +28、咖啡豆 −20…）与
-	/// 花盆里按种类再分的 −5 / −10 / 0，这里只接了莲叶 / 花盆这一档，其余按 0。
+	/// 原版还有一批单体微调（杨桃 +10、水草 +24、海蘑菇 +28、咖啡豆 −20…）这里仍按 0。
 	/// </summary>
 	private void _update_draw_offset()
 	{
@@ -519,6 +521,12 @@ public partial class Plant : Entity
 		else if (_on_flower_pot)
 		{
 			y += FLOWERPOT_PLANT_DRAW_Y;
+		}
+		else if (definition.behavior == PlantDef.BEHAVIOR_GRAVE_BUSTER)
+		{
+			// 原版 `SEED_GRAVEBUSTER → -40`：整株抬上去，嘴才咬在碑面上；
+			// 啃食时的 0→30 下沉是 `Entity.set_extra_draw_offset_y()` 在这一档之上叠加
+			y += GRAVE_BUSTER_DRAW_Y;
 		}
 		y += _pool_float_y();
 		set_draw_offset_y(y);
@@ -1503,11 +1511,33 @@ public partial class Plant : Entity
 	}
 
 	/// <summary>
+	/// 仙人掌抬到高位打气球（原版 `mState == STATE_CACTUS_HIGH`）：海豚骑士跃不过去
+	/// </summary>
+	public bool is_cactus_high()
+	{
+		var cactus = behavior as PlantCactusComponent;
+		return cactus != null && cactus.is_high();
+	}
+
+	/// <summary>
 	/// 大蒜（原版 `SEED_GARLIC`）：僵尸咬一口就被恶心到换行，不继续啃
 	/// </summary>
 	public bool is_garlic()
 	{
 		return definition != null && definition.id == "pvz:garlic";
+	}
+
+	/// <summary>
+	/// 坚果一族（原版 `SEED_WALLNUT / SEED_TALLNUT / SEED_GIANT_WALLNUT`）：
+	/// 啃一口要冒坚果碎屑；0.1% 的「对坚果过敏」僵尸咬到当场倒地
+	/// </summary>
+	public bool is_nut_family()
+	{
+		if (definition == null)
+		{
+			return false;
+		}
+		return definition.id == "pvz:wall_nut" || definition.id == "pvz:tall_nut" || definition.id == "pvz:giant_wall_nut";
 	}
 
 	/// <summary>
@@ -1530,10 +1560,11 @@ public partial class Plant : Entity
 	/// <summary>
 	/// 僵尸这一口能不能真的咬下去（原版 `Zombie::EatPlant()` 的白名单）
 	///
-	/// 原版对三类植物「咬了也 return、不扣血」：
+	/// 原版对几类植物「咬了也 return、不扣血」：
 	///   · 醒着的灰烬 / 定时炸弹（樱桃、火爆辣椒）—— 反正马上要炸；
 	///   · 已经起身的土豆雷 —— 一碰就炸，咬不动；
-	///   · 还没就绪的窝瓜（`mState != NOTREADY`）—— 已经在起跳，压不到。
+	///   · 还没就绪的窝瓜（`mState != NOTREADY`）—— 已经在起跳，压不到；
+	///   · 醒着的迷糊菇 —— 第一口咬合音里就策反，植物自己 `Die()`，从不受啃食伤害。
 	/// 埋着的土豆雷 / 待命的窝瓜照常可以咬。
 	/// 另外刚种下 100 tick 内的花盆 / 莲叶（原版 `STATE_FLOWERPOT_INVULNERABLE` /
 	/// `STATE_LILYPAD_INVULNERABLE`）也咬不动：僵尸照样停在原地啃，只是不掉血。
@@ -1555,6 +1586,11 @@ public partial class Plant : Entity
 		if (behavior is PlantSquashComponent squash)
 		{
 			return squash.is_ready();
+		}
+		if (definition != null && definition.behavior == PlantDef.BEHAVIOR_HYPNOSIS && !_asleep)
+		{
+			// 原版 `EatPlant()` 白名单：醒着的迷糊菇不掉血（策反在咬合音那一拍）
+			return false;
 		}
 		return true;
 	}
@@ -1650,7 +1686,8 @@ public partial class Plant : Entity
 	/// 被僵尸咬到嘴里的瞬间：迷糊菇策反那只僵尸，自己消失
 	///
 	/// 原版在 `Zombie::AnimateChewSound()` 第一口咬合音里判 `SEED_HYPNOSHROOM`（且没睡着），
-	/// 植物直接 `Die()`、僵尸 `StartMindControlled()` + `PARTICLE_MINDCONTROL` + `FOLEY_FLOOP`。
+	/// 顺序是 `FOLEY_FLOOP` → 植物 `Die()` → 僵尸 `StartMindControlled()` →
+	/// `PARTICLE_MINDCONTROL`（僵尸 `mPosX + 60, mPosY + 40`、`mRenderOrder + 1`）。
 	/// 返回 true = 已经生效，啃食组件这一口不要再扣血。
 	/// </summary>
 	public bool try_hypnotize(Zombie eater)
@@ -1659,7 +1696,7 @@ public partial class Plant : Entity
 		{
 			return false;
 		}
-		if (eater == null || !eater.is_alive() || eater.is_mind_controlled())
+		if (eater == null || !IsInstanceValid(eater) || !eater.is_alive() || eater.is_mind_controlled())
 		{
 			return false;
 		}
@@ -1667,14 +1704,19 @@ public partial class Plant : Entity
 		{
 			return false;
 		}
-		eater.start_mind_controlled();
-		var parent = GetParent();
-		if (parent != null)
-		{
-			TodParticle.spawn(parent, Position + new Vector2(40.0f, 40.0f), MIND_CONTROL_PARTICLE);
-		}
 		SoundManager.Instance.play_foley(AssetRegistry.get_audio(HYPNOSIS_SOUND));
 		die();
+		eater.start_mind_controlled();
+		var parent = eater.GetParent();
+		if (parent != null)
+		{
+			// 原版锚在僵尸身上（不是植物格子），层级正好压在僵尸上面
+			var particle = TodParticle.spawn(parent, eater.Position + new Vector2(60.0f, 40.0f), MIND_CONTROL_PARTICLE);
+			if (particle != null)
+			{
+				particle.ZIndex = eater.ZIndex + 1;
+			}
+		}
 		return true;
 	}
 

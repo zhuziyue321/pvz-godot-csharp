@@ -78,20 +78,25 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// <summary>
 	/// `PARTICLE_SNOWPEA_PUFF` 的枪口白雾（`SnowPeaPuff.xml` 第一个发射器）
 	///
+	/// 贴图 420×65 = 6 格 70 宽，`ImageCol 3` 只取第 4 格；`ParticleStretch 1 .3` 压扁 Y 轴；
+	/// `Field Position X 0 15` 走 `pos_x_track`。
 	/// 原版 `ParticleAlpha 0,80 0` 直译是全程 0（不可见），这里按可见语义取 1 → 0，
-	/// 差异记在 `docs/模块/植物.md`。
+	/// 差异记在 `docs/模块/粒子.md`。
 	/// </summary>
 	public static readonly GodotDictionary SNOW_PEA_PUFF = new GodotDictionary
 	{
 		{ (Variant)"texture", (Variant)"res://pak/particles/SnowPea_puff.png" },
-		{ (Variant)"cols", (Variant)3 },
+		{ (Variant)"cols", (Variant)6 },
 		{ (Variant)"rows", (Variant)1 },
 		{ (Variant)"row", (Variant)0 },
-		{ (Variant)"frames", (Variant)3 },
+		{ (Variant)"frames", (Variant)1 },
+		{ (Variant)"frame_start", (Variant)3 },
 		{ (Variant)"count", (Variant)1 },
 		{ (Variant)"duration", (Variant)20.0f },
 		{ (Variant)"system_duration", (Variant)20 },
 		{ (Variant)"scale_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.2f, (Variant)0.0f, (Variant)"linear" }, (Variant)new GodotArray { (Variant)0.4f, (Variant)0.2f }, (Variant)new GodotArray { (Variant)0.6f, (Variant)0.8f }, (Variant)new GodotArray { (Variant)0.2f, (Variant)1.0f } } },
+		{ (Variant)"stretch_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.3f, (Variant)1.0f } } },
+		{ (Variant)"pos_x_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)15.0f, (Variant)15.0f, (Variant)1.0f } } },
 		{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.7f, (Variant)0.0f, (Variant)"linear" }, (Variant)new GodotArray { (Variant)0.0f, (Variant)0.9f } } },
 	};
 
@@ -115,7 +120,13 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 		{ (Variant)"scale_start_max", (Variant)1.2f },
 		{ (Variant)"scale_min", (Variant)0.0f },
 		{ (Variant)"scale_max", (Variant)0.0f },
-		{ (Variant)"scale_ramp_ticks", (Variant)14 },
+		/* `ParticleScale [.8 1.2],70 0,100`：70% 之后才收成 0 */
+		{ (Variant)"scale_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.7f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
+		/* `ParticleAlpha [.3 .8],80 0`：取中值 0.55 保持到 80% 再淡出 */
+		{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.55f, (Variant)0.8f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
+		/* `Field Position`：X 漂 20~40、Y 漂 -30~20 */
+		{ (Variant)"pos_x_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)20.0f, (Variant)40.0f, (Variant)1.0f } } },
+		{ (Variant)"pos_y_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)(-30.0f), (Variant)20.0f, (Variant)1.0f } } },
 		{ (Variant)"friction_x", (Variant)0.1f },
 		{ (Variant)"friction_y", (Variant)0.1f },
 		{ (Variant)"accel_y", (Variant)5.0f },

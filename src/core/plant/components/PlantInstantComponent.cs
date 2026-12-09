@@ -121,8 +121,12 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 		{ (Variant)"count", (Variant)1 },
 		{ (Variant)"duration", (Variant)150.0f },
 		{ (Variant)"system_duration", (Variant)400 },
-		{ (Variant)"scale_min", (Variant)1.15f },
+		/* `ParticleScale 1.15 .9`：整段寿命从 1.15 缩到 .9；`ParticleStretch .6 1` 压 Y 轴 */
+		{ (Variant)"scale_start_min", (Variant)1.15f },
+		{ (Variant)"scale_start_max", (Variant)1.15f },
+		{ (Variant)"scale_min", (Variant)0.9f },
 		{ (Variant)"scale_max", (Variant)0.9f },
+		{ (Variant)"stretch_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.6f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)1.0f, (Variant)1.0f } } },
 		{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f, (Variant)"linear" }, (Variant)new GodotArray { (Variant)1.0f, (Variant)0.9f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
 	};
 
@@ -292,6 +296,17 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 		{
 			zombie.hit_ice_trap();
 		}
+		// 原版 `IceZombies()` 还写 `mBoard->mIceTrapCounter = 300`：冰冻这 3 秒里
+		//   ① 最后一波的池子 / 空投补怪整支跳过（`SpawnZombiesFromPool/Sky` 开头就 return）；
+		//   ② 水面时间轴停帧（`Board::Update()` 的 `!mIceTrapCounter` 门）；
+		//   ③ 走进水格的僵尸不进水，改在冰面上冻住（`Zombie::CheckForPool()` 的冰封分支）。
+		// 计时只有一份、在 `BattleManager`；管理器不是植物的祖先（地图是它的兄弟节点），
+		// 所以走地图转一手（`BattleMap.note_ice_freeze()`），别在这里另记一份。
+		Variant map = plant != null ? plant.find_battle_map() : default;
+		if (map.VariantType == Variant.Type.Object)
+		{
+			map.AsGodotObject().Call("note_ice_freeze", 3.0f);
+		}
 		plant.die();
 	}
 
@@ -399,10 +414,9 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _shake_board()
 	{
-		var camera = plant != null ? plant.GetViewport()?.GetCamera2D() : null;
-		if (camera != null && camera.HasMethod("shake"))
+		if (plant != null && plant.GetViewport()?.GetCamera2D() is BattleCamera camera)
 		{
-			camera.Call("shake", new Vector2(3.0f, -4.0f));
+			camera.shake(new Vector2(3.0f, -4.0f));
 		}
 	}
 

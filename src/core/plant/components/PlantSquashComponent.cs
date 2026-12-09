@@ -113,28 +113,37 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 	public const string SPLAT_SOUND = "res://pak/sounds/splat.ogg";
 
 	/// <summary>
-	/// `Dust_Squash.xml`：一撮横向铺开的土尘
+	/// `Dust_Squash.xml`：一撮横向铺开的土尘（贴图 `IMAGE_DUST_PUFFS` = `Dust_puffs.png`，3 帧）
+	///
+	/// 原版两台发射器一右一左（`EmitterBoxX [-5 35]` / `[-35 5]`），除了 X 方向其余完全一样；
+	/// 这里只留一张表，靠 [method _squash_dust] 复制出左右两份。
 	/// </summary>
 	public static readonly GodotDictionary DUST_SQUASH = new GodotDictionary
 	{
-		{ (Variant)"texture", (Variant)"res://pak/particles/Dust_Squash.png" },
-		{ (Variant)"count_min", (Variant)8 },
-		{ (Variant)"count_max", (Variant)12 },
+		{ (Variant)"texture", (Variant)"res://pak/particles/Dust_puffs.png" },
+		{ (Variant)"cols", (Variant)3 },
+		{ (Variant)"rows", (Variant)1 },
+		{ (Variant)"row", (Variant)0 },
+		{ (Variant)"frames", (Variant)3 },
+		{ (Variant)"count", (Variant)12 },
 		{ (Variant)"duration", (Variant)30.0f },
 		{ (Variant)"system_duration", (Variant)35 },
-		{ (Variant)"radius_min", (Variant)20.0f },
-		{ (Variant)"radius_max", (Variant)45.0f },
-		{ (Variant)"scale_start_min", (Variant)0.4f },
-		{ (Variant)"scale_start_max", (Variant)0.7f },
-		{ (Variant)"scale_min", (Variant)0.9f },
-		{ (Variant)"scale_max", (Variant)1.2f },
-		{ (Variant)"speed_min", (Variant)60.0f },
-		{ (Variant)"speed_max", (Variant)140.0f },
-		{ (Variant)"angle_min", (Variant)0.0f },
-		{ (Variant)"angle_max", (Variant)360.0f },
-		{ (Variant)"friction_x", (Variant)0.08f },
-		{ (Variant)"friction_y", (Variant)0.08f },
-		{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.7f, (Variant)0.0f, (Variant)"linear" }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
+		{ (Variant)"box_x", (Variant)new GodotArray { (Variant)(-5.0f), (Variant)35.0f } },
+		{ (Variant)"box_y", (Variant)new GodotArray { (Variant)0.0f, (Variant)4.0f } },
+		/* `ParticleScale [.2 .3] [.6 .8],70`：起步 .2~.3，到 70% 寿命长成 .6~.8 */
+		{ (Variant)"scale_start_min", (Variant)0.2f },
+		{ (Variant)"scale_start_max", (Variant)0.3f },
+		{ (Variant)"scale_min", (Variant)0.6f },
+		{ (Variant)"scale_max", (Variant)0.8f },
+		{ (Variant)"scale_ramp_from", (Variant)0.7f },
+		/* `ParticleAlpha [.3 .8],20 0`：0.55 保持到 20%，余下淡到 0 */
+		{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.55f, (Variant)0.2f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
+		/* `Field Position Y 0,20 EaseOut [-10 0] / X 0 EaseOut [10 40]` */
+		{ (Variant)"pos_x_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f, (Variant)0.0f, (Variant)"ease_out" }, (Variant)new GodotArray { (Variant)10.0f, (Variant)40.0f, (Variant)1.0f } } },
+		{ (Variant)"pos_y_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f, (Variant)0.2f, (Variant)"ease_out" }, (Variant)new GodotArray { (Variant)(-10.0f), (Variant)0.0f, (Variant)1.0f } } },
+		{ (Variant)"random_launch_spin", (Variant)true },
+		{ (Variant)"spin_min", (Variant)(-200.0f) },
+		{ (Variant)"spin_max", (Variant)200.0f },
 	};
 
 	public enum SquashState
@@ -432,7 +441,19 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 			{
 				dust_y = map.AsGodotObject().Get("roof_slope").AsBool() ? 69.0f : 80.0f;
 			}
-			TodParticle.spawn(parent, plant.Position + new Vector2(40.0f, dust_y), DUST_SQUASH);
+			// 原版两台发射器一右一左（`SquashRight` / `SquashLeft`），X 方向对称
+			Vector2 dust_at = plant.Position + new Vector2(40.0f, dust_y);
+			foreach (bool right in new[] { true, false })
+			{
+				GodotDictionary dust = (GodotDictionary)DUST_SQUASH.Duplicate();
+				dust["box_x"] = right
+					? new GodotArray { (Variant)(-5.0f), (Variant)35.0f }
+					: new GodotArray { (Variant)(-35.0f), (Variant)5.0f };
+				dust["pos_x_track"] = right
+					? new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f, (Variant)0.0f, (Variant)"ease_out" }, (Variant)new GodotArray { (Variant)10.0f, (Variant)40.0f, (Variant)1.0f } }
+					: new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f, (Variant)0.0f, (Variant)"ease_out" }, (Variant)new GodotArray { (Variant)(-40.0f), (Variant)(-10.0f), (Variant)1.0f } };
+				TodParticle.spawn(parent, dust_at, dust);
+			}
 		}
 	}
 
@@ -462,10 +483,9 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _shake_board()
 	{
-		var camera = GetViewport()?.GetCamera2D();
-		if (camera != null && camera.HasMethod("shake"))
+		if (GetViewport()?.GetCamera2D() is BattleCamera camera)
 		{
-			camera.Call("shake", new Vector2(1.0f, 4.0f));
+			camera.shake(new Vector2(1.0f, 4.0f));
 		}
 	}
 

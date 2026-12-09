@@ -68,6 +68,9 @@ public partial class ShadowProfile : RefCounted
 		{ (Variant)"pvz:cob_cannon", (Variant)new GodotDictionary { { (Variant)"visible", (Variant)false } } },
 		{ (Variant)"pvz:spikeweed", (Variant)new GodotDictionary { { (Variant)"visible", (Variant)false } } },
 		{ (Variant)"pvz:spike_rock", (Variant)new GodotDictionary { { (Variant)"visible", (Variant)false } } },
+		// 原版 `Plant::DrawShadow()` 对咬咬碑的条件是 `SEED_GRAVEBUSTER && IsOnBoard()` ——
+		// 只有已经在场上的才不画影子；本作图鉴 / 预览走烘好的 R2GA 场景，不建 `Plant` 也不建影子，
+		// 场上那株又一定 `IsOnBoard()`，所以这里恒 false 与原版一致
 		{ (Variant)"pvz:grave_buster", (Variant)new GodotDictionary { { (Variant)"visible", (Variant)false } } },
 		{ (Variant)"pvz:cattail", (Variant)new GodotDictionary { { (Variant)"visible", (Variant)false } } },
 		{ (Variant)"pvz:coffee_bean", (Variant)new GodotDictionary { { (Variant)"visible", (Variant)false } } },

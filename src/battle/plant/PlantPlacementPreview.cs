@@ -67,6 +67,12 @@ public partial class PlantPlacementPreview : Node2D
 	private bool _is_zombie = false;
 
 	/// <summary>
+	/// 当前预览的植物 id（空 = 僵尸卡 / 没有预览）：咬咬碑要按原版 `OffsetYForPlanting()`
+	/// 把判定点下移 15 px，跟真正种下去的格子对齐
+	/// </summary>
+	private StringName _plant_id = "";
+
+	/// <summary>
 	/// 装配：接上管理器（要求它已经带地图）；[param reason_provider] = `(card_index, lane, col) -&gt; String`
 	/// </summary>
 	public bool setup(BattleManager manager, Callable reason_provider = default)
@@ -108,6 +114,7 @@ public partial class PlantPlacementPreview : Node2D
 			AddChild(zombie_ghost);
 			_zombie_animator = zombie_ghost;
 			_is_zombie = true;
+			_plant_id = "";
 			_card_index = index;
 			zombie_ghost.play_static(card.thumbnail_animation);
 			SetProcess(true);
@@ -128,6 +135,7 @@ public partial class PlantPlacementPreview : Node2D
 		AddChild(animator);
 		_animator = animator;
 		_card_index = index;
+		_plant_id = card.plant_id;
 		animator.play_static(card.thumbnail_animation);
 		SetProcess(true);
 		_sync_target();
@@ -161,6 +169,7 @@ public partial class PlantPlacementPreview : Node2D
 		Visible = false;
 		_card_index = -1;
 		_is_zombie = false;
+		_plant_id = "";
 		if (_animator != null && GodotObject.IsInstanceValid(_animator))
 		{
 			_animator.QueueFree();
@@ -196,7 +205,13 @@ public partial class PlantPlacementPreview : Node2D
 			Visible = false;
 			return;
 		}
-		Vector2I cell = _map.get_cell_at(GetGlobalMousePosition());
+		Vector2 mouse = GetGlobalMousePosition();
+		// 原版 `Board::OffsetYForPlanting()`：咬咬碑把判定点下移 15 px，与 `_on_hand_place_plant()` 同口径
+		if (_plant_id == BattleManager.GRAVE_BUSTER_ID)
+		{
+			mouse += new Vector2(0.0f, BattleScreen.GRAVE_BUSTER_PLANTING_OFFSET_Y);
+		}
+		Vector2I cell = _map.get_cell_at(mouse);
 		if (cell.X < 0 || cell.Y < 0)
 		{
 			Visible = false;
@@ -225,7 +240,11 @@ public partial class PlantPlacementPreview : Node2D
 		}
 		else
 		{
-			Position = anchor;
+			// 幽灵要和真种下去的样子重合：咬咬碑的原版 `PlantDrawHeightOffset()` 是 −40，
+			// 真株由 `Plant._update_draw_offset()` 每帧抬上去，预览这里得同口径
+			Position = _plant_id == BattleManager.GRAVE_BUSTER_ID
+				? anchor + new Vector2(0.0f, Plant.GRAVE_BUSTER_DRAW_Y)
+				: anchor;
 		}
 		Visible = true;
 	}
