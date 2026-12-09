@@ -56,6 +56,8 @@ public partial class Adventure0210 : BattleLevel
 		starting_sun = 0;
 		drop_sky_sun = false;
 		conveyor_mode = true;
+		// 迷你 boss：原版 `mConveyorBeltCounter = 200` tick，2 秒来第一张新卡
+		conveyor_initial_delay = 2.0f;
 		// 卡池与权重照原版 `Challenge.cpp` 的 `mLevel == 20` 分支
 		conveyor_cards = new Godot.Collections.Array<StringName>
 		{

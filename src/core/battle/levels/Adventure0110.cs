@@ -37,6 +37,9 @@ public partial class Adventure0110 : BattleLevel
 		starting_sun = 0;
 		drop_sky_sun = false;
 		conveyor_mode = true;
+		// 迷你 boss 关：原版 `Challenge::InitLevel()` 的 `IsMiniBossLevel()` 分支把
+		// `mConveyorBeltCounter` 压成 200 tick —— 皮带开转 2 秒就来第一张新卡（不是默认 4 秒）
+		conveyor_initial_delay = 2.0f;
 		// 卡池与权重照原版 `Challenge.cpp` 的 `mLevel == 10` 分支
 		conveyor_cards = new Godot.Collections.Array<StringName>
 		{
