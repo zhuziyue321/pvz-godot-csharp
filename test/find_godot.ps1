@@ -47,6 +47,13 @@ function Get-GodotExeInDir {
         Where-Object { $_.Name -match '(?i)^godot.*\.exe$' -and $_.Name -notmatch '(?i)console' } |
         Sort-Object Name |
         ForEach-Object { $_.FullName })
+    ## C# projects need the mono build; a mono build also runs GDScript projects,
+    ## so prefer it whenever both sit in the same directory.
+    if ($found.Count -gt 1) {
+        $mono = @($found | Where-Object { (Split-Path $_ -Leaf) -match '(?i)mono' })
+        $plain = @($found | Where-Object { (Split-Path $_ -Leaf) -notmatch '(?i)mono' })
+        if ($mono.Count -gt 0) { $found = @($mono + $plain) }
+    }
     if ($found.Count -le 1 -or -not $RequiredVersion) { return $found }
     $preferred = @($found | Where-Object { (Split-Path $_ -Leaf) -match [regex]::Escape($RequiredVersion) })
     $rest = @($found | Where-Object { (Split-Path $_ -Leaf) -notmatch [regex]::Escape($RequiredVersion) })
@@ -84,11 +91,19 @@ function Resolve-GodotExe {
         if ($hit.Count -gt 0) { return $hit[0] }
     }
 
-    ## 4) engine kept next to the repo folder
+    ## 4) engine kept next to the repo folder (flat, or unpacked into a
+    ##    versioned subfolder such as Godot_v4.7.2-stable_mono_win64/)
     $parent = Split-Path -Parent $RepoRoot
     if ($parent) {
-        $hit = @(Get-GodotExeInDir -Dir $parent -RequiredVersion $need)
-        if ($hit.Count -gt 0) { return $hit[0] }
+        $candidates = @()
+        $candidates += @(Get-GodotExeInDir -Dir $parent -RequiredVersion $need)
+        foreach ($sub in @(Get-ChildItem -LiteralPath $parent -Directory -ErrorAction SilentlyContinue | Sort-Object Name)) {
+            $candidates += @(Get-GodotExeInDir -Dir $sub.FullName -RequiredVersion $need)
+        }
+        ## mono wins across the whole scope: it is the only engine that can load C#
+        $mono = @($candidates | Where-Object { (Split-Path $_ -Leaf) -match '(?i)mono' })
+        if ($mono.Count -gt 0) { return $mono[0] }
+        if ($candidates.Count -gt 0) { return $candidates[0] }
     }
 
     ## 5) PATH

@@ -1,18 +1,22 @@
 #requires -Version 5.1
 <#
-    Event-name drift check.
+    Event-name drift check (C# era).
 
         powershell -ExecutionPolicy Bypass -File test/check_events.ps1
 
-    Gate: every `const XXX := &"namespace.action"` in src/core/mod/core_events.gd
-    must be listed in docs/架构.md §4, and every key in the `SCHEMA` table must be a
-    real event constant. Catches "documented 6 scenes, code has 7" style drift.
+    Gate: every `public static readonly StringName XXX = "namespace.action";` in
+    src/core/mod/CoreEvents.cs must be mentioned in docs/architecture (§4), and every key
+    in the `SCHEMA` table must be a real event constant. Catches "documented 6 scenes,
+    code has 7" style drift.
+
+    Runtime behaviour is covered by test/event_bus_probe.tscn (port of the old GDScript
+    probe): godot --headless --path . res://test/event_bus_probe.tscn
 
     This file is ASCII-only on purpose (PowerShell 5.1 reads BOM-less scripts as ANSI).
 #>
 $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot -Parent
-$coreEvents = Join-Path $project 'src/core/mod/core_events.gd'
+$coreEvents = Join-Path $project 'src/core/mod/CoreEvents.cs'
 ## docs/<architecture>.md: build the non-ASCII filename from code points so this
 ## script stays ASCII-only (PowerShell 5.1 reads BOM-less files as ANSI).
 $archName = [string]::Concat([char]0x67B6, [char]0x6784, '.md')
@@ -32,15 +36,17 @@ if (-not (Test-Path -LiteralPath $archDoc)) {
 $source = [System.IO.File]::ReadAllText($coreEvents)
 $doc = [System.IO.File]::ReadAllText($archDoc)
 
-## const NAME := &"event.name"
+## public static readonly StringName NAME = "event.name";
+## (result keys such as KEY_IGNORED / KEY_FOUND have no dot and are skipped here)
 $events = @{}
-foreach ($m in [regex]::Matches($source, '(?m)^const\s+[A-Z0-9_]+\s*:=\s*&"([a-z0-9_]+\.[a-z0-9_.]+)"')) {
+foreach ($m in [regex]::Matches($source, '(?m)public static readonly StringName [A-Z0-9_]+\s*=\s*"([a-z0-9_]+\.[a-z0-9_.]+)"')) {
     $events[$m.Groups[1].Value] = $true
 }
 
-## SCHEMA keys: lines like `\t&"battle.plant_placing": [...`
+## SCHEMA keys: lines like `{ "battle.plant_placing", new Array { ... } },`
+## (also accepts `new Godot.Collections.Array` if the table is ever widened)
 $schema = @{}
-foreach ($m in [regex]::Matches($source, '(?m)^\t&"([a-z0-9_.]+)"\s*:\s*\[')) {
+foreach ($m in [regex]::Matches($source, '(?m)^\s*\{\s*"([a-z0-9_.]+)"\s*,\s*new (?:Godot\.Collections\.)?Array')) {
     $schema[$m.Groups[1].Value] = $true
 }
 
@@ -66,7 +72,7 @@ Write-Host ('[events] schema not event : {0}' -f $schemaNotEvent.Count)
 $failed = $false
 if ($missingInDoc.Count -gt 0) {
     $failed = $true
-    Write-Host '---- NOT DOCUMENTED (docs/架构.md) ----' -ForegroundColor Red
+    Write-Host '---- NOT DOCUMENTED (docs/architecture) ----' -ForegroundColor Red
     $missingInDoc | Sort-Object | ForEach-Object { Write-Host ('  {0}' -f $_) -ForegroundColor Red }
 }
 if ($schemaNotEvent.Count -gt 0) {
