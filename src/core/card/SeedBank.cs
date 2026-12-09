@@ -291,6 +291,128 @@ public partial class SeedBank : RefCounted
 	}
 
 	/// <summary>
+	/// 联机客户端的出卡闸门：返回 true = 本地这一拍不补卡（传送带 / 拉霸的出卡全归房主）
+	///
+	/// 单机 / 房主不挂（null）。随机抽卡是房主的事，客户端抄结果；
+	/// 见 `docs/模块/联机.md` 的「卡槽快照」。
+	/// </summary>
+	public static System.Func<SeedBank, bool> conveyor_spawn_gate = null;
+
+	/// <summary>
+	/// 把当前卡槽拍成快照（联机房主用）：每格 `{id, cd, total}`，纯基本类型可直接进字典载荷
+	///
+	/// 客户端拿它整表覆盖，两端看到的是同一副卡槽 —— 本项目的联机不做「多人各自选卡」，
+	/// 房主那副就是唯一权威（见 `docs/模块/联机.md` 的「已知裁剪」）。
+	/// </summary>
+	public Godot.Collections.Array<GodotDictionary> snapshot_packets()
+	{
+		var table = new Godot.Collections.Array<GodotDictionary>();
+		for (int i = 0; i < packets.Count; i++)
+		{
+			SeedPacketState packet = packets[i];
+			table.Add(new GodotDictionary
+			{
+				{ "id", packet.card != null ? packet.card.id : new StringName("") },
+				{ "cd", packet.cooldown_left },
+				{ "total", packet.cooldown_total },
+			});
+		}
+		return table;
+	}
+
+	/// <summary>
+	/// 客户端照房主的卡槽整表对齐（[param resolve] 把卡 id 换成 `CardDef`）
+	///
+	/// 普通卡槽：格数不变，只覆盖卡面与冷却；传送带：按房主的张数增删尾部（新卡仍走
+	/// `_append_conveyor_card()`，滑入动画照走）。选卡阶段的卡槽不归这里管。
+	/// </summary>
+	public void apply_snapshot_packets(Godot.Collections.Array<GodotDictionary> table,
+		System.Func<StringName, CardDef> resolve)
+	{
+		if (table == null || resolve == null)
+		{
+			return;
+		}
+		if (is_conveyor)
+		{
+			for (int i = 0; i < table.Count; i++)
+			{
+				StringName want = _snapshot_card_id(table[i]);
+				if (i < packets.Count)
+				{
+					CardDef have = packets[i].card;
+					if (have != null && have.id == want)
+					{
+						continue;
+					}
+					CardDef def = resolve(want);
+					if (def == null)
+					{
+						continue;
+					}
+					packets[i].card = def;
+					packets[i].cooldown_left = 0.0f;
+					packets[i].cooldown_total = 0.0f;
+					conveyor_version += 1;
+				}
+				else
+				{
+					CardDef def = resolve(want);
+					if (def == null)
+					{
+						break;
+					}
+					_append_conveyor_card(def);
+				}
+			}
+			bool trimmed = false;
+			while (packets.Count > table.Count)
+			{
+				packets.RemoveAt(packets.Count - 1);
+				if (conveyor_offsets.Count > 0)
+				{
+					conveyor_offsets.RemoveAt(conveyor_offsets.Count - 1);
+				}
+				trimmed = true;
+			}
+			if (trimmed)
+			{
+				conveyor_version += 1;
+			}
+			return;
+		}
+		int count = Mathf.Min(table.Count, packets.Count);
+		for (int i = 0; i < count; i++)
+		{
+			StringName want = _snapshot_card_id(table[i]);
+			CardDef have = packets[i].card;
+			if (have != null && have.id != want)
+			{
+				CardDef def = resolve(want);
+				if (def != null)
+				{
+					packets[i].card = def;
+				}
+			}
+			GodotDictionary item = table[i];
+			packets[i].cooldown_left = Mathf.Max(item.TryGetValue("cd", out Variant cd) ? (float)cd : 0.0f, 0.0f);
+			packets[i].cooldown_total = Mathf.Max(item.TryGetValue("total", out Variant total) ? (float)total : 0.0f, 0.0f);
+		}
+	}
+
+	/// <summary>
+	/// 快照里某一格的卡 id
+	/// </summary>
+	private static StringName _snapshot_card_id(GodotDictionary item)
+	{
+		if (item == null || !item.TryGetValue("id", out Variant id))
+		{
+			return new StringName("");
+		}
+		return id.VariantType == Variant.Type.StringName ? id.AsStringName() : new StringName(id.AsString());
+	}
+
+	/// <summary>
 	/// 传送带：整体左移 + 按「当前张数」决定补卡间隔（原版 `Challenge::UpdateConveyorBelt`）
 	/// </summary>
 	public void _advance_conveyor(float delta)
@@ -306,7 +428,10 @@ public partial class SeedBank : RefCounted
 		}
 		if (packets.Count < CONVEYOR_CAPACITY)
 		{
-			_append_conveyor_card(_pick_conveyor_card());
+			if (conveyor_spawn_gate == null || !conveyor_spawn_gate(this))
+			{
+				_append_conveyor_card(_pick_conveyor_card());
+			}
 		}
 		_conveyor_timer = _conveyor_interval();
 	}

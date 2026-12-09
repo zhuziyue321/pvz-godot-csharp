@@ -1113,6 +1113,9 @@ public partial class Zombie : Entity
 	/// </summary>
 	private bool _eat_blocked = false;
 
+	/// <summary>联机客户端：只做画面（见 `set_puppet()`）</summary>
+	private bool _puppet = false;
+
 	/// <summary>
 	/// 是否已进入水道水面（原版 `mInPool`）：鸭子圈 / 水面波纹只在进水后显示，
 	/// 潜水僵尸进水后改播 `swim`。进出判定在 `ZombiePoolComponent`
@@ -5586,12 +5589,46 @@ public partial class Zombie : Entity
 	#region 进屋
 
 	/// <summary>
+	/// 联机客户端：这一只只是「房主那一只的画面」
+	///
+	/// 不自己走路（`walk.passive`，位置每帧由快照写）、不啃植物、不触发进屋判负 ——
+	/// 血量 / 位置 / 存活由房主快照拉齐。死亡仍走本体的 `die()`，倒地动画照播。
+	/// 见 Dream `NetplayStateSync` 的「客户端僵尸只渲染、判定组件禁用」。
+	/// </summary>
+	public void set_puppet(bool value)
+	{
+		_puppet = value;
+		if (!value)
+		{
+			return;
+		}
+		if (walk != null)
+		{
+			walk.passive = true;
+		}
+		if (eat != null)
+		{
+			eat.SetProcess(false);
+		}
+		set_eat_blocked(true);
+		if (vault != null)
+		{
+			vault.SetProcess(false);
+		}
+	}
+
+	/// <summary>
 	/// 走到棋盘边缘（原版 `CheckForBoardEdge()` → `Board::ZombiesWon()`）：信号只发一次
 	///
 	/// 停掉行走与啃食组件，剩下的交给宿主（`BattleManager` 订阅 `reached_house` 判负）。
 	/// </summary>
 	public void on_reached_house()
 	{
+		if (_puppet)
+		{
+			// 木偶：进屋与否由房主说了算（快照会把 x 拉回去），本地不许判负
+			return;
+		}
 		if (_house_reached)
 		{
 			return;

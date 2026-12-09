@@ -243,6 +243,21 @@ public partial class Sun : DropItem
 	}
 
 	/// <summary>
+	/// 联机客户端用：直接落在房主给的位置（不跑下落 / 弹跳 tween，立即可点）
+	///
+	/// 位置每帧由快照覆盖，所以这里只把状态摆成「已落地 + 开始淡出计时」，
+	/// 免得客户端自己跑一条和房主不同步的时间轴（Dream 也是"位置归快照管"）。
+	/// </summary>
+	public void begin_remote_landed()
+	{
+		_ground_y = Position.Y;
+		_linger = LINGER_SECONDS;
+		_linger_left = _linger;
+		Scale = Vector2.One * sun_scale;
+		_state = State.LANDED;
+	}
+
+	/// <summary>
 	/// 植物产阳光：从当前位置向上冒一下再落回（原版 `COIN_MOTION_FROM_PLANT`）
 	///
 	/// 位置由调用方写成「阳光根节点」坐标（植物组件按 `(30, 30)` 偏移算好）。

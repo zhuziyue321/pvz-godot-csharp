@@ -2618,6 +2618,14 @@ public partial class BattleManager : Node
 	#region 僵尸
 
 	/// <summary>
+	/// 出怪闸门（联机客户端挂）：返回 true = 这一只本地不出
+	///
+	/// 覆盖**所有**本地出怪路径（波次、关卡脚本固定登场、墓碑、蹦极、召唤），
+	/// 客户端的僵尸只从房主快照补（`from_host = true` 的那条路不经过它）。
+	/// </summary>
+	public static System.Func<StringName, int, bool> zombie_spawn_gate = null;
+
+	/// <summary>
 	/// 放一只僵尸到某一行：成功返回实体（已入树），失败返回 null
 	///
 	/// 出生点在棋盘右沿之外（原版 `mPosX = 780 + Rand(40)`）：一波同帧生成时靠
@@ -2627,9 +2635,13 @@ public partial class BattleManager : Node
 	/// 之后的行走 / 啃食由僵尸自己的组件推进，走到棋盘边缘时它会发 `reached_house`，本类据此判负。
 	/// </summary>
 	public Zombie spawn_zombie(StringName zombie_id, int lane, float extra_offset_x = 0.0f,
-		int wave_number = 0)
+		int wave_number = 0, int entity_id = 0, bool from_host = false)
 	{
 		if (_closing)
+		{
+			return null;
+		}
+		if (!from_host && zombie_spawn_gate != null && zombie_spawn_gate(zombie_id, lane))
 		{
 			return null;
 		}
@@ -2668,6 +2680,11 @@ public partial class BattleManager : Node
 		zombie.is_bowling_level = level != null && level.is_bowling;
 		zombie.is_potter_level = level != null && level.is_pot_mode;
 		zombie.set_cell(spawn_lane);
+		// 联机镜像：房主编号在入树前套上（`_Ready()` 才会按它登记在场表）
+		if (entity_id > 0)
+		{
+			zombie.adopt_entity_id(entity_id);
+		}
 		var offset = _spawn_offset_x(spawn_id) + extra_offset_x;
 		zombie.Position = get_zombie_spawn_position(spawn_lane) + new Vector2(offset, 0.0f);
 		_register_zombie(zombie);
@@ -2711,9 +2728,14 @@ public partial class BattleManager : Node
 	/// 与 [method spawn_zombie] 共用 [method _register_zombie]：召唤出来的伴舞会参与清场判定，
 	/// 不会出现「舞王死了、伴舞还活着却已经判胜」。
 	/// </summary>
-	public Zombie spawn_summoned_zombie(StringName zombie_id, int lane, Vector2 at, int wave_number = 0)
+	public Zombie spawn_summoned_zombie(StringName zombie_id, int lane, Vector2 at, int wave_number = 0,
+		int entity_id = 0, bool from_host = false)
 	{
 		if (_closing)
+		{
+			return null;
+		}
+		if (!from_host && zombie_spawn_gate != null && zombie_spawn_gate(zombie_id, lane))
 		{
 			return null;
 		}
@@ -2748,6 +2770,10 @@ public partial class BattleManager : Node
 		zombie.is_bowling_level = level != null && level.is_bowling;
 		zombie.is_potter_level = level != null && level.is_pot_mode;
 		zombie.set_cell(lane);
+		if (entity_id > 0)
+		{
+			zombie.adopt_entity_id(entity_id);
+		}
 		var y = at.Y;
 		if (map != null)
 		{

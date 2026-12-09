@@ -35,6 +35,9 @@ public sealed class NetplayBattle
     private NetplaySession _session;
     private BattleScreen _screen;
 
+    /// <summary>战场快照节点（房主采样下发 / 客户端闸门 + 对齐），随本类挂摘</summary>
+    private NetplaySnapshot _snapshot;
+
     /// <summary>是不是正挂着（进关挂了、退关摘了）</summary>
     public bool is_attached => _session != null && _screen != null;
 
@@ -81,6 +84,12 @@ public sealed class NetplayBattle
         }
         session.command_received += _on_command_received;
         session.anim_state_received += _on_anim_state_received;
+        session.snapshot_received += _on_snapshot_received;
+        _snapshot = new NetplaySnapshot();
+        _snapshot.setup(session, screen, session.is_host());
+        // 挂在战斗场景下：换场时跟着释放，`_ExitTree()` 负责摘闸门
+        // 必须延迟一帧：进关事件是在 `BattleScreen._Ready()` 里发的，那时候它还在装子节点
+        screen.CallDeferred(Node.MethodName.AddChild, _snapshot);
     }
 
     /// <summary>退关 / 关房时摘掉：两个静态钩子必须清空，否则单机会一直把操作往外发</summary>
@@ -90,13 +99,26 @@ public sealed class NetplayBattle
         {
             _session.command_received -= _on_command_received;
             _session.anim_state_received -= _on_anim_state_received;
+            _session.snapshot_received -= _on_snapshot_received;
         }
+        if (_snapshot != null && GodotObject.IsInstanceValid(_snapshot))
+        {
+            _snapshot.QueueFree();
+        }
+        _snapshot = null;
         _session = null;
         _screen = null;
         AnimationStateMachine.broadcast_enabled = false;
         AnimationStateMachine.mirror_enabled = false;
         BattleCommands.upstream = null;
         DropItem.collect_gate = null;
+        NetplaySnapshot.uninstall_gates();
+    }
+
+    /// <summary>房主下发的战场快照（客户端照着重画）</summary>
+    private void _on_snapshot_received(GodotDictionary payload)
+    {
+        _snapshot?.on_snapshot(payload);
     }
 
     #endregion
@@ -304,6 +326,12 @@ public sealed class NetplayBattle
         int sun_after = args.ContainsKey("sun_after") ? args["sun_after"].AsInt32() : -1;
         var inner = args.ContainsKey("op") ? args["op"].AsString() : "";
         var inner_args = args.ContainsKey("args") ? args["args"].AsGodotDictionary() : new GodotDictionary();
+        // 阳光先按房主的值拉齐：补种要过本体的阳光校验，本端少一格就会白丢一株
+        var bank = _screen.get_seed_bank();
+        if (bank != null && sun_after >= 0)
+        {
+            bank.set_sun(sun_after);
+        }
         if (inner == BattleCommands.OP_PLANT)
         {
             int index = inner_args.ContainsKey("index") ? inner_args["index"].AsInt32() : -1;
@@ -326,6 +354,11 @@ public sealed class NetplayBattle
             {
                 existing.adopt_entity_id(args["entity_id"].AsInt32());
             }
+            // 客户端补出来的这一株只当画面：行为组件立刻冻住（不等下一份快照）
+            if (existing != null && existing.behavior != null && GodotObject.IsInstanceValid(existing.behavior))
+            {
+                existing.behavior.SetProcess(false);
+            }
         }
         else if (inner == BattleCommands.OP_DIG)
         {
@@ -334,11 +367,6 @@ public sealed class NetplayBattle
             _screen.command_dig(lane, col, out _);
         }
         // 阳光以房主为准（种植物 / 捡阳光之后都拉回同一个数）
-        var bank = _screen.get_seed_bank();
-        if (bank != null && sun_after >= 0)
-        {
-            bank.set_sun(sun_after);
-        }
     }
 
     private int _sun_after()

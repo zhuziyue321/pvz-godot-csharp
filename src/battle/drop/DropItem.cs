@@ -92,6 +92,11 @@ public partial class DropItem : Node2D
 
 	public override void _Ready()
 	{
+		if (drop_id == 0)
+		{
+			drop_id = take_next_drop_id();
+		}
+		_register_live();
 		ZIndex = z_layer();
 		AddToGroup(GROUP);
 		_button = GetNodeOrNull<Button>("Button");
@@ -99,6 +104,11 @@ public partial class DropItem : Node2D
 		{
 			_button.Pressed += _on_button_pressed;
 		}
+	}
+
+	public override void _ExitTree()
+	{
+		_unregister_live();
 	}
 
 	#region 子类接口
@@ -132,6 +142,81 @@ public partial class DropItem : Node2D
 	/// 单机 / 房主不挂（null = 本地直接收）。
 	/// </summary>
 	public static System.Func<DropItem, bool> collect_gate = null;
+
+	/// <summary>
+	/// 联机身份：掉落的阳光 / 钱各有编号（房主分配），快照按它对同一颗
+	///
+	/// 0 = 还没分配（`_Ready()` 自动领一个本端编号）；客户端镜像时由房主编号覆盖
+	/// （`adopt_drop_id()`），两端才能说「是同一颗」。
+	/// </summary>
+	public int drop_id = 0;
+
+	/// <summary>下一个掉落物编号（房主分配；客户端进关时抬到高位，避免与镜像编号撞）</summary>
+	private static int _next_drop_id = 1;
+
+	/// <summary>在场掉落物：编号 → 节点</summary>
+	private static readonly System.Collections.Generic.Dictionary<int, DropItem> _live_drops = new();
+
+	/// <summary>领下一个掉落物编号</summary>
+	public static int take_next_drop_id()
+	{
+		int value = _next_drop_id;
+		_next_drop_id += 1;
+		return value;
+	}
+
+	/// <summary>重置掉落物编号器（联机客户端进关时抬高，避开房主的小号）</summary>
+	public static void reset_drop_id_allocator(int start_id = 1)
+	{
+		_next_drop_id = Mathf.Max(start_id, 1);
+	}
+
+	/// <summary>按编号找在场掉落物（找不到 / 已释放返回 null）</summary>
+	public static DropItem find_by_drop_id(int id)
+	{
+		if (!_live_drops.TryGetValue(id, out DropItem item))
+		{
+			return null;
+		}
+		if (item == null || !GodotObject.IsInstanceValid(item))
+		{
+			_live_drops.Remove(id);
+			return null;
+		}
+		return item;
+	}
+
+	/// <summary>套用房主给的编号（入树前后都能调；旧号会从表里摘掉）</summary>
+	public void adopt_drop_id(int id)
+	{
+		if (id <= 0 || id == drop_id)
+		{
+			return;
+		}
+		_unregister_live();
+		drop_id = id;
+		if (IsInsideTree())
+		{
+			_register_live();
+		}
+	}
+
+	private void _register_live()
+	{
+		if (drop_id > 0)
+		{
+			_live_drops[drop_id] = this;
+		}
+	}
+
+	private void _unregister_live()
+	{
+		if (drop_id > 0 && _live_drops.TryGetValue(drop_id, out DropItem current) && current == this)
+		{
+			_live_drops.Remove(drop_id);
+		}
+	}
+
 
 	/// <summary>
 	/// 玩家点击 / 滑过 / 一键收集的统一入口：先问外部闸门，没人接手才本地收

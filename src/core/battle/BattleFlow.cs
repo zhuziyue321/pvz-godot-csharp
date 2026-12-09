@@ -509,6 +509,65 @@ public partial class BattleFlow : RefCounted
 	}
 
 	/// <summary>
+	/// 联机客户端的开波闸门：返回 true = 本地不许开波（波次全由房主下发）
+	///
+	/// 单机 / 房主不挂（null）。挂上之后 `_spawn_next_wave()` 直接返回，客户端一条本地
+	/// 开波路径都不剩；演出与进度由 `apply_host_wave()` 推进。
+	/// </summary>
+	public static System.Func<bool> next_wave_gate = null;
+
+	/// <summary>
+	/// 客户端照房主的波次对齐：只推进波号 + 播演出（升旗 / 「一大波僵尸正在接近」），**不发怪**
+	///
+	/// 与 `_spawn_next_wave()` 的口径差一条：这里不 emit `wave_started`，
+	/// 因为客户端没有出怪系统要听它；演出那几条信号照发，进度条与横幅才跟得上房主。
+	/// </summary>
+	public void apply_host_wave(int wave_number, bool is_flag, bool huge = false)
+	{
+		if (phase != Phase.BATTLE || wave_number <= wave)
+		{
+			return;
+		}
+		wave = wave_number;
+		if (huge)
+		{
+			_huge_wave_left = HUGE_WAVE_SECONDS;
+			EmitSignal(SignalName.huge_wave_incoming, wave_number);
+		}
+		else
+		{
+			if (use_final_wave_banner && wave_number == wave_count)
+			{
+				_final_wave_sound_left = FINAL_WAVE_SOUND_DELAY_SECONDS;
+				EmitSignal(SignalName.final_wave_incoming);
+			}
+			EmitSignal(SignalName.next_wave_coming, wave_number, is_flag);
+		}
+		if (wave >= wave_count && !continuous_waves)
+		{
+			all_waves_are_spawned = true;
+			EmitSignal(SignalName.all_waves_spawned);
+		}
+	}
+
+	/// <summary>
+	/// 客户端照房主的判定收尾（本段打完 / 输了）：客户端自己算不出「打完了」
+	///
+	/// 它一次波都不开、僵尸是快照补的木偶，`curr_zombie_num` 只增不减 —— 不靠这一条，
+	/// 关卡流程会一直卡在「开战」那一步，走不到判胜。见 Dream 的 `battle_finished` 同款理由。
+	/// </summary>
+	public void apply_host_finished(bool won)
+	{
+		if (phase != Phase.BATTLE)
+		{
+			return;
+		}
+		all_waves_are_spawned = true;
+		_set_phase(won ? Phase.WIN : Phase.LOSE);
+		EmitSignal(SignalName.finished, won);
+	}
+
+	/// <summary>
 	/// 没有波次的模式（砸罐子）整关打完：直接切 WIN（原版 `PuzzlePhaseComplete()` 最后一批那一下）
 	/// </summary>
 	public void finish_battle()
@@ -774,6 +833,10 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public void _spawn_next_wave()
 	{
+		if (next_wave_gate != null && next_wave_gate())
+		{
+			return;
+		}
 		// 僵尸迷阵：原版 `IsContinuousChallenge()` 发完最后一波后 `mCurrentWave` 继续涨，
 		// 但出怪表在 `mNumWaves` 之后全是空波（`mZombiesInWave` 不再预生成）。
 		// 这里等价成「只转倒计时、不再发怪」，让流程一直停在 BATTLE，等配对次数达标。

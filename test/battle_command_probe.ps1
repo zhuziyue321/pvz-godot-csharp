@@ -42,6 +42,9 @@ $checks = @(
     @{ Name = "upstream upload";  Pattern = "probe: upstream_upload=True saw_plant=True" },
     @{ Name = "broadcast once";   Pattern = "probe: broadcast count=1 state=shoot entity=4242" },
     @{ Name = "mirror no echo";   Pattern = "probe: mirror ok=True state=idle echo=0" },
+    @{ Name = "gates all null";   Pattern = "probe: gates_null=True" },
+    @{ Name = "drop id seq";      Pattern = "probe: drop_id_next=100" },
+    @{ Name = "bank snapshot";    Pattern = "probe: bank_snapshot_ok packets=0" },
     @{ Name = "probe verdict";    Pattern = "probe: battle command ok" }
 )
 $failed = @()

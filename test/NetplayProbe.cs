@@ -19,12 +19,14 @@ public partial class NetplayProbe : Node
 {
     private const int PROBE_PORT = 18912;
     private const double HOST_ENTER_LEVEL_AT = 3.0;
+    private const double HOST_SNAPSHOT_AT = 4.0;
     private const double QUIT_AT = 7.0;
 
     private NetplaySession _session;
     private string _mode = "";
     private double _elapsed;
     private bool _sent_level;
+    private bool _sent_snapshot;
 
     public override void _Ready()
     {
@@ -58,6 +60,7 @@ public partial class NetplayProbe : Node
         _session.peer_left += _on_peer_left;
         _session.latency_changed += _on_latency;
         _session.level_enter_requested += _on_level_enter;
+        _session.snapshot_received += _on_snapshot;
         _session.room_closed += _on_room_closed;
         _session.log_line += _on_log_line;
         if (_mode == "host")
@@ -92,6 +95,36 @@ public partial class NetplayProbe : Node
             _session.request_enter_level(entry);
             Log.Info("probe: 房主已广播进关");
         }
+        if (_mode == "host" && !_sent_snapshot && _elapsed >= HOST_SNAPSHOT_AT)
+        {
+            _sent_snapshot = true;
+            // 形状照 `NetplaySnapshot._sample()`：只验「字典 + 数组 + 基本类型」这层能过 RPC
+            var zombies = new Godot.Collections.Array<GodotDictionary>
+            {
+                new GodotDictionary
+                {
+                    { "i", 7001 }, { "d", "pvz:zombie" }, { "l", 2 }, { "x", 812.5f }, { "h", 270 }, { "m", 270 },
+                },
+            };
+            var cards = new Godot.Collections.Array<GodotDictionary>
+            {
+                new GodotDictionary { { "id", "pvz:peashooter" }, { "cd", 0.0f }, { "total", 7.5f } },
+            };
+            var payload = new GodotDictionary
+            {
+                { "z", zombies },
+                { "p", new Godot.Collections.Array<GodotDictionary>() },
+                { "sn", new Godot.Collections.Array<GodotDictionary>() },
+                { "c", cards },
+                { "s", 50 },
+                { "w", 2 },
+                { "aw", false },
+                { "fin", false },
+                { "won", false },
+            };
+            bool sent = _session.send_snapshot(payload);
+            Log.Info($"probe: snapshot_sent={sent}");
+        }
         if (_elapsed >= QUIT_AT)
         {
             Log.Info($"probe: 收工 mode={_mode} state={_session.get_state()}"
@@ -125,6 +158,15 @@ public partial class NetplayProbe : Node
     {
         var level_id = entry.ContainsKey("level_id") ? entry["level_id"].AsString() : "";
         Log.Info($"probe: level_enter={level_id}");
+    }
+
+    private void _on_snapshot(GodotDictionary payload)
+    {
+        int zombies = payload.ContainsKey("z") ? payload["z"].AsGodotArray().Count : -1;
+        int sun = payload.ContainsKey("s") ? payload["s"].AsInt32() : -1;
+        int wave = payload.ContainsKey("w") ? payload["w"].AsInt32() : -1;
+        int cards = payload.ContainsKey("c") ? payload["c"].AsGodotArray().Count : -1;
+        Log.Info($"probe: snapshot z={zombies} s={sun} w={wave} c={cards}");
     }
 
     private void _on_room_closed()

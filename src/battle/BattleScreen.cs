@@ -1344,6 +1344,10 @@ public partial class BattleScreen : Control
 		{
 			return;
 		}
+		if (coin_spawn_gate != null && coin_spawn_gate())
+		{
+			return;
+		}
 		var plant = payload.ContainsKey("plant") ? payload["plant"].As<Plant>() : null;
 		if (plant != null && (!IsInstanceValid(plant) || !plant.is_alive()))
 		{
@@ -1948,6 +1952,14 @@ public partial class BattleScreen : Control
 
 	#region 调试 / 模组用的宿主能力
 
+	/// <summary>
+	/// 联机客户端的钱币闸门：返回 true = 本地不落钱（金盏花产钱 / 僵尸掉钱都拦）
+	///
+	/// 钱币同步不在本期范围（见 `docs/模块/联机.md` 的「已知裁剪」）：客户端的钱只影响
+	/// 结算奖励，房主的钱袋才是账。单机 / 房主不挂（null）。
+	/// </summary>
+	public static System.Func<bool> coin_spawn_gate = null;
+
 	public BattleManager get_battle_manager()
 	{
 		return _manager;
@@ -1973,6 +1985,9 @@ public partial class BattleScreen : Control
 		return _hand;
 	}
 
+	/// <summary>
+	/// 联机用：房主下发的太阳落点直接落到场上（客户端的太阳生成器只收这一路）
+	/// </summary>
 	public SkySunSpawner get_sun_spawner()
 	{
 		return _sun_spawner;
@@ -2967,7 +2982,7 @@ public partial class BattleScreen : Control
 	/// </summary>
 	private void _drop_zombie_coin(Zombie zombie, StringName reason = default, bool ignore_marker = false)
 	{
-		if (_leaving)
+		if (_leaving || (coin_spawn_gate != null && coin_spawn_gate()))
 		{
 			return;
 		}

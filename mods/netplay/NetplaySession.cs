@@ -78,6 +78,9 @@ public partial class NetplaySession : Node
     /// <summary>房主下发的实体动画状态（客户端据此覆盖本端画面）</summary>
     [Signal]
     public delegate void anim_state_receivedEventHandler(GodotDictionary payload);
+    /// <summary>房主下发的整份战场快照（客户端据此把僵尸 / 阳光 / 卡槽对齐）</summary>
+    [Signal]
+    public delegate void snapshot_receivedEventHandler(GodotDictionary payload);
     /// <summary>房主说「进这一关」（payload = 进关参数包，`BattleLauncher.enter` 直接能吃）</summary>
     [Signal]
     public delegate void level_enter_requestedEventHandler(GodotDictionary entry);
@@ -412,6 +415,22 @@ public partial class NetplaySession : Node
         return true;
     }
 
+    /// <summary>
+    /// 房主把整份战场快照下发给所有客户端（客户端调了无效）
+    ///
+    /// 与 Dream 不同，这里走 **Reliable**：载荷是字典、规模只在局域网量级，
+    /// 丢一份快照的代价（僵尸位置跳/卡槽回跳）比那点带宽更贵。见 `docs/模块/联机.md`。
+    /// </summary>
+    public bool send_snapshot(GodotDictionary payload)
+    {
+        if (!is_linked() || is_client() || payload == null || payload.Count == 0)
+        {
+            return false;
+        }
+        Rpc(nameof(_on_snapshot), payload);
+        return true;
+    }
+
     //endregion
 
     //region 每帧
@@ -643,6 +662,21 @@ public partial class NetplaySession : Node
             return;
         }
         EmitSignal(SignalName.anim_state_received, payload);
+    }
+
+    /// <summary>房主下发的战场快照（客户端收；只认房主 1 号）</summary>
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    public void _on_snapshot(GodotDictionary payload)
+    {
+        if (!is_linked() || !is_client() || payload == null)
+        {
+            return;
+        }
+        if (Multiplayer.GetRemoteSenderId() != 1)
+        {
+            return;
+        }
+        EmitSignal(SignalName.snapshot_received, payload);
     }
 
     /// <summary>

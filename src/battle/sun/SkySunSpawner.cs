@@ -251,6 +251,14 @@ public partial class SkySunSpawner : Node
 	}
 
 	/// <summary>
+	/// 联机客户端的阳光生成闸门：返回 true = 本地一颗都不长（阳光全由房主下发）
+	///
+	/// 单机 / 房主不挂（null）。这一道闸门**天降与植物共用**（Dream 的 `sun_spawn_gate` 同款）——
+	/// 上一版只拦天降、漏了植物，就是「闸门装了没人读」的坑。
+	/// </summary>
+	public static System.Func<bool> spawn_gate = null;
+
+	/// <summary>
 	/// 下一颗的间隔（原版：`min(950, 425 + n*10) + Rand(275)` tick）
 	/// </summary>
 	public float _next_countdown()
@@ -264,6 +272,10 @@ public partial class SkySunSpawner : Node
 	/// </summary>
 	public void _spawn_sun()
 	{
+		if (spawn_gate != null && spawn_gate())
+		{
+			return;
+		}
 		_fallen += 1;
 		var sun = _create_sun(_large_sun ? LARGE_SUN_VALUE : SUN_VALUE,
 			_large_sun ? LARGE_SUN_SCALE : SUN_SCALE);
@@ -288,6 +300,10 @@ public partial class SkySunSpawner : Node
 	/// </summary>
 	public Sun spawn_from_plant(Vector2 at, int value, float spawn_scale = Sun.DEFAULT_SCALE)
 	{
+		if (spawn_gate != null && spawn_gate())
+		{
+			return null;
+		}
 		if (_manager == null || _layer == null)
 		{
 			Log.Warn("植物阳光：阳光层或管理器还没接上，这一颗被丢弃");
@@ -301,6 +317,30 @@ public partial class SkySunSpawner : Node
 		sun.Position = at;
 		_layer.AddChild(sun);
 		sun.begin_pop();
+		return sun;
+	}
+
+	/// <summary>
+	/// 联机客户端：照房主的编号 / 位置 / 面值补一颗（不跑 tween，位置随后每帧被快照覆盖）
+	///
+	/// 走 `_create_sun()` 同一套入账口：客户端点它仍然走 `collect_gate`（上交给房主），
+	/// 本地不会记第二笔账。
+	/// </summary>
+	public Sun spawn_from_host(int drop_id, Vector2 at, int value, float spawn_scale = Sun.DEFAULT_SCALE)
+	{
+		if (_manager == null || _layer == null)
+		{
+			return null;
+		}
+		var sun = _create_sun(value, spawn_scale);
+		if (sun == null)
+		{
+			return null;
+		}
+		sun.adopt_drop_id(drop_id);
+		sun.Position = at;
+		_layer.AddChild(sun);
+		sun.begin_remote_landed();
 		return sun;
 	}
 

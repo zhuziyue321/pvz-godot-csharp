@@ -82,6 +82,14 @@ public partial class BulletRegistry : RefCounted
 	}
 
 	/// <summary>
+	/// 联机客户端的子弹闸门：返回 true = 本地一颗都不造（伤害以房主为准）
+	///
+	/// 单机 / 房主不挂（null）。客户端的植物照样跑开火节拍与动画，只是不放弹 ——
+	/// 子弹不做同步（见 `docs/模块/联机.md` 的「已知裁剪」），僵尸掉血 / 死亡由快照抹平。
+	/// </summary>
+	public static System.Func<StringName, Entity, bool> spawn_gate = null;
+
+	/// <summary>
 	/// 建一颗子弹实体（**只创建、不入场景树**，调用方负责 `add_child` / `free`）
 	///
 	/// 从 `BulletDef.scene_path` 实例化对应 `.tscn`；失败返回 null
@@ -90,6 +98,16 @@ public partial class BulletRegistry : RefCounted
 	/// </summary>
 	public static Bullet create(ModRegistries registries, Variant bullet_id, Entity.Faction faction_ = Entity.Faction.NONE, Entity source_ = null)
 	{
+		if (spawn_gate != null)
+		{
+			var gated_id = bullet_id.VariantType == Variant.Type.StringName
+				? bullet_id.AsStringName()
+				: new StringName(bullet_id.AsString());
+			if (spawn_gate(gated_id, source_))
+			{
+				return null;
+			}
+		}
 		BulletDef def = find(registries, bullet_id);
 		if (def == null)
 		{

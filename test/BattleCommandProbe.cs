@@ -39,6 +39,7 @@ public partial class BattleCommandProbe : Node
 		_check_command_funnel();
 		_check_anim_broadcast();
 		_check_anim_mirror();
+		_check_generation_gates();
 
 		AnimationStateMachine.broadcast_enabled = false;
 		AnimationStateMachine.mirror_enabled = false;
@@ -159,6 +160,44 @@ public partial class BattleCommandProbe : Node
 		if (_anim_events != 0)
 		{
 			_fail($"mirror echoed {_anim_events} broadcast(s)");
+		}
+	}
+
+	/// <summary>
+	/// 联机第三阶段的通用旋钮：六个生成闸门默认全空（单机不能被拦），掉落编号能从指定值续上，
+	/// 卡槽快照在空卡槽上不炸
+	/// </summary>
+	private void _check_generation_gates()
+	{
+		bool gates_null = BattleManager.zombie_spawn_gate == null
+			&& BulletRegistry.spawn_gate == null
+			&& SkySunSpawner.spawn_gate == null
+			&& SeedBank.conveyor_spawn_gate == null
+			&& BattleScreen.coin_spawn_gate == null
+			&& BattleFlow.next_wave_gate == null
+			&& DropItem.collect_gate == null;
+		Log.Info($"probe: gates_null={gates_null}");
+		if (!gates_null)
+		{
+			_fail("a generation gate is set by default (single player would be blocked)");
+		}
+
+		DropItem.reset_drop_id_allocator(100);
+		int drop_id = DropItem.take_next_drop_id();
+		DropItem.reset_drop_id_allocator(1);
+		Log.Info($"probe: drop_id_next={drop_id}");
+		if (drop_id != 100)
+		{
+			_fail($"drop id allocator did not continue from 100: {drop_id}");
+		}
+
+		var bank = new SeedBank();
+		int packets = bank.snapshot_packets().Count;
+		bank.apply_snapshot_packets(new Godot.Collections.Array<GodotDictionary>(), _ => null);
+		Log.Info($"probe: bank_snapshot_ok packets={packets}");
+		if (packets != 0)
+		{
+			_fail($"empty bank snapshot has {packets} packets");
 		}
 	}
 
