@@ -126,6 +126,28 @@ public partial class DropItem : Node2D
 	{
 	}
 
+	/// <summary>
+	/// 收集请求的外部闸门（联机模组在客户端挂）：返回 true = 这次收集已上交房主，本地别再收
+	///
+	/// 单机 / 房主不挂（null = 本地直接收）。
+	/// </summary>
+	public static System.Func<DropItem, bool> collect_gate = null;
+
+	/// <summary>
+	/// 玩家点击 / 滑过 / 一键收集的统一入口：先问外部闸门，没人接手才本地收
+	///
+	/// 返回 true = 这次请求算处理过了（被上交或已本地收走），调用方不用再管。
+	/// </summary>
+	public bool try_request_collect()
+	{
+		if (collect_gate != null && collect_gate(this))
+		{
+			return true;
+		}
+		request_collect();
+		return true;
+	}
+
 	#endregion
 
 	#region 点击框与命中
@@ -385,6 +407,6 @@ public partial class DropItem : Node2D
 		{
 			return;
 		}
-		request_collect();
+		try_request_collect();
 	}
 }

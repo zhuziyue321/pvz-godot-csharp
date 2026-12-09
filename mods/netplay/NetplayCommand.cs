@@ -19,12 +19,24 @@ public static class NetplayCommand
 {
     /// <summary>点卡（拿在手上）：`{index}`</summary>
     public static readonly StringName OP_CLICK_CARD = "click_card";
+    /// <summary>种 / 放卡（客户端上传，房主校验执行）：`{index, card_id, lane, col}`</summary>
+    public static readonly StringName OP_PLANT = "plant";
+    /// <summary>铲掉一格（客户端上传）：`{lane, col}`</summary>
+    public static readonly StringName OP_DIG = "dig";
     /// <summary>点铲子（拿起 / 放下）：`{}`</summary>
     public static readonly StringName OP_CLICK_SHOVEL = "click_shovel";
     /// <summary>点草坪：`{cell, item}`，item = 手持卡下标 / 铲子 / 空</summary>
     public static readonly StringName OP_CLICK_CELL = "click_cell";
     /// <summary>捡阳光：`{x, y}`（阳光节点的全局位置，房主侧按最近一个套）</summary>
     public static readonly StringName OP_PICK_SUN = "pick_sun";
+    /// <summary>捡钱：`{x, y}`（按坐标找最近一枚；房主侧真实入账）</summary>
+    public static readonly StringName OP_PICK_COIN = "pick_coin";
+    /// <summary>房主回执：这条指令执行成功了：`{op, args, peer, entity_id?, sun_after}`</summary>
+    public static readonly StringName OP_APPLIED = "applied";
+    /// <summary>房主回执：被校验拒了：`{op, reason}`</summary>
+    public static readonly StringName OP_REJECT = "reject";
+    /// <summary>实体动画状态（房主 → 客户端，画面口径）：`{entity_id, entity, lane, col, state, ...}`</summary>
+    public static readonly StringName OP_ANIM = "anim_state";
     /// <summary>天降阳光：`{amount, x, y}`（房主生成后下行，客户端补一朵）</summary>
     public static readonly StringName OP_SUN_SPAWN = "sun_spawn";
     /// <summary>掉钱：`{id, x, y, value}`</summary>
@@ -45,9 +57,9 @@ public static class NetplayCommand
     /// <summary>认得的 op（房间层拿来挡脏数据；新加 op 别忘了加进这张表）</summary>
     private static readonly StringName[] OPS =
     {
-        OP_CLICK_CARD, OP_CLICK_SHOVEL, OP_CLICK_CELL, OP_PICK_SUN, OP_SUN_SPAWN,
-        OP_DROP_ITEM, OP_PICK_DROP, OP_WAVE_NEXT, OP_CARD_SPAWN, OP_BATTLE_FINISHED,
-        OP_SWAP_CELL, OP_PING,
+        OP_CLICK_CARD, OP_PLANT, OP_DIG, OP_CLICK_SHOVEL, OP_CLICK_CELL, OP_PICK_SUN, OP_PICK_COIN,
+        OP_SUN_SPAWN, OP_DROP_ITEM, OP_PICK_DROP, OP_WAVE_NEXT, OP_CARD_SPAWN, OP_BATTLE_FINISHED,
+        OP_SWAP_CELL, OP_PING, OP_APPLIED, OP_REJECT, OP_ANIM,
     };
 
     /// <summary>拼一条指令（args 为空就是空字典）</summary>

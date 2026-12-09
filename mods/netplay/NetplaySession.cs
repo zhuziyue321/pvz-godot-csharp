@@ -75,6 +75,9 @@ public partial class NetplaySession : Node
     /// <summary>收到一条指令（`int` = 发送者，`Dictionary` = <see cref="NetplayCommand"/> 的形状）</summary>
     [Signal]
     public delegate void command_receivedEventHandler(int peer_id, GodotDictionary command);
+    /// <summary>房主下发的实体动画状态（客户端据此覆盖本端画面）</summary>
+    [Signal]
+    public delegate void anim_state_receivedEventHandler(GodotDictionary payload);
     /// <summary>房主说「进这一关」（payload = 进关参数包，`BattleLauncher.enter` 直接能吃）</summary>
     [Signal]
     public delegate void level_enter_requestedEventHandler(GodotDictionary entry);
@@ -387,6 +390,28 @@ public partial class NetplaySession : Node
         return true;
     }
 
+    /// <summary>发一条指令给指定 peer（房主回执用；客户端调了无效），返回是否发出去了</summary>
+    public bool send_command_to(int peer_id, GodotDictionary command)
+    {
+        if (!is_linked() || is_client() || !NetplayCommand.is_valid(command))
+        {
+            return false;
+        }
+        RpcId(peer_id, nameof(_on_command), command);
+        return true;
+    }
+
+    /// <summary>房主把实体动画状态下发给所有客户端（客户端调了无效）</summary>
+    public bool send_anim_state(GodotDictionary payload)
+    {
+        if (!is_linked() || is_client() || payload == null)
+        {
+            return false;
+        }
+        Rpc(nameof(_on_anim_state), payload);
+        return true;
+    }
+
     //endregion
 
     //region 每帧
@@ -605,9 +630,23 @@ public partial class NetplaySession : Node
         EmitSignal(SignalName.command_received, sender, command);
     }
 
+    /// <summary>房主下发的实体动画状态（客户端收；房主自己收不到）</summary>
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    public void _on_anim_state(GodotDictionary payload)
+    {
+        if (!is_linked() || !is_client() || payload == null)
+        {
+            return;
+        }
+        if (Multiplayer.GetRemoteSenderId() != 1)
+        {
+            return;
+        }
+        EmitSignal(SignalName.anim_state_received, payload);
+    }
+
     /// <summary>
     /// 心跳：谁收到都原样回显给发包方（房主 ↔ 客户端都量自己那一趟）
-    ///
     /// token = 发包方发车时的毫秒；回显时只改「谁发的」这个参数，token 不动 ——
     /// 这样双方都能用 `now - token` 算出**自己这一趟**的 RTT。
     /// </summary>

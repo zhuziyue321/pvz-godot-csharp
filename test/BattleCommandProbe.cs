@@ -1,0 +1,177 @@
+using Godot;
+using GodotDictionary = Godot.Collections.Dictionary;
+
+namespace Pvz;
+
+/// <summary>
+/// 联机第二阶段的**契约探针**（不联网、不开战斗，只验本体留的钩子）：
+///   · 实体编号查找 / 套号：`Entity.find_by_id` / `adopt_entity_id`（镜像实体按房主编号对齐）；
+///   · 指令口：`BattleCommands.execute` 空战斗 / 未知指令要给拒因，`upstream` 能整条拦下；
+///   · 动画广播：`broadcast_enabled` 时状态变化发 `entity.anim_state`；
+///   · 动画镜像：`mirror_enabled` 时 `mirror_state()` 能切状态且**不再广播**（不会回环）。
+///
+/// 用法（由 `test/battle_command_probe.ps1` 起）：
+///   godot --headless --path . test/battle_command_probe.tscn
+/// </summary>
+public partial class BattleCommandProbe : Node
+{
+	/// <summary>探针里假装是房主分配的编号</summary>
+	private const int HOST_ENTITY_ID = 4242;
+
+	private Entity _host;
+	private AnimationStateMachine _sm;
+	private bool _ok = true;
+	private int _anim_events;
+	private string _anim_state_seen = "";
+	private int _anim_entity_seen;
+
+	public override void _Ready()
+	{
+		_host = new Entity { Name = "ProbeHost" };
+		AddChild(_host);
+		_sm = new AnimationStateMachine { Name = "ProbeAnimState" };
+		_host.AddChild(_sm);
+		_sm.setup(_host);
+		_sm.register("idle", "idle", true);
+		_sm.register("shoot", "shoot", false, 1.0f, "idle", false, null, 0.2f);
+
+		_check_entity_ids();
+		_check_command_funnel();
+		_check_anim_broadcast();
+		_check_anim_mirror();
+
+		AnimationStateMachine.broadcast_enabled = false;
+		AnimationStateMachine.mirror_enabled = false;
+		BattleCommands.upstream = null;
+		Log.Info(_ok ? "probe: battle command ok" : "probe: battle command broken");
+		GetTree().Quit(_ok ? 0 : 1);
+	}
+
+	/// <summary>套号之后按新号能查到，旧号查不到</summary>
+	private void _check_entity_ids()
+	{
+		int auto_id = _host.entity_id;
+		_host.adopt_entity_id(HOST_ENTITY_ID);
+		var found = Entity.find_by_id(HOST_ENTITY_ID);
+		Log.Info($"probe: entity auto={auto_id} adopted={_host.entity_id} found={found != null}");
+		if (_host.entity_id != HOST_ENTITY_ID)
+		{
+			_fail($"adopt failed: {_host.entity_id}");
+		}
+		if (found != _host)
+		{
+			_fail("find_by_id missed adopted entity");
+		}
+		if (auto_id > 0 && Entity.find_by_id(auto_id) != null)
+		{
+			_fail("old id still resolvable");
+		}
+	}
+
+	/// <summary>指令口：没有战斗 / 未知指令必须拒；上游能整条拦下</summary>
+	private void _check_command_funnel()
+	{
+		bool ok_null = BattleCommands.execute(null, BattleCommands.OP_PLANT, BattleCommands.plant_args(0, "pvz:peashooter", 0, 0), out string reject_null);
+		Log.Info($"probe: execute_null={ok_null} reject={reject_null}");
+		if (ok_null || reject_null.Length == 0)
+		{
+			_fail("execute without battle should reject with a reason");
+		}
+		bool ok_unknown = BattleCommands.execute(null, "no_such_op", null, out string reject_unknown);
+		if (ok_unknown || reject_unknown.Length == 0)
+		{
+			_fail("unknown op should reject with a reason");
+		}
+
+		bool saw_plant = false;
+		GodotDictionary seen_args = null;
+		BattleCommands.upstream = (screen, op, args) =>
+		{
+			if (op.ToString() == BattleCommands.OP_PLANT)
+			{
+				saw_plant = true;
+				seen_args = args;
+			}
+			return true;
+		};
+		bool uploaded = BattleCommands.request(null, BattleCommands.OP_PLANT,
+			BattleCommands.plant_args(3, "pvz:sunflower", 2, 5), out string reject_upload);
+		BattleCommands.upstream = null;
+		Log.Info($"probe: upstream_upload={uploaded} saw_plant={saw_plant} reject={reject_upload}");
+		if (!uploaded || !saw_plant || seen_args == null)
+		{
+			_fail("upstream did not intercept the request");
+		}
+		else if (seen_args["index"].AsInt32() != 3 || seen_args["lane"].AsInt32() != 2 || seen_args["col"].AsInt32() != 5)
+		{
+			_fail($"args mismatch: {seen_args}");
+		}
+	}
+
+	/// <summary>房主广播：状态变化发 `entity.anim_state`，载荷带编号与状态名</summary>
+	private void _check_anim_broadcast()
+	{
+		_anim_events = 0;
+		_anim_state_seen = "";
+		_anim_entity_seen = 0;
+		var loader = ModLoader.Instance;
+		if (loader == null)
+		{
+			_fail("ModLoader.Instance missing");
+			return;
+		}
+		loader.events.subscribe(CoreEvents.ENTITY_ANIM_STATE, _on_anim_event, 0, this);
+
+		AnimationStateMachine.broadcast_enabled = true;
+		AnimationStateMachine.mirror_enabled = false;
+		_sm.play("shoot");
+		loader.events.unsubscribe(CoreEvents.ENTITY_ANIM_STATE, _on_anim_event);
+		Log.Info($"probe: broadcast count={_anim_events} state={_anim_state_seen} entity={_anim_entity_seen}");
+		if (_anim_events != 1)
+		{
+			_fail($"broadcast count={_anim_events} (want 1)");
+		}
+		else if (_anim_state_seen != "shoot" || _anim_entity_seen != HOST_ENTITY_ID)
+		{
+			_fail($"broadcast payload state={_anim_state_seen} entity={_anim_entity_seen}");
+		}
+	}
+
+	/// <summary>客户端镜像：`mirror_state()` 切状态但不再广播</summary>
+	private void _check_anim_mirror()
+	{
+		var loader = ModLoader.Instance;
+		if (loader == null)
+		{
+			return;
+		}
+		_anim_events = 0;
+		loader.events.subscribe(CoreEvents.ENTITY_ANIM_STATE, _on_anim_event, 0, this);
+		AnimationStateMachine.broadcast_enabled = false;
+		AnimationStateMachine.mirror_enabled = true;
+		bool mirrored = _sm.mirror_state("idle");
+		loader.events.unsubscribe(CoreEvents.ENTITY_ANIM_STATE, _on_anim_event);
+		Log.Info($"probe: mirror ok={mirrored} state={_sm.get_current_state()} echo={_anim_events}");
+		if (!mirrored || _sm.get_current_state() != "idle")
+		{
+			_fail($"mirror_state did not switch: {_sm.get_current_state()}");
+		}
+		if (_anim_events != 0)
+		{
+			_fail($"mirror echoed {_anim_events} broadcast(s)");
+		}
+	}
+
+	private void _on_anim_event(GodotDictionary payload)
+	{
+		_anim_events += 1;
+		_anim_state_seen = payload.ContainsKey("state") ? payload["state"].AsString() : "";
+		_anim_entity_seen = payload.ContainsKey("entity_id") ? payload["entity_id"].AsInt32() : 0;
+	}
+
+	private void _fail(string reason)
+	{
+		_ok = false;
+		Log.Error($"probe: {reason}");
+	}
+}

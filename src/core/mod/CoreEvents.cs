@@ -74,6 +74,8 @@ public static class CoreEvents
     public static readonly StringName ENTITY_DIED = "entity.died";
     public static readonly StringName ENTITY_REMOVED = "entity.removed";
     public static readonly StringName BULLET_HIT = "bullet.hit";
+    /// <summary>实体动画状态变了（联机用来把房主的画面状态下发给客户端）</summary>
+    public static readonly StringName ENTITY_ANIM_STATE = "entity.anim_state";
     //endregion
 
     //region 卡槽 / 手持
@@ -163,6 +165,7 @@ public static class CoreEvents
         { "entity.died", new Array { "entity" } },
         { "entity.removed", new Array { "entity" } },
         { "bullet.hit", new Array { "bullet", "target" } },
+        { "entity.anim_state", new Array { "entity_id", "state" } },
         { "card.selected", new Array { "index", "card_id" } },
         { "card.rejected", new Array { "index", "reason" } },
         { "card.use_check", new Array { "index", "card_id", "reason" } },

@@ -191,10 +191,78 @@ public partial class Entity : Node2D
 		{
 			entity_id = take_next_entity_id();
 		}
+		RegisterLive(this);
 		update_z_index();
 	}
 
+	public override void _ExitTree()
+	{
+		UnregisterLive(this);
+	}
+
 	#region 编号
+
+	/// <summary>
+	/// 在场实体：编号 → 节点（联机镜像按房主给的编号找对端实体；入树登记、离树摘除）
+	///
+	/// 只增删不遍历：同一个编号被新实体领走时直接覆盖旧的（旧的那个已经不在场上了）。
+	/// </summary>
+	private static readonly System.Collections.Generic.Dictionary<int, Entity> _live = new();
+
+	/// <summary>按编号找在场实体（找不到 / 已被释放返回 null）</summary>
+	public static Entity find_by_id(int id)
+	{
+		if (!_live.TryGetValue(id, out Entity entity))
+		{
+			return null;
+		}
+		if (entity == null || !GodotObject.IsInstanceValid(entity))
+		{
+			_live.Remove(id);
+			return null;
+		}
+		return entity;
+	}
+
+	/// <summary>
+	/// 套用外部给的编号（联机：客户端把房主分配的编号安到镜像实体上，两端的 id 才对得上）
+	///
+	/// 只在入树之前 / 联机镜像生成时调；会把自己的旧号从表里摘掉。
+	/// </summary>
+	public void adopt_entity_id(int id)
+	{
+		if (id <= 0 || id == entity_id)
+		{
+			return;
+		}
+		UnregisterLive(this);
+		entity_id = id;
+		if (IsInsideTree())
+		{
+			RegisterLive(this);
+		}
+	}
+
+	private static void RegisterLive(Entity entity)
+	{
+		if (entity == null || entity.entity_id <= 0)
+		{
+			return;
+		}
+		_live[entity.entity_id] = entity;
+	}
+
+	private static void UnregisterLive(Entity entity)
+	{
+		if (entity == null || entity.entity_id <= 0)
+		{
+			return;
+		}
+		if (_live.TryGetValue(entity.entity_id, out Entity current) && current == entity)
+		{
+			_live.Remove(entity.entity_id);
+		}
+	}
 
 	/// <summary>
 	/// 领下一个实体编号（自增）

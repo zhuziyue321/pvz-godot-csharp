@@ -87,7 +87,8 @@ public partial class AutoCollector : Node
 			if (left <= 0.0f)
 			{
 				_sun_left.Remove(key);
-				sun.request_collect();
+				// 走统一入口：联机客户端的自动收集也要上交房主（不能本地白收）
+				sun.try_request_collect();
 			}
 			else
 			{
@@ -120,7 +121,7 @@ public partial class AutoCollector : Node
 			if (left <= 0.0f)
 			{
 				_coin_left.Remove(key);
-				coin.request_collect();
+				coin.try_request_collect();
 			}
 			else
 			{

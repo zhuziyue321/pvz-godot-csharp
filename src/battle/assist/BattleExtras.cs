@@ -97,7 +97,7 @@ public partial class BattleExtras : Node
 			}
 			if (item.accepts_click(item.GetCanvasTransform().AffineInverse() * at))
 			{
-				item.request_collect();
+				item.try_request_collect();
 			}
 		}
 	}
@@ -171,7 +171,7 @@ public partial class BattleExtras : Node
 			{
 				continue;
 			}
-			item.request_collect();
+			item.try_request_collect();
 			count += 1;
 		}
 		if (count > 0)

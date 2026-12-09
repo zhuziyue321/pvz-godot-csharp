@@ -63,6 +63,23 @@ public partial class AnimationStateMachine : Node
 	public Entity host = null;
 
 	/// <summary>
+	/// 房主：状态变化时把「谁播哪一段」发成 `entity.anim_state` 事件（联机模组据此下发给客户端）
+	///
+	/// 默认关（单机 / 客户端都不广播）。只发事件、不认识联机，模组听不听与它无关。
+	/// </summary>
+	public static bool broadcast_enabled = false;
+
+	/// <summary>
+	/// 客户端：画面以房主下发的状态为准（本端逻辑仍照常切状态，但最终被镜像消息盖回去）
+	///
+	/// 默认关；打开后本端不再广播（避免回声），且 `mirror_state()` 会带上倍率 / 混帧原样重放。
+	/// </summary>
+	public static bool mirror_enabled = false;
+
+	/// <summary>正在应用镜像状态（期间不广播，避免回环）</summary>
+	private bool _applying_mirror = false;
+
+	/// <summary>
 	/// 宿主播放器（`PlantAnimator` / `ZombieAnimator` / 子弹的 `ReanimAnimator`）
 	/// </summary>
 	private ReanimAnimator _animator = null;
@@ -266,7 +283,50 @@ public partial class AnimationStateMachine : Node
 		{
 			EmitSignal(SignalName.state_changed, previous, state);
 		}
+		_broadcast_state(previous, restart, rate, blend_seconds);
 		return true;
+	}
+
+	/// <summary>
+	/// 应用房主下发的状态（客户端镜像）：原样重放，不广播
+	///
+	/// 与 `play()` 的唯一差别是不发 `entity.anim_state`，其余（锁 / 时钟 / 并集）完全一致 ——
+	/// 这样「房主说到哪一段」在客户端就是同一段，而客户端的逻辑节拍不受影响（时钟照走）。
+	/// </summary>
+	public bool mirror_state(StringName state, bool force = false, bool restart = false, float speed = NO_SPEED, float blend_seconds = 0.0f)
+	{
+		bool was = _applying_mirror;
+		_applying_mirror = true;
+		bool ok = play(state, force, restart, speed, blend_seconds);
+		_applying_mirror = was;
+		return ok;
+	}
+
+	/// <summary>
+	/// 房主广播：状态真的变了（或显式重播）才发，载荷只带编号与状态名（不带节点，能过 RPC）
+	/// </summary>
+	private void _broadcast_state(StringName previous, bool restart, float rate, float blend_seconds)
+	{
+		if (!broadcast_enabled || mirror_enabled || _applying_mirror || host == null)
+		{
+			return;
+		}
+		if (previous == _current && !restart)
+		{
+			return;
+		}
+		CoreEvents.emit(CoreEvents.ENTITY_ANIM_STATE, new GodotDictionary
+		{
+			{ "entity_id", host.entity_id },
+			{ "entity", host.id },
+			{ "lane", host.lane },
+			{ "col", host.col },
+			{ "state", _current.ToString() },
+			{ "previous", previous.ToString() },
+			{ "restart", restart },
+			{ "speed", rate },
+			{ "blend", blend_seconds },
+		});
 	}
 
 	/// <summary>

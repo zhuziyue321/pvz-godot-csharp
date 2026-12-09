@@ -46,6 +46,8 @@ public partial class Main : ModBase
     private NetplaySession _session;
     /// <summary>`/room` 指令的登记句柄</summary>
     private NetplayRoomCommands _room_commands;
+    /// <summary>战斗期联机接线（客户端上传操作 / 房主下发动画）</summary>
+    private NetplayBattle _battle;
     /// <summary>上一次用过的目标（写进 `user://netplay.cfg`）</summary>
     private string _target = DEFAULT_TARGET;
 
@@ -73,6 +75,9 @@ public partial class Main : ModBase
         }
         listen(CoreEvents.BATTLE_LEVEL_ENTERED, _on_battle_entered);
         listen(CoreEvents.BATTLE_LEVEL_EXITED, _on_battle_exited);
+        // 房主：实体状态变了就转发给客户端（客户端 / 单机在 NetplayBattle 里自己判掉）
+        _battle = new NetplayBattle(_announce);
+        listen(CoreEvents.ENTITY_ANIM_STATE, _on_entity_anim_state);
         // 指令模组可能比本模组晚装 / 中途被关掉再打开：装好时重新登记一次
         listen(CoreEvents.MOD_LOADED, _on_mod_loaded);
         _room_commands = new NetplayRoomCommands(this);
@@ -85,6 +90,8 @@ public partial class Main : ModBase
 
     public override void on_unload()
     {
+        _battle?.detach();
+        _battle = null;
         _room_commands?.unlink();
         _room_commands = null;
         if (SettingsPanel.Instance != null)
@@ -390,6 +397,8 @@ public partial class Main : ModBase
         {
             return;
         }
+        // 战斗期的两条通道在这里挂上：客户端上传操作 / 房主下发动画
+        _battle?.attach(_session, _current_scene() as BattleScreen);
         if (!payload.ContainsKey("entry"))
         {
             return;
@@ -411,6 +420,8 @@ public partial class Main : ModBase
     /// <summary>退关事件：房主广播「离开」，客户端自报「我先走了」</summary>
     private void _on_battle_exited(GodotDictionary payload)
     {
+        // 先摘钩子再上报：退关之后的本机操作又该是纯单机行为了
+        _battle?.detach();
         if (_session == null || !GodotObject.IsInstanceValid(_session) || !_session.is_linked())
         {
             return;
@@ -475,6 +486,12 @@ public partial class Main : ModBase
         }
         _announce("联机中：打哪一关由房主决定（等他进关）");
         return false;
+    }
+
+    /// <summary>实体动画状态（房主侧）：交给 NetplayBattle 转发；单机 / 客户端它自己会丢</summary>
+    private void _on_entity_anim_state(GodotDictionary payload)
+    {
+        _battle?.on_entity_anim_state(payload);
     }
 
     /// <summary>如果当前场景是战斗，就让它走「离开本关」的收尾（没在战斗里什么都不做）</summary>

@@ -3932,6 +3932,214 @@ public partial class BattleScreen : Control
 		return animator;
 	}
 
+	//region 指令入口（本地点击与联机指令共用；校验全在这里重做）
+
+	/// <summary>
+	/// 权威种植：把一张卡种到 (lane, col)，**所有校验在本端重做一遍**
+	///
+	/// 本地点击走 `_on_hand_place_plant`（多了光标提示 / 落音），远程指令走这里；两条路
+	/// 最后都落到同一段判定，所以「客户端传一条种植物指令」不可能绕开校验。
+	///
+	/// 特别重验的一条：**拿卡时的阳光检查不算数** —— 拿卡之后阳光可能已经被花掉，
+	/// 这里按本端现状再验一次（`SeedBank.try_use()` 落地时还会再扣一次，双保险）。
+	/// </summary>
+	/// <param name="card_index">卡槽下标（调用方口径）</param>
+	/// <param name="card_id">卡 id（可选；对不上就按 id 在本端卡槽里重新定位，容忍两端顺序不同）</param>
+	/// <param name="reject">被拒原因（成功时为空）</param>
+	public bool command_place_plant(int card_index, StringName card_id, int lane, int col, out string reject)
+	{
+		reject = "";
+		if (_manager == null || _seed_bank == null)
+		{
+			reject = "战斗还没开始或已经结束";
+			return false;
+		}
+		if (!_operation_allowed || _leaving || _level_finished)
+		{
+			reject = "现在不能操作（战斗未开始 / 已结束）";
+			return false;
+		}
+		var map = _manager.get_map();
+		if (map == null)
+		{
+			reject = "战斗已经结束";
+			return false;
+		}
+		int count = _seed_bank.get_count();
+		if (card_index < 0 || card_index >= count)
+		{
+			reject = $"卡槽里没有第 {card_index} 张卡";
+			return false;
+		}
+		var card = _seed_bank.get_card(card_index);
+		if (card == null)
+		{
+			reject = "这张卡不存在";
+			return false;
+		}
+		// 两端卡槽顺序可能不一致（各自的选卡 / 传送带状态不同）：按 id 重新定位
+		if (!GlobalUtils.is_empty_name(card_id) && card.id != card_id)
+		{
+			int found = -1;
+			for (int i = 0; i < count; i++)
+			{
+				var candidate = _seed_bank.get_card(i);
+				if (candidate != null && candidate.id == card_id)
+				{
+					found = i;
+					break;
+				}
+			}
+			if (found < 0)
+			{
+				reject = $"卡槽里没有 {card_id} 这张卡";
+				return false;
+			}
+			card_index = found;
+			card = _seed_bank.get_card(found);
+		}
+		if (lane < 0 || lane >= _manager.get_row_count() || col < 0 || col >= BattleManager.PLANT_COLUMNS)
+		{
+			reject = "格子越界";
+			return false;
+		}
+		bool ignored = _seed_bank.is_use_ignored(card_index);
+		// 冷却 / 供给（`get_reject_reason` 内含 packet.is_ready() 与 get_available_sun()）
+		if (!ignored)
+		{
+			var limit = _seed_bank.get_reject_reason(card_index);
+			if (!string.IsNullOrEmpty(limit))
+			{
+				reject = limit;
+				return false;
+			}
+			int cost = card.sun_cost;
+			if (cost > 0 && _seed_bank.get_available_sun() < cost)
+			{
+				reject = $"阳光不够（要 {cost}，现在 {_seed_bank.get_available_sun()}）";
+				return false;
+			}
+		}
+		var reason = _placement_reject_reason(card_index, lane, col);
+		if (!string.IsNullOrEmpty(reason))
+		{
+			reject = reason;
+			return false;
+		}
+		bool ok;
+		if (_bowling != null)
+		{
+			ok = _bowling.launch(card_index, lane, col) != null;
+		}
+		else if (_izombie != null)
+		{
+			ok = _izombie.place_card(card_index, lane, col) != null;
+		}
+		else if (_allows_zombie_card_placement() && card.is_zombie())
+		{
+			ok = _place_zombie_card(card_index, lane, col);
+		}
+		else
+		{
+			// 内部会再验一遍（含 BATTLE_PLANT_PLACING 可取消），并通过 try_use 扣阳光 / 进冷却
+			ok = _manager.place_plant(card_index, lane, col) != null;
+		}
+		if (!ok)
+		{
+			reject = "种不下去（位置或状态在执行时变了）";
+		}
+		return ok;
+	}
+
+	/// <summary>
+	/// 权威铲除：拔掉 (lane, col) 的植物（口径同 `_on_hand_dig`：罐子 / 咬咬碑不响应）
+	/// </summary>
+	public bool command_dig(int lane, int col, out string reject)
+	{
+		reject = "";
+		if (_manager == null)
+		{
+			reject = "战斗还没开始或已经结束";
+			return false;
+		}
+		if (!_operation_allowed || _leaving || _level_finished)
+		{
+			reject = "现在不能操作（战斗未开始 / 已结束）";
+			return false;
+		}
+		var map = _manager.get_map();
+		if (map == null || lane < 0 || lane >= _manager.get_row_count()
+			|| col < 0 || col >= BattleManager.PLANT_COLUMNS)
+		{
+			reject = "格子越界";
+			return false;
+		}
+		if (_pots != null && _pots.pot_at_cell(lane, col) is ScaryPot pot && !pot.is_open)
+		{
+			reject = "罐子不能用铲子（点开它）";
+			return false;
+		}
+		var plant = _manager.get_plant_at(lane, col);
+		if (plant == null)
+		{
+			reject = "这一格没有植物";
+			return false;
+		}
+		if (plant.id == BattleManager.GRAVE_BUSTER_ID)
+		{
+			reject = "咬咬碑拔不掉（等它自己啃完）";
+			return false;
+		}
+		_manager.remove_plant(plant);
+		return true;
+	}
+
+	/// <summary>权威捡阳光：按坐标找最近一颗可捡的阳光收掉（房主侧真实入账）</summary>
+	public bool command_pick_sun(Vector2 at, out string reject)
+	{
+		return _command_pick<Sun>(at, "阳光", out reject);
+	}
+
+	/// <summary>权威捡钱币：按坐标找最近一枚可捡的钱收掉</summary>
+	public bool command_pick_coin(Vector2 at, out string reject)
+	{
+		return _command_pick<CoinBase>(at, "钱币", out reject);
+	}
+
+	private bool _command_pick<T>(Vector2 at, string what, out string reject) where T : DropItem
+	{
+		reject = "";
+		if (!_operation_allowed || _leaving || _level_finished)
+		{
+			reject = "现在不能操作（战斗未开始 / 已结束）";
+			return false;
+		}
+		T best = null;
+		float best_distance = float.MaxValue;
+		foreach (Node node in GetTree().GetNodesInGroup(DropItem.GROUP))
+		{
+			if (node is not T item || !GodotObject.IsInstanceValid(item) || !item.can_be_picked())
+			{
+				continue;
+			}
+			float distance = item.GlobalPosition.DistanceSquaredTo(at);
+			if (distance < best_distance)
+			{
+				best_distance = distance;
+				best = item;
+			}
+		}
+		if (best == null)
+		{
+			reject = $"场上没有可捡的{what}";
+			return false;
+		}
+		best.request_collect();
+		return true;
+	}
+
+	//endregion
+
 	/// <summary>
 	/// 手持植物卡点草坪：换算格子 → 校验 → 种下 / 发坚果 / 放僵尸。
 	/// 返回 true = 这次点击把卡用掉了（手持系统自动放下）
@@ -3960,6 +4168,12 @@ public partial class BattleScreen : Control
 		if (cell.X < 0)
 		{
 			return false;
+		}
+		// 联机客户端：不自己种，把「第几张卡 + 哪一格」交给房主校验执行（本体指令口，见 BattleCommands）
+		if (BattleCommands.try_upstream(this, BattleCommands.OP_PLANT,
+			BattleCommands.plant_args(index, card != null ? card.id : new StringName(""), cell.Y, cell.X)))
+		{
+			return true;
 		}
 		var reason = _placement_reject_reason(index, cell.Y, cell.X);
 		if (!string.IsNullOrEmpty(reason))
@@ -4047,6 +4261,12 @@ public partial class BattleScreen : Control
 		}
 		var cell = map.get_cell_at(at);
 		if (cell.X < 0)
+		{
+			_play_drop_sfx();
+			return true;
+		}
+		// 联机客户端：铲哪一格交给房主校验执行
+		if (BattleCommands.try_upstream(this, BattleCommands.OP_DIG, BattleCommands.cell_args(cell.Y, cell.X)))
 		{
 			_play_drop_sfx();
 			return true;
