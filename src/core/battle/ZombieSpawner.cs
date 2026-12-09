@@ -401,11 +401,16 @@ public partial class ZombieSpawner : Node
 
 	public int _weighted_pick(Godot.Collections.Array<int> candidates, int wave_number)
 	{
+		// 斗转星移：出怪行按「本行有没有门 / 门离小推车几格」加权（原版 `PortalCombatRowSpawnWeight()`，
+		// 与原版一致地**顶掉**丢车保护）
+		var portal = manager != null && manager.GetTree() != null
+				? manager.GetTree().GetFirstNodeInGroup(PortalCombat.GROUP) as PortalCombat
+				: null;
 		var weights = new System.Collections.Generic.List<float>();
 		var total = 0.0f;
 		foreach (var row in candidates)
 		{
-			var weight = _mower_row_weight(row, wave_number);
+			var weight = portal != null ? portal.row_spawn_weight(row) : _mower_row_weight(row, wave_number);
 			weights.Add(weight);
 			total += weight;
 		}

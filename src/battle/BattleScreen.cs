@@ -645,6 +645,11 @@ public partial class BattleScreen : Control
 	private ScaryPotDirector _pots = null;
 
 	/// <summary>
+	/// 斗转星移：四扇传送门 + 穿门判定 + 按门挪位
+	/// </summary>
+	private PortalCombat _portal = null;
+
+	/// <summary>
 	/// 砸罐子：草坪上还没捡的可用种子包（换批 / 退出时一起清）
 	/// 我是僵尸：植物纸板盘 + 脑子 + 轮次流程
 	/// </summary>
@@ -822,6 +827,7 @@ public partial class BattleScreen : Control
 		_create_hand();
 		_create_whack_system();
 		_create_beghouled_system();
+		_create_portal_system();
 		_create_pot_system();
 		_create_izombie_system();
 		_create_placement_preview();
@@ -1523,6 +1529,32 @@ public partial class BattleScreen : Control
 	public BeghouledMode get_beghouled()
 	{
 		return _beghouled;
+	}
+
+	/// <summary>
+	/// 斗转星移的传送门模式（不是这一关返回 null）
+	/// </summary>
+	private void _create_portal_system()
+	{
+		if (_manager == null || _level_def == null || !_level_def.is_portal_combat)
+		{
+			return;
+		}
+		_portal = new PortalCombat
+		{
+			Name = "PortalCombat",
+		};
+		AddChild(_portal);
+		if (!_portal.setup(_manager, this))
+		{
+			_portal.QueueFree();
+			_portal = null;
+		}
+	}
+
+	public PortalCombat get_portal_combat()
+	{
+		return _portal;
 	}
 
 	private void _create_pot_system()

@@ -91,6 +91,13 @@ public partial class Entity : Node2D
 	public int facing = 1;
 
 	/// <summary>
+	/// 上一次穿过的传送门列号（-1 = 没穿过；原版 `mLastPortalX`）
+	///
+	/// 只用来挡住「从出口门原地穿回入口」：出口刚好压在门框里，不做标记会来回弹。
+	/// </summary>
+	public int last_portal_col = -1;
+
+	/// <summary>
 	/// 阵营：植物 / 僵尸 / 未指定（子弹按发射方给；魅惑这类「换边」直接改它）
 	/// </summary>
 	public Faction faction = Faction.NONE;

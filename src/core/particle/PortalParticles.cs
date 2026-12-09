@@ -27,7 +27,7 @@ public partial class PortalParticles : RefCounted
 		{ (Variant)"texture", (Variant)"res://pak/particles/WhiteEllipse.png" },
 		{ (Variant)"spawn_rate", (Variant)20.0f },
 		{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)1.0f, (Variant)0.33f }, (Variant)new GodotArray { (Variant)1.0f, (Variant)0.66f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
-		{ (Variant)"scale_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.1f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)1.0f, (Variant)1.0f } } },
+		{ (Variant)"scale_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.1f, (Variant)0.0f, (Variant)"ease_in" }, (Variant)new GodotArray { (Variant)0.5f, (Variant)1.0f } } },
 		{ (Variant)"stretch_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.5f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)1.0f, (Variant)1.0f } } },
 		{ (Variant)"radius_min", (Variant)0.0f },
 		{ (Variant)"radius_max", (Variant)30.0f },
@@ -39,8 +39,8 @@ public partial class PortalParticles : RefCounted
 		{ (Variant)"system_duration", (Variant)100 },
 		{ (Variant)"loop", (Variant)true },
 		{ (Variant)"random_launch_spin", (Variant)true },
-		{ (Variant)"pos_x_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)10.0f, (Variant)1.0f } } },
-		{ (Variant)"pos_y_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
+		{ (Variant)"pos_x_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f, (Variant)0.0f, (Variant)"ease_out" }, (Variant)new GodotArray { (Variant)10.0f, (Variant)10.0f, (Variant)1.0f } } },
+		{ (Variant)"pos_y_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)(-5.0f), (Variant)5.0f, (Variant)1.0f } } },
 	};
 
 	/// <summary>
@@ -51,7 +51,7 @@ public partial class PortalParticles : RefCounted
 		{ (Variant)"texture", (Variant)"res://pak/particles/WhiteEllipse.png" },
 		{ (Variant)"spawn_min_active", (Variant)20 },
 		{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)1.0f, (Variant)0.33f }, (Variant)new GodotArray { (Variant)1.0f, (Variant)0.66f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
-		{ (Variant)"scale_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.1f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)1.0f, (Variant)1.0f } } },
+		{ (Variant)"scale_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.1f, (Variant)0.0f, (Variant)"ease_in" }, (Variant)new GodotArray { (Variant)0.5f, (Variant)1.0f } } },
 		{ (Variant)"stretch_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.5f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)1.0f, (Variant)1.0f } } },
 		{ (Variant)"box_x", (Variant)new GodotArray { (Variant)20.0f, (Variant)40.0f } },
 		{ (Variant)"box_y", (Variant)new GodotArray { (Variant)10.0f, (Variant)110.0f } },
@@ -60,8 +60,8 @@ public partial class PortalParticles : RefCounted
 		{ (Variant)"system_duration", (Variant)400 },
 		{ (Variant)"loop", (Variant)true },
 		{ (Variant)"random_launch_spin", (Variant)true },
-		{ (Variant)"pos_x_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)4.0f, (Variant)1.0f } } },
-		{ (Variant)"pos_y_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.5f, (Variant)1.0f } } },
+		{ (Variant)"pos_x_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)4.0f, (Variant)4.0f, (Variant)1.0f } } },
+		{ (Variant)"pos_y_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)(-0.5f), (Variant)0.5f, (Variant)1.0f } } },
 	};
 
 	/// <summary>

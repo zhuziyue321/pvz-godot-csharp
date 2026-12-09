@@ -84,6 +84,7 @@ namespace Pvz;
 ///   · `shake_x` / `shake_y`：`FieldType.Shake` 的起始振幅（`2 0` = 出生 ±2 px、随寿命线性收到 0）；
 ///   · `pos_x_track` / `pos_y_track`：`FieldType.Position`，节点写 `[低, 高, 时间, 曲线?]`，
 ///     每颗粒子抽一次 `interp`（`X 0 EaseOut [10 20]` = 随机漂 10~20 px）；
+///     只写了 `[值, 时间]` 的旧参数表也认（高 = 低，时间读第 2 位）；
 ///   · `vel_x` / `vel_y`：`FieldType.Velocity`，每秒位移（`Velocity X 100` = 每秒右移 100 px）；
 ///   · `bounce_track` / `collision_spin_track`：`CollisionReflect` / `CollisionSpin` 的倍率轨道
 ///     （`CollisionReflect .3 .3,40 0,50` = 50% 寿命后不再反弹）；
@@ -882,20 +883,20 @@ public partial class TodParticle : Node2D
 			return 0.0f;
 		}
 		float clamped = Mathf.Clamp(t, 0.0f, 1.0f);
-		if (clamped < track[0].AsGodotArray()[2].AsSingle())
+		if (clamped < _range_node_time(track[0].AsGodotArray()))
 		{
 			return _node_range_value(track[0].AsGodotArray(), interp);
 		}
 		for (int index = 1; index < track.Count; index++)
 		{
 			GodotArray node = track[index].AsGodotArray();
-			float node_time = node[2].AsSingle();
+			float node_time = _range_node_time(node);
 			if (clamped > node_time)
 			{
 				continue;
 			}
 			GodotArray prev = track[index - 1].AsGodotArray();
-			float prev_time = prev[2].AsSingle();
+			float prev_time = _range_node_time(prev);
 			if (Mathf.IsEqualApprox(prev_time, node_time))
 			{
 				return _node_range_value(node, interp);
@@ -907,12 +908,29 @@ public partial class TodParticle : Node2D
 	}
 
 	/// <summary>
+	/// 区间轨道节点的时间位：标准写法是 `[低, 高, 时间]` 的第 3 位；也容忍早期只写了
+	/// `[值, 时间]` 的两段式定义（`[值, 高]` 与 `[值, 时间]` 靠长度区分不了，故只在长度 &lt; 3 时回落到第 2 位）。
+	/// </summary>
+	private static float _range_node_time(GodotArray node)
+	{
+		if (node.Count >= 3)
+		{
+			return node[2].AsSingle();
+		}
+		return node.Count == 2 ? node[1].AsSingle() : 0.0f;
+	}
+
+	/// <summary>
 	/// 区间轨道一个节点的取值：`[低, 高, 时间]` → `lerp(低, 高, interp)`
 	/// </summary>
 	public static float _node_range_value(GodotArray node, float interp)
 	{
+		if (node.Count == 0)
+		{
+			return 0.0f;
+		}
 		float low = node[0].AsSingle();
-		float high = node.Count > 1 ? node[1].AsSingle() : low;
+		float high = node.Count >= 3 ? node[1].AsSingle() : low;
 		return Mathf.Lerp(low, high, Mathf.Clamp(interp, 0.0f, 1.0f));
 	}
 

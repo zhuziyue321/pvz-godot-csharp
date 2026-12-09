@@ -360,6 +360,11 @@ public partial class BattleLevel : RefCounted
 	public bool is_whack_a_zombie = false;
 
 	/// <summary>
+	/// 斗转星移（原版 `GAMEMODE_CHALLENGE_PORTAL_COMBAT`）：四扇传送门 + 隔门瞄准 + 门按出怪权重
+	/// </summary>
+	public bool is_portal_combat = false;
+
+	/// <summary>
 	/// 僵尸迷阵（原版 `GAMEMODE_CHALLENGE_BEGHOULED`）
 	/// </summary>
 	public bool is_beghouled = false;

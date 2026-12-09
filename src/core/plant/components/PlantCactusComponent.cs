@@ -158,7 +158,8 @@ public partial class PlantCactusComponent : PlantBehaviorComponent
 			return;
 		}
 		_state_check = STATE_CHECK_INTERVAL;
-		bool has_flying = find_zombie_in_rect(get_attack_rect(), DamageRangeFlags.FLYING) != null;
+		bool has_flying = find_zombie_in_rect(get_attack_rect(), DamageRangeFlags.FLYING) != null
+				|| find_zombie_across_portals(DamageRangeFlags.FLYING) != null;
 		if (_state == State.LOW && has_flying)
 		{
 			_state = State.RISING;
@@ -231,7 +232,8 @@ public partial class PlantCactusComponent : PlantBehaviorComponent
 		_reload = ticks_to_seconds(rate - _rng.RandiRange(0, 15));
 		if (_state == State.HIGH)
 		{
-			if (find_zombie_in_rect(get_attack_rect(), DamageRangeFlags.FLYING) == null)
+			if (find_zombie_in_rect(get_attack_rect(), DamageRangeFlags.FLYING) == null
+					&& find_zombie_across_portals(DamageRangeFlags.FLYING) == null)
 			{
 				return;
 			}
@@ -239,7 +241,8 @@ public partial class PlantCactusComponent : PlantBehaviorComponent
 		}
 		else if (_state == State.LOW)
 		{
-			if (find_zombie_in_rect(get_attack_rect(), DamageRangeFlags.GROUND) == null)
+			if (find_zombie_in_rect(get_attack_rect(), DamageRangeFlags.GROUND) == null
+					&& find_zombie_across_portals(DamageRangeFlags.GROUND) == null)
 			{
 				return;
 			}

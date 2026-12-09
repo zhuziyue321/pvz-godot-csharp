@@ -618,7 +618,7 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 		else
 		{
 			// 投手例外：原版 `Fire()` 抛完再找目标，没有目标也照抛（落点按 700 兜底）
-			if (!_lobbed && find_zombie_in_rect(get_attack_rect(), _damage_flags) == null)
+			if (!_lobbed && !_has_target())
 			{
 				return;
 			}
@@ -801,6 +801,21 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 		{
 			_begin_shoot();
 		}
+	}
+
+	/// <summary>
+	/// 这一拍有没有可打的目标
+	///
+	/// 传送门关的豌豆 / 双发先走「隔门瞄准」（原版 `FindTargetZombie()` 的 `needPortalCheck`：
+	/// 能隔着门看到就算数，不再查攻击框），看不到再退回本行攻击框。
+	/// </summary>
+	public bool _has_target()
+	{
+		if (find_zombie_across_portals(_damage_flags) != null)
+		{
+			return true;
+		}
+		return find_zombie_in_rect(get_attack_rect(), _damage_flags) != null;
 	}
 
 	/// <summary>

@@ -173,6 +173,35 @@ public partial class PlantBehaviorComponent : Node
 	}
 
 	/// <summary>
+	/// 本关的传送门模式；不是斗转星移返回 null
+	/// </summary>
+	public PortalCombat get_portal_combat()
+	{
+		if (plant == null || !IsInstanceValid(plant))
+		{
+			return null;
+		}
+		var tree = plant.GetTree();
+		return tree != null ? tree.GetFirstNodeInGroup(PortalCombat.GROUP) as PortalCombat : null;
+	}
+
+	/// <summary>
+	/// 隔着传送门找同行 / 别行的僵尸（原版 `Plant::FindTargetZombie()` 的 `CanTargetZombieWithPortals()` 分支）
+	///
+	/// 只对豌豆 / 双发 / 仙人掌生效；不是传送门关、或本株不吃这套口径时返回 null，
+	/// 调用方照常退回 `find_zombie_in_rect()`。
+	/// </summary>
+	public Zombie find_zombie_across_portals(int damage_flags = DamageRangeFlags.ALL)
+	{
+		var mode = get_portal_combat();
+		if (mode == null || !PortalCombat.needs_portal_check(plant))
+		{
+			return null;
+		}
+		return mode.find_target_across_portals(plant, damage_flags);
+	}
+
+	/// <summary>
 	/// 圆形范围内的僵尸（原版 `Board::KillAllZombiesInRadius()`）
 	///
 	/// [param row_range] = 0 只打同行，1 = 上下各扩一行；判定用「圆心到僵尸矩形的距离 ≤ 半径」。
