@@ -88,6 +88,10 @@ public partial class ZombiePoolSplash : Node2D
 
 	/// <summary>
 	/// `particles/PoolSplash.xml` 逐字段翻译（原版 tick 100 次/秒）
+	///
+	/// `SpawnMinActive 1,49 0,50`：1 颗一直保持到 49% 寿命，50% 时归 0；
+	/// `ParticleStretch .1 .8 .5` = Y 轴先拉开再收；`Field Position Y 6 -20 -5` = 先上浮 20 px 再落回 -5；
+	/// 贴图 `waterparticle.png`（240×40 = 6 格 40 宽），`ImageCol 1` 取第 2 格。
 	/// </summary>
 	public static readonly GodotDictionary POOL_SPLASH = new GodotDictionary
 	{
@@ -96,25 +100,32 @@ public partial class ZombiePoolSplash : Node2D
 		{ (Variant)"rows", (Variant)1 },
 		{ (Variant)"row", (Variant)0 },
 		{ (Variant)"frames", (Variant)1 },
-		{ (Variant)"spawn_min_active_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)49.0f, (Variant)0.5f } } },
+		{ (Variant)"frame_start", (Variant)1 },
+		/* `SpawnMinActive 1,49 0,50` */
+		{ (Variant)"spawn_min_active_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.49f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)0.5f } } },
 		{ (Variant)"duration", (Variant)50 },
 		{ (Variant)"system_duration", (Variant)60 },
 		{ (Variant)"scale_min", (Variant)1.5f },
 		{ (Variant)"scale_max", (Variant)1.5f },
 		{ (Variant)"radius_min", (Variant)0.0f },
 		{ (Variant)"radius_max", (Variant)0.0f },
-		{ (Variant)"speed_min", (Variant)0.3f },
-		{ (Variant)"speed_max", (Variant)0.8f },
-		{ (Variant)"angle_min", (Variant)90.0f },
-		{ (Variant)"angle_max", (Variant)90.0f },
+		{ (Variant)"speed_min", (Variant)0.0f },
+		{ (Variant)"speed_max", (Variant)0.0f },
+		{ (Variant)"angle_min", (Variant)0.0f },
+		{ (Variant)"angle_max", (Variant)0.0f },
 		{ (Variant)"friction_x", (Variant)0.0f },
 		{ (Variant)"friction_y", (Variant)0.0f },
 		{ (Variant)"accel_x", (Variant)0.0f },
-		{ (Variant)"accel_y", (Variant)(-5.0f) },
+		{ (Variant)"accel_y", (Variant)0.0f },
+		/* `ParticleStretch .1 .8 .5` */
+		{ (Variant)"stretch_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.1f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.8f, (Variant)0.5f }, (Variant)new GodotArray { (Variant)0.5f, (Variant)1.0f } } },
+		/* `Field Position Y 6 -20 -5` */
+		{ (Variant)"pos_y_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)6.0f, (Variant)6.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)(-20.0f), (Variant)(-20.0f), (Variant)0.5f }, (Variant)new GodotArray { (Variant)(-5.0f), (Variant)(-5.0f), (Variant)1.0f } } },
 		{ (Variant)"spin_min", (Variant)0.0f },
 		{ (Variant)"spin_max", (Variant)0.0f },
 		{ (Variant)"random_launch_spin", (Variant)false },
-		{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)0.95f } } },
+		/* `ParticleAlpha 1,95 0` */
+		{ (Variant)"alpha_fade_from", (Variant)0.95f },
 	};
 
 	/// <summary>

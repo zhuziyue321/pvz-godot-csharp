@@ -294,6 +294,17 @@ public partial class BattleMap : Control
 	private float _pool_ticks = 0.0f;
 
 	/// <summary>
+	/// 本关的战斗管理器（`BattleManager` 装配时塞进来）：地图是它的**兄弟**节点、不在它下面，
+	/// 父链搜不到，所以走显式注入；只用来问「冰川菇冻住了没」
+	/// </summary>
+	public Node manager = null;
+
+	/// <summary>
+	/// 缓存的管理器（`manager` 没注入时的兜底：沿父链找有 `is_ice_frozen` 的节点）
+	/// </summary>
+	private Node _manager = null;
+
+	/// <summary>
 	/// 底图独立画布层（原版背景不是 render order 的一员，直接由 `Board::DrawBackdrop()` 先画；
 	/// Dream 对应 `main_game_base.tscn` 的 `CanvasLayerBG`：`layer = -10`、`follow_viewport_enabled`）。
 	/// 放在世界层（0）以下，卡槽栏 `HudLayer`(-1) / 植物 / 僵尸 / 阳光才能按原版顺序盖住它。
@@ -761,14 +772,92 @@ public partial class BattleMap : Control
 	}
 
 	/// <summary>
+	/// 取管理中心：优先用注入的 `manager`（`BattleManager` 装配时塞进来），没有再沿父链找
+	///
+	/// 时间轴计时只在 `BattleManager` 存一份，地图 / 植物 / 僵尸都问同一处。
+	/// </summary>
+	public Node _resolve_manager()
+	{
+		if (manager != null && GodotObject.IsInstanceValid(manager))
+		{
+			return manager;
+		}
+		if (_manager == null || !GodotObject.IsInstanceValid(_manager))
+		{
+			_manager = _find_manager();
+		}
+		return _manager;
+	}
+
+	/// <summary>
+	/// 往上找 `BattleManager`（认 `is_ice_frozen` 这个方法，不写死类型与层数；注入失效时的兜底）
+	/// </summary>
+	public Node _find_manager()
+	{
+		Node node = GetParent();
+		while (node != null)
+		{
+			if (node.HasMethod("is_ice_frozen"))
+			{
+				return node;
+			}
+			node = node.GetParent();
+		}
+		return null;
+	}
+
+	/// <summary>
+	/// 池面是不是被冰川菇冻着（原版 `Board::mIceTrapCounter &gt; 0`）：计时器归 `BattleManager` 一份，
+	/// 这里只问一句，不另存一遍
+	///
+	/// `ZombiePoolComponent` 从僵尸父链往上找的就是这个方法（僵尸挂 `Lawn`，`Lawn` 的父就是本节点）。
+	/// </summary>
+	public bool is_pool_frozen()
+	{
+		Node controller = _resolve_manager();
+		if (controller == null)
+		{
+			return false;
+		}
+		return controller.Call("is_ice_frozen").AsBool();
+	}
+
+	/// <summary>
+	/// 池面还剩多少秒化开（原版把这剩余时间抄给踩上冰面的僵尸）
+	/// </summary>
+	public float get_pool_ice_left()
+	{
+		Node controller = _resolve_manager();
+		if (controller == null)
+		{
+			return 0.0f;
+		}
+		return controller.Call("get_ice_left").AsSingle();
+	}
+
+	/// <summary>
+	/// 冰川菇整屏冰冻开闸（原版 `Plant::IceZombies()` 的 `mIceTrapCounter = 300`）：
+	/// 计时只有一份、在 `BattleManager`，地图只做转发，免得植物各自找管理器（管理器不是植物的祖先）
+	/// </summary>
+	public void note_ice_freeze(float seconds = BattleManager.ICE_TRAP_SECONDS)
+	{
+		Node controller = _resolve_manager();
+		if (controller != null)
+		{
+			controller.Call("note_ice_freeze", seconds);
+		}
+	}
+
+	/// <summary>
 	/// 水面时间轴：照原版 `mPoolCounter` 按 100 tick/秒累加，再写进 shader。
 	///
 	/// 不用 shader 的 `TIME`：原版这个计数器是**逻辑帧**，暂停 / 判负过场会停表；
 	/// 这里本节点一进 `get_tree().paused` 就不 `_process`，同样停下来。
+	/// 池面被冰川菇冻住时也停（原版 `Board::Update()` 的 `!mIceTrapCounter` 门）。
 	/// </summary>
 	public void _advance_pool(float delta)
 	{
-		if (_pool_material == null || delta <= 0.0f)
+		if (_pool_material == null || delta <= 0.0f || is_pool_frozen())
 		{
 			return;
 		}

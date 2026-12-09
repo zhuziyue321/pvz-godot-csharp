@@ -114,6 +114,8 @@ public partial class ZombiePoolComponent : Node
 		JUMPING,
 		SWIMMING,
 		CLIMBING,
+		/// <summary>水里吃完、按 `anim_uptoeat` 倒放沉回去（原版 `PHASE_SNORKEL_DOWN_FROM_EAT`）</summary>
+		DOWN_FROM_EAT,
 	}
 
 	private Zombie _zombie = null;
@@ -123,6 +125,11 @@ public partial class ZombiePoolComponent : Node
 	/// </summary>
 	// 待核对：_map 的类型拿不准，暂用 Variant
 	private Variant _map;
+
+	/// <summary>
+	/// 缓存的管理器（只为问冰川菇冰冻剩多久）
+	/// </summary>
+	private Node _manager = null;
 
 	/// <summary>
 	/// 本只按潜水僵尸口径跑（跳水 / 泳姿 / 出水）
@@ -175,15 +182,40 @@ public partial class ZombiePoolComponent : Node
 	}
 
 	/// <summary>
-	/// 潜在水里（原版 `EffectedByDamage()` 的 `submerged`）：泳姿且没在啃（啃食要上浮）
+	/// 水里吃完正在沉回去（原版 `PHASE_SNORKEL_DOWN_FROM_EAT`）：这段只播倒放的上浮动画，
+	/// 不再开新的一口（原版 `StartEating()` 对 snorkel 只置 `mIsEating`、不换动作，
+	/// 新目标要等沉回去转回 `WALKING_IN_POOL` 之后才上浮）
+	/// </summary>
+	public bool is_down_from_eat()
+	{
+		return _snorkel && _phase == SnorkelPhase.DOWN_FROM_EAT;
+	}
+
+	/// <summary>
+	/// 潜在水里（原版 `EffectedByDamage()` 的 `submerged`）：只要还在池子里、没在啃就算
+	///
+	/// 原版写的是 `mInPool &amp;&amp; !mIsEating`，不看相位：跳水（`INTO_POOL`）与上浮出水
+	/// （`OUT_OF_POOL`，`mInPool` 要等爬升播完才清）期间同样是潜在水里
 	/// </summary>
 	public bool is_submerged()
 	{
-		if (!is_swimming_phase() || _zombie == null || !GodotObject.IsInstanceValid(_zombie))
+		if (!_snorkel || _zombie == null || !GodotObject.IsInstanceValid(_zombie))
 		{
 			return false;
 		}
-		return _zombie.is_alive() && !_zombie.is_eating();
+		return _zombie.is_in_pool() && _zombie.is_alive() && !_zombie.is_eating();
+	}
+
+	/// <summary>
+	/// 已经沉到水面、正在水里走（原版 `mInPool &amp;&amp; mZombieHeight == HEIGHT_ZOMBIE_NORMAL`）
+	///
+	/// 沉浮过程中（`IN_TO_POOL` / `OUT_OF_POOL`）不算：原版那两段保持进水前的动作，
+	/// `StartWalkAnim()` 里也特意排除了，只有沉完才轮到水里的 `anim_swim`。
+	/// </summary>
+	public bool is_settled_in_pool()
+	{
+		return _zombie != null && GodotObject.IsInstanceValid(_zombie)
+			&& _zombie.is_in_pool() && _height == Height.NORMAL;
 	}
 
 	public override void _Process(double delta)
@@ -196,6 +228,18 @@ public partial class ZombiePoolComponent : Node
 		if (_zombie.state == Zombie.State.RISE || _zombie.state == Zombie.State.MOWERED
 			|| _zombie.state == Zombie.State.DIE)
 		{
+			return;
+		}
+		// 鸭子圈类型自己（图鉴 / 选卡预览那只）：原版 `LoadPlainZombieReanim()` 的
+		// `|| mZombieType == ZOMBIE_DUCKY_TUBE` 无条件挂圈，跟场地、行都没关系；
+		// 它又不在 `ZombieTypeCanGoInPool()` 里，所以到此为止，不参与沉浮。
+		if (_zombie.definition != null && _zombie.definition.is_ducky_tube())
+		{
+			if (!_tube_shown)
+			{
+				_tube_shown = true;
+				_zombie.show_pool_tube(true);
+			}
 			return;
 		}
 		Variant map = _resolve_map();
@@ -223,6 +267,13 @@ public partial class ZombiePoolComponent : Node
 		{
 			return;
 		}
+		// 原版 `CheckForPool()` 只在 `mZombieHeight == HEIGHT_ZOMBIE_NORMAL` 时判：
+		// 气球爆气 / 下落 / 落水自沉这几段的竖直位置归 `ZombieBalloonComponent`，这里不能抢，
+		// 否则会在半空给一只正在往下掉的气球套圈、撒水花，还把它的 `mBodyY` 每帧改回去
+		if (_zombie.balloon != null && _zombie.balloon.is_airborne_phase())
+		{
+			return;
+		}
 		if (!map_obj.Call("is_pool_row", _zombie.lane).AsBool())
 		{
 			// 不在水道行就不可能在水里（换行 / 模组挪行时兜底）
@@ -230,6 +281,22 @@ public partial class ZombiePoolComponent : Node
 			{
 				_zombie.exit_pool();
 				_set_altitude(0.0f);
+			}
+			// 潜水僵尸的相位也得收回来，否则会卡在 JUMPING / CLIMBING 里再也推进不了
+			if (_snorkel && _phase != SnorkelPhase.WALKING)
+			{
+				_phase = SnorkelPhase.WALKING;
+				_height = Height.NORMAL;
+				_zombie.set_motion_hold(false);
+				if (_zombie.shadow != null && _zombie.is_alive())
+				{
+					_zombie.shadow.Visible = true;
+				}
+				_roll_walk_speed();
+				if (_zombie.state == Zombie.State.WALK)
+				{
+					_zombie.play_walk(0.0f);
+				}
 			}
 			return;
 		}
@@ -253,13 +320,23 @@ public partial class ZombiePoolComponent : Node
 
 	public void _process_generic(float delta)
 	{
+		// 原版 `aDepth = -40.0f * mScaleZombie`：小鬼那种缩到 0.5 的只沉 20
+		float depth = SINK_DEPTH * _body_scale();
 		switch (_height)
 		{
 			case Height.IN_TO_POOL:
-				_set_altitude(Mathf.MoveToward(_altitude, -SINK_DEPTH, SINK_SPEED * delta));
-				if (Mathf.IsEqualApprox(_altitude, -SINK_DEPTH))
+				_set_altitude(Mathf.MoveToward(_altitude, -depth, SINK_SPEED * delta));
+				// 原版 `UpdateZombiePool()` 的 `ZOMBIE_BALLOON` 分支：沉到一半就撒水花 + `DieWithLoot()`
+				if (_is_balloon() && _altitude <= -depth * 0.5f)
+				{
+					_balloon_drown();
+					return;
+				}
+				if (Mathf.IsEqualApprox(_altitude, -depth))
 				{
 					_height = Height.NORMAL;
+					// 原版沉到水面后 `StartWalkAnim(0)`：平系在这里从 `walk` 切到 `anim_swim`
+					_zombie.play_walk(0.0f);
 				}
 				break;
 			case Height.OUT_OF_POOL:
@@ -290,12 +367,26 @@ public partial class ZombiePoolComponent : Node
 
 	/// <summary>
 	/// 普通僵尸进水（原版 `CheckForPool()` 的 `mInPool = true` + `HEIGHT_IN_TO_POOL`）
+	///
+	/// 池面被冰川菇冻住时走另一支：不进水，把板上剩余时间抄给这只僵尸冻在冰面上
+	/// （原版 `if (mBoard->mIceTrapCounter > 0) { mIceTrapCounter = mBoard->mIceTrapCounter; ApplyChill(true); }`）。
+	/// 气球进水不撒水花（原版 `if (mZombieType != ZOMBIE_BALLOON) PoolSplash(true)`），
+	/// 它要等沉到一半才炸水花并淹死。
 	/// </summary>
 	public void _enter_pool()
 	{
+		if (_pool_frozen())
+		{
+			_zombie.freeze_on_ice(_pool_ice_left());
+			return;
+		}
 		_height = Height.IN_TO_POOL;
-		_zombie.enter_pool();
-		ZombiePoolSplash.spawn(_zombie, SPLASH_OFFSET, POOL_SPLASH_SCALE, ZombiePoolSplash.Burst.FULL);
+		bool balloon = _is_balloon();
+		_zombie.enter_pool(!balloon);
+		if (!balloon)
+		{
+			ZombiePoolSplash.spawn(_zombie, SPLASH_OFFSET, POOL_SPLASH_SCALE, ZombiePoolSplash.Burst.FULL);
+		}
 	}
 
 	/// <summary>
@@ -340,13 +431,15 @@ public partial class ZombiePoolComponent : Node
 				_set_altitude(Mathf.MoveToward(_altitude, 0.0f, SNORKEL_OUT_SPEED * delta));
 				if (Mathf.IsZeroApprox(_altitude))
 				{
+					// 爬升播完才算真正上岸：原版 `UpdateZombiePool()` 这一刻才 `mInPool = false`
+					// （影子恢复、`IsSubmerged()` 转假），走路动画不重启，接着爬升那一拍继续放
 					_phase = SnorkelPhase.WALKING;
-					// 原版 `PickRandomSpeed()` 在切回陆地相位时重抽 0.66~0.68（水里固定 0.2，上岸要还原）
-					if (_zombie.walk != null)
-					{
-						_zombie.walk.roll_default_speed();
-					}
+					_height = Height.NORMAL;
+					_zombie.finish_pool_climb();
 				}
+				break;
+			case SnorkelPhase.DOWN_FROM_EAT:
+				// 沉回过程原地不动，等 `ANIM_SINK` 播完由 `finish_down_from_eat()` 收尾
 				break;
 		}
 	}
@@ -361,6 +454,11 @@ public partial class ZombiePoolComponent : Node
 		if (_zombie.walk != null)
 		{
 			_zombie.walk.set_speed(SNORKEL_SWIM_SPEED);
+		}
+		// 原版 `HasShadow()`：`PHASE_SNORKEL_INTO_POOL` 期间不画影子（这时还没 `mInPool`）
+		if (_zombie.shadow != null)
+		{
+			_zombie.shadow.Visible = false;
 		}
 		_jump_length = _zombie.play_pool_jump();
 		_jump_left = _jump_length;
@@ -423,9 +521,16 @@ public partial class ZombiePoolComponent : Node
 
 	/// <summary>
 	/// 泳姿：没头立刻淹死（原版 1800）；走到左沿 / 被策反走回右沿就爬上岸
+	///
+	/// 原版这一段只属于 `PHASE_SNORKEL_WALKING_IN_POOL`：啃食期间相位已经换到 `*_EAT`，
+	/// 不会在这里判无头，也不会判上岸
 	/// </summary>
 	public void _process_swimming()
 	{
+		if (_zombie.is_eating())
+		{
+			return;
+		}
 		if (!_zombie.has_head())
 		{
 			_zombie.take_body_damage(1800);
@@ -444,22 +549,175 @@ public partial class ZombiePoolComponent : Node
 
 	/// <summary>
 	/// 出水（原版 `PHASE_SNORKEL_WALKING` + `HEIGHT_OUT_OF_POOL`）：先沉到 -90、往岸边挪 15px
+	///
+	/// 原版这时只把相位改回 `WALKING`、高度设 `OUT_OF_POOL`，`mInPool` 还是 true：
+	/// 0.45 秒上浮期间仍算潜在水里。`StartWalkAnim(0)` 顺带 `PickRandomSpeed()` —— 相位已是
+	/// `WALKING` 且类型是 snorkel，抽的是陆地档 0.66~0.68，不是泳姿的 0.2。
 	/// </summary>
 	public void _start_climb(float shift)
 	{
 		_phase = SnorkelPhase.CLIMBING;
+		_height = Height.OUT_OF_POOL;
 		_zombie.Position = new Vector2(_zombie.Position.X + shift, _zombie.Position.Y);
-		_zombie.set_swimming(false);
-		_zombie.play_walk(0.0f);
-		_zombie.exit_pool();
+		_roll_walk_speed();
+		_zombie.begin_pool_climb();
 		_altitude = -SNORKEL_OUT_DEPTH;
 		_set_altitude(_altitude);
 		ZombiePoolSplash.spawn(_zombie, SPLASH_OFFSET, POOL_SPLASH_SCALE, ZombiePoolSplash.Burst.FULL);
 	}
 
+	/// <summary>
+	/// 按本品种的 `walk_speed_min/max` 重抽走速（原版 `PickRandomSpeed()` 的 snorkel 分支 0.66~0.68）
+	///
+	/// 不能用 `ZombieWalkComponent.roll_default_speed()`：那是普通僵尸的 0.23~0.37 兜底档
+	/// </summary>
+	private void _roll_walk_speed()
+	{
+		if (_zombie == null || _zombie.walk == null)
+		{
+			return;
+		}
+		ZombieDef def = _zombie.definition;
+		float min = def != null ? def.walk_speed_min : ZombieDef.DEFAULT_WALK_SPEED_MIN;
+		float max = def != null ? def.walk_speed_max : ZombieDef.DEFAULT_WALK_SPEED_MAX;
+		_zombie.walk.set_speed((float)GD.RandRange(min, max));
+	}
+
+	/// <summary>
+	/// 水里吃完开始沉回去（原版 `PHASE_SNORKEL_UP_TO_EAT` 里 `!mIsEating` → `DOWN_FROM_EAT`）：
+	/// `anim_uptoeat` 倒放（rate -24）。成功返回 true，宿主别再直接切泳姿。
+	/// </summary>
+	public bool begin_down_from_eat()
+	{
+		if (!_snorkel || _phase != SnorkelPhase.SWIMMING || _zombie == null
+			|| !GodotObject.IsInstanceValid(_zombie))
+		{
+			return false;
+		}
+		if (!_zombie.is_alive() || !_zombie.is_in_pool())
+		{
+			return false;
+		}
+		if (!_zombie.play_sink())
+		{
+			return false;
+		}
+		_phase = SnorkelPhase.DOWN_FROM_EAT;
+		// 原版这一段 `_ground` 轨迹静止 → aSpeed 0：沉回去的 0.24 秒原地不动
+		_zombie.set_motion_hold(true);
+		return true;
+	}
+
+	/// <summary>
+	/// 沉回播完（原版 `mLoopCount > 0`）：回 `WALKING_IN_POOL`，`anim_swim` + `PickRandomSpeed()`（0.2）
+	/// </summary>
+	public void finish_down_from_eat()
+	{
+		if (_phase != SnorkelPhase.DOWN_FROM_EAT)
+		{
+			return;
+		}
+		_phase = SnorkelPhase.SWIMMING;
+		if (_zombie == null || !GodotObject.IsInstanceValid(_zombie))
+		{
+			return;
+		}
+		_zombie.set_motion_hold(false);
+		if (!_zombie.is_alive())
+		{
+			return;
+		}
+		if (_zombie.walk != null)
+		{
+			_zombie.walk.set_speed(SNORKEL_SWIM_SPEED);
+		}
+		_zombie.play_walk(0.0f);
+	}
+
 	#endregion
 
 	#region 内部
+
+	/// <summary>
+	/// 只记账、不写画面：宿主自己摆位的段落（出土抬升 `Zombie.rise_from_pool()`）用，
+	/// 让进出水判定接着这个水位算（原版 `RiseFromGrave()` 直接赋 `mAltitude`，池子逻辑不参与那一拍）
+	/// </summary>
+	public void adopt_altitude(float value)
+	{
+		_altitude = value;
+	}
+
+	/// <summary>
+	/// 气球沉到一半（原版 `UpdateZombiePool()` 的 `ZOMBIE_BALLOON` 分支）：
+	/// `PoolSplash(true)` + `DieWithLoot()` —— 不套鸭子圈，也不会变成水面行走的普僵
+	/// </summary>
+	public void _balloon_drown()
+	{
+		ZombiePoolSplash.spawn(_zombie, SPLASH_OFFSET, POOL_SPLASH_SCALE, ZombiePoolSplash.Burst.FULL);
+		_zombie._play_pool_splash(Zombie.POOL_SPLASH_SOUND);
+		_zombie.die_with_loot("pool_drown");
+	}
+
+	public bool _is_balloon()
+	{
+		return _zombie.definition != null && _zombie.definition.is_balloon();
+	}
+
+	/// <summary>
+	/// 池面是不是被冰川菇冻着（原版 `Board::mIceTrapCounter &gt; 0`，计时器在 `BattleManager`，
+	/// 僵尸这层通过 `BattleMap.is_pool_frozen()` 问）
+	/// </summary>
+	public bool _pool_frozen()
+	{
+		Node owner = _resolve_manager();
+		if (owner == null)
+		{
+			return false;
+		}
+		return owner.Call("is_pool_frozen").AsBool();
+	}
+
+	/// <summary>
+	/// 池面还剩多少秒化开（原版抄给僵尸的 `mIceTrapCounter`，单位已折成秒）
+	/// </summary>
+	public float _pool_ice_left()
+	{
+		Node owner = _resolve_manager();
+		if (owner == null)
+		{
+			return 0.0f;
+		}
+		return owner.Call("get_pool_ice_left").AsSingle();
+	}
+
+	/// <summary>
+	/// 往上找地图（认 `is_pool_frozen`，不写死类型与层数）；找到一次就记住
+	///
+	/// 僵尸挂 `Lawn` 下、`Lawn` 的父就是 `BattleMap`，所以这一层能直接问到；
+	/// `BattleManager` 是地图的兄弟节点，父链搜不到，冰封计时由地图转一手。
+	/// </summary>
+	public Node _resolve_manager()
+	{
+		if (_manager != null && GodotObject.IsInstanceValid(_manager))
+		{
+			return _manager;
+		}
+		Node node = _zombie != null ? _zombie.GetParent() : null;
+		while (node != null && !node.HasMethod("is_pool_frozen"))
+		{
+			node = node.GetParent();
+		}
+		_manager = node;
+		return _manager;
+	}
+
+	/// <summary>
+	/// 整只缩放（原版 `mScaleZombie`）
+	/// </summary>
+	public float _body_scale()
+	{
+		return _zombie != null ? _zombie.get_body_scale() : 1.0f;
+	}
 
 	/// <summary>
 	/// 写 `mAltitude`（正 = 潜在水下，画面上移；负 = 沉下去），并把画面 / 碰撞框一起挪
