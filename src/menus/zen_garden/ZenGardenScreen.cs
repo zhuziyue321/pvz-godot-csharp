@@ -19,7 +19,8 @@ namespace Pvz;
 ///   · 蜗牛臭臭：在阳光房捡钱、点醒、吃巧克力加速；
 ///   · 商店两页（工具 / 背景与树），存档在 `user://users/&lt;id&gt;/garden.json`。
 ///
-/// 场景只有 `zen_garden_screen.tscn` 里的 `Stage`（800×600 居中画布）+ `BG`；
+/// 场景只有 `zen_garden_screen.tscn` 里的根级 `BG`（1066×600 宽屏图，4:3 居中裁回原版）
+/// 和 `Stage`（800×600 居中棋盘，所有坐标 / 点击仍按 800 算）；
 /// 其余节点（世界层 / 工具栏 / 钱袋 / 翻页 / 弹窗 / 提示）全部由本文件代码创建——
 /// `src/garden/` 下**没有任何 .tscn**，盆栽 / 蜗牛 / 智慧树 / 钱都是纯代码节点，
 /// 这条口径与源版一致，别为了省事新增场景文件（收口的场景对账会对不上）。
@@ -157,25 +158,40 @@ public partial class ZenGardenScreen : Control
         // 原版 `ZenGarden::` 进园 `Music::StartGameMusic()` → `MUSIC_TUNE_ZEN_GARDEN`
         SoundManager.Instance.play_music(MusicTracks.MUSIC_TUNE_ZEN_GARDEN);
         _stage = GetNodeOrNull<Control>("Stage");
-        _bg = GetNodeOrNull<TextureRect>("Stage/BG");
+        _bg = GetNodeOrNull<TextureRect>("BG");
         if (_stage == null || _bg == null)
         {
-            // 场景里缺 Stage / BG（例如场景还没接线）时兜底：自己搭一个 800×600 画布，别整页空白
+            // 场景里缺 Stage / BG（例如场景还没接线）时兜底：别整页空白。
+            // BG 是根级的 1066x600 宽屏画布（与场景同口径），Stage 仍是 800x600 棋盘。
             Log.Error("禅境花园：场景缺 Stage / BG，改用代码画布");
-            _stage = new Control
+            if (_bg == null)
             {
-                Name = "Stage",
-                Size = new Vector2(800, 600),
-                MouseFilter = MouseFilterEnum.Ignore,
-            };
-            AddChild(_stage);
-            _bg = new TextureRect
+                _bg = new TextureRect
+                {
+                    Name = "BG",
+                    MouseFilter = MouseFilterEnum.Ignore,
+                };
+                _bg.SetAnchorsPreset(LayoutPreset.Center);
+                _bg.OffsetLeft = -533.0f;
+                _bg.OffsetTop = -300.0f;
+                _bg.OffsetRight = 533.0f;
+                _bg.OffsetBottom = 300.0f;
+                AddChild(_bg);
+            }
+            if (_stage == null)
             {
-                Name = "BG",
-                Size = new Vector2(800, 600),
-                MouseFilter = MouseFilterEnum.Ignore,
-            };
-            _stage.AddChild(_bg);
+                _stage = new Control
+                {
+                    Name = "Stage",
+                    MouseFilter = MouseFilterEnum.Ignore,
+                };
+                _stage.SetAnchorsPreset(LayoutPreset.Center);
+                _stage.OffsetLeft = -400.0f;
+                _stage.OffsetTop = -300.0f;
+                _stage.OffsetRight = 400.0f;
+                _stage.OffsetBottom = 300.0f;
+                AddChild(_stage);
+            }
         }
 
         _profile = UserManager.Instance != null ? UserManager.Instance.get_current_profile() : null;
@@ -219,8 +235,8 @@ public partial class ZenGardenScreen : Control
 
     private void _build_stage()
     {
+        // BG 是根级的 1066x600 宽屏图（4:3 时居中裁回原版 800），尺寸交给场景锚点，别再按 800 缩
         _bg.MouseFilter = MouseFilterEnum.Ignore;
-        _bg.Size = new Vector2(800, 600);
         _world = new Node2D { Name = "World" };
         _stage.AddChild(_world);
         _plant_layer = new Node2D { Name = "Plants", ZIndex = 10 };

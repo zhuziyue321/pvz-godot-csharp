@@ -11,7 +11,7 @@ namespace Pvz;
 /// 点开战利品、棋盘淡出之后盖上来的一整屏：新植物卡 / 奖杯 / 铁铲 / 年鉴 / 车钥匙 /
 /// 玉米卷 / 洒水壶 / 僵尸纸条 / 银·金向日葵，各有各的版面（原版 `AwardScreen::Draw()` 的分支）。
 ///
-/// 版面按原版 800x600 板坐标摆，整块在窗口里居中（超宽屏两边留黑边）。
+/// 版面按原版 800x600 板坐标摆，整块在窗口里居中（16:9 两侧露深棕底，4:3 铺满、逐像素同原版）。
 /// 文案一律照原版中文 LawnStrings 的键（`[NEW_PLANT]` / `[GOT_TROPHY]` / `[FOUND_NOTE]` …；
 /// 字符串表在原版 `properties/LawnStrings.txt`），改字先查那张表，别自己写。
 /// 例外只有两处：`MONEY_BAG` 这一屏原版没有、奖杯第三行的模式判定没接，注释里都标了。
@@ -44,6 +44,9 @@ public partial class AwardScreen : Control
 	#region 版面常量（原版 `AwardScreen` 的像素坐标）
 
 	public static readonly Vector2 BOARD_SIZE = new Vector2(800.0f, 600.0f);
+
+	/// <summary>宽屏（16:9）时 800 面板两侧的底色（面板外框的深棕，4:3 看不见）</summary>
+	public static readonly Color BACKDROP_COLOR = new Color(0.149f, 0.086f, 0.047f);
 
 	public const string BACK_TEXTURE = "res://pak/images/AwardScreen_Back.jpg";
 
@@ -253,8 +256,10 @@ public partial class AwardScreen : Control
 
 		var letterbox = new ColorRect
 		{
-			Name = "Letterbox",
-			Color = Colors.Black,
+			Name = "Backdrop",
+			// 16:9 时 800 面板两侧露出来的底色：原版只有 4:3，这里取面板外框的深棕，
+			// 让颁奖板像放在深色桌面上（4:3 面板铺满，看不到这层）
+			Color = BACKDROP_COLOR,
 			MouseFilter = MouseFilterEnum.Ignore,
 		};
 		letterbox.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);

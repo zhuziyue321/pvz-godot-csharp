@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" path="res://src/menus/store_screen/StoreScreen.cs" id="1_root"]
 [ext_resource type="FontFile" path="res://assets/fonts/方正少儿_GBK.ttf" id="2_font"]
-[ext_resource type="Texture2D" path="res://pak/images/Store_Background.jpg" id="3_bg"]
+[ext_resource type="Texture2D" path="res://assets/image/ui/ui_store/Store_Background_1066.png" id="3_bg"]
 [ext_resource type="Texture2D" path="res://pak/images/Store_MainMenuButton.png" id="4_back"]
 [ext_resource type="Texture2D" path="res://pak/images/Store_MainMenuButtonHighlight.png" id="5_back_hl"]
 [ext_resource type="Texture2D" path="res://pak/images/Store_MainMenuButtonDown.png" id="6_back_down"]
@@ -32,6 +32,20 @@ grow_vertical = 2
 mouse_filter = 2
 color = Color(0, 0, 0, 1)
 
+[node name="BG" type="TextureRect" parent="."]
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -533.0
+offset_top = -300.0
+offset_right = 533.0
+offset_bottom = 300.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("3_bg")
+
 [node name="Stage" type="Control" parent="."]
 anchor_left = 0.5
 anchor_top = 0.5
@@ -43,12 +57,6 @@ offset_right = 400.0
 offset_bottom = 300.0
 grow_horizontal = 2
 grow_vertical = 2
-
-[node name="BG" type="TextureRect" parent="Stage"]
-offset_right = 800.0
-offset_bottom = 600.0
-mouse_filter = 2
-texture = ExtResource("3_bg")
 
 [node name="Car" type="TextureRect" parent="Stage"]
 offset_left = 196.0

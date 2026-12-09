@@ -67,11 +67,16 @@ public static class GardenDefs
 
     public static readonly string[] AREA_NAMES = { "阳光房", "蘑菇园", "水族馆", "智慧树" };
 
+    /// <summary>
+    /// 花园背景。三间房用 1066x600 的宽屏版（源自 `PVZ-Godot-Dream_20261005_v1.3.0` 的
+    /// `*_New` 图，画面 = 原版 800 版整体 +133、两侧补房间），16:9 铺满、4:3 居中裁回原版；
+    /// 智慧树那张 `tree_bg.jpg` 是纯渐变，仍用 800 版交给 TextureRect 拉宽。
+    /// </summary>
     public static readonly string[] AREA_BACKGROUNDS =
     {
-        "res://pak/images/Background_Greenhouse.jpg",
-        "res://pak/images/Background_MushroomGarden.jpg",
-        "res://pak/images/aquarium1.jpg",
+        "res://assets/image/garden/Background_Greenhouse_1066.png",
+        "res://assets/image/garden/Background_MushroomGarden_1066.png",
+        "res://assets/image/garden/Aquarium_1066.png",
         "res://pak/reanim/tree_bg.jpg",
     };
 
