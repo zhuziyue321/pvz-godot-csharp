@@ -215,6 +215,18 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public static readonly Godot.Collections.Array<int> GLOOM_SHOT_TICKS = new Godot.Collections.Array<int> { 74, 102, 130, 158 };
 
+	/// <summary>大喷菇的雾比伤害早 14 tick（原版 `UpdateShooting()`：射击计数 15 冒雾、1 结算）</summary>
+	public const int FUME_CLOUD_LEAD_TICKS = 14;
+
+	/// <summary>多嘴小蘑菇每团雾比对应伤害早 10 tick（原版计数 136/108/80/52 → 126/98/70/42）</summary>
+	public const int GLOOM_CLOUD_LEAD_TICKS = 10;
+
+	/// <summary>双向射手后向攻击框的右沿：原版 `mX + 16`</summary>
+	public const float SPLIT_PEA_BACK_RECT_RIGHT = 16.0f;
+
+	private const int FX_FUME_CLOUD = 0;
+	private const int FX_GLOOM_CLOUD = 1;
+
 	private StringName _bullet_id = "pvz:pea";
 
 	private int _burst = 1;
@@ -369,6 +381,11 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	private Godot.Collections.Array<bool> _pending_back = new Godot.Collections.Array<bool> {  };
 
+	/// <summary>待播的雾 / 粒子（秒）：与子弹分开排，因为原版雾比伤害早几拍</summary>
+	private Godot.Collections.Array<float> _fx_times = new Godot.Collections.Array<float> {  };
+
+	private Godot.Collections.Array<int> _fx_kinds = new Godot.Collections.Array<int> {  };
+
 	private RandomNumberGenerator _rng;
 
 	/// <summary>
@@ -437,9 +454,15 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 
 	public override void _Ready()
 	{
-		// 原版 `mLaunchCounter = Rand(0, mLaunchRate)`：`Rand(n)` 取 `[0, n)`，出场后随机一段才开始第一次
+		// 原版 `PlantInitialize()`：`mLaunchCounter = RandRangeInt(0, mLaunchRate)`（闭区间）
+		// 香蒲是唯一例外 —— 写死 `mLaunchCounter = 51`、`mShootingCounter = 50`，首发在 0.31 秒
+		if (_homing)
+		{
+			_reload = ticks_to_seconds(51);
+			return;
+		}
 		int rate = definition != null ? definition.launch_rate : 150;
-		_reload = ticks_to_seconds(_rng.RandiRange(0, Mathf.Max(rate - 1, 0)));
+		_reload = ticks_to_seconds(_rng.RandiRange(0, Mathf.Max(rate, 0)));
 	}
 
 	public override void _Process(double delta)
@@ -451,6 +474,7 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 		var dt = (float)delta;
 		_advance_scaredy(dt);
 		_advance_pending(dt);
+		_advance_fx(dt);
 		// 原版两个计数器各走各的：`mLaunchCounter` 不因「还在出膛」而停
 		_reload -= dt;
 		if (_homing)
@@ -554,7 +578,8 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	public void _fire_beat()
 	{
 		int rate = definition != null ? definition.launch_rate : 150;
-		_reload = ticks_to_seconds(rate - _rng.RandiRange(0, 15));
+		// 原版 `mLaunchCounter = mLaunchRate - Sexy::Rand(15)`：`Rand(n)` 取 `[0, n)`，即减 0~14
+		_reload = ticks_to_seconds(rate - _rng.RandiRange(0, 14));
 		if (_scaredy && _scare_state != ScareState.READY)
 		{
 			return;
@@ -573,6 +598,8 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 			{
 				_pending.Add(ticks_to_seconds(GLOOM_SHOT_TICKS[index]));
 				_pending_back.Add(false);
+				// 原版 `UpdateShooting()` 的云在伤害前 10 tick（计数 136/108/80/52 → 伤害 126/98/70/42）
+				_schedule_fx(GLOOM_SHOT_TICKS[index] - GLOOM_CLOUD_LEAD_TICKS, FX_GLOOM_CLOUD);
 			}
 			return;
 		}
@@ -625,6 +652,11 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 		}
 		// 原版 `FindTargetAndFire()` 起手 `StartBlend(20)`（分层是头层、单场景是整株）
 		_begin_shoot();
+		if (_fume && !_gloom)
+		{
+			// 原版：雾在射击计数 15（出膛前 14 tick）撒出，伤害在出膛那一拍
+			_schedule_fx(Mathf.Max(_first_shot_ticks - FUME_CLOUD_LEAD_TICKS, 0), FX_FUME_CLOUD);
+		}
 		for (int index = 0; index < _burst; index++)
 		{
 			float delay = ticks_to_seconds(_first_shot_ticks);
@@ -724,6 +756,57 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 			}
 			_spawn_bullet(back);
 		}
+	}
+
+	/// <summary>
+	/// 排一团雾：和子弹分开计时，负数按 0 算（不早于起手那一拍）
+	/// </summary>
+	public void _schedule_fx(int ticks, int kind)
+	{
+		_fx_times.Add(ticks_to_seconds(Mathf.Max(ticks, 0)));
+		_fx_kinds.Add(kind);
+	}
+
+	/// <summary>
+	/// 推进待播的雾：到点就撒
+	/// </summary>
+	public void _advance_fx(float delta)
+	{
+		for (int index = _fx_times.Count - 1; index >= 0; index--)
+		{
+			_fx_times[index] -= delta;
+			if (_fx_times[index] > 0.0f)
+			{
+				continue;
+			}
+			int kind = index < _fx_kinds.Count ? _fx_kinds[index] : FX_FUME_CLOUD;
+			_fx_times.RemoveAt(index);
+			if (index < _fx_kinds.Count)
+			{
+				_fx_kinds.RemoveAt(index);
+			}
+			_spawn_fx(kind);
+		}
+	}
+
+	/// <summary>
+	/// 撒雾：大喷菇一团往前飘，多嘴小蘑菇四个方向各一团
+	/// </summary>
+	public void _spawn_fx(int kind)
+	{
+		var parent = plant.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		var muzzle = plant.Position + (_muzzle_absolute
+				? _muzzle : plant.get_attachment_offset(_muzzle));
+		if (kind == FX_GLOOM_CLOUD)
+		{
+			_spawn_gloom_clouds(parent, muzzle);
+			return;
+		}
+		TodParticle.spawn(parent, muzzle, FUME_CLOUD);
 	}
 
 	/// <summary>
@@ -1050,12 +1133,14 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	}
 
 	/// <summary>
-	/// 后向攻击框：从植物左侧 [param _attack_left] 一直延伸到棋盘左沿
+	/// 后向攻击框（原版 `GetPlantAttackRect(WEAPON_SECONDARY)`：`Rect(0, mY, mX + 16, mHeight)`）
+	///
+	/// 左沿压到棋盘 0，右沿只到植物本体右 16 px，不是按 `_attack_left` 推
 	/// </summary>
 	public Rect2 get_back_attack_rect()
 	{
-		return new Rect2(plant.Position + new Vector2(-(BOARD_WIDTH - _attack_left), 0.0f),
-				new Vector2(BOARD_WIDTH - _attack_left, CELL_HEIGHT));
+		return new Rect2(plant.Position + new Vector2(-plant.Position.X, 0.0f),
+				new Vector2(plant.Position.X + SPLIT_PEA_BACK_RECT_RIGHT, CELL_HEIGHT));
 	}
 
 	/// <summary>
@@ -1064,11 +1149,7 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _fire_fume(Vector2 _muzzle)
 	{
-		var parent = plant.GetParent();
-		if (parent != null)
-		{
-			TodParticle.spawn(parent, _muzzle, FUME_CLOUD);
-		}
+		// 雾已由 `_spawn_fx()` 提前 14 tick 撒出，这一拍只结算伤害
 		var rect = get_attack_rect();
 		foreach (Zombie zombie in get_zombies())
 		{
@@ -1130,11 +1211,7 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _fire_gloom(Vector2 muzzle)
 	{
-		var parent = plant.GetParent();
-		if (parent != null)
-		{
-			_spawn_gloom_clouds(parent, muzzle);
-		}
+		// 四向浓烟已由 `_spawn_fx()` 每团提前 10 tick 撒出，这一拍只结算伤害
 		var rect = get_gloom_attack_rect();
 		foreach (Zombie zombie in get_zombies())
 		{
