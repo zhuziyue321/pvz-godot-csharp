@@ -112,14 +112,14 @@ public partial class ZombieBossComponent : Node
 	public const float STOMP_MAX = 65.0f;
 
 	/// <summary>
-	/// 砸车落地后才解锁踩踏（原版 `BossRVLanding()`：`mBossStompCounter = 4000`）
+	/// 砸车落地后才解锁踩踏（原版 `BossRVLanding()`：`mBossStompCounter = 4000` tick = 40 秒）
 	/// </summary>
-	public const float STOMP_UNLOCK = 4.0f;
+	public const float STOMP_UNLOCK = 40.0f;
 
 	/// <summary>
-	/// 二阶段砸车落地后强制蹦极（原版 `mBossBungeeCounter = 6500`）
+	/// 二阶段砸车落地后强制蹦极（原版 `mBossBungeeCounter = 6500` tick = 65 秒）
 	/// </summary>
-	public const float BUNGEE_AFTER_RV = 6.5f;
+	public const float BUNGEE_AFTER_RV = 65.0f;
 
 	/// <summary>
 	/// 低头两个待机时长（原版 500 / 300 tick）
