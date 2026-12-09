@@ -32,6 +32,11 @@ $memoDirName = [string]::Concat([char]0x5907, [char]0x5FD8)
 $rulesName = [string]::Concat([char]0x89C4, [char]0x8303, '.md')
 $verifyName = [string]::Concat([char]0x9A8C, [char]0x8BC1, '.md')
 $archName = [string]::Concat([char]0x67B6, [char]0x6784, '.md')
+## architecture dir: 架构  + 模组.md / 资源.md
+$archDirName = [string]::Concat([char]0x67B6, [char]0x6784)
+$archModName = [string]::Concat([char]0x6A21, [char]0x7EC4, '.md')
+$archResName = [string]::Concat([char]0x8D44, [char]0x6E90, '.md')
+$archDir = Join-Path $docs $archDirName
 $moduleDir = Join-Path $docs $moduleDirName
 $moduleIndex = Join-Path $moduleDir 'README.md'
 $readme = Join-Path $docs 'README.md'
@@ -51,11 +56,12 @@ foreach ($f in $gdFiles) {
 ## 2) nav docs: no GDScript refs, every src/ test/ path must exist
 ##    (scenario.gd is a runtime switch the title screen probes, not a script ref)
 $gdAllow = @('test/inject/scenario.gd')
-$gdPattern = '(?:src|test)/[A-Za-z0-9_\-/\.]+\.gd'
+$gdPattern = '(?:src|test)/[A-Za-z0-9_\-/\.]+\.gd(?![A-Za-z0-9_])'
 $pathPattern = '(?:src|test)/[A-Za-z0-9_\-/\.]+\.(?:cs|tscn|ps1|json|cfg)'
 $navFiles = @()
 foreach ($p in @($readme, $moduleIndex, (Join-Path $docs $rulesName),
-                 (Join-Path $docs $verifyName), (Join-Path $docs $archName))) {
+                 (Join-Path $docs $verifyName), (Join-Path $docs $archName),
+                 (Join-Path $archDir $archModName), (Join-Path $archDir $archResName))) {
     if (Test-Path -LiteralPath $p) { $navFiles += $p }
 }
 foreach ($f in $navFiles) {

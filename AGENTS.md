@@ -34,7 +34,7 @@
 8. 交付前跑编译门禁：`powershell -ExecutionPolicy Bypass -File test/check_csharp.ps1`，`result=PASS` 即算过（GDScript 版的 `check_scripts.ps1` 已不适用）。
 9. 表现以 `../stabledecompile-master` 为准，差异写进注释或对应 `docs/模块/<名>.md`（跨模块才用 `备忘.md` 一行）。
 10. `pak/` **只读**：不手改 / 不增删 / 不改名里面任何一个文件（Godot 自动生成的 `.import` 不去手改）。要换贴图、音频就放 `assets/`，由代码或 `AssetRegistry` 指向 `assets/` 的那份。
-11. 原版素材的 id **查表不猜名**：图片 / 字体 / 音效查 `pak/properties/resources.xml`，粒子效果查 `../stabledecompile-master/Sexy.TodLib/TodParticle.cpp`（枚举名 ≠ xml 文件名，`pak/particles/` 里有死文件）。见 `docs/架构.md` §5.1。
+11. 原版素材的 id **查表不猜名**：图片 / 字体 / 音效查 `pak/properties/resources.xml`，粒子效果查 `../stabledecompile-master/Sexy.TodLib/TodParticle.cpp`（枚举名 ≠ xml 文件名，`pak/particles/` 里有死文件）。见 `docs/架构/资源.md` §5.1。
 
 > 完整表述、例外与落位见 `docs/规范.md`；这里不重复。
 
@@ -47,7 +47,7 @@
 - `docs/并行提示词.md` —— 已归档：每个 Agent 的波次提示词
 - `docs/规范.md` —— 红线、落位、命名、移植、协作摘要
 - `docs/验证.md` —— 交付前判要不要开游戏
-- `docs/架构.md` —— 分层、启动链路、模组、资源管线
+- `docs/架构.md` —— 分层、启动链路、速查、模式节点、边界；模组与资源管线拆成 `docs/架构/模组.md` / `docs/架构/资源.md`
 - `docs/模块/README.md` —— 模块索引 + 已实现清单（一行一条）
 - `docs/模块/<名>.md` —— 某个模块的机制与回归清单
 - `docs/备忘.md` —— 待办 + 一句话决策 / 裁剪 / 踩坑（≤60 字，机制细节在 `docs/模块/`；历史在 `docs/备忘/`）
