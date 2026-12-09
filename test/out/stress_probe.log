@@ -1,0 +1,30 @@
+﻿Godot Engine v4.7.2.stable.mono.official.ed1daf0bf - https://godotengine.org
+
+画面：屏幕比例 16:9，视口 1066 × 600
+玩法：滑动收集 开 / 自动收阳光 关 / 自动收钱币 关 / 操作提示 关 / 显示僵尸受伤 关 / 快捷键（卡槽 关 / 铲子 关 / 一键收集 关）/ 调试显示（植物血 关 / 僵尸血 关 / 植物框 关 / 僵尸框 关）
+用户系统：已加载 1 个用户（当前：PROBE）
+CoreBattleContent：核心战斗内容已登记（死亡方法 7 条 / 场景 7 条 / 流程 2 条 / 关卡 98 条 / 植物 53 条 / 僵尸 33 条 / 子弹 15 条 / 卡片 66 条 / 战利品 67 条）
+设置面板：已就绪（Ctrl + M 呼出）
+[Stress] 开始：每种 1000 个，预热 15 帧、计时 60 帧，场景 全部，引擎 4.7.2-stable (official)，渲染 无头
+[Stress][baseline] 空场景 帧间隔 均 0.01 ms
+[Stress][bullet] 单个样本：节点 4 / Sprite2D 2 / AnimationPlayer 0 / 动画轨道合计 0
+[Stress][bullet] 创建 1000 个 139.4 ms（0.139 ms/个）
+[Stress][bullet] 入树 1000 个 88.0 ms（0.088 ms/个）
+[Stress][bullet] 运行 60 帧 总 746.3 ms；帧间隔 均 12.44 / 中位 11.39 / p95 20.51 / 最大 45.91 ms
+[Stress][bullet] 销毁 排队 0.3 ms，回收完成 63.6 ms；节点 4245，静态内存 98.1 MB
+[Stress][plant] 单个样本：节点 93 / Sprite2D 55 / AnimationPlayer 27 / 动画轨道合计 252
+[Stress][plant] 创建 1000 个 8080.9 ms（8.081 ms/个）
+[Stress][plant] 入树 1000 个 1135.8 ms（1.136 ms/个）
+[Stress][plant] 运行 60 帧 总 42364.9 ms；帧间隔 均 706.08 / 中位 707.89 / p95 754.97 / 最大 841.69 ms
+[Stress][plant] 销毁 排队 0.4 ms，回收完成 2029.9 ms；节点 93245，静态内存 539.5 MB
+[Stress][zombie] 单个样本：节点 76 / Sprite2D 43 / AnimationPlayer 22 / 动画轨道合计 294
+[Stress][zombie] 创建 1000 个 14596.5 ms（14.596 ms/个）
+[Stress][zombie] 入树 1000 个 5472.8 ms（5.473 ms/个）
+[Stress][zombie] 运行 60 帧 总 229338.3 ms；帧间隔 均 3822.30 / 中位 2904.12 / p95 5605.07 / 最大 5635.13 ms
+[Stress][zombie] 销毁 排队 0.5 ms，回收完成 4110.2 ms；节点 76245，静态内存 552.3 MB
+[Stress] ==== 汇总（ms；帧间隔含引擎自身开销，baseline 为参照）====
+[Stress] 场景        创建      入树     帧均    中位     p95     最大   销毁(回收)
+[Stress] baseline         0.0       0.0    0.01   0.01   0.02    0.10       0.0
+[Stress] bullet         139.4      88.0   12.44  11.39  20.51   45.91      63.6
+[Stress] plant         8080.9    1135.8  706.08 707.89 754.97  841.69    2029.9
+[Stress] zombie       14596.5    5472.8 3822.30 2904.12 5605.07 5635.13    4110.2
