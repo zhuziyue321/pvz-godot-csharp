@@ -39,7 +39,7 @@ namespace Pvz;
 ///     基线 y=595（有进度条时；没有时右对齐到 780），画在 `TopHudLayer`；
 ///   · 「一大群僵尸即将来袭」`APPROACHING.png` 图心对齐原版红字那条带（基线 330），
 ///     在旗帜波**之前** 7.5 秒就出现（`MESSAGE_STYLE_HUGE_WAVE`）；最后一波 `FinalWave.png`
-///     按 `REANIM_FINAL_WAVE` 的关键帧从 3.905 倍缩到 1 倍、图心落 (220, 290)，2.17 秒后收。
+///     按 `REANIM_FINAL_WAVE` 的关键帧从 3.905 倍缩到 1 倍、缩放后左上角落 (220, 290)（锚点也在左上角），2.17 秒后收。
 ///     两张图挂场景自己的 `TopHudLayer`（CanvasLayer 9），见下。
 ///
 /// 层：本 HUD 挂在 `HudLayer`(-1)，与卡槽栏同层——原版卡槽 / 铲子 / 菜单木牌确实画在
@@ -269,7 +269,11 @@ public partial class BattleHud : Control
 	public static readonly Vector2 FINAL_WAVE_ORIGIN = new Vector2(0.0f, 30.0f);
 
 	/// <summary>
-	/// `REANIM_FINAL_WAVE` 的逐帧变换（x / y 是**图心**相对原点的偏移，s 是缩放，a 是 alpha；12fps）
+	/// `REANIM_FINAL_WAVE` 的逐帧变换（x / y 是**缩放后图片左上角**相对原点的偏移，s 是缩放，a 是 alpha；12fps）
+	///
+	/// 原版 `Reanimation::DrawTrack()` 先把矩阵平移到 cel 中心再叠帧变换（`T(x,y) · S(s) · T(w/2,h/2)`），
+	/// 算下来 cel 的左上角正好落在 (x,y)、缩放也以这个角为锚点 —— 不是图心。照图心理解会把整段动画
+	/// 往左上挪半个图宽（最后一帧落到 (220,290) 图心 = 贴着草坪左沿），所以这里按左上角用。
 	/// </summary>
 	public static readonly Godot.Collections.Array<GodotDictionary> FINAL_WAVE_FRAMES = new Godot.Collections.Array<GodotDictionary>
 	{
@@ -628,7 +632,8 @@ public partial class BattleHud : Control
 		_approach_base = _approach.Position;
 		_final_wave_base = _final_wave.Position;
 		_approach.PivotOffset = _approach.Size * 0.5f;
-		_final_wave.PivotOffset = _final_wave.Size * 0.5f;
+		// FinalWave 的帧变换锚在左上角（见 `FINAL_WAVE_FRAMES`），缩放要绕这个角，不能绕图心
+		_final_wave.PivotOffset = Vector2.Zero;
 		_rng ??= new RandomNumberGenerator();
 		_rng.Randomize();
 		_layout_level_label();
@@ -1383,8 +1388,9 @@ public partial class BattleHud : Control
 	/// 原版最后一波：`REANIM_FINAL_WAVE` 在 UI 之上播（`Board::NextWaveComing()`：
 	/// `AddReanimation(0, 30, RENDER_LAYER_ABOVE_UI, ...)`）。
 	///
-	/// reanim 的变换是**图心**：从 3.905 倍缩到 1 倍、图心从 (-302.7, 174) 走到 (220.1, 290.1)，
-	/// 走完停住，第 26 帧（2.17 秒）alpha 归零。这里逐帧照抄那张关键帧表。
+	/// reanim 的变换给的是**缩放后图片的左上角**（锚点也是左上角）：从 3.905 倍缩到 1 倍、
+	/// 左上角从 (-302.7, 174) 走到 (220.1, 290.1)，走完停住，第 26 帧（2.17 秒）alpha 归零。
+	/// 最后一帧落在 (220,290)~(561,370)，横向正好压在草坪中线上。这里逐帧照抄那张关键帧表。
 	/// </summary>
 	public void show_final_wave(float seconds = FINAL_WAVE_TIME)
 	{
@@ -1395,14 +1401,14 @@ public partial class BattleHud : Control
 		var scale = FINAL_WAVE_FRAMES[0]["s"].AsSingle();
 		_final_wave.Scale = new Vector2(scale, scale);
 		_final_wave.Modulate = new Color(1.0f, 1.0f, 1.0f, FINAL_WAVE_FRAMES[0]["a"].AsSingle());
-		_final_wave.Position = _final_wave_center(0) - _final_wave.Size * 0.5f;
+		_final_wave.Position = _final_wave_corner(0);
 		_final_wave_tween = CreateTween();
 		for (var i = 1; i < FINAL_WAVE_FRAMES.Count; i++)
 		{
 			var next_scale = FINAL_WAVE_FRAMES[i]["s"].AsSingle();
 			_final_wave_tween.SetParallel(true);
 			_final_wave_tween.TweenProperty(_final_wave, "position",
-				_final_wave_center(i) - _final_wave.Size * 0.5f, FINAL_WAVE_FRAME_TIME);
+				_final_wave_corner(i), FINAL_WAVE_FRAME_TIME);
 			_final_wave_tween.TweenProperty(_final_wave, "scale",
 				new Vector2(next_scale, next_scale), FINAL_WAVE_FRAME_TIME);
 			_final_wave_tween.TweenProperty(_final_wave, "modulate:a",
@@ -1415,9 +1421,9 @@ public partial class BattleHud : Control
 	}
 
 	/// <summary>
-	/// 第 `index` 帧的图心（场景坐标 = reanim 原点 + 关键帧偏移）
+	/// 第 `index` 帧图片左上角的位置（场景坐标 = reanim 原点 + 关键帧偏移）
 	/// </summary>
-	public Vector2 _final_wave_center(int index)
+	public Vector2 _final_wave_corner(int index)
 	{
 		var frame = FINAL_WAVE_FRAMES[Mathf.Clamp(index, 0, FINAL_WAVE_FRAMES.Count - 1)];
 		return FINAL_WAVE_ORIGIN + new Vector2(frame["x"].AsSingle(), frame["y"].AsSingle());
