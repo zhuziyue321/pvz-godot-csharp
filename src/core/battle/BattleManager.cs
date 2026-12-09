@@ -1755,8 +1755,12 @@ public partial class BattleManager : Node
 			{ "lane", lane },
 			{ "col", col },
 			{ "plant_id", plant.id },
-			{ "free_seed", free_seed },
 		};
+		// 与 `battle.plant_placing` 同口径：`free_seed` 只在「免费种子」时出现（别写成 false 常驻）
+		if (free_seed)
+		{
+			payload["free_seed"] = true;
+		}
 		if (extra != null)
 		{
 			foreach (var key in extra.Keys)
