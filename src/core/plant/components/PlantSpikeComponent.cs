@@ -81,6 +81,17 @@ public partial class PlantSpikeComponent : PlantBehaviorComponent
 	/// </summary>
 	private float _elapsed = -1.0f;
 
+	/// <summary>
+	/// 掉血后要藏掉的部件（原版 `SpikeRockTakeDamage()`：`mPlantHealth &lt;= 300` 藏 `bigspike3`、
+	/// `&lt;= 150` 藏 `bigspike2`，普通地刺没有这一档）
+	/// </summary>
+	private readonly System.Collections.Generic.List<(int health, string node)> _tier_specs = new();
+
+	/// <summary>
+	/// 解析好的部件（`_Ready` 里按 [member _tier_specs] 找节点）
+	/// </summary>
+	private readonly System.Collections.Generic.List<(int health, Sprite2D sprite)> _tiers = new();
+
 	public override void setup(Plant host, PlantDef def)
 	{
 		base.setup(host, def);
@@ -94,6 +105,37 @@ public partial class PlantSpikeComponent : PlantBehaviorComponent
 		_vehicle_damage = param("vehicle_damage", 0).AsInt32();
 		_vehicle_self_damage = param("vehicle_self_damage", 0).AsInt32();
 		_build_hit_times(attack_ticks, param("hit_ticks", HIT_TICKS));
+		_tier_specs.Clear();
+		var tiers = param("damage_tiers", default);
+		if (tiers.VariantType == Variant.Type.Array)
+		{
+			foreach (Variant raw in tiers.AsGodotArray())
+			{
+				if (raw.VariantType != Variant.Type.Dictionary)
+				{
+					continue;
+				}
+				var entry = raw.AsGodotDictionary();
+				if (entry.ContainsKey("health") && entry.ContainsKey("node"))
+				{
+					_tier_specs.Add((entry["health"].AsInt32(), entry["node"].AsString()));
+				}
+			}
+		}
+	}
+
+	public override void _Ready()
+	{
+		base._Ready();
+		_tiers.Clear();
+		foreach (var (health, node) in _tier_specs)
+		{
+			var sprite = plant != null ? plant.GetNodeOrNull<Sprite2D>(node) : null;
+			if (sprite != null)
+			{
+				_tiers.Add((health, sprite));
+			}
+		}
 	}
 
 	/// <summary>
@@ -135,6 +177,7 @@ public partial class PlantSpikeComponent : PlantBehaviorComponent
 		{
 			return;
 		}
+		_update_damage_tiers();
 		float dt = (float)delta;
 		if (_elapsed >= 0.0f)
 		{
@@ -164,6 +207,26 @@ public partial class PlantSpikeComponent : PlantBehaviorComponent
 		}
 		play_action("attack", false, ATTACK_ANIM_FPS / REANIM_FPS,
 				Plant.SHORT_BLEND_SECONDS);
+	}
+
+	/// <summary>
+	/// 原版 `SpikeRockTakeDamage()` 的掉刺：血量掉到阈值以下就把那根大刺藏掉（每帧兜一遍，
+	/// 免得动画轨道又把 `Visible` 写回来）
+	/// </summary>
+	public void _update_damage_tiers()
+	{
+		if (_tiers.Count == 0 || plant == null || plant.health == null)
+		{
+			return;
+		}
+		int current = plant.health.current;
+		foreach (var (health, sprite) in _tiers)
+		{
+			if (current <= health && IsInstanceValid(sprite) && sprite.Visible)
+			{
+				sprite.Visible = false;
+			}
+		}
 	}
 
 	/// <summary>

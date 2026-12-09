@@ -773,7 +773,7 @@ public partial class PlantData : RefCounted
 			{ (Variant)"subclass", (Variant)"normal" },
 			{ (Variant)"launch_rate", (Variant)0 },
 			{ (Variant)"behavior", (Variant)"spike" },
-			{ (Variant)"params", (Variant)new GodotDictionary { { (Variant)"damage", (Variant)20 }, { (Variant)"attack_left", (Variant)20.0f }, { (Variant)"attack_width", (Variant)30.0f }, { (Variant)"attack_ticks", (Variant)100 }, { (Variant)"hit_ticks", (Variant)new GodotArray { (Variant)33, (Variant)69 } }, { (Variant)"damage_flags", (Variant)1 }, { (Variant)"vehicle_damage", (Variant)1800 }, { (Variant)"vehicle_self_damage", (Variant)50 }, { (Variant)"foley", (Variant)"res://pak/sounds/throw.ogg" } } },
+			{ (Variant)"params", (Variant)new GodotDictionary { { (Variant)"damage", (Variant)20 }, { (Variant)"attack_left", (Variant)20.0f }, { (Variant)"attack_width", (Variant)30.0f }, { (Variant)"attack_ticks", (Variant)100 }, { (Variant)"hit_ticks", (Variant)new GodotArray { (Variant)33, (Variant)69 } }, { (Variant)"damage_flags", (Variant)1 }, { (Variant)"vehicle_damage", (Variant)1800 }, { (Variant)"vehicle_self_damage", (Variant)50 }, { (Variant)"damage_tiers", (Variant)new GodotArray { new GodotDictionary { { (Variant)"health", (Variant)300 }, { (Variant)"node", (Variant)"Bigspike3" } }, new GodotDictionary { { (Variant)"health", (Variant)150 }, { (Variant)"node", (Variant)"Bigspike2" } } } }, { (Variant)"foley", (Variant)"res://pak/sounds/throw.ogg" } } },
 			{ (Variant)"reanim", (Variant)"SpikeRock" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/plants/spike_rock/SpikeRock.tscn" },
 			{ (Variant)"animations", (Variant)new GodotArray { (Variant)"blink", (Variant)"idle", (Variant)"attack", (Variant)"face", (Variant)"eye_leftbrow", (Variant)"eye_rightbrow" } },
