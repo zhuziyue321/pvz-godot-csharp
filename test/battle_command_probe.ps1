@@ -47,6 +47,9 @@ $checks = @(
     @{ Name = "bank snapshot";    Pattern = "probe: bank_snapshot_ok packets=0" },
     @{ Name = "bullet mirror";    Pattern = "probe: bullet_gate blocked=True mirror_created=True" },
     @{ Name = "bullet puppet";    Pattern = "probe: bullet_puppet stayed=True" },
+    @{ Name = "slot widths";      Pattern = "probe: slot_widths 6/2=3,3 7/2=3,4 5/3=1,2,2" },
+    @{ Name = "slot compose";     Pattern = "probe: slot_compose cards=4 host=0:3 peer=3:1 owns=True" },
+    @{ Name = "slot yield";       Pattern = "probe: slot_yield big_loses=True" },
     @{ Name = "probe verdict";    Pattern = "probe: battle command ok" }
 )
 $failed = @()

@@ -38,6 +38,21 @@ public sealed class NetplayBattle
     /// <summary>战场快照节点（房主采样下发 / 客户端闸门 + 对齐），随本类挂摘</summary>
     private NetplaySnapshot _snapshot;
 
+    /// <summary>选卡协商 / 卡槽分块 / 准备流节点，随本类挂摘</summary>
+    private NetplayCardSync _cards;
+
+    /// <summary>
+    /// 房主：把本场的卡槽分块方案发下去（**必须在进关广播之后**调 ——
+    /// 客户端收到进关时会把上一场的方案清掉）
+    /// </summary>
+    public void send_initial_plan()
+    {
+        if (_cards != null && GodotObject.IsInstanceValid(_cards))
+        {
+            _cards.send_initial_plan();
+        }
+    }
+
     /// <summary>是不是正挂着（进关挂了、退关摘了）</summary>
     public bool is_attached => _session != null && _screen != null;
 
@@ -90,6 +105,12 @@ public sealed class NetplayBattle
         // 挂在战斗场景下：换场时跟着释放，`_ExitTree()` 负责摘闸门
         // 必须延迟一帧：进关事件是在 `BattleScreen._Ready()` 里发的，那时候它还在装子节点
         screen.CallDeferred(Node.MethodName.AddChild, _snapshot);
+        // 选卡协商 / 卡槽分块 / 准备流
+        _cards = new NetplayCardSync { Name = NetplayCardSync.NODE_NAME };
+        _cards.setup(session, screen, session.is_host(), _announce);
+        SeedChooserScreen.slot_limit = _cards.slot_limit;
+        SeedChooserScreen.start_gate = _cards.start_gate;
+        screen.CallDeferred(Node.MethodName.AddChild, _cards);
     }
 
     /// <summary>退关 / 关房时摘掉：两个静态钩子必须清空，否则单机会一直把操作往外发</summary>
@@ -106,6 +127,14 @@ public sealed class NetplayBattle
             _snapshot.QueueFree();
         }
         _snapshot = null;
+        if (_cards != null && GodotObject.IsInstanceValid(_cards))
+        {
+            _cards.QueueFree();
+        }
+        _cards = null;
+        // 选卡钩子是静态的：摘的时候必须清空（否则单机进选卡被联机那一套拦住）
+        SeedChooserScreen.slot_limit = null;
+        SeedChooserScreen.start_gate = null;
         _session = null;
         _screen = null;
         AnimationStateMachine.broadcast_enabled = false;
@@ -259,6 +288,16 @@ public sealed class NetplayBattle
             return;
         }
         var args = NetplayCommand.args_of(command);
+        // 卡槽分块：这一笔报的「第几格」必须落在他自己那块里（别人的卡不许种）
+        if (op_text == BattleCommands.OP_PLANT && _cards != null && GodotObject.IsInstanceValid(_cards))
+        {
+            int card_index = args.ContainsKey("index") ? args["index"].AsInt32() : -1;
+            if (!_cards.owns_index(peer_id, card_index))
+            {
+                _reply_reject(peer_id, op_text, "这张卡不在你的卡槽块里");
+                return;
+            }
+        }
         bool ok = BattleCommands.execute(_screen, op, args, out string reject);
         if (!ok)
         {

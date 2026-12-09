@@ -38,6 +38,7 @@ public partial class Main : ModBase
     public const string SETTINGS_PATH = "user://netplay.cfg";
     public const string SETTINGS_SECTION = "netplay";
     public const string KEY_TARGET = "target";
+    public const string KEY_SEED = "seed";
 
     /// <summary>聊天模组的服务节点名（挂在 autoload `ModLoader` 下）</summary>
     public const string CHAT_SERVICE_NODE_NAME = "ChatService";
@@ -50,9 +51,12 @@ public partial class Main : ModBase
     private NetplayBattle _battle;
     /// <summary>上一次用过的目标（写进 `user://netplay.cfg`）</summary>
     private string _target = DEFAULT_TARGET;
+    /// <summary>房主定的本房种子（留空 = 每关现摇；写进 `user://netplay.cfg`）</summary>
+    private string _room_seed = "";
 
     /// <summary>页签上的控件（页面只建一次，状态变化时就地刷）</summary>
     private LineEdit _target_edit;
+    private LineEdit _seed_edit;
     private Button _host_button;
     private Button _join_button;
     private Button _leave_button;
@@ -100,6 +104,7 @@ public partial class Main : ModBase
         }
         // 闸门是本模组挂的，卸载必须摘（否则进关一直被拦）
         BattleLauncher.enter_level_gate = null;
+        BattleLauncher.entry_filter = null;
         if (_session != null && GodotObject.IsInstanceValid(_session))
         {
             _disconnect_session();
@@ -140,10 +145,31 @@ public partial class Main : ModBase
         _status_label = page.add_hint("");
         _latency_label = page.add_hint("");
 
-        page.add_hint("客户端不自己进关：打哪一关由房主决定，房主开始后会自动跟着进。");
-        page.add_hint("战斗中也能用指令：/room status ｜ /room host [端口] ｜ /room join 地址 [端口] ｜ /room leave");
-        page.add_hint("当前阶段只同步「房间 + 跟着进哪一关」，战斗里的操作与状态还没同步（见 docs/模块/联机.md）。");
+        page.add_section("这一局");
+        var seed_row = page.add_row("种子");
+        _seed_edit = UiStyle.make_line_edit(_room_seed, "留空 = 每关现摇");
+        _seed_edit.CustomMinimumSize = new Vector2(210.0f, 0.0f);
+        _seed_edit.TooltipText = "房主定：同一个种子，出怪 / 天上的阳光 / 掉落同一条时间线（两端一致）";
+        _seed_edit.TextSubmitted += _on_seed_submitted;
+        seed_row.add_control(_seed_edit);
 
+        page.add_hint("客户端不自己进关：打哪一关由房主决定，房主开始后会自动跟着进。");
+        page.add_hint("选卡：各人挑自己那条卡槽，撞车按 peer id 大的一方让；客户端点「一起摇滚」= 准备，房主等大家都准备好才开打。");
+        page.add_hint("战斗中也能用指令：/room status ｜ /room host [端口] ｜ /room join 地址 [端口] ｜ /room leave");
+
+        _refresh_status();
+    }
+
+    /// <summary>种子输入回车：记下来（房主当场生效，客户端只能看房主定的那颗）</summary>
+    private void _on_seed_submitted(string text)
+    {
+        _room_seed = (text ?? "").Trim();
+        _save_config();
+        if (_session != null && GodotObject.IsInstanceValid(_session))
+        {
+            _session.set_room_seed(_room_seed);
+        }
+        _announce(_room_seed.Length == 0 ? "种子已清空：每关现摇" : $"种子已设为 {_room_seed}（下一关生效）");
         _refresh_status();
     }
 
@@ -200,6 +226,7 @@ public partial class Main : ModBase
         }
         _save_config();
         _announce($"房间已开启（端口 {port}），把地址发给朋友让他敲 /room join <IP> {port}");
+        _session.set_room_seed(_room_seed);
         _refresh_status();
         return true;
     }
@@ -306,6 +333,8 @@ public partial class Main : ModBase
         _connect_session();
         // 客户端不许自己进关：闸门挂在这里（本体只留一个空钩子，见 BattleLauncher）
         BattleLauncher.enter_level_gate = _client_may_enter_level;
+        // 房主：进关参数过一手，把本房种子塞进去（客户端跟着同一颗）
+        BattleLauncher.entry_filter = _stamp_battle_seed;
         return session;
     }
 
@@ -410,7 +439,10 @@ public partial class Main : ModBase
         }
         if (_session.is_host())
         {
+            _session.set_room_seed(_room_seed);
             _session.request_enter_level(entry);
+            // 分块方案要跟着进关广播之后发（客户端收到进关会清掉上一场那份）
+            _battle?.send_initial_plan();
             return;
         }
         // 客户端能自己进到这一步，说明是闸门放过的（比如房主同步下来的那一关）
@@ -645,17 +677,42 @@ public partial class Main : ModBase
         }
         var saved = cfg.GetValue(SETTINGS_SECTION, KEY_TARGET, DEFAULT_TARGET).AsString();
         _target = string.IsNullOrEmpty(saved) ? DEFAULT_TARGET : saved;
+        _room_seed = cfg.GetValue(SETTINGS_SECTION, KEY_SEED, "").AsString();
     }
 
     private void _save_config()
     {
         var cfg = new ConfigFile();
         cfg.SetValue(SETTINGS_SECTION, KEY_TARGET, _target);
+        cfg.SetValue(SETTINGS_SECTION, KEY_SEED, _room_seed);
         var err = cfg.Save(SETTINGS_PATH);
         if (err != Error.Ok)
         {
             Log.Warn($"[{id}] 保存联机配置失败（{err}）");
         }
+    }
+
+    /// <summary>
+    /// 进关参数过一手：房主把本房种子塞进去（客户端跟着房主那一份走）
+    ///
+    /// 这里塞的种子会被 `request_enter_level` 原样广播、也会被房主自己的战斗读到 ⇒
+    /// 两端从同一颗起算（出怪 / 天上的阳光 / 掉落）。
+    /// </summary>
+    private GodotDictionary _stamp_battle_seed(GodotDictionary entry)
+    {
+        if (entry == null || _session == null || !GodotObject.IsInstanceValid(_session))
+        {
+            return entry;
+        }
+        if (!_session.is_linked() || !_session.is_host())
+        {
+            return entry;
+        }
+        if (!entry.ContainsKey("battle_seed") || entry["battle_seed"].AsString().Length == 0)
+        {
+            entry["battle_seed"] = _session.resolve_battle_seed();
+        }
+        return entry;
     }
 
     //endregion

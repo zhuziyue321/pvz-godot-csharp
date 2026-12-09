@@ -929,6 +929,12 @@ public partial class SeedChooserScreen : Control
 		{
 			return;
 		}
+		// 联机：这一张被别人挑走了 —— 压暗是给人看的，这里再拦一次「点不动」
+		if (_is_taken(index))
+		{
+			_play_sfx(SFX_BUZZER);
+			return;
+		}
 		// 正在飞的卡不响应（原版 `SeedHitTest` 只看 `SEED_IN_CHOOSER` / `SEED_IN_BANK`），
 		// 其余卡可以继续点：飞行不阻塞下一次选择。
 		if (index < _candidate_widgets.Count
@@ -1181,6 +1187,151 @@ public partial class SeedChooserScreen : Control
 		}
 	}
 
+	/// <summary>
+	/// 联机：被别人挑走的卡在候选区里的观感（压暗，与原版「不可用」同色系）
+	/// </summary>
+	public static readonly Color TAKEN_TINT = new Color(0.45f, 0.45f, 0.45f, 1.0f);
+
+	#region 联机钩子
+
+	/// <summary>
+	/// 联机：本场卡槽最多给几格（`null` = 不拦）。`BattleScreen` 装配选卡前问一次，
+	/// 用来把卡槽按人数切成「每人一块」（卡槽分块，见 `docs/模块/联机.md`）。
+	/// </summary>
+	public static System.Func<int, int> slot_limit = null;
+
+	/// <summary>
+	/// 联机：「一起摇滚」的闸门（`null` = 不拦），返回 true 才收工。
+	///
+	/// 客户端在这里把选卡报上去、把这一下换成「准备」；房主在这里等所有人都准备好。
+	/// </summary>
+	public static System.Func<SeedChooserScreen, GodotArray, bool> start_gate = null;
+
+	/// <summary>被别人挑走的卡（植物 id）：候选区压暗、点不动，也不许再进卡槽</summary>
+	private readonly System.Collections.Generic.HashSet<StringName> _taken_ids = new();
+
+	#endregion
+
+	/// <summary>
+	/// 当前卡槽里的卡（按格序，空槽跳过）—— 联机广播自己的选卡时用
+	/// </summary>
+	public GodotArray get_bank_card_ids()
+	{
+		var ids = new GodotArray();
+		for (var slot = 0; slot < _bank_indices.Count; slot++)
+		{
+			var index = _bank_indices[slot];
+			if (index < 0 || index >= _candidates.Count || _candidates[index] == null)
+			{
+				continue;
+			}
+			ids.Add(_candidates[index].id);
+		}
+		return ids;
+	}
+
+	/// <summary>卡槽格数（联机按块限张数 / 算分块方案时用）</summary>
+	public int get_slot_count()
+	{
+		return _bank_indices.Count;
+	}
+
+	/// <summary>
+	/// 联机：别人挑走的卡压暗 / 还原
+	///
+	/// 不撤走（原版 `set_plant_card_banned` 那种整张搬走是关卡禁选用的）：留在原处压暗，
+	/// 一眼看得出「他抽走了哪一张」，也知道自己还能挑什么。
+	/// </summary>
+	public void set_card_taken(StringName plant_id, bool taken)
+	{
+		if (GlobalUtils.is_empty_name(plant_id))
+		{
+			return;
+		}
+		if (taken)
+		{
+			_taken_ids.Add(plant_id);
+		}
+		else
+		{
+			_taken_ids.Remove(plant_id);
+		}
+		var tint = taken ? TAKEN_TINT : Colors.White;
+		for (var i = 0; i < _candidates.Count && i < _candidate_widgets.Count; i++)
+		{
+			var card = _candidates[i];
+			if (card == null || card.id != plant_id)
+			{
+				continue;
+			}
+			var widget = _candidate_widgets[i];
+			if (widget != null && GodotObject.IsInstanceValid(widget))
+			{
+				widget.Modulate = tint;
+			}
+		}
+	}
+
+	/// <summary>
+	/// 联机：把一张卡从卡槽退回候选（撞车让路用）；它不在卡槽里返回 false
+	/// </summary>
+	public bool release_card(StringName plant_id)
+	{
+		for (var i = 0; i < _candidates.Count; i++)
+		{
+			if (_candidates[i] == null || _candidates[i].id != plant_id)
+			{
+				continue;
+			}
+			if (_states[i] == (int)State.IN_BANK)
+			{
+				_return_to_chooser(i);
+				return true;
+			}
+			return false;
+		}
+		return false;
+	}
+
+	/// <summary>
+	/// 联机：房主喊了开始 —— 替本机按一下「一起摇滚」（不问闸门，直接收工）
+	/// </summary>
+	public void confirm_now()
+	{
+		if (_confirmed || _opening || _animating > 0 || _bank_indices.Contains(-1) || _count_in_bank() == 0)
+		{
+			return;
+		}
+		_emit_confirmed(null);
+	}
+
+	private bool _is_taken(int index)
+	{
+		if (index < 0 || index >= _candidates.Count || _candidates[index] == null)
+		{
+			return false;
+		}
+		return _taken_ids.Contains(_candidates[index].id);
+	}
+
+	/// <summary>确认收工：`cards` 为空时按当前卡槽现取一份</summary>
+	private void _emit_confirmed(GodotArray cards)
+	{
+		if (cards == null)
+		{
+			cards = new GodotArray();
+			for (var slot = 0; slot < _bank_indices.Count; slot++)
+			{
+				var index = _bank_indices[slot];
+				if (index >= 0 && index < _candidates.Count)
+				{
+					cards.Add(_candidates[index]);
+				}
+			}
+		}
+		EmitSignal(SignalName.confirmed, cards);
+	}
+
 	public void _on_start_pressed()
 	{
 		if (_confirmed || _opening || _animating > 0 || _bank_indices.Contains(-1))
@@ -1193,7 +1344,12 @@ public partial class SeedChooserScreen : Control
 		{
 			cards.Add(_candidates[_bank_indices[slot]]);
 		}
-		EmitSignal(SignalName.confirmed, cards);
+		// 联机：客户端这一下只是「报准备」，房主这一下要等所有人都准备好
+		if (start_gate != null && !start_gate(this, cards))
+		{
+			return;
+		}
+		_emit_confirmed(cards);
 	}
 
 	public void _on_menu_pressed()

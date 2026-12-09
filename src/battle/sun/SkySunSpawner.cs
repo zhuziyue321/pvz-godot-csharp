@@ -137,13 +137,21 @@ public partial class SkySunSpawner : Node
 	/// 植物产的阳光照样要能落（夜晚关 / 传送带关）。
 	/// 返回是否真的会掉天空阳光（false 不是错误）。
 	/// </summary>
-	public bool setup(BattleManager manager, BattleSceneSetting scene_setting, Control layer, bool drop_sky = true, bool large_sun = false)
+	public bool setup(BattleManager manager, BattleSceneSetting scene_setting, Control layer, bool drop_sky = true, bool large_sun = false, ulong seed = 0)
 	{
 		_manager = manager;
 		_layer = layer;
 		_fallen = 0;
 		_large_sun = large_sun;
-		_rng.Randomize();
+		if (seed != 0)
+		{
+			// 联机「可设种子」：同一个种子，天上的阳光同一串时间点 / 落点
+			_rng.Seed = seed;
+		}
+		else
+		{
+			_rng.Randomize();
+		}
 		if (_manager == null || _layer == null)
 		{
 			_enabled = false;

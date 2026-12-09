@@ -387,7 +387,7 @@ public partial class BattleManager : Node
 	/// </summary>
 	public bool setup(BattleLevel level_def, BattleSceneSetting scene_setting, int round = 1,
 		ModRegistries regs = null, BattleFlow flow_instance = null, SeedBank seed_bank_instance = null,
-		BattleMap map_instance = null)
+		BattleMap map_instance = null, ulong seed = 0)
 	{
 		if (level_def == null)
 		{
@@ -423,7 +423,15 @@ public partial class BattleManager : Node
 		_ended_emitted = false;
 		_closing = false;
 		_spawn_rng ??= new RandomNumberGenerator();
-		_spawn_rng.Randomize();
+		if (seed != 0)
+		{
+			// 联机「可设种子」：同一个种子两端同一串出怪 / 掉落
+			_spawn_rng.Seed = seed;
+		}
+		else
+		{
+			_spawn_rng.Randomize();
+		}
 		if (flow_instance != null)
 		{
 			flow = flow_instance;

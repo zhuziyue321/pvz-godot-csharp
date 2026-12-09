@@ -54,6 +54,14 @@ public partial class BattleLauncher : RefCounted
 	/// </summary>
 	public static Func<bool> enter_level_gate = null;
 
+	/// <summary>
+	/// 进关参数的最后一道改写（`null` = 不改）：模组往参数包里塞自己的东西，
+	/// 塞完的这一份会原样寄存、也会被联机广播给客户端
+	///
+	/// 联机用它塞本局的随机种子（`battle_seed`），单机恒为空。
+	/// </summary>
+	public static Func<GodotDictionary, GodotDictionary> entry_filter = null;
+
 	#region 交接
 
 	/// <summary>
@@ -116,6 +124,14 @@ public partial class BattleLauncher : RefCounted
 			return false;
 		}
 		_pending_entry = entry.Duplicate(true);
+		if (entry_filter != null)
+		{
+			var filtered = entry_filter((GodotDictionary)_pending_entry.Duplicate(true));
+			if (filtered != null && filtered.Count > 0)
+			{
+				_pending_entry = (GodotDictionary)filtered.Duplicate(true);
+			}
+		}
 		return true;
 	}
 

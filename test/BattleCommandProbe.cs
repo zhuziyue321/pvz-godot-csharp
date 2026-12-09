@@ -41,6 +41,7 @@ public partial class BattleCommandProbe : Node
 		_check_anim_mirror();
 		_check_generation_gates();
 		_check_bullet_mirror();
+		_check_slot_layout();
 
 		AnimationStateMachine.broadcast_enabled = false;
 		AnimationStateMachine.mirror_enabled = false;
@@ -246,6 +247,64 @@ public partial class BattleCommandProbe : Node
 		_anim_events += 1;
 		_anim_state_seen = payload.ContainsKey("state") ? payload["state"].AsString() : "";
 		_anim_entity_seen = payload.ContainsKey("entity_id") ? payload["entity_id"].AsInt32() : 0;
+	}
+
+	/// <summary>
+	/// 卡槽分块（纯数据）：按人数均分、「零头给靠后的块」、合并卡表紧凑、归属判定、
+	/// 撞车按 peer id 大的一方让 —— 房主与客户端都按同一套算，结论必须一致
+	/// </summary>
+	private void _check_slot_layout()
+	{
+		var w62 = Pvz.Mods.Netplay.NetplaySlotLayout.block_widths(6, 2);
+		var w72 = Pvz.Mods.Netplay.NetplaySlotLayout.block_widths(7, 2);
+		var w53 = Pvz.Mods.Netplay.NetplaySlotLayout.block_widths(5, 3);
+		bool widths_ok = w62.Length == 2 && w62[0] == 3 && w62[1] == 3
+			&& w72.Length == 2 && w72[0] == 3 && w72[1] == 4
+			&& w53.Length == 3 && w53[0] == 1 && w53[1] == 2 && w53[2] == 2;
+		Log.Info($"probe: slot_widths 6/2={string.Join(",", w62)} 7/2={string.Join(",", w72)} 5/3={string.Join(",", w53)}");
+		if (!widths_ok)
+		{
+			_fail("slot block widths are wrong");
+		}
+
+		var blocks = new Godot.Collections.Array
+		{
+			new GodotDictionary
+			{
+				{ "peer", 1 },
+				{ "cards", new Godot.Collections.Array { "pvz:peashooter", "pvz:sunflower", "pvz:wallnut" } },
+			},
+			new GodotDictionary
+			{
+				{ "peer", 3 },
+				{ "cards", new Godot.Collections.Array { "pvz:cherrybomb" } },
+			},
+		};
+		var composed = Pvz.Mods.Netplay.NetplaySlotLayout.compose(blocks);
+		int card_count = composed["cards"].AsGodotArray().Count;
+		var ranges = composed["ranges"].AsGodotDictionary();
+		var host_range = Pvz.Mods.Netplay.NetplaySlotLayout.range_of(ranges, 1);
+		var peer_range = Pvz.Mods.Netplay.NetplaySlotLayout.range_of(ranges, 3);
+		bool owns_ok = Pvz.Mods.Netplay.NetplaySlotLayout.owns_index(ranges, 1, 2)
+			&& !Pvz.Mods.Netplay.NetplaySlotLayout.owns_index(ranges, 1, 3)
+			&& Pvz.Mods.Netplay.NetplaySlotLayout.owns_index(ranges, 3, 3)
+			&& !Pvz.Mods.Netplay.NetplaySlotLayout.owns_index(ranges, 3, 0);
+		Log.Info($"probe: slot_compose cards={card_count} host={host_range["start"]}:{host_range["count"]}"
+			+ $" peer={peer_range["start"]}:{peer_range["count"]} owns={owns_ok}");
+		if (card_count != 4 || host_range["start"].AsInt32() != 0 || host_range["count"].AsInt32() != 3
+			|| peer_range["start"].AsInt32() != 3 || peer_range["count"].AsInt32() != 1 || !owns_ok)
+		{
+			_fail("slot compose / ownership is wrong");
+		}
+
+		bool yield_ok = Pvz.Mods.Netplay.NetplayCardSync._must_yield(3, 1)
+			&& !Pvz.Mods.Netplay.NetplayCardSync._must_yield(1, 3)
+			&& !Pvz.Mods.Netplay.NetplayCardSync._must_yield(2, 2);
+		Log.Info($"probe: slot_yield big_loses={yield_ok}");
+		if (!yield_ok)
+		{
+			_fail("conflict yield rule is wrong");
+		}
 	}
 
 	private void _fail(string reason)

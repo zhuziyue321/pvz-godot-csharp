@@ -1,4 +1,5 @@
 using Godot;
+using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System.Collections.Generic;
 
@@ -62,6 +63,8 @@ public partial class NetplaySession : Node
     public const int HEARTBEAT_INTERVAL_MSEC = 1000;
     /// <summary>连不上多久算超时（秒表在 `_Process` 里走）</summary>
     public const int CONNECTION_TIMEOUT_MSEC = 8000;
+    /// <summary>一次选卡最多报几张（挡住脏数据把卡槽撑爆；本体卡槽上限 10）</summary>
+    public const int MAX_SELECTION = 10;
 
     /// <summary>状态变了（`int`，取 <see cref="E_State"/>）</summary>
     [Signal]
@@ -102,6 +105,18 @@ public partial class NetplaySession : Node
     /// <summary>一行给人看的消息（设置页那行状态 + 日志都收）</summary>
     [Signal]
     public delegate void log_lineEventHandler(string text);
+    /// <summary>选卡阶段某人点了 / 取消了「准备」</summary>
+    [Signal]
+    public delegate void ready_state_changedEventHandler(int peer_id, bool is_ready);
+    /// <summary>房主喊了开始（客户端：替本机按一下「一起摇滚」）</summary>
+    [Signal]
+    public delegate void choose_card_start_requestedEventHandler();
+    /// <summary>某人的选卡报上来了（房主转发给全房，客户端只在有变化时收）</summary>
+    [Signal]
+    public delegate void selection_receivedEventHandler(int peer_id, GodotArray selections);
+    /// <summary>房主下发了卡槽分块方案 / 合并卡表</summary>
+    [Signal]
+    public delegate void slot_layout_receivedEventHandler(GodotDictionary layout);
 
     /// <summary>本机身份</summary>
     private E_Role _role = E_Role.NONE;
@@ -136,6 +151,15 @@ public partial class NetplaySession : Node
     private bool _shutdown_pending;
     /// <summary>等断的秒表</summary>
     private double _shutdown_accum;
+
+    /// <summary>房主定的本房随机种子（空 = 每关现摇一颗；写进进关参数 `battle_seed`）</summary>
+    private string _room_seed = "";
+    /// <summary>选卡阶段：谁已经点了「准备」（peer_id → 准备好了没有）</summary>
+    private readonly Dictionary<int, bool> _ready_peers = new();
+    /// <summary>选卡阶段：各人报上来的选卡（peer_id → Array[StringName]）</summary>
+    private readonly Dictionary<int, GodotArray> _selections = new();
+    /// <summary>房主下发 / 客户端存着的卡槽分块方案（`{plan, ranges, cards}`）</summary>
+    private GodotDictionary _slot_layout = new();
 
     /// <summary>自己是不是房主</summary>
     public bool is_host()
@@ -196,6 +220,12 @@ public partial class NetplaySession : Node
         return api.GetPeers().Length + 1;
     }
 
+    /// <summary>本机 peer id（房主 = 1；没联机 = 0）</summary>
+    public int get_local_peer_id()
+    {
+        return is_linked() ? _local_peer_id : 0;
+    }
+
     /// <summary>某个 peer 的名字（没报过 = `玩家 {id}`）</summary>
     public string get_peer_name(int peer_id)
     {
@@ -206,6 +236,187 @@ public partial class NetplaySession : Node
     public GodotDictionary get_room_level_key()
     {
         return _room_level_key;
+    }
+
+    /// <summary>
+    /// 房主：给本房定一颗随机种子（空 = 每关现摇）
+    ///
+    /// 种子写进进关参数 `battle_seed`：出怪 / 天上的阳光 / 掉落都从这一颗起算，
+    /// 两端同一颗 ⇒ 同一个种子能复现同一条时间线（见 `docs/模块/联机.md`「可设种子」）。
+    /// </summary>
+    public void set_room_seed(string seed)
+    {
+        if (!is_host())
+        {
+            return;
+        }
+        _room_seed = (seed ?? "").Trim();
+        _log(_room_seed.Length == 0 ? "种子已清空（每关现摇）" : $"种子已设为 {_room_seed}");
+    }
+
+    /// <summary>房主给本房定的种子（空 = 每关现摇）</summary>
+    public string get_room_seed()
+    {
+        return _room_seed;
+    }
+
+    /// <summary>
+    /// 本局的种子：房主定过就用它，没定就现摇一颗 —— 写进进关参数包，客户端照收
+    /// </summary>
+    public string resolve_battle_seed()
+    {
+        if (_room_seed.Length > 0 && ulong.TryParse(_room_seed, out var configured) && configured != 0)
+        {
+            return _room_seed;
+        }
+        return ((ulong)GD.Randi()).ToString();
+    }
+
+    /// <summary>选卡阶段：本机点「准备」/ 取消（房主自己也记一份，客户端报给房主）</summary>
+    public void declare_ready(bool is_ready)
+    {
+        if (!is_linked())
+        {
+            return;
+        }
+        _ready_peers[_local_peer_id] = is_ready;
+        if (is_client())
+        {
+            RpcId(1, nameof(_on_ready), is_ready);
+        }
+        else
+        {
+            Rpc(nameof(_on_ready_state), _local_peer_id, is_ready);
+        }
+    }
+
+    /// <summary>进关 / 换关时清空准备名单（「准备」只对本场选卡有效）</summary>
+    public void clear_ready()
+    {
+        _ready_peers.Clear();
+        _selections.Clear();
+        _slot_layout = new GodotDictionary();
+    }
+
+    /// <summary>某个人准备好了没有</summary>
+    public bool is_ready(int peer_id)
+    {
+        return _ready_peers.TryGetValue(peer_id, out var ready) && ready;
+    }
+
+    /// <summary>本机准备好了没有</summary>
+    public bool is_local_ready()
+    {
+        return is_ready(_local_peer_id);
+    }
+
+    /// <summary>准备名单（`{peer_id = bool}`，房主 / 客户端各存一份同口径）</summary>
+    public GodotDictionary get_ready_peers()
+    {
+        var out_map = new GodotDictionary();
+        foreach (var pair in _ready_peers)
+        {
+            out_map[pair.Key] = pair.Value;
+        }
+        return out_map;
+    }
+
+    /// <summary>
+    /// 还在这一局里的**别人**（按 peer id 升序）：自己退过本关的人不算
+    ///
+    /// 房主用它等「所有人都准备好」；把已经退关的人算进去，那一颗「开始」就永远按不动。
+    /// </summary>
+    public GodotArray waiting_peer_ids()
+    {
+        var ids = new GodotArray();
+        var api = multiplayer_api();
+        if (!is_linked() || api == null)
+        {
+            return ids;
+        }
+        foreach (var raw in api.GetPeers())
+        {
+            var peer_id = (int)raw;
+            if (peer_id == _local_peer_id || _level_left_peers.Contains(peer_id))
+            {
+                continue;
+            }
+            ids.Add(peer_id);
+        }
+        return ids;
+    }
+
+    /// <summary>房主：喊开始（客户端收到就是「替本机按下一起摇滚」）</summary>
+    public void request_choose_card_start()
+    {
+        if (!is_host() || !is_linked())
+        {
+            return;
+        }
+        Rpc(nameof(_on_choose_card_start));
+    }
+
+    /// <summary>客户端：把本机选卡报给房主（房主转发给全房；全量，丢包也不拆歪）</summary>
+    public bool send_selection(GodotArray selections)
+    {
+        if (!is_linked() || !is_client() || selections == null)
+        {
+            return false;
+        }
+        RpcId(1, nameof(_on_selection), _sanitize_selection(selections));
+        return true;
+    }
+
+    /// <summary>房主：把自己的选卡广播给客户端（选卡界面里「他挑走了哪几张」）</summary>
+    public bool send_own_selection(GodotArray selections)
+    {
+        if (!is_host() || !is_linked() || selections == null)
+        {
+            return false;
+        }
+        Rpc(nameof(_on_selection_of), _local_peer_id, _sanitize_selection(selections));
+        return true;
+    }
+
+    /// <summary>房主：把卡槽分块方案 + 合并卡表下发给全房</summary>
+    public bool send_slot_layout(GodotDictionary layout)
+    {
+        if (!is_host() || !is_linked() || layout == null || layout.Count == 0)
+        {
+            return false;
+        }
+        Rpc(nameof(_on_slot_layout), layout);
+        return true;
+    }
+
+    /// <summary>房主下发的分块方案（客户端存着；没收过是空字典）</summary>
+    public GodotDictionary get_slot_layout()
+    {
+        return _slot_layout;
+    }
+
+    /// <summary>选卡表只收「植物 id 字符串」，顺带掐掉超长 / 脏项</summary>
+    private static GodotArray _sanitize_selection(GodotArray selections)
+    {
+        var clean = new GodotArray();
+        if (selections == null)
+        {
+            return clean;
+        }
+        foreach (var raw in selections)
+        {
+            if (clean.Count >= MAX_SELECTION)
+            {
+                break;
+            }
+            var id = new StringName(raw.AsString());
+            if (GlobalUtils.is_empty_name(id))
+            {
+                continue;
+            }
+            clean.Add(id);
+        }
+        return clean;
     }
 
     //region 开 / 连 / 关
@@ -302,6 +513,9 @@ public partial class NetplaySession : Node
         _room_level_key = new GodotDictionary();
         _latency_msec = 0;
         _timeout_accum = 0.0;
+        _ready_peers.Clear();
+        _selections.Clear();
+        _slot_layout = new GodotDictionary();
         _heartbeat_accum = 0.0;
         _closing = false;
         if (was_linked)
@@ -337,6 +551,12 @@ public partial class NetplaySession : Node
             return;
         }
         _room_level_key = (GodotDictionary)entry.Duplicate(true);
+        // 本局种子跟参数包一起走：房主定过就用它，没定现摇一颗（客户端照收，两端同一条时间线）
+        if (!_room_level_key.ContainsKey("battle_seed") || _room_level_key["battle_seed"].AsString().Length == 0)
+        {
+            _room_level_key["battle_seed"] = resolve_battle_seed();
+        }
+        clear_ready();
         Rpc(nameof(_on_enter_level), _room_level_key);
     }
 
@@ -474,6 +694,97 @@ public partial class NetplaySession : Node
 
     //region RPC（两端方法名 / 签名必须一致）
 
+    /// <summary>客户端报「我准备好了 / 我取消了」（房主收到后广播给全房）</summary>
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    public void _on_ready(bool is_ready)
+    {
+        if (!is_host() || !is_linked())
+        {
+            return;
+        }
+        var peer_id = Multiplayer.GetRemoteSenderId();
+        Rpc(nameof(_on_ready_state), peer_id, is_ready);
+    }
+
+    /// <summary>房主广播某人的准备状态（房主自己也发一条，客户端才看得见房主准备好了）</summary>
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    public void _on_ready_state(int peer_id, bool is_ready)
+    {
+        if (!is_linked() || is_host())
+        {
+            return;
+        }
+        if (Multiplayer.GetRemoteSenderId() != 1)
+        {
+            return;
+        }
+        _ready_peers[peer_id] = is_ready;
+        EmitSignal(SignalName.ready_state_changed, peer_id, is_ready);
+    }
+
+    /// <summary>房主喊开始：客户端替本机按一下「一起摇滚」</summary>
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    public void _on_choose_card_start()
+    {
+        if (!is_linked() || is_host())
+        {
+            return;
+        }
+        if (Multiplayer.GetRemoteSenderId() != 1)
+        {
+            return;
+        }
+        EmitSignal(SignalName.choose_card_start_requested);
+    }
+
+    /// <summary>客户端报自己的选卡（房主存一份 + 转发给全房）</summary>
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    public void _on_selection(GodotArray selections)
+    {
+        if (!is_host() || !is_linked())
+        {
+            return;
+        }
+        var peer_id = Multiplayer.GetRemoteSenderId();
+        var clean = _sanitize_selection(selections);
+        _selections[peer_id] = clean;
+        Rpc(nameof(_on_selection_of), peer_id, clean);
+        EmitSignal(SignalName.selection_received, peer_id, clean);
+    }
+
+    /// <summary>房主转发的某人选卡（客户端收；只认 1 号房主）</summary>
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    public void _on_selection_of(int peer_id, GodotArray selections)
+    {
+        if (!is_linked() || is_host())
+        {
+            return;
+        }
+        if (Multiplayer.GetRemoteSenderId() != 1)
+        {
+            return;
+        }
+        var clean = _sanitize_selection(selections);
+        _selections[peer_id] = clean;
+        EmitSignal(SignalName.selection_received, peer_id, clean);
+    }
+
+    /// <summary>房主下发卡槽分块方案 + 合并卡表（客户端存着，等收工那一刻换卡槽）</summary>
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    public void _on_slot_layout(GodotDictionary layout)
+    {
+        if (!is_linked() || is_host() || layout == null)
+        {
+            return;
+        }
+        if (Multiplayer.GetRemoteSenderId() != 1)
+        {
+            return;
+        }
+        _slot_layout = (GodotDictionary)layout.Duplicate(true);
+        EmitSignal(SignalName.slot_layout_received, _slot_layout);
+    }
+
     /// <summary>客户端报名字（进房第一件事）</summary>
     [Rpc(MultiplayerApi.RpcMode.AnyPeer, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
     public void _on_hello(string name)
@@ -499,6 +810,15 @@ public partial class NetplaySession : Node
         if (_room_level_key.Count > 0)
         {
             RpcId(peer_id, nameof(_on_enter_level), _room_level_key);
+        }
+        // 正在选卡：把分块方案与「谁已经挑了哪几张」补给他（晚进的人不会看到一片空白）
+        if (_slot_layout.Count > 0)
+        {
+            RpcId(peer_id, nameof(_on_slot_layout), _slot_layout);
+        }
+        foreach (var pair in _selections)
+        {
+            RpcId(peer_id, nameof(_on_selection_of), pair.Key, pair.Value);
         }
     }
 
@@ -581,6 +901,8 @@ public partial class NetplaySession : Node
             return;
         }
         _room_level_key = (GodotDictionary)entry.Duplicate(true);
+        // 换关：上一场的准备名单 / 选卡 / 分块方案一律作废（分块方案由房主随后重发）
+        clear_ready();
         EmitSignal(SignalName.level_enter_requested, _room_level_key);
     }
 

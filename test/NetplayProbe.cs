@@ -18,14 +18,18 @@ namespace Pvz;
 public partial class NetplayProbe : Node
 {
     private const int PROBE_PORT = 18912;
+    private const double CLIENT_READY_AT = 2.0;
     private const double HOST_ENTER_LEVEL_AT = 3.0;
+    private const double HOST_PLAN_AT = 3.5;
     private const double HOST_SNAPSHOT_AT = 4.0;
     private const double QUIT_AT = 7.0;
 
     private NetplaySession _session;
     private string _mode = "";
     private double _elapsed;
+    private bool _sent_ready;
     private bool _sent_level;
+    private bool _sent_plan;
     private bool _sent_snapshot;
 
     public override void _Ready()
@@ -63,6 +67,10 @@ public partial class NetplayProbe : Node
         _session.snapshot_received += _on_snapshot;
         _session.room_closed += _on_room_closed;
         _session.log_line += _on_log_line;
+        _session.ready_state_changed += _on_ready_state;
+        _session.selection_received += _on_selection;
+        _session.slot_layout_received += _on_layout;
+        _session.choose_card_start_requested += _on_start_requested;
         if (_mode == "host")
         {
             _session.host(PROBE_PORT);
@@ -80,6 +88,14 @@ public partial class NetplayProbe : Node
             return;
         }
         _elapsed += delta;
+        // 客户端：报准备 + 报一次选卡（验「准备 / 选卡」两条 RPC 能到房主再转回来）
+        if (_mode == "join" && !_sent_ready && _elapsed >= CLIENT_READY_AT)
+        {
+            _sent_ready = true;
+            _session.declare_ready(true);
+            _session.send_selection(new Godot.Collections.Array { "pvz:peashooter" });
+            Log.Info("probe: 客户端已报准备与选卡");
+        }
         if (_mode == "host" && !_sent_level && _elapsed >= HOST_ENTER_LEVEL_AT)
         {
             _sent_level = true;
@@ -94,6 +110,20 @@ public partial class NetplayProbe : Node
             };
             _session.request_enter_level(entry);
             Log.Info("probe: 房主已广播进关");
+        }
+        if (_mode == "host" && !_sent_plan && _elapsed >= HOST_PLAN_AT)
+        {
+            _sent_plan = true;
+            // 形状照 `NetplayCardSync.send_initial_plan()`：只验分块方案能过 RPC
+            bool plan = _session.send_slot_layout(new GodotDictionary
+            {
+                { "plan", new GodotDictionary { { 1, 3 }, { 2, 3 } } },
+                { "ranges", new GodotDictionary() },
+                { "cards", new Godot.Collections.Array() },
+            });
+            _session.send_own_selection(new Godot.Collections.Array { "pvz:sunflower" });
+            _session.request_choose_card_start();
+            Log.Info($"probe: plan_sent={plan}");
         }
         if (_mode == "host" && !_sent_snapshot && _elapsed >= HOST_SNAPSHOT_AT)
         {
@@ -189,6 +219,28 @@ public partial class NetplayProbe : Node
     private void _on_room_closed()
     {
         Log.Info("probe: room_closed");
+    }
+
+    private void _on_ready_state(int peer_id, bool is_ready)
+    {
+        Log.Info($"probe: ready peer={peer_id} ready={is_ready}");
+    }
+
+    private void _on_selection(int peer_id, Godot.Collections.Array selections)
+    {
+        Log.Info($"probe: selection peer={peer_id} cards={selections.Count}");
+    }
+
+    private void _on_layout(GodotDictionary layout)
+    {
+        int plan = layout.ContainsKey("plan") ? layout["plan"].AsGodotDictionary().Count : -1;
+        int cards = layout.ContainsKey("cards") ? layout["cards"].AsGodotArray().Count : -1;
+        Log.Info($"probe: layout plan={plan} cards={cards}");
+    }
+
+    private void _on_start_requested()
+    {
+        Log.Info("probe: start_requested");
     }
 
     private void _on_log_line(string text)

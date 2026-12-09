@@ -709,6 +709,32 @@ public partial class BattleScreen : Control
 		return _entry.ContainsKey("challenge_index");
 	}
 
+	/// <summary>
+	/// 本局的随机种子（进关参数 `battle_seed`）：联机房主定下后写进参数包，两端同一颗；
+	/// 单机没有这个键（返回 0 = 各自随机）
+	/// </summary>
+	private ulong _battle_seed()
+	{
+		if (!_entry.ContainsKey("battle_seed"))
+		{
+			return 0;
+		}
+		return ulong.TryParse(_entry["battle_seed"].AsString(), out var seed) ? seed : 0;
+	}
+
+	/// <summary>
+	/// 战斗内的随机数（掉落 / 抖动这类影响玩法的）：有管理器就走本局那条流，
+	/// 联机同种子时两端结论一致；没管理器时退回全局流
+	/// </summary>
+	private uint _battle_randi()
+	{
+		if (_manager != null && IsInstanceValid(_manager))
+		{
+			return _manager.get_spawn_rng().Randi();
+		}
+		return GD.Randi();
+	}
+
 	#endregion
 
 	public override void _Ready()
@@ -1180,7 +1206,7 @@ public partial class BattleScreen : Control
 		};
 		AddChild(_manager);
 		if (!_manager.setup(_level_def, _scene_setting, _entry_int("round", 1),
-				ModLoader.Instance.registries, _flow, _seed_bank, _map))
+				ModLoader.Instance.registries, _flow, _seed_bank, _map, _battle_seed()))
 		{
 			_abort("战斗管理器初始化失败");
 			return false;
@@ -1279,7 +1305,7 @@ public partial class BattleScreen : Control
 		}
 		var drop_sky = _level_def == null || _level_def.drop_sky_sun;
 		var large_sun = _level_def != null && _level_def.large_sky_sun;
-		_sun_spawner.setup(_manager, _scene_setting, _sun_layer, drop_sky, large_sun);
+		_sun_spawner.setup(_manager, _scene_setting, _sun_layer, drop_sky, large_sun, _battle_seed());
 		_sun_spawner.set_pick_gate(Callable.From((Vector2 at) => _can_pick_sun(at)));
 	}
 
@@ -1363,7 +1389,7 @@ public partial class BattleScreen : Control
 		}
 		var board_at = payload.ContainsKey("position") ? payload["position"].AsVector2() : Vector2.Zero;
 		var origin = _manager.get_map()?.get_battle_origin() ?? Vector2.Zero;
-		var ground = Mathf.Clamp(board_at.Y + COIN_GROUND_DROP + GD.Randi() % COIN_GROUND_JITTER,
+		var ground = Mathf.Clamp(board_at.Y + COIN_GROUND_DROP + _battle_randi() % COIN_GROUND_JITTER,
 			COIN_GROUND_Y_MIN, COIN_GROUND_Y_MAX);
 		const float half = 30.0f;
 		coin.setup_ground(origin.Y + ground,
@@ -1980,6 +2006,24 @@ public partial class BattleScreen : Control
 		return _seed_bank;
 	}
 
+	/// <summary>
+	/// 本场选卡界面（不在选卡阶段时返回 null）—— 联机问它「我现在选了什么」
+	/// </summary>
+	public SeedChooserScreen get_chooser()
+	{
+		return _chooser != null && IsInstanceValid(_chooser) ? _chooser : null;
+	}
+
+	/// <summary>
+	/// 联机：把一份合并卡表（`GodotArray` of `CardDef`）写进卡槽
+	///
+	/// 客户端照房主拼好的那一份对齐，两端「卡槽第几格」才指同一张卡（见 `docs/模块/联机.md`）。
+	/// </summary>
+	public void set_bank_cards(GodotArray cards)
+	{
+		_apply_chosen_cards(cards);
+	}
+
 	public HandSystem get_hand_system()
 	{
 		return _hand;
@@ -2242,6 +2286,11 @@ public partial class BattleScreen : Control
 		_overlay.MoveChild(_chooser, 0);
 		_position_chooser();
 		var slots = Mathf.Min(Mathf.Max(_level_def.get_card_slot_count(), 1), candidates.Count);
+		// 联机：卡槽按人数切块，本机只拿自己那一块（单机钩子为空）
+		if (SeedChooserScreen.slot_limit != null)
+		{
+			slots = Mathf.Clamp(SeedChooserScreen.slot_limit(slots), 1, slots);
+		}
 		var locked_count = 0;
 		var preselected = new Godot.Collections.Array<CardDef>();
 		if (preselect.Count > 0)
@@ -2580,7 +2629,7 @@ public partial class BattleScreen : Control
 			return null;
 		}
 		var garden = _garden_save();
-		var hit = GD.RandRange(0, 99);
+		var hit = (int)(_battle_randi() % 100);
 		var present = "";
 		if (hit < 15 && garden != null && garden.has_empty_greenhouse())
 		{
@@ -3009,7 +3058,7 @@ public partial class BattleScreen : Control
 			return;
 		}
 		var divisor = _level_def != null ? _level_def.coin_drop_divisor() : 1;
-		if (divisor > 1 && GD.Randi() % (uint)divisor != 0)
+		if (divisor > 1 && _battle_randi() % (uint)divisor != 0)
 		{
 			return;
 		}
@@ -3021,7 +3070,7 @@ public partial class BattleScreen : Control
 		zombie.mark_loot_dropped();
 		var value = Mathf.Max(zombie.get_value(), 1);
 		var first = _is_first_zombie_coin();
-		var hit = first ? ZOMBIE_COIN_FIRST_HIT : (int)(GD.Randi() % ZOMBIE_COIN_DROP_RANGE);
+		var hit = first ? ZOMBIE_COIN_FIRST_HIT : (int)(_battle_randi() % ZOMBIE_COIN_DROP_RANGE);
 		var garden = _garden_save();
 		var profile = UserManager.Instance?.get_current_profile();
 		var second_loop = _entry_int("round", 1) > 1;
@@ -3071,7 +3120,7 @@ public partial class BattleScreen : Control
 		var center = rect.Position + new Vector2(rect.Size.X * 0.5f, rect.Size.Y * 0.25f);
 		var board_at = center + ZOMBIE_COIN_OFFSET;
 		var origin = _manager?.get_map()?.get_battle_origin() ?? Vector2.Zero;
-		var ground = Mathf.Clamp(board_at.Y + COIN_GROUND_DROP + GD.Randi() % COIN_GROUND_JITTER,
+		var ground = Mathf.Clamp(board_at.Y + COIN_GROUND_DROP + _battle_randi() % COIN_GROUND_JITTER,
 			COIN_GROUND_Y_MIN, COIN_GROUND_Y_MAX);
 		// 原版撞边是拿「60x60 的钱框」算的，所以中心留 30
 		const float half = 30.0f;
@@ -3202,7 +3251,7 @@ public partial class BattleScreen : Control
 				return;
 			}
 			var spawn = board_at + new Vector2((index - 1) * 18.0f, -index * 8.0f);
-			var ground = Mathf.Clamp(spawn.Y + COIN_GROUND_DROP + GD.Randi() % COIN_GROUND_JITTER,
+			var ground = Mathf.Clamp(spawn.Y + COIN_GROUND_DROP + _battle_randi() % COIN_GROUND_JITTER,
 				COIN_GROUND_Y_MIN, COIN_GROUND_Y_MAX);
 			coin.setup_ground(origin.Y + ground,
 				new Rect2(origin.X + 30.0f, 0.0f, BattleMap.BOARD_SIZE.X - 60.0f, 1.0f), false);
