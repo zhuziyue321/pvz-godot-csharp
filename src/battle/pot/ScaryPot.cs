@@ -8,7 +8,7 @@ namespace Pvz;
 /// <summary>
 /// 砸罐子关的罐子（原版 `GridItemType::GRIDITEM_SCARY_POT`，冒险 4-5 / 益智「花瓶终结者」）
 ///
-/// 一个罐子占一格，**挡种植**、不能踩；玩家空手点它（或用铲子）就砸开：
+/// 一个罐子占一格，**挡种植**、不能踩；玩家空手点它就砸开：
 ///   · 里面是植物 → 崩出一张**可用种子包**（`COIN_USABLE_SEED_PACKET`，捡起来自己找地方种）；
 ///   · 里面是僵尸 → 原地放一只出来（`Challenge::ScaryPotterOpenZombiePot()`）；
 ///   · 里面是阳光 → 冒 1~3 颗阳光（原版 `SCARYPOT_SUN`，只有无尽关第 3 轮起有）。
@@ -18,10 +18,17 @@ namespace Pvz;
 /// 所以整只罐子 = 同一列的 back + front 两层叠起来。冒险 4-5 只用前两列：
 /// 普通罐一律棕色问号，提示罐换成绿叶（原版 `ScaryPotterChangePotType(..., LEAF, n)`）。
 ///
+/// **路灯花透视**（原版 `GridItem::UpdateScaryPot()` / `DrawScaryPot()`）：3×3 内有路灯花时
+/// `mTransparentCounter` 涨到 50，前半罐 alpha 从 255 线性降到 58，并把罐内实物画在前后两半之间：
+/// 种子包 0.7 倍、缓存僵尸 0.4 倍（橄榄球 1/16 偏移、巨人 0.3 倍再 +9/+7）、阳光 0.5 倍。
+///
 /// 砸开那一下是 `Hammer.reanim` 的 `anim_open_pot`（原版 `AddReanimation(GridToPixelX/Y)` +
 /// `PlayReanim("anim_open_pot", ..., 40)`，挂在格子左上角），场景由 R2Ga 烘焙，见
 /// `assets/reanim/battle/hammer/Hammer.tscn`；锤子挥完才碎罐 + 出碎陶片，碎陶片走 `TodParticle`
 /// （参数照 `pak/particles/VaseShatter.xml`，按罐子外观取对应行：普通 0 / 绿叶 1 / 僵尸脸 2）。
+///
+/// 小丑连锁 / 巨人砸罐走 [method open_instant]：不摆锤、当帧就开（原版 `ScaryPotterOpenPot()`
+/// 直接由 `ScaryPotterJackExplode()` / `UpdateZombieGargantuar()` 调用，没有锤子那一段）。
 ///
 /// 移植自 `src/battle/pot/scary_pot.gd`（`extends Node2D`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>
@@ -35,7 +42,10 @@ public partial class ScaryPot : Node2D
 
 	public const string POT_TEXTURE = "res://pak/images/Scary_Pot.png";
 
-	public const string SHADOW_TEXTURE = "res://pak/images/Pot_shadow.png";
+	/// <summary>
+	/// 罐子阴影：原版 `IMAGE_PLANTSHADOW2`（`pak/images/plantshadow2.png`），1.3 倍
+	/// </summary>
+	public const string SHADOW_TEXTURE = "res://pak/images/plantshadow2.png";
 
 	/// <summary>
 	/// 碎陶片（`IMAGE_VASE_CHUNKS`：9 帧 × 3 行，32×32）
@@ -58,15 +68,24 @@ public partial class ScaryPot : Node2D
 	public static readonly Vector2 FRAME_SIZE = new Vector2(80.0f, 101.0f);
 
 	/// <summary>
+	/// 罐子贴图的左上角相对节点原点（节点 = 格子底边中点）
+	/// 原版 `DrawScaryPot()` 的 `aXPos/aYPos` 是格左上再 (-5,-15)，本作静态图按 (0,-101) 摆
+	/// </summary>
+	public static readonly Vector2 ART_ORIGIN = new Vector2(-40.0f, -101.0f);
+
+	/// <summary>
 	/// 原版 reanim 的层偏移：罐子底沿落在格子底边
 	/// </summary>
 	public static readonly Vector2 BACK_OFFSET = new Vector2(0.0f, -50.5f);
 
 	public static readonly Vector2 FRONT_OFFSET = new Vector2(0.0f, -52.0f);
 
-	public static readonly Vector2 SHADOW_OFFSET = new Vector2(0.0f, -10.3f);
+	/// <summary>
+	/// 原版 `TodDrawImageCelCenterScaledF(IMAGE_PLANTSHADOW2, aXPos - 5, aYPos + 72, 1.3)`
+	/// </summary>
+	public static readonly Vector2 SHADOW_OFFSET = new Vector2(-50.0f, -43.0f);
 
-	public static readonly Vector2 SHADOW_SCALE = new Vector2(1.0f, 1.0f);
+	public static readonly Vector2 SHADOW_SCALE = new Vector2(1.3f, 1.3f);
 
 	/// <summary>
 	/// 外观（= 图集列号）
@@ -110,6 +129,13 @@ public partial class ScaryPot : Node2D
 	public const float SHATTER_SECONDS = 0.22f;
 
 	/// <summary>
+	/// 路灯花透视：原版 `mTransparentCounter` 每 tick ±1，封顶 50（100 tick/秒）
+	/// </summary>
+	public const float REVEAL_PER_SECOND = 100.0f;
+
+	public const float REVEAL_MAX = 50.0f;
+
+	/// <summary>
 	/// 罐子属于哪一格
 	/// </summary>
 	public int lane = -1;
@@ -149,9 +175,17 @@ public partial class ScaryPot : Node2D
 
 	private Sprite2D _front;
 
+	private Sprite2D _highlight;
+
+	private Node2D _content;
+
 	private Node2D _hammer;
 
 	private bool _shatter_done = false;
+
+	private float _reveal_counter = 0.0f;
+
+	private bool _mouse_highlighted = false;
 
 	/// <summary>
 	/// 摆一只罐子：内容 + 外观 + 格子（位置由调用方按格子底边中点摆）
@@ -170,6 +204,14 @@ public partial class ScaryPot : Node2D
 		_build_art();
 	}
 
+	/// <summary>
+	/// 进树后再建罐内实物：种子包 / 僵尸动画都要 `_Ready`（`setup()` 时还没 AddChild）
+	/// </summary>
+	public override void _Ready()
+	{
+		_build_content();
+	}
+
 	public void _build_art()
 	{
 		_shadow = _make_sprite(SHADOW_TEXTURE, "Shadow", SHADOW_OFFSET);
@@ -178,6 +220,14 @@ public partial class ScaryPot : Node2D
 			_shadow.Scale = SHADOW_SCALE;
 		}
 		_back = _make_sprite(POT_TEXTURE, "Back", BACK_OFFSET);
+		// 罐内实物夹在后半罐与前半罐之间（原版 DrawScaryPot 的绘制次序）
+		_content = new Node2D
+		{
+			Name = "Content",
+			Position = ART_ORIGIN,
+			Visible = false,
+		};
+		AddChild(_content);
 		_front = _make_sprite(POT_TEXTURE, "Front", FRONT_OFFSET);
 		foreach (var sprite in new Sprite2D[] { _back, _front })
 		{
@@ -197,6 +247,23 @@ public partial class ScaryPot : Node2D
 		{
 			_front.Frame = ATLAS_COLUMNS + look;
 		}
+		// 悬停高亮：原版对前半罐再用 additive 白色 alpha 196 画一遍（只在没透视时）
+		_highlight = new Sprite2D
+		{
+			Name = "Highlight",
+			Texture = _front?.Texture,
+			Hframes = ATLAS_COLUMNS,
+			Vframes = ATLAS_ROWS,
+			Frame = ATLAS_COLUMNS + look,
+			Position = FRONT_OFFSET,
+			Visible = false,
+			Modulate = new Color(1.0f, 1.0f, 1.0f, 196.0f / 255.0f),
+			Material = new CanvasItemMaterial
+			{
+				BlendMode = CanvasItemMaterial.BlendModeEnum.Add,
+			},
+		};
+		AddChild(_highlight);
 	}
 
 	public Sprite2D _make_sprite(string path, string node_name, Vector2 at)
@@ -218,6 +285,153 @@ public partial class ScaryPot : Node2D
 	}
 
 	/// <summary>
+	/// 罐内实物（原版 `DrawScaryPot()` 的 `mTransparentCounter &gt; 0` 分支）
+	///
+	/// 坐标以罐图左上角为原点：种子包 (23,33) ×0.7；僵尸按类型取缩放与偏移；阳光 (42,62) ×0.5。
+	/// </summary>
+	public void _build_content()
+	{
+		if (_content == null)
+		{
+			return;
+		}
+		if (kind == "plant")
+		{
+			_build_seed_content();
+		}
+		else if (kind == "zombie")
+		{
+			_build_zombie_content();
+		}
+		else if (kind == "sun")
+		{
+			_build_sun_content();
+		}
+	}
+
+	public void _build_seed_content()
+	{
+		var card = CardRegistry.find(ModLoader.Instance.registries, plant_id);
+		if (card == null)
+		{
+			Log.Warn($"罐子：植物 {plant_id.ToString()} 没有卡片，透视时画不出种子包");
+			return;
+		}
+		var packet = AssetRegistry.instantiate(ScaryPotDirector.PACKET_SCENE) as SeedPacketWidget;
+		if (packet == null)
+		{
+			Log.Warn("罐子：卡面场景取不到，透视时画不出种子包");
+			return;
+		}
+		packet.Position = new Vector2(23.0f, 33.0f);
+		packet.Scale = Vector2.One * 0.7f;
+		packet.MouseFilter = Control.MouseFilterEnum.Ignore;
+		_content.AddChild(packet);
+		if (!packet.setup(0, card))
+		{
+			packet.QueueFree();
+			return;
+		}
+		packet.set_conveyor_mode();
+		_disable_mouse(packet);
+	}
+
+	public void _build_zombie_content()
+	{
+		var registries = ModLoader.Instance.registries;
+		if (registries == null)
+		{
+			return;
+		}
+		var animator = ZombieRegistry.create_animator(registries, zombie_id);
+		if (animator == null)
+		{
+			Log.Warn($"罐子：僵尸 {zombie_id.ToString()} 没有动画，透视时画不出");
+			return;
+		}
+		var scale = 0.4f;
+		var offset = new Vector2(6.0f, 19.0f);
+		if (zombie_id == "pvz:football")
+		{
+			offset = new Vector2(1.0f, 16.0f);
+		}
+		else if (zombie_id == "pvz:gargantuar" || zombie_id == "pvz:redeye_gargantuar")
+		{
+			scale = 0.3f;
+			offset = new Vector2(15.0f, 26.0f);
+		}
+		// 原版画的是缓存僵尸图（左上角对齐）；R2GA 的动画根在脚底，这里把脚摆进罐口
+		animator.Position = new Vector2(offset.X + 24.0f * scale, 96.0f);
+		animator.Scale = Vector2.One * scale;
+		_content.AddChild(animator);
+		animator.play_idle();
+	}
+
+	public void _build_sun_content()
+	{
+		var root = new Node2D
+		{
+			Name = "SunPreview",
+			Position = new Vector2(42.0f, 62.0f),
+			Scale = Vector2.One * 0.5f,
+		};
+		_content.AddChild(root);
+		for (var i = 0; i < Mathf.Max(sun_count, 1); i++)
+		{
+			var offset = new Vector2(0.0f, 0.0f);
+			switch (i)
+			{
+				case 1:
+					offset = new Vector2(3.0f, -20.0f);
+					break;
+				case 2:
+					offset = new Vector2(-6.0f, -10.0f);
+					break;
+				case 3:
+					offset = new Vector2(6.0f, -5.0f);
+					break;
+				case 4:
+					offset = new Vector2(5.0f, -15.0f);
+					break;
+			}
+			var sun = _make_sun_sprites();
+			sun.Position = offset;
+			root.AddChild(sun);
+		}
+	}
+
+	/// <summary>
+	/// 静态阳光三件套（照 `sun.tscn` 的初始帧；不建真 `Sun`，避免被拾取/自动收集扫到）
+	/// </summary>
+	public Node2D _make_sun_sprites()
+	{
+		var root = new Node2D();
+		var layers = new (string Path, Vector2 At, float Scale, Color Tint)[]
+		{
+			("res://pak/reanim/Sun3.png", new Vector2(16.0f, -70.6f), 0.88f, new Color(1, 1, 1, 0.75f)),
+			("res://pak/reanim/Sun2.png", new Vector2(-30.6f, -31.4f), 0.8f, new Color(1, 1, 1, 1)),
+			("res://pak/reanim/Sun1.png", new Vector2(-14.2f, -14.2f), 0.8f, new Color(1, 1, 1, 1)),
+		};
+		foreach (var layer in layers)
+		{
+			var texture = AssetRegistry.get_texture(layer.Path);
+			if (texture == null)
+			{
+				continue;
+			}
+			root.AddChild(new Sprite2D
+			{
+				Texture = texture,
+				Centered = false,
+				Position = layer.At,
+				Scale = Vector2.One * layer.Scale,
+				Modulate = layer.Tint,
+			});
+		}
+		return root;
+	}
+
+	/// <summary>
 	/// 换外观（原版 `ScaryPotterChangePotType()`：把提示罐刷成绿叶）
 	/// </summary>
 	public void set_look(int pot_look)
@@ -231,6 +445,56 @@ public partial class ScaryPot : Node2D
 		{
 			_front.Frame = ATLAS_COLUMNS + look;
 		}
+		if (_highlight != null)
+		{
+			_highlight.Frame = ATLAS_COLUMNS + look;
+		}
+	}
+
+	/// <summary>
+	/// 路灯花透视：每帧由导演按 3×3 有没有路灯花调（原版 `GridItem::UpdateScaryPot()`）
+	/// </summary>
+	public void update_lantern(bool lit, float delta)
+	{
+		if (is_open)
+		{
+			return;
+		}
+		var step = REVEAL_PER_SECOND * delta;
+		_reveal_counter = lit
+			? Mathf.Min(REVEAL_MAX, _reveal_counter + step)
+			: Mathf.Max(0.0f, _reveal_counter - step);
+		_apply_reveal();
+	}
+
+	public void _apply_reveal()
+	{
+		if (_front != null)
+		{
+			// 原版 `TodAnimateCurve(0,50,counter,255,58,CURVE_LINEAR)`
+			var alpha = Mathf.Lerp(255.0f, 58.0f, _reveal_counter / REVEAL_MAX) / 255.0f;
+			_front.Modulate = new Color(1.0f, 1.0f, 1.0f, alpha);
+		}
+		if (_content != null)
+		{
+			_content.Visible = _reveal_counter > 0.01f;
+		}
+		_update_highlight_visibility();
+	}
+
+	public void set_mouse_highlight(bool highlighted)
+	{
+		_mouse_highlighted = highlighted;
+		_update_highlight_visibility();
+	}
+
+	public void _update_highlight_visibility()
+	{
+		if (_highlight == null)
+		{
+			return;
+		}
+		_highlight.Visible = _mouse_highlighted && !is_open && _reveal_counter <= 0.01f;
 	}
 
 	/// <summary>
@@ -250,7 +514,7 @@ public partial class ScaryPot : Node2D
 	}
 
 	/// <summary>
-	/// 砸开：锤子挥下 → 碎陶片 → 发 `opened` → 释放自己
+	/// 砸开：锤子挥下 → 发 `opened`（出内容 / 判完成）→ 碎陶片 + 首效 → 释放自己
 	///
 	/// 调用方（`ScaryPotDirector`）不要 await：这里用 Tween 排「锤子落下」那一拍，
 	/// 到点回调 `_finish_open()`；`is_open` 在起手就置上，防连点。
@@ -268,14 +532,28 @@ public partial class ScaryPot : Node2D
 		tween.TweenCallback(Callable.From(_finish_open));
 	}
 
+	/// <summary>
+	/// 不摆锤、当帧开罐（小丑连锁 / 巨人砸罐；原版直接调 `ScaryPotterOpenPot()`）
+	/// </summary>
+	public void open_instant()
+	{
+		if (is_open)
+		{
+			return;
+		}
+		is_open = true;
+		_finish_open();
+	}
+
 	public void _finish_open()
 	{
 		if (!IsInstanceValid(this) || !IsInsideTree())
 		{
 			return;
 		}
-		_shatter();
+		// 原版先出内容（AddCoin / AddZombieInRow / 阳光）→ GridItemDie → 判完成，最后才响音效、撒粒子
 		EmitSignal(SignalName.opened, this);
+		_shatter();
 		QueueFree();
 	}
 
@@ -327,6 +605,14 @@ public partial class ScaryPot : Node2D
 		{
 			_front.Visible = false;
 		}
+		if (_highlight != null)
+		{
+			_highlight.Visible = false;
+		}
+		if (_content != null)
+		{
+			_content.Visible = false;
+		}
 		if (_hammer != null)
 		{
 			_hammer.Visible = false;
@@ -336,8 +622,8 @@ public partial class ScaryPot : Node2D
 		var parent = GetParent();
 		if (parent != null)
 		{
-			// 原版粒子系统落在格子左上 (20, 0)，碎陶片往罐子里侧飞；地面 = 格子底边
-			TodParticle.spawn(parent, Position + new Vector2(20.0f, -FRAME_SIZE.Y), _shatter_definition());
+			// 原版 `AddTodParticle(aXPos + 20, aYPos, ...)`：aXPos 是格子左沿，aYPos 是格子上沿
+			TodParticle.spawn(parent, Position + new Vector2(-20.0f, -FRAME_SIZE.Y), _shatter_definition());
 		}
 	}
 
@@ -370,6 +656,18 @@ public partial class ScaryPot : Node2D
 			{ "spin_max", 1120.0f },
 			{ "alpha_fade_from", 0.9f },
 		};
+	}
+
+	public void _disable_mouse(Node node)
+	{
+		if (node is Control control)
+		{
+			control.MouseFilter = Control.MouseFilterEnum.Ignore;
+		}
+		foreach (Node child in node.GetChildren())
+		{
+			_disable_mouse(child);
+		}
 	}
 
 	public void _safe_sfx(string path)

@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 
 namespace Pvz;
@@ -51,16 +52,34 @@ public partial class ScaryPotDirector : BattleMode
 	/// </summary>
 	public const string PACKET_SCENE = "res://src/battle/card/seed_packet_ui.tscn";
 
-	public static readonly Vector2 PACKET_START_OFFSET = new Vector2(-25.0f, -215.0f);
+	public static readonly Vector2 PACKET_START_OFFSET = new Vector2(-20.0f, -100.0f);
 
-	public static readonly Vector2 PACKET_REST_OFFSET = new Vector2(-25.0f, -178.0f);
+	/// <summary>
+	/// 原版可用种子包是 `COIN_MOTION_FROM_PLANT`：从格子左上 (20,0) 抛起，落点比起点低 15~35 px
+	/// </summary>
+	public static readonly Vector2 PACKET_REST_OFFSET = new Vector2(-20.0f, -72.0f);
+
+	/// <summary>
+	/// 种子包在空中抛起的最高点（原版初速 -1.7~-3.4 px/tick，约 20~40 px）
+	/// </summary>
+	public static readonly Vector2 PACKET_PEAK_OFFSET = new Vector2(-20.0f, -138.0f);
 
 	public const int PACKET_Z_INDEX = 3000;
 
 	/// <summary>
-	/// 无尽一轮清完到下一轮罐子落下之间停多久（留 1 秒让「挑战更多花瓶」看得清）
+	/// 原版 `Coin::GetDisappearTime()` 对砸罐子 / 拉霸的可用种子包返回 1500 tick = 15 秒
 	/// </summary>
-	public const float ENDLESS_GAP_SECONDS = 1.0f;
+	public const float PACKET_LIFETIME_SECONDS = 15.0f;
+
+	/// <summary>
+	/// 最后 3 秒闪烁（原版 `mDisappearCounter > aDisappearTime - 300 && % 60 < 30`）
+	/// </summary>
+	public const float PACKET_BLINK_SECONDS = 3.0f;
+
+	/// <summary>
+	/// 无尽一轮清完到下一轮罐子落下之间停多久（原版 `mNextSurvivalStageCounter = 500`）
+	/// </summary>
+	public const float ENDLESS_GAP_SECONDS = 5.0f;
 
 	/// <summary>
 	/// 手持种子包的跟手偏移（原版 `(-35, -60)`）
@@ -82,6 +101,16 @@ public partial class ScaryPotDirector : BattleMode
 	/// 草坪上还没捡的可用种子包（换批 / 退出时一起清）
 	/// </summary>
 	private Godot.Collections.Array<SeedPacketWidget> _packets = new Godot.Collections.Array<SeedPacketWidget> {  };
+
+	/// <summary>
+	/// 每张种子包活了多久（原版 `mDisappearCounter`，1500 tick = 15 秒）
+	/// </summary>
+	private readonly Dictionary<SeedPacketWidget, float> _packet_ages = new Dictionary<SeedPacketWidget, float>();
+
+	/// <summary>
+	/// 最后开掉的罐子格（无尽奖励币从这一格中心 +40 掉）
+	/// </summary>
+	private Vector2I _last_open_cell = new Vector2I(-1, -1);
 
 	/// <summary>
 	/// 这一批现在能不能砸（开场前 / 换批对话期间关掉）
@@ -109,6 +138,8 @@ public partial class ScaryPotDirector : BattleMode
 		// 僵尸死 / 离场都要重判「这一批清完没有」；管理器没有 `zombie_removed`，
 		// 死亡那一拍 + 宿主每帧的 `is_batch_cleared()` 轮询足够（推车把僵尸推走也走 `died`）
 		manager.zombie_died += _on_zombie_gone;
+		// 新出生的僵尸（罐子里放出来的 / 舞王召唤的）都要接上「有没有罐子 / 开罐」两个口子
+		manager.zombie_spawned += _on_zombie_spawned;
 		// 小丑僵尸炸开要带着 3×3 的罐子一起开（原版 `Challenge::ScaryPotterJackExplode()`）；
 		// 事件是全局总线，出场时记得退订（`_exit_tree`）
 		if (ModLoader.Instance.events != null)
@@ -139,6 +170,139 @@ public partial class ScaryPotDirector : BattleMode
 		if (manager != null && IsInstanceValid(manager))
 		{
 			manager.zombie_died -= _on_zombie_gone;
+			manager.zombie_spawned -= _on_zombie_spawned;
+		}
+	}
+
+	/// <summary>
+	/// 给新僵尸接上罐子探针 / 开罐口子（巨人砸罐用）
+	/// </summary>
+	public void _on_zombie_spawned(Zombie zombie)
+	{
+		if (zombie == null || !IsInstanceValid(zombie))
+		{
+			return;
+		}
+		zombie.scary_pot_probe = Callable.From((int lane, int col) =>
+		{
+			if (!IsInstanceValid(this) || !_active)
+			{
+				return false;
+			}
+			var pot = pot_at_cell(lane, col);
+			return pot != null && !pot.is_open;
+		});
+		zombie.scary_pot_open = Callable.From((int lane, int col) =>
+		{
+			if (!IsInstanceValid(this))
+			{
+				return;
+			}
+			break_at_cell(lane, col, true);
+		});
+	}
+
+	public override void _Process(double delta)
+	{
+		if (manager == null || !IsInstanceValid(manager))
+		{
+			return;
+		}
+		_update_lantern_reveal((float)delta);
+		_update_mouse_highlight();
+		_update_packet_lifetimes((float)delta);
+	}
+
+	/// <summary>
+	/// 路灯花透视：3×3 内任一株路灯花（原版 `GridItem::UpdateScaryPot()`）
+	/// </summary>
+	public void _update_lantern_reveal(float delta)
+	{
+		if (_pots.Count == 0)
+		{
+			return;
+		}
+		var lanterns = new Godot.Collections.Array<Plant>();
+		foreach (var plant in manager.get_plants())
+		{
+			if (plant != null && IsInstanceValid(plant) && plant.is_alive() && plant.id == "pvz:plantern")
+			{
+				lanterns.Add(plant);
+			}
+		}
+		foreach (var pot in _pots)
+		{
+			if (pot == null || !IsInstanceValid(pot))
+			{
+				continue;
+			}
+			var lit = false;
+			foreach (var plant in lanterns)
+			{
+				if (Mathf.Abs(plant.col - pot.col) <= 1 && Mathf.Abs(plant.lane - pot.lane) <= 1)
+				{
+					lit = true;
+					break;
+				}
+			}
+			pot.update_lantern(lit, delta);
+		}
+	}
+
+	/// <summary>
+	/// 鼠标悬停的罐子：前半罐 additive 白描边（原版 `Board.cpp` 每帧置 `mHighlighted`）
+	/// </summary>
+	public void _update_mouse_highlight()
+	{
+		if (_pots.Count == 0)
+		{
+			return;
+		}
+		ScaryPot hovered = null;
+		var map = manager.get_map();
+		if (_active && map != null)
+		{
+			var screen = GetViewport().GetMousePosition();
+			if (map.get_board_rect().HasPoint(screen))
+			{
+				var board = screen - map.get_battle_origin();
+				hovered = pot_at(board);
+			}
+		}
+		foreach (var pot in _pots)
+		{
+			if (pot != null && IsInstanceValid(pot))
+			{
+				pot.set_mouse_highlight(pot == hovered);
+			}
+		}
+	}
+
+	/// <summary>
+	/// 可用种子包 15 秒寿命：最后 3 秒闪烁（原版 `Coin::GetDisappearTime()` / 绘制那一段）
+	/// </summary>
+	public void _update_packet_lifetimes(float delta)
+	{
+		for (var i = _packets.Count - 1; i >= 0; i--)
+		{
+			var packet = _packets[i];
+			if (packet == null || !IsInstanceValid(packet))
+			{
+				_packets.RemoveAt(i);
+				continue;
+			}
+			var age = _packet_ages.TryGetValue(packet, out var value) ? value + delta : delta;
+			_packet_ages[packet] = age;
+			var left = PACKET_LIFETIME_SECONDS - age;
+			if (left <= 0.0f)
+			{
+				_packet_ages.Remove(packet);
+				_packets.RemoveAt(i);
+				packet.QueueFree();
+				continue;
+			}
+			var blink = left <= PACKET_BLINK_SECONDS && (int)(age * 10.0f) % 2 == 0;
+			packet.Modulate = new Color(1.0f, 1.0f, 1.0f, blink ? 0.5f : 1.0f);
 		}
 	}
 
@@ -358,19 +522,18 @@ public partial class ScaryPotDirector : BattleMode
 	/// </summary>
 	public ScaryPot pot_at(Vector2 board_position)
 	{
-		for (var index = _pots.Count - 1; index >= 0; index--)
+		var map = manager?.get_map();
+		if (map == null)
 		{
-			var pot = _pots[index];
-			if (pot == null || !IsInstanceValid(pot) || pot.is_open)
-			{
-				continue;
-			}
-			if (pot.get_board_rect().HasPoint(board_position))
-			{
-				return pot;
-			}
+			return null;
 		}
-		return null;
+		// 原版 `Board::MouseHitTest()` 用 `PixelToGridX/Y` 判罐子，不按贴图包围盒
+		var cell = map.get_cell_at(board_position);
+		if (cell.X < 0)
+		{
+			return null;
+		}
+		return pot_at_cell(cell.Y, cell.X);
 	}
 
 	/// <summary>
@@ -410,9 +573,9 @@ public partial class ScaryPotDirector : BattleMode
 	}
 
 	/// <summary>
-	/// 砸某一格上的罐子（铲子走这条）
+	/// 砸某一格上的罐子（巨人砸罐走这条，[param instant] = 不摆锤）
 	/// </summary>
-	public bool break_at_cell(int lane, int col)
+	public bool break_at_cell(int lane, int col, bool instant = false)
 	{
 		if (!_active)
 		{
@@ -422,6 +585,15 @@ public partial class ScaryPotDirector : BattleMode
 		if (pot == null)
 		{
 			return false;
+		}
+		if (instant)
+		{
+			if (pot.is_open)
+			{
+				return false;
+			}
+			pot.open_instant();
+			return true;
 		}
 		return break_pot(pot);
 	}
@@ -450,6 +622,7 @@ public partial class ScaryPotDirector : BattleMode
 	{
 		_hammer_busy = false;
 		_pots.Remove(pot);
+		_last_open_cell = pot.get_cell();
 		if (!_active)
 		{
 			return;
@@ -545,9 +718,34 @@ public partial class ScaryPotDirector : BattleMode
 			}
 		}
 		_pots.Clear();
+		// 原版 `PuzzleNextStageClear()`：清掉没捡的可用种子包（含手里拿的那张）
+		clear_packets();
 		if (manager != null)
 		{
 			manager.clear_pot_field();
+		}
+		// 其它钱币 `TryAutoCollectAfterLevelAward()`：自动收走（战利品 LootDrop 除外，要玩家亲手点）
+		var tree = GetTree();
+		if (tree != null)
+		{
+			foreach (Node node in tree.GetNodesInGroup(DropItem.GROUP))
+			{
+				if (node is DropItem item && IsInstanceValid(item) && item is not LootDrop
+					&& (item is not CoinBase { from_present: true }) && item.can_be_picked())
+				{
+					item.request_collect();
+				}
+			}
+		}
+		// 原版 `PlaySample(SOUND_HUGE_WAVE)` + 屏幕闪白 `PARTICLE_SCREEN_FLASH`
+		var wave = AssetRegistry.get_audio("res://pak/sounds/hugewave.ogg");
+		if (wave != null)
+		{
+			SoundManager.Instance.play_sfx_with_pool(wave);
+		}
+		if (host != null && host.HasMethod("play_pot_screen_flash"))
+		{
+			host.Call("play_pot_screen_flash");
 		}
 	}
 
@@ -576,7 +774,7 @@ public partial class ScaryPotDirector : BattleMode
 	/// 小丑僵尸炸开：炸点 3×3 内的罐子一起砸开（原版 `Challenge::ScaryPotterJackExplode()`）
 	///
 	/// 连锁也走这一条：炸开的罐子里再冒出小丑 → 再炸 → 再把周围的罐子掀开。
-	/// 这里不走锤子（`break_pot()` 有「同一时刻只允许一把锤子」），直接 `open()`。
+	/// 这里不走锤子（`break_pot()` 有「同一时刻只允许一把锤子」），直接 `open_instant()`。
 	/// </summary>
 	public void _on_jackbox_exploded(GodotDictionary payload)
 	{
@@ -602,8 +800,14 @@ public partial class ScaryPotDirector : BattleMode
 			}
 			if (Mathf.Abs(pot.col - cell.X) <= 1 && Mathf.Abs(pot.lane - cell.Y) <= 1)
 			{
-				pot.open();
+				// 原版 `ScaryPotterJackExplode()` 直接 `ScaryPotterOpenPot()`：不摆锤、当帧开
+				pot.open_instant();
 			}
+		}
+		// 原版 `Board::ShakeBoard(4, -6)`
+		if (host != null && host.HasMethod("shake_board"))
+		{
+			host.Call("shake_board", new Vector2(4.0f, -6.0f));
 		}
 		Log.Info($"砸罐子：小丑炸开 ({cell.Y},{cell.X}) 周围的罐子");
 	}
@@ -618,7 +822,9 @@ public partial class ScaryPotDirector : BattleMode
 		{
 			return;
 		}
-		if (manager.get_living_zombie_count() > 0)
+		// 原版 `ScaryPotterIsCompleted()` = 罐子空 + `!AreEnemyZombiesOnScreen()`：
+		// 被魅惑的僵尸不算敌人，不能因为它还在场上就干等
+		if (manager.has_enemy_zombie_on_screen())
 		{
 			return;
 		}
@@ -660,13 +866,23 @@ public partial class ScaryPotDirector : BattleMode
 				var dialog_index = index - 1;
 				if (dialogs != null && dialog_index < dialogs.Count)
 				{
-					await dave(dialogs[dialog_index].AsGodotArray());
+					var lines = dialogs[dialog_index].AsGodotArray();
+					// 原版戴夫念到 2702 / 2801 就摆下一批（`AdvanceCrazyDaveDialog()`），不是等整段念完
+					var hold_line = index == 1 ? 2 : 1;
+					var spawned = await _dave_with_spawn(lines, hold_line, index);
 					if (is_battle_over())
 					{
 						return;
 					}
+					if (!spawned)
+					{
+						spawn_batch(index);
+					}
 				}
-				spawn_batch(index);
+				else
+				{
+					spawn_batch(index);
+				}
 			}
 			await _wait_batch_cleared();
 			if (is_battle_over())
@@ -675,6 +891,102 @@ public partial class ScaryPotDirector : BattleMode
 			}
 		}
 		finish_flow();
+	}
+
+	/// <summary>
+	/// 戴夫台词念到第 [param hold_line] 句时摆下一批罐子（原版 `AdvanceCrazyDaveDialog()` 的 2702 / 2801）
+	///
+	/// 这一句标 `hold` 先停住，摆完 0.9 秒再 `resume_after_hold()` 接着念；戴夫没挂上 / 台词不够长时兜底。
+	/// </summary>
+	public async Task<bool> _dave_with_spawn(GodotArray lines, int hold_line, int batch_index)
+	{
+		if (host == null || !IsInstanceValid(host) || !host.HasMethod("play_dave_dialog"))
+		{
+			spawn_batch(batch_index);
+			return true;
+		}
+		var tree = GetTree();
+		if (tree == null)
+		{
+			spawn_batch(batch_index);
+			return true;
+		}
+		var staged = lines.Duplicate(true);
+		if (hold_line < 0 || hold_line >= staged.Count)
+		{
+			await dave(lines);
+			spawn_batch(batch_index);
+			return true;
+		}
+		var line = staged[hold_line].AsGodotDictionary().Duplicate(true);
+		line["hold"] = true;
+		staged[hold_line] = line;
+		host.Call("play_dave_dialog", staged);
+		Node dave_node = null;
+		var waited = 0.0f;
+		while (waited < 2.0f)
+		{
+			dave_node = host.FindChild("CrazyDave", true, false);
+			if (dave_node != null)
+			{
+				break;
+			}
+			await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+			if (!IsInstanceValid(host))
+			{
+				spawn_batch(batch_index);
+				return true;
+			}
+			waited += (float)GetProcessDeltaTime();
+		}
+		if (dave_node == null)
+		{
+			spawn_batch(batch_index);
+			return true;
+		}
+		var spawned = false;
+		void SpawnAtHold(int _index)
+		{
+			if (spawned)
+			{
+				return;
+			}
+			spawned = true;
+			spawn_batch(batch_index);
+			var timer = GetTree().CreateTimer(0.9f, false);
+			timer.Timeout += () =>
+			{
+				if (IsInstanceValid(dave_node) && dave_node.HasMethod("resume_after_hold"))
+				{
+					dave_node.Call("resume_after_hold");
+				}
+			};
+		}
+		var callback = Callable.From<int>(SpawnAtHold);
+		dave_node.Connect(BattleCrazyDave.SignalName.hold_reached, callback);
+		await ToSignal(dave_node, BattleCrazyDave.SignalName.finished);
+		if (dave_node.IsConnected(BattleCrazyDave.SignalName.hold_reached, callback))
+		{
+			dave_node.Disconnect(BattleCrazyDave.SignalName.hold_reached, callback);
+		}
+		if (!spawned)
+		{
+			spawn_batch(batch_index);
+		}
+		return true;
+	}
+
+	/// <summary>
+	/// 无尽奖励轮（原版 `PuzzleIsAwardStage()`：stage ≥ 2 且 3 / 10 / 20…）
+	/// </summary>
+	public bool _is_endless_award(int round)
+	{
+		var stage = round - 1;
+		if (stage < 2)
+		{
+			return false;
+		}
+		return stage % 10 == 0 || stage == 3;
 	}
 
 	/// <summary>
@@ -698,7 +1010,27 @@ public partial class ScaryPotDirector : BattleMode
 			{
 				level.on_pot_round_cleared(round);
 			}
+			var award = _is_endless_award(round) && _last_open_cell.X >= 0;
+			var award_at = new Vector2();
+			if (award && manager.get_map() != null)
+			{
+				var map = manager.get_map();
+				// 原版 `GridToPixelX/Y(theGridX, theGridY) + 40`
+				award_at = map.get_plant_anchor(_last_open_cell.X, _last_open_cell.Y)
+					+ new Vector2(40.0f, 40.0f);
+			}
 			clear_field();
+			if (award)
+			{
+				// 原版 `PuzzlePhaseComplete()` 在奖励轮掉一只奖杯币，捡到后才进下一轮
+				var coin = host != null && host.HasMethod("spawn_pot_award_coin")
+					? host.Call("spawn_pot_award_coin", award_at).As<CoinBase>()
+					: null;
+				if (coin != null)
+				{
+					await wait_until(Callable.From(() => !IsInstanceValid(coin)), 17.0f);
+				}
+			}
 			var config = level != null ? level.get_pot_stage(round) : new GodotDictionary();
 			if (config.Count == 0)
 			{
@@ -781,10 +1113,13 @@ public partial class ScaryPotDirector : BattleMode
 		packet.set_conveyor_mode();
 		packet.clicked += (int index) => _on_packet_clicked(index, packet);
 		_packets.Add(packet);
-		// 从罐口弹上来一点：原版钱币先往上抛 30~50 px 再停住
+		_packet_ages[packet] = 0.0f;
+		// 原版钱币 `COIN_MOTION_FROM_PLANT`：从罐口抛起再落到格子上沿附近
 		var tween = CreateTween();
-		tween.TweenProperty(packet, "position", board_position + PACKET_REST_OFFSET, 0.32f)
+		tween.TweenProperty(packet, "position", board_position + PACKET_PEAK_OFFSET, 0.18f)
 			.SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
+		tween.TweenProperty(packet, "position", board_position + PACKET_REST_OFFSET, 0.36f)
+			.SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.In);
 	}
 
 	/// <summary>
@@ -847,6 +1182,7 @@ public partial class ScaryPotDirector : BattleMode
 			animator.play_static(card.thumbnail_animation);
 		}
 		_packets.Remove(packet);
+		_packet_ages.Remove(packet);
 		packet.QueueFree();
 	}
 
@@ -919,6 +1255,7 @@ public partial class ScaryPotDirector : BattleMode
 			}
 		}
 		_packets.Clear();
+		_packet_ages.Clear();
 		var hand = _hand();
 		if (hand != null && hand.has_item())
 		{
