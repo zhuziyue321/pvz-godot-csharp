@@ -24,7 +24,8 @@ namespace Pvz;
 ///     并按原版 `StartWalkAnim()` → `PickRandomSpeed()` 的默认分支重抽走速（0.23~0.37）。
 ///
 /// 不在这里做：啃食（落地后由 `ZombieEatComponent` 接）、朝向、动画倍率（`Zombie` 统一）。
-/// 未接：梯子（原版 PRE_VAULT 撞到梯子时改爬梯）、坚果保龄球关的超宽攻击框与「跳跃距离 0」
+/// 梯子已接：PRE_VAULT 目标格有梯子时改走 `ZombieClimbComponent`（原版 `GetLadderAt()` 分支）。
+/// 未接：坚果保龄球关的超宽攻击框与「跳跃距离 0」
 /// （该关场上没有植物，起跳判定永远不成立，差异记在 `docs/模块/僵尸.md`）。
 ///
 /// 移植自 `src/core/zombie/components/zombie_vault_component.gd`（`extends Node`）；签名由 C0 契约波次冻结，实现层只改函数体。
@@ -162,6 +163,12 @@ public partial class ZombieVaultComponent : Node
 		Plant plant = _find_target();
 		if (plant != null)
 		{
+			// 原版 PRE_VAULT 第一支：目标格已经架了梯子 → 不走撑杆跳，改从梯子翻过去
+			// （`GetLadderAt()` 命中就切 `HEIGHT_UP_LADDER`，同一格只翻一次，翻完再当普通僵尸走）
+			if (_zombie.has_ladder_at(plant) && _zombie.try_climb_ladder(plant))
+			{
+				return;
+			}
 			_start_jump(plant);
 		}
 	}

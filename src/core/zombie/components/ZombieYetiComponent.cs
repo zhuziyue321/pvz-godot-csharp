@@ -65,6 +65,11 @@ public partial class ZombieYetiComponent : Node
 		{
 			return;
 		}
+		// 原版 `UpdateYeti()` 开头：被魅惑 / 没头 / 正在死，整段不推进（魅惑雪人不会掉头逃跑）
+		if (_zombie.is_mind_controlled())
+		{
+			return;
+		}
 		if (!_running)
 		{
 			_walk_left -= (float)delta * TICKS_PER_SECOND;

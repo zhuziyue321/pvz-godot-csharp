@@ -470,11 +470,43 @@ public partial class ZombieZombotanyComponent : Node
 		_finished = true;
 		_play(JALAPENO_IGNITE_SOUND);
 		_play(JUICY_SOUND);
-		_burn_row_plants();
+		// 原版魅惑辣椒走 `BurnRow(mRow)`（烧僵尸），非魅惑才烧植物
+		if (_zombie.is_mind_controlled())
+		{
+			_burn_row_zombies();
+		}
+		else
+		{
+			_burn_row_plants();
+		}
 		_spawn_fwoosh();
 		_shake_camera(JALAPENO_SHAKE);
 		// 原版 `DieNoLoot()`：僵尸当场不见（不留尸体、不掉战利品）
 		_zombie.die(DeathMethods.VANISH);
+	}
+
+	/// <summary>
+	/// 原版 `Zombie::BurnRow(mRow)`（魅惑辣椒）：整行僵尸全部 `ApplyBurn()`
+	/// </summary>
+	public void _burn_row_zombies()
+	{
+		Node parent = _zombie.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		foreach (Node child in parent.GetChildren())
+		{
+			if (child is Zombie other && other.is_alive() && other.lane == _zombie.lane)
+			{
+				other.apply_burn(_zombie);
+			}
+		}
+		BattleMap map = _zombie.find_battle_map();
+		if (map != null)
+		{
+			map.melt_ice_row(_zombie.lane);
+		}
 	}
 
 	/// <summary>
