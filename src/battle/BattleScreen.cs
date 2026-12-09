@@ -1202,6 +1202,7 @@ public partial class BattleScreen : Control
 		_manager.battle_ended += _on_battle_ended;
 		_manager.zombie_died += _on_zombie_died_for_loot;
 		_manager.zombie_loot_requested += _on_zombie_loot_requested;
+		_manager.level_award_source += _on_level_award_source;
 		_manager.sun_changed += _on_sun_changed_whack_tutorial;
 		// 地图此时已 relayout，镜头停靠点才能按底图算准
 		if (_camera != null)
@@ -1470,6 +1471,8 @@ public partial class BattleScreen : Control
 		_ui_layer.AddChild(_hammer);
 		_hammer.setup(Callable.From(() => _can_show_hammer()));
 		_whack.cursor = _hammer;
+		// 命中 Pow 原版在 `RENDER_LAYER_ABOVE_UI`：挂 UILayer + 屏幕坐标，压 HUD、仍压不过锤子
+		_whack.fx_layer = _ui_layer;
 	}
 
 	private void _create_beghouled_system()
@@ -1788,6 +1791,11 @@ public partial class BattleScreen : Control
 		{
 			return "战斗已经结束";
 		}
+		// 原版 `Board::CanPlantAt()`：罐子格 / 冰道格一律 `PLANTING_NOT_HERE`
+		if (_pots != null && _pots.pot_at_cell(lane, col) is ScaryPot pot && !pot.is_open)
+		{
+			return "这里被罐子占着，不能种";
+		}
 		if (_allows_zombie_card_placement() && _is_zombie_card(card_index))
 		{
 			return _zombie_card_place_reject_reason(card_index, lane, col);
@@ -2099,7 +2107,10 @@ public partial class BattleScreen : Control
 		{
 			return;
 		}
-		_manager.spawn_graves(entries);
+		// 原版 `CutScene` 在「统一升碑」那一拍对所有碑各撒一把土（同帧，`FOLEY_DIRT_RISE` 靠 100 ms
+		// 去重只响一声）；`spawn_graves()` 就是这个开闸点，所以夜晚关也走 `dust_now`，
+		// 不再让每座碑等到 counter 过 0 才各撒各的（那样会散成 0.5 秒、响好几声）
+		_manager.spawn_graves(entries, false, false, true);
 	}
 
 	/// <summary>
@@ -2401,12 +2412,14 @@ public partial class BattleScreen : Control
 		{
 			return;
 		}
+		// 点开那一拍的位置：纸条 0.15 秒就原地淡掉被释放，之后再读 `drop.Position` 会落到兜底点
+		var picked_at = drop.Position;
+		drop.picked += _ => picked_at = drop.Position;
 		await _wait_loot_picked(drop);
 		if (!IsInstanceValid(this) || _leaving)
 		{
 			return;
 		}
-		var picked_at = IsInstanceValid(drop) ? drop.Position : _loot_spawn_position();
 		_spawn_loot_collect_fx(loot_def, picked_at, drop);
 		Log.Info($"战斗场景：战利品已收（{loot_def.id} / {loot_def.display_name} / 面值 {loot_def.coins}）");
 		await _fade_out_level();
@@ -2455,7 +2468,10 @@ public partial class BattleScreen : Control
 	}
 
 	/// <summary>
-	/// 光芒的跟随着：战利品还活着就每帧读它的中心，飞完被释放后就停在最后一个位置
+	/// 光芒的跟随着：战利品还活着就每帧读它的中心与缩放，飞完被释放后就停在最后一组值
+	///
+	/// 返回 `Vector3`（x / y 位置 + z 等比缩放），对应原版 `AttachmentUpdateAndMove()` +
+	/// `AttachmentOverrideScale(mScale)` —— 战利品放大到 2 倍时，光柱 / 光斑跟着一起长。
 	/// </summary>
 	private Callable _follow_anchor(Vector2 at, Node2D drop)
 	{
@@ -2464,14 +2480,16 @@ public partial class BattleScreen : Control
 			return default;
 		}
 		var last = at;
+		var last_scale = 1.0f;
 		var weak = GodotObject.WeakRef(drop);
-		return Callable.From(() =>
+		return Callable.From<Variant>(() =>
 		{
 			if (weak.GetRef().As<Node2D>() is Node2D node && !node.IsQueuedForDeletion())
 			{
 				last = node.Position;
+				last_scale = node.Scale.X;
 			}
-			return last;
+			return new Vector3(last.X, last.Y, last_scale);
 		});
 	}
 
@@ -2497,6 +2515,116 @@ public partial class BattleScreen : Control
 		var origin = _manager?.get_map()?.get_battle_origin() ?? Vector2.Zero;
 		// 钱库贴屏幕左沿：x 不跟棋盘原点走，只有 y 跟着棋盘上沿
 		return new Vector2(COIN_BANK_BOARD_POS.X, origin.Y + COIN_BANK_BOARD_POS.Y);
+	}
+
+	/// <summary>
+	/// 砸罐子：棋盘抖一下（原版 `Board::ShakeBoard()`；小丑炸罐 4/-6）
+	/// </summary>
+	public void shake_board(Vector2 amount)
+	{
+		_camera?.shake(amount);
+	}
+
+	/// <summary>
+	/// 砸罐子换批：全屏闪白（原版 `PARTICLE_SCREEN_FLASH`：50 tick、alpha .5→0、偏黄）
+	/// </summary>
+	public void play_pot_screen_flash()
+	{
+		if (_ui_layer == null || _leaving)
+		{
+			return;
+		}
+		var flash = new ColorRect
+		{
+			Name = "PotScreenFlash",
+			Color = new Color(1.0f, 1.0f, 0.8f, 0.5f),
+			MouseFilter = Control.MouseFilterEnum.Ignore,
+		};
+		_ui_layer.AddChild(flash);
+		flash.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+		flash.SetOffsetsPreset(Control.LayoutPreset.FullRect);
+		var tween = CreateTween();
+		tween.TweenProperty(flash, "modulate:a", 0.0f, 0.5f);
+		tween.TweenCallback(Callable.From(() => flash.QueueFree()));
+	}
+
+	/// <summary>
+	/// 砸罐子无尽奖励轮：原版 `PuzzlePhaseComplete()` 的 15% 盆栽 / 15% 巧克力 / 70% 钱袋
+	///
+	/// 盆栽 / 巧克力走 `GardenPresent`；钱袋是 `AwardBagCoin`（本体 0 元），点开时扇出
+	/// 5 枚金币（金币袋）或 1 颗钻石（钻石袋）。掉在 `GridToPixelX/Y + 40`
+	/// （调用方已经算好棋盘坐标），捡到 / 15 秒过期后由导演接下一轮。
+	/// </summary>
+	public CoinBase spawn_pot_award_coin(Vector2 board_at)
+	{
+		if (_ui_layer == null || _leaving)
+		{
+			return null;
+		}
+		var garden = _garden_save();
+		var hit = GD.RandRange(0, 99);
+		var present = "";
+		if (hit < 15 && garden != null && garden.has_empty_greenhouse())
+		{
+			present = "plant";
+		}
+		else if (hit < 30 && garden != null
+			&& garden.get_tool_num(GardenDefs.Tool.CHOCOLATE) < 10)
+		{
+			present = "chocolate";
+		}
+		var origin = _manager?.get_map()?.get_battle_origin() ?? Vector2.Zero;
+		const float half = 30.0f;
+		CoinBase coin;
+		if (present != "")
+		{
+			var gift = new GardenPresent { content = present };
+			coin = gift;
+			gift.scored += (int _) => _on_garden_present_scored(gift);
+		}
+		else
+		{
+			// 原版：15% 盆栽 / 15% 巧克力都没掉出来时，前 30% 是金币袋，后面 70% 是钻石袋
+			var diamond = hit >= 30;
+			var bag = new AwardBagCoin { diamond = diamond };
+			coin = bag;
+			// 点开那一拍先扇币（原版 `FanOutCoins()`：5 金币 / 1 钻石），本体再飞钱库
+			bag.opened_bag += (Vector2 at) =>
+				_fan_out_pot_award(at + new Vector2(20.0f, 0.0f),
+					diamond ? "diamond" : "gold", diamond ? 1 : 5);
+			bag.scored += _on_coin_scored;
+		}
+		coin.setup_ground(origin.Y + board_at.Y + 55.0f,
+			new Rect2(origin.X + half, 0.0f, BattleMap.BOARD_SIZE.X - half * 2.0f, 1.0f), true);
+		coin.expired += _on_coin_expired;
+		_ui_layer.AddChild(coin);
+		coin.Position = origin + board_at;
+		_coins_in_flight += 1;
+		Log.Info($"砸罐子：无尽奖励掉落（{coin.get_label()}）");
+		return coin;
+	}
+
+	/// <summary>
+	/// 钱袋点开时扇币（原版 `Coin::FanOutCoins()`）：角度 `PI/2 + PI*(i+1)/(n+1)`，
+	/// 初速 5 px/tick；每枚都是独立可点的钱，入账走各自的 `scored`。
+	/// </summary>
+	private void _fan_out_pot_award(Vector2 at, StringName kind, int count)
+	{
+		if (_ui_layer == null || count <= 0)
+		{
+			return;
+		}
+		var bank = _coin_bank_target();
+		for (var index = 0; index < count; index++)
+		{
+			var coin = _spawn_coin(kind, at, bank);
+			if (coin == null)
+			{
+				return;
+			}
+			var angle = Mathf.Pi * 0.5f + Mathf.Pi * (index + 1) / (count + 1);
+			coin.launch(new Vector2(Mathf.Sin(angle), Mathf.Cos(angle)) * COIN_FAN_SPEED);
+		}
 	}
 
 	private void _add_coins(int value)
@@ -2759,8 +2887,30 @@ public partial class BattleScreen : Control
 		{
 			return;
 		}
-		_last_zombie_death = zombie.Position;
+		// 原版 `Zombie::TrySpawnLevelAward()`：奖励掉在 `GetZombieRect()` 的**框中心**
+		// （`aZombieRect.mX + w/2, mY + h/2`），不是僵尸原点（脚底那一点）；
+		// 同一条路径上掉钱也是按框算的，这里对齐
+		Rect2 zombie_rect = zombie.get_zombie_rect();
+		_last_zombie_death = zombie.is_boss()
+			? zombie.Position
+			: zombie_rect.Position + zombie_rect.Size * 0.5f;
 		_drop_zombie_coin(zombie, "death");
+	}
+
+	/// <summary>
+	/// 魅惑掉最后一只敌方僵尸、当场判胜：奖励落点改成这只僵尸的框中心
+	/// （原版 `TrySpawnLevelAward()` 的 `SpawnLevelAward()` 就是按它的 `GetZombieRect()` 算的）
+	/// </summary>
+	private void _on_level_award_source(Zombie zombie)
+	{
+		if (zombie == null || !IsInstanceValid(zombie))
+		{
+			return;
+		}
+		Rect2 zombie_rect = zombie.get_zombie_rect();
+		_last_zombie_death = zombie.is_boss()
+			? zombie.Position
+			: zombie_rect.Position + zombie_rect.Size * 0.5f;
 	}
 
 	/// <summary>
@@ -3018,6 +3168,8 @@ public partial class BattleScreen : Control
 		{
 			return;
 		}
+		// 原版 `StartMindControlled()` 的雪人分支：先 `FOLEY_SPAWN_SUN` 再撒 4 颗钻
+		SoundManager.Instance.play_foley(AssetRegistry.get_audio(PlantSunComponent.SPAWN_SUN_SOUND));
 		var origin = _manager?.get_map()?.get_battle_origin() ?? Vector2.Zero;
 		var rect = zombie.get_zombie_rect();
 		var center = rect.Position + new Vector2(rect.Size.X * 0.5f, rect.Size.Y * 0.25f);
@@ -3874,42 +4026,58 @@ public partial class BattleScreen : Control
 	}
 
 	/// <summary>
-	/// 手持铲子点草坪：这一格有植物就拔掉；砸罐子关还能砸罐
+	/// 手持铲子点草坪：这一格有植物就拔掉；砸罐子关的罐子**不响应**（原版 `ToolHitTest()` 只认植物）
+	///
+	/// 原版 `MouseDownWithTool()` 不管有没有命中，最后都会 `ClearCursor()` + `FOLEY_DROP`
+	/// （点罐子只是收铲、不砸罐），所以这里任何一次点击都算「用掉了」。
 	/// </summary>
 	private bool _on_hand_dig(HeldItem item, Vector2 at)
 	{
 		if (_manager == null)
 		{
-			return false;
+			return true;
 		}
 		var map = _manager.get_map();
 		if (map == null)
 		{
-			return false;
+			return true;
 		}
 		var cell = map.get_cell_at(at);
 		if (cell.X < 0)
 		{
-			return false;
+			_play_drop_sfx();
+			return true;
 		}
-		// 砸罐子关：铲子也能砸罐子（原版 `ADVICE_USE_SHOVEL_ON_POTS`）
-		if (_pots != null && _pots.break_at_cell(cell.Y, cell.X))
+		// 罐子挡着但铲子不认它：收铲 + 放下音（原版 ToolHitTest 只认植物）
+		if (_pots != null && _pots.pot_at_cell(cell.Y, cell.X) is ScaryPot pot && !pot.is_open)
 		{
+			_play_drop_sfx();
 			return true;
 		}
 		var plant = _manager.get_plant_at(cell.Y, cell.X);
 		if (plant == null)
 		{
-			return false;
+			_play_drop_sfx();
+			return true;
 		}
 		// 原版 `ToolHitTestHelper()` 对 `SEED_GRAVEBUSTER` 返回 `nullptr`（禅境花园除外）：
 		// 咬咬碑是「临时施工」，铲子点它不响应，等它自己啃完
 		if (plant.id == BattleManager.GRAVE_BUSTER_ID)
 		{
-			return false;
+			_play_drop_sfx();
+			return true;
 		}
 		_manager.remove_plant(plant);
 		return true;
+	}
+
+	private void _play_drop_sfx()
+	{
+		var stream = AssetRegistry.get_audio(SeedBankWidget.DROP_SOUND);
+		if (stream != null)
+		{
+			SoundManager.Instance.play_foley(stream);
+		}
 	}
 
 	private bool _can_plant_hint(Vector2I cell, int card_index)
@@ -3927,11 +4095,7 @@ public partial class BattleScreen : Control
 		{
 			return false;
 		}
-		// 砸罐子关：罐子也能铲
-		if (_pots != null && _pots.pot_at_cell(cell.Y, cell.X) != null)
-		{
-			return true;
-		}
+		// 砸罐子关的罐子铲不掉（原版 `ToolHitTest()` 只认植物），光标也别给可铲提示
 		var plant = _manager.get_plant_at(cell.Y, cell.X);
 		// 咬咬碑拔不掉（原版 `ToolHitTestHelper()` 返回 `nullptr`），光标也别给可铲提示
 		if (plant == null || plant.id == BattleManager.GRAVE_BUSTER_ID)
@@ -5107,12 +5271,12 @@ public partial class BattleScreen : Control
 		_open_almanac_overlay(true);
 	}
 
-	private void _open_chooser_almanac()
+	private void _open_chooser_almanac(StringName plant_id)
 	{
-		_open_almanac_overlay(false);
+		_open_almanac_overlay(false, plant_id);
 	}
 
-	private void _open_almanac_overlay(bool return_to_pause)
+	private void _open_almanac_overlay(bool return_to_pause, StringName plant_id = default)
 	{
 		if (_almanac != null || _leaving)
 		{
@@ -5128,6 +5292,10 @@ public partial class BattleScreen : Control
 		}
 		_almanac_returns_to_pause = return_to_pause;
 		_almanac.Set("overlay_mode", true);
+		if (plant_id.ToString().Length > 0 && _almanac is AlmanacScreen almanac_screen)
+		{
+			almanac_screen.set_initial_plant(plant_id);
+		}
 		// 暂停中也要能点：跟着暂停菜单一起 ALWAYS
 		_almanac.ProcessMode = ProcessModeEnum.Always;
 		_almanac.TreeExited += _on_almanac_closed;
