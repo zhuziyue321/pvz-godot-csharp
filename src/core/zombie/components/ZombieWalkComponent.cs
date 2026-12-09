@@ -158,7 +158,7 @@ public partial class ZombieWalkComponent : Node
 	/// </summary>
 	public float get_chill_factor()
 	{
-		return _zombie != null ? _zombie.get_chill_speed_factor() : 1.0f;
+		return _zombie != null ? _zombie.get_walk_chill_factor() : 1.0f;
 	}
 
 	public override void _Process(double delta)

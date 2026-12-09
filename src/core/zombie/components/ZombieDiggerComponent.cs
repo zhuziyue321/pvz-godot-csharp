@@ -42,6 +42,21 @@ public partial class ZombieDiggerComponent : Node
 	public const float WALK_SPEED = 0.12f;
 
 	/// <summary>
+	/// 原版 `PickRandomSpeed()`：I, Zombie 里矿工走路是 0.23（普通关 0.12）
+	/// </summary>
+	public const float IZ_WALK_SPEED = 0.23f;
+
+	private bool _izombie = false;
+
+	/// <summary>
+	/// 由 `IzombieDirector` 在摆卡后调：破土后的走路速度换成 IZ 的 0.23
+	/// </summary>
+	public void set_izombie_mode(bool value)
+	{
+		_izombie = value;
+	}
+
+	/// <summary>
 	/// 出土前 40 tick 只露头（`min(mPhaseCounter, 40)`）
 	/// </summary>
 	public const float RISE_CLIP_EXTRA = 40.0f;
@@ -340,7 +355,7 @@ public partial class ZombieDiggerComponent : Node
 		_zombie.set_walking_backwards(true);
 		if (_zombie.walk != null)
 		{
-			_zombie.walk.set_speed(WALK_SPEED);
+			_zombie.walk.set_speed(_izombie ? IZ_WALK_SPEED : WALK_SPEED);
 			_zombie.walk.passive = false;
 		}
 		if (_zombie.shadow != null)

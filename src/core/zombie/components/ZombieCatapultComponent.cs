@@ -74,6 +74,14 @@ public partial class ZombieCatapultComponent : Node
 	private int _ammo = AMMO;
 
 	/// <summary>
+	/// 还剩几发（原版 `mSummonCounter`）；走路动画帧率按「打过没」区分 5.5 / 6.0 fps
+	/// </summary>
+	public int get_ammo()
+	{
+		return _ammo;
+	}
+
+	/// <summary>
 	/// 这一轮 shoot 已经播了多久 / 动画总长
 	/// </summary>
 	private float _shot_elapsed = 0.0f;

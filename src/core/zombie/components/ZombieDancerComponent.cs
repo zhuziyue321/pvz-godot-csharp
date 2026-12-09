@@ -328,6 +328,38 @@ public partial class ZombieDancerComponent : Node
 	}
 
 	/// <summary>
+	/// 被迷糊菇策反：把 4 个伴舞槽全部清空（原版 `StartMindControlled()` 清 `mFollowerZombieID[]`），
+	/// 伴舞那边跟着断线，之后按各自的 4.6 秒循环跳 —— 不会再跟被策反的舞王一起往右走
+	/// </summary>
+	public void detach_all_backups()
+	{
+		for (int i = 0; i < _backups.Count; i++)
+		{
+			Zombie backup = _backups[i];
+			_backups[i] = null;
+			if (backup != null && GodotObject.IsInstanceValid(backup) && backup.backup_dancer != null)
+			{
+				backup.backup_dancer.detach_leader();
+			}
+		}
+		_summon_timer = -1.0f;
+	}
+
+	/// <summary>
+	/// 某只伴舞被策反：从槽里摘掉（原版把它从 `mFollowerZombieID[]` 里删掉）
+	/// </summary>
+	public void forget_backup(Zombie backup)
+	{
+		for (int i = 0; i < _backups.Count; i++)
+		{
+			if (_backups[i] == backup)
+			{
+				_backups[i] = null;
+			}
+		}
+	}
+
+	/// <summary>
 	/// 画面动作跟这一拍对齐（啃完植物后动画会被 EAT / walk 覆盖，这里每帧校一次）
 	/// </summary>
 	public void _sync_animation(bool walking)

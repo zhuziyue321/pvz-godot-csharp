@@ -193,6 +193,14 @@ public partial class ZombieEatComponent : Node
 		{
 			return _bite_brain();
 		}
+		// 原版 `CheckIfPreyCaught()` 先 `FindZombieTarget()`：互啃是**双向**的 ——
+		// 普通僵尸迎面撞上被策反的同类也会停下来咬（`mMindControlled` 不同的才算敌人）
+		Zombie zombie_prey = _find_zombie_prey();
+		if (zombie_prey != null)
+		{
+			_bite_zombie(zombie_prey);
+			return false;
+		}
 		target = _find_prey();
 		if (target == null)
 		{
@@ -205,19 +213,18 @@ public partial class ZombieEatComponent : Node
 			target = null;
 			return true;
 		}
-		// 原版 `EatPlant()` 的白名单：醒着的樱桃 / 辣椒、已起身的土豆雷、起跳中的窝瓜都咬不动，
-		// 这一口直接 return（不扣血），植物自己的引信 / 起跳照走
+		// 原版 `EatPlant()` 的白名单：醒着的樱桃 / 辣椒、已起身的土豆雷、起跳中的窝瓜、
+		// 醒着的迷糊菇都咬不动，这一口直接 return（不扣血），植物自己的引信 / 起跳 / 策反照走
 		if (!target.accepts_zombie_bite(_zombie))
 		{
 			_zombie.start_eating();
 			return false;
 		}
 		_zombie.start_eating();
-		// 迷糊菇：第一口咬下去先把这只僵尸策反（原版 `AnimateChewSound()`），植物直接没
-		if (target.try_hypnotize(_zombie))
+		// 原版 `EatPlant()`：0.1% 过敏僵尸咬坚果第一口当场倒地（坚果这一口照常结算）
+		if (_zombie.allergic_to_nuts && target.is_nut_family())
 		{
-			target = null;
-			return false;
+			_zombie.die_of_nut_allergy();
 		}
 		target.take_damage(DamageKeys.create(DAMAGE_PER_EAT, _zombie, 0, DamageKeys.TYPE_EAT));
 		// 大蒜：咬到的第一口就恶心（原版 `AnimateChewSound()` 的 `SEED_GARLIC` 分支），
@@ -325,7 +332,21 @@ public partial class ZombieEatComponent : Node
 			}
 			if (distance < advance)
 			{
-				ZombieChewEffect.play(_zombie, _find_prey());
+				// 原版 `AnimateChewSound()` 在咬合音这一拍才判迷糊菇：
+				// 现场重找一次目标（前摇里被铲掉就不生效），醒着就策反、植物直接 Die()。
+				// 不是「咬下去」那一个 4 tick，整口咬合音都还没响。
+				if (_zombie.is_mind_controlled())
+				{
+					ZombieChewEffect.play(_zombie, null);
+					continue;
+				}
+				Plant prey = _find_prey();
+				if (prey != null && prey.try_hypnotize(_zombie))
+				{
+					target = null;
+					return;
+				}
+				ZombieChewEffect.play(_zombie, prey);
 			}
 		}
 	}
@@ -399,10 +420,13 @@ public partial class ZombieEatComponent : Node
 
 	/// <summary>
 	/// 咬一口同类：有目标就切啃食动画，没目标回走路
+	///
+	/// [param prey] 不传就现场找（策反僵尸那条每 4 tick 的固定节拍）；
+	/// 普通僵尸咬被策反的同类时由 `_bite()` 把刚找到的目标直接递进来。
 	/// </summary>
-	public void _bite_zombie()
+	public void _bite_zombie(Zombie prey = null)
 	{
-		Zombie prey = _find_zombie_prey();
+		prey ??= _find_zombie_prey();
 		if (prey == null)
 		{
 			_zombie.stop_eating();
@@ -411,7 +435,11 @@ public partial class ZombieEatComponent : Node
 		}
 		_zombie.start_eating();
 		_mind_target = prey;
-		prey.take_damage(DamageKeys.create(DAMAGE_PER_EAT, _zombie, 0, DamageKeys.TYPE_EAT));
+		// 原版 `EatZombie()` 的 9U：`DAMAGE_HITS_SHIELD_AND_BODY | DAMAGE_DOESNT_CAUSE_FLASH`
+		// —— 一口同时啃盾和本体（铁网门 / 铁桶原版就是这么被咬穿的），且不闪白
+		prey.take_damage(DamageKeys.create(DAMAGE_PER_EAT, _zombie,
+			(int)Entity.DamageFlag.HITS_SHIELD_AND_BODY | (int)Entity.DamageFlag.NO_FLASH,
+			DamageKeys.TYPE_EAT));
 		if (!prey.is_alive())
 		{
 			ZombieChewEffect.gulp();
@@ -420,7 +448,11 @@ public partial class ZombieEatComponent : Node
 	}
 
 	/// <summary>
-	/// 前方（朝右）最近的敌对僵尸
+	/// 攻击框里最近的敌对僵尸（原版 `Zombie::FindZombieTarget()`）
+	///
+	/// 敌人 = `mMindControlled` 不同的那只：策反僵尸咬普通僵尸，普通僵尸也咬策反僵尸。
+	/// 按原版逐条排除：不同行、飞行中的气球、钻地 / 出土中的矿工、空中的蹦极、
+	/// 没低头（不可打）的僵王；重叠 ≥ 20 才算够到，但**对方正在啃食时重叠 &gt; 0 也算**。
 	/// </summary>
 	public Zombie _find_zombie_prey()
 	{
@@ -431,6 +463,7 @@ public partial class ZombieEatComponent : Node
 		}
 		Rect2 zombie_rect = _zombie.get_attack_rect();
 		var attack = new Rect2(_zombie.Position + zombie_rect.Position, zombie_rect.Size);
+		bool self_mind_controlled = _zombie.is_mind_controlled();
 		Zombie best = null;
 		float best_distance = float.PositiveInfinity;
 		foreach (Node child in parent.GetChildren())
@@ -439,11 +472,28 @@ public partial class ZombieEatComponent : Node
 			{
 				continue;
 			}
-			if (!other.is_zombie_side() || other.lane != _zombie.lane)
+			if (other.is_mind_controlled() == self_mind_controlled || other.lane != _zombie.lane)
 			{
 				continue;
 			}
-			if (_rect_overlap(attack, other.get_zombie_rect()) < MIN_OVERLAP)
+			if (other.is_flying())
+			{
+				continue;
+			}
+			if (other.digger != null && other.digger.is_underground())
+			{
+				continue;
+			}
+			if (other.bungee != null && other.bungee.is_airborne_phase())
+			{
+				continue;
+			}
+			if (other.is_boss() && other.boss != null && !other.boss.is_vulnerable())
+			{
+				continue;
+			}
+			float overlap = _rect_overlap(attack, other.get_zombie_rect());
+			if (overlap < MIN_OVERLAP && !(overlap > 0.0f && other.is_eating()))
 			{
 				continue;
 			}

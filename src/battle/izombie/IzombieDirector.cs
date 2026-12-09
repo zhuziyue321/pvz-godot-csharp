@@ -407,6 +407,31 @@ public partial class IzombieDirector : BattleMode
 		if (zombie.definition != null && zombie.definition.id == "pvz:imp")
 		{
 			zombie.override_body_health(70);
+			// 原版 `PickRandomSpeed()`：`IsIZombieLevel()` 时小鬼固定 0.9
+			if (zombie.walk != null)
+			{
+				zombie.walk.set_speed(0.9f);
+			}
+		}
+		if (zombie.definition != null && zombie.definition.is_digger())
+		{
+			// 原版 `PHASE_DIGGER_TUNNELING` 在 IZ 是 0.23，破土后走路也是 0.23（普通关 0.12）
+			if (zombie.digger != null)
+			{
+				zombie.digger.set_izombie_mode(true);
+			}
+			if (zombie.walk != null)
+			{
+				zombie.walk.set_speed(0.23f);
+			}
+		}
+		if (zombie.definition != null && zombie.definition.is_pogo())
+		{
+			// 原版初始化：`if (IsIZombieLevel()) mPhaseCounter = 0;`（落地即蹦，不用先等半圈）
+			if (zombie.pogo != null)
+			{
+				zombie.pogo.reset_bounce_phase();
+			}
 		}
 		if (zombie.definition != null && zombie.definition.is_balloon())
 		{

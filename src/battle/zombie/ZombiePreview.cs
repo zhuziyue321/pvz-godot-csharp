@@ -123,9 +123,10 @@ public partial class ZombiePreview : Node2D
 	public static readonly StringName ZOMBIE_DUCKY_TUBE = "pvz:ducky_tube";
 
 	/// <summary>
-	/// 泳池关「有普僵 / 铁桶就补鸭子圈」的判据（原版 NORMAL / PEA_HEAD / PAIL；本作没有豌豆头）
+	/// 泳池关「有普僵 / 豌豆头 / 铁桶就补鸭子圈」的判据（原版 `CutScene.cpp` 的
+	/// `aZombieTypeCount[ZOMBIE_NORMAL] || [ZOMBIE_PEA_HEAD] || [ZOMBIE_PAIL]`）
 	/// </summary>
-	public static readonly Godot.Collections.Array<StringName> DUCKY_TRIGGER_IDS = new Godot.Collections.Array<StringName> { "pvz:normal", "pvz:bucket" };
+	public static readonly Godot.Collections.Array<StringName> DUCKY_TRIGGER_IDS = new Godot.Collections.Array<StringName> { "pvz:normal", "pvz:pea_head", "pvz:bucket" };
 
 	/// <summary>
 	/// 预览动作（原版 `Zombie::LoadReanim()` 的 `!IsOnBoard()` 分支）
@@ -644,6 +645,13 @@ public partial class ZombiePreview : Node2D
 			animator.set_draw_scale(body_scale);
 		}
 		_play_preview_anim(animator);
+		// 鸭子圈类型自己：原版 `LoadPlainZombieReanim()` 对 `ZOMBIE_DUCKY_TUBE` 无条件
+		// `ReanimShowPrefix("zombie_duckytube")`，预览里也套着圈。
+		// 预览不建真 `Zombie`（只有 animator），走不到 `ZombiePoolComponent`，所以在这里补。
+		if (zombie_id == ZOMBIE_DUCKY_TUBE)
+		{
+			animator.add_shown_prefix("Zombie_duckytube");
+		}
 		// 旗帜僵尸：预览里也得有旗杆（原版预览建的是真 `Zombie`，一样 `AttachReanim`）
 		if (animator.definition != null && animator.definition.has_flag_pole())
 		{

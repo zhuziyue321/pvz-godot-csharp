@@ -65,6 +65,14 @@ public partial class ZombieBalloonComponent : Node
 	/// </summary>
 	private int _flying_health = FLYING_HEALTH;
 
+	/// <summary>
+	/// 小小大僵尸（`SetScaleZombie`）：原版 `mFlyingHealth /= 4`，与本体血吃同一个 `s²`
+	/// </summary>
+	public void scale_flying_health(float factor)
+	{
+		_flying_health = Mathf.Max((int)Mathf.Floor((float)_flying_health * factor), 1);
+	}
+
 	private Phase _phase = Phase.AIR;
 
 	private float _timer = 0.0f;
@@ -124,6 +132,25 @@ public partial class ZombieBalloonComponent : Node
 	public bool is_popping()
 	{
 		return _phase == Phase.POPPING;
+	}
+
+	/// <summary>
+	/// 还没真正落到地上（爆气 / 下落中 / 落水自沉）：这一段竖直位置由本组件独占
+	///
+	/// 对应原版 `mZombieHeight` 的 `HEIGHT_FLYING` / `HEIGHT_LANDING`：那两段
+	/// `CheckForPool()` 整段跳过，否则会在半空给一只正在下落的气球套鸭子圈、撒水花。
+	/// </summary>
+	public bool is_airborne_phase()
+	{
+		if (_phase == Phase.POPPING || _phase == Phase.SINKING)
+		{
+			return true;
+		}
+		if (_phase == Phase.GROUND)
+		{
+			return _timer > 0.0f;
+		}
+		return _phase == Phase.AIR;
 	}
 
 	/// <summary>

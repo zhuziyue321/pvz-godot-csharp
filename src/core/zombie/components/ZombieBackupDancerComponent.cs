@@ -81,6 +81,19 @@ public partial class ZombieBackupDancerComponent : Node
 	}
 
 	/// <summary>
+	/// 被迷糊菇策反：从舞王的 follower 槽里摘掉自己（原版 `StartMindControlled()` 清
+	/// `mRelatedZombieID` + 舞王数组里的这一格），之后按自己的 4.6 秒循环跳
+	/// </summary>
+	public void detach_leader()
+	{
+		if (_leader != null && GodotObject.IsInstanceValid(_leader) && _leader.dancer != null)
+		{
+			_leader.dancer.forget_backup(_zombie);
+		}
+		_leader = null;
+	}
+
+	/// <summary>
 	/// 伴舞现在是不是在走步段（舞王组判定用）
 	/// </summary>
 	public bool get_is_walking()

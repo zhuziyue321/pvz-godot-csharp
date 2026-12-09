@@ -49,6 +49,11 @@ public partial class ZombieJackboxComponent : Node
 	public const float POP_TICKS = 110.0f;
 
 	/// <summary>
+	/// 原版 `IsScaryPotterLevel()`：砸罐子关的小丑刚落地就是 `mPhaseCounter = 10`（tick）
+	/// </summary>
+	public const float SCARY_POTTER_TICKS = 10.0f;
+
+	/// <summary>
 	/// 原版 `mPhaseCounter == 80` 时播 `FOLEY_JACK_SURPRISE`
 	/// </summary>
 	public const float SURPRISE_TICK = 80.0f;
@@ -57,7 +62,6 @@ public partial class ZombieJackboxComponent : Node
 	/// 原版 `JackInTheBoxZombieRadius` / `JackInTheBoxPlantRadius`
 	/// </summary>
 	public const float ZOMBIE_RADIUS = 115.0f;
-
 	public const float PLANT_RADIUS = 90.0f;
 
 	/// <summary>
@@ -106,6 +110,12 @@ public partial class ZombieJackboxComponent : Node
 	/// </summary>
 	public void start()
 	{
+		// 原版：`if (IsScaryPotterLevel()) mPhaseCounter = 10;`（砸罐子里落地 0.1 秒就炸）
+		// 关卡口径由 `BattleManager` 在 spawn 时写，setup 阶段还拿不到，所以放这里
+		if (_zombie != null && _zombie.is_potter_level)
+		{
+			_run_left = SCARY_POTTER_TICKS;
+		}
 		_play(SOUND_BOX);
 	}
 

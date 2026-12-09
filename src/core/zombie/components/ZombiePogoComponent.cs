@@ -87,6 +87,15 @@ public partial class ZombiePogoComponent : Node
 	}
 
 	/// <summary>
+	/// 原版 `ZombieInitialize()`：`if (IsIZombieLevel()) mPhaseCounter = 0;`
+	/// （I, Zombie 里落地立刻蹦，不用先等半圈）
+	/// </summary>
+	public void reset_bounce_phase()
+	{
+		_t = 0.0f;
+	}
+
+	/// <summary>
 	/// 进树：播 `pogo`、禁啃、开始弹
 	/// </summary>
 	public void start()

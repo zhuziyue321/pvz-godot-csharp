@@ -178,6 +178,14 @@ public partial class ZombieBungeeComponent : Node
 		return _phase == Phase.AT_BOTTOM || _phase == Phase.GRABBING;
 	}
 
+	/// <summary>
+	/// 还在空中（等待 / 下降 / 升空）：影子要跟着高度走（原版 `mAltitude` 一直是正数）
+	/// </summary>
+	public bool is_airborne_phase()
+	{
+		return _height > 0.5f;
+	}
+
 	public void _begin()
 	{
 		if (_zombie == null || !GodotObject.IsInstanceValid(_zombie) || !_zombie.is_alive())

@@ -256,7 +256,8 @@ public partial class ZombieParticles : RefCounted
 		}
 		GodotDictionary definition = (GodotDictionary)DANCER_RISE.Duplicate();
 		definition["z_index"] = z_index_ - 1;
-		TodParticle.spawn(parent, at, definition, GRAVESTONE_RUMBLE_FOLEY);
+		TodParticle.spawn(parent, at, definition);
+		_play_rise_foley(GRAVESTONE_RUMBLE_FOLEY, GRAVESTONE_RUMBLE_PITCH);
 	}
 
 	/// <summary>
@@ -416,6 +417,16 @@ public partial class ZombieParticles : RefCounted
 	public const string DIRT_RISE_FOLEY = "res://pak/sounds/dirt_rise.ogg";
 
 	/// <summary>
+	/// 原版 `FOLEY_DIRT_RISE` 的 `mPitchRange`（随机升 0~5 个半音）
+	/// </summary>
+	public const float DIRT_RISE_PITCH = 5.0f;
+
+	/// <summary>
+	/// 原版 `FOLEY_GRAVESTONE_RUMBLE` 的 `mPitchRange`（随机升 0~10 个半音）
+	/// </summary>
+	public const float GRAVESTONE_RUMBLE_PITCH = 10.0f;
+
+	/// <summary>
 	/// 同一 foley 的最小间隔（原版 `SoundSystemHasFoleyPlayedTooRecently()`：10 cs 内不再叠一遍）
 	/// </summary>
 	private const ulong RISE_FOLEY_GAP_MS = 100;
@@ -442,6 +453,18 @@ public partial class ZombieParticles : RefCounted
 	}
 
 	/// <summary>
+	/// 播一声出土 foley（带原版的音高随机）
+	/// </summary>
+	private static void _play_rise_foley(string path, float pitchRange)
+	{
+		var stream = AssetRegistry.get_audio(path);
+		if (stream != null)
+		{
+			SoundManager.Instance.play_foley(stream, 0.0f, default, pitchRange);
+		}
+	}
+
+	/// <summary>
 	/// 从墓碑里爬出来的一拍：脚下撒土 + 播对应 foley（原版 `Zombie::RiseFromGrave()` 的地面分支）
 	///
 	/// [param whack] 打僵尸关换 `WhackAZombieRise`（细土 + 大土块两支）+ `FOLEY_DIRT_RISE`；
@@ -456,13 +479,15 @@ public partial class ZombieParticles : RefCounted
 		{
 			return;
 		}
-		string foley = whack ? DIRT_RISE_FOLEY : GRAVESTONE_RUMBLE_FOLEY;
-		if (!_rise_foley_ready(foley))
+		// 两个 foley 在原版都带音高随机（`FOLEY_DIRT_RISE` 5、`FOLEY_GRAVESTONE_RUMBLE` 10，
+		// 即每次随机升 0~N 个半音），这里自己播，不再交给粒子系统那条无音高通道
+		if (_rise_foley_ready(whack ? DIRT_RISE_FOLEY : GRAVESTONE_RUMBLE_FOLEY))
 		{
-			foley = "";
+			_play_rise_foley(whack ? DIRT_RISE_FOLEY : GRAVESTONE_RUMBLE_FOLEY,
+				whack ? DIRT_RISE_PITCH : GRAVESTONE_RUMBLE_PITCH);
 		}
 		var splash = (GodotDictionary)(whack ? WHACK_RISE : GRAVE_RISE_SPLASH).Duplicate();
-		TodParticle.spawn(parent, at, splash, foley);
+		TodParticle.spawn(parent, at, splash);
 		var clumps = (GodotDictionary)(whack ? WHACK_RISE_CLUMPS : GRAVE_RISE_CLUMPS).Duplicate();
 		TodParticle.spawn(parent, at, clumps);
 	}

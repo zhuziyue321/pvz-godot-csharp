@@ -648,6 +648,16 @@ public partial class ZombieDef : RefCounted
 		return id == "pvz:balloon";
 	}
 
+	/// <summary>
+	/// 鸭子救生圈僵尸（原版 `ZOMBIE_DUCKY_TUBE`）：只给图鉴 / 选卡预览用的展示壳，
+	/// 出怪表里 weight 0 永远抽不到；它在原版里**既不在 `ZombieTypeCanGoInPool()` 里**，
+	/// 也不靠 `CheckForPool()` 沉浮 —— 只要类型是它就无条件挂圈（`LoadPlainZombieReanim()` 的 `||` 分支）
+	/// </summary>
+	public bool is_ducky_tube()
+	{
+		return id == "pvz:ducky_tube";
+	}
+
 	public bool is_digger()
 	{
 		return id == "pvz:digger";
@@ -666,6 +676,21 @@ public partial class ZombieDef : RefCounted
 	public bool is_backup_dancer()
 	{
 		return id == "pvz:backup_dancer";
+	}
+
+	/// <summary>
+	/// 原版 `mVariant` 的适用范围：只有不在初始化分支里写 `mVariant = false` 的类型
+	/// 才有 20% 概率吐舌头（普通 / 旗帜 / 路障 / 铁桶 / 铁网门 / 鸭子圈 / 雪人 / 梯子 / 小丑 / 小鬼 / 僵王）
+	/// </summary>
+	private static readonly string[] VARIANT_TYPES =
+	{
+		"pvz:normal", "pvz:flag", "pvz:cone", "pvz:bucket", "pvz:screen_door", "pvz:ducky_tube",
+		"pvz:yeti", "pvz:ladder", "pvz:jack_in_the_box", "pvz:imp", "pvz:boss",
+	};
+
+	public bool can_be_variant()
+	{
+		return System.Array.IndexOf(VARIANT_TYPES, id.ToString()) >= 0;
 	}
 
 	/// <summary>

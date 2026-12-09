@@ -19,7 +19,8 @@ namespace Pvz;
 /// 巨人不会啃：`_setup_behavior()` 里直接把 `eat_blocked` 固定为 true（原版 `CanTargetPlant()`
 /// 不吃任何植物，只砸）。
 ///
-/// 与原版的差异：`Board::ShakeBoard(0, 3)` 的震屏没接（本作没有相机震动层）。
+/// 与原版的对照：砸击那一拍的 `FOLEY_THUMP` + `ShakeBoard(0, 3)` 都接上了
+/// （`_play_smash_feedback()`），砸空也响、也晃，跟原版一致。
 ///
 /// 移植自 `src/core/zombie/components/zombie_gargantuar_component.gd`（`extends Node`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>
@@ -172,7 +173,27 @@ public partial class ZombieGargantuarComponent : Node
 		if (plant != null)
 		{
 			_begin_smash(plant);
+			return;
 		}
+		// 砸罐子关：走到罐子格上也会停步砸（原版 `mApp->IsScaryPotterLevel()` 的 `GetScaryPotAt()`）
+		var cell = _zombie_cell();
+		if (cell.X >= 0 && _zombie.has_scary_pot_at(cell.Y, cell.X))
+		{
+			_begin_smash(null);
+		}
+	}
+
+	/// <summary>
+	/// 巨人当前站在哪一格（原版 `PixelToGridX(mPosX, mPosY)` / `mRow`）
+	/// </summary>
+	public Vector2I _zombie_cell()
+	{
+		var map = _zombie.find_battle_map();
+		if (map.VariantType == Variant.Type.Nil)
+		{
+			return new Vector2I(-1, -1);
+		}
+		return map.AsGodotObject().Call("get_cell_at", _zombie.Position).AsVector2I();
 	}
 
 	public bool _can_throw()
@@ -232,9 +253,16 @@ public partial class ZombieGargantuarComponent : Node
 			_smash_zombie_target();
 			return;
 		}
+		var cell = _zombie_cell();
+		if (cell.X >= 0 && _zombie.has_scary_pot_at(cell.Y, cell.X))
+		{
+			// 原版 0.64 相位：先按罐子所在格开罐（和砸植物互不排斥）
+			_zombie.open_scary_pot_at(cell.Y, cell.X);
+		}
 		Plant plant = _find_plant();
 		if (plant == null)
 		{
+			_play_smash_feedback();
 			return;
 		}
 		int lane = plant.lane;
@@ -264,14 +292,18 @@ public partial class ZombieGargantuarComponent : Node
 			other.set_death_cause("gargantuar");
 			other.die(DeathMethods.SMASH);
 		}
-		_play_sound(SOUND_SMASH);
+		_play_smash_feedback();
 	}
 
 	/// <summary>
 	/// 被魅惑的巨人：砸同行僵尸（原版 `Zombie::UpdateGargantuar()` 的 `mMindControlled` 分支）
+	///
+	/// 原版这一拍**不管砸没砸到**都先 `PlayFoley(FOLEY_THUMP)` + `ShakeBoard(0, 3)`，
+	/// 再把 `FindZombieTarget()` 的结果按红眼 1000 / 普通 500 打下去。
 	/// </summary>
 	public void _smash_zombie_target()
 	{
+		_play_smash_feedback();
 		Zombie target = _find_zombie_target();
 		if (target == null)
 		{
@@ -282,7 +314,6 @@ public partial class ZombieGargantuarComponent : Node
 			? RED_EYE_DAMAGE
 			: NORMAL_TARGET_DAMAGE;
 		target.take_damage(DamageKeys.create(damage, _zombie, 0, DamageKeys.TYPE_NORMAL));
-		_play_sound(SOUND_SMASH);
 	}
 
 	/// <summary>
@@ -308,7 +339,24 @@ public partial class ZombieGargantuarComponent : Node
 			{
 				continue;
 			}
-			if (_rect_overlap(attack, other.get_zombie_rect()) < MIN_OVERLAP)
+			if (other.is_flying())
+			{
+				continue;
+			}
+			if (other.digger != null && other.digger.is_underground())
+			{
+				continue;
+			}
+			if (other.bungee != null && other.bungee.is_airborne_phase())
+			{
+				continue;
+			}
+			if (other.is_boss() && other.boss != null && !other.boss.is_vulnerable())
+			{
+				continue;
+			}
+			float overlap = _rect_overlap(attack, other.get_zombie_rect());
+			if (overlap < MIN_OVERLAP && !(overlap > 0.0f && other.is_eating()))
 			{
 				continue;
 			}
@@ -458,6 +506,20 @@ public partial class ZombieGargantuarComponent : Node
 			return;
 		}
 		SoundManager.Instance.play_foley(stream);
+	}
+
+	/// <summary>
+	/// 砸击那一拍的固定演出（原版 `PlayFoley(FOLEY_THUMP)` + `ShakeBoard(0, 3)`）：
+	/// 砸到植物 / 砸到僵尸 / 砸空都有
+	/// </summary>
+	public void _play_smash_feedback()
+	{
+		_play_sound(SOUND_SMASH);
+		if (_zombie != null && _zombie.IsInsideTree()
+			&& _zombie.GetViewport().GetCamera2D() is BattleCamera camera)
+		{
+			camera.shake(new Vector2(0.0f, 3.0f));
+		}
 	}
 
 	/// <summary>

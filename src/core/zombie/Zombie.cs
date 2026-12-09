@@ -138,6 +138,21 @@ public partial class Zombie : Entity
 
 	public const float GROAN_SECONDS_MAX = 15.0f;
 
+	/// <summary>
+	/// 原版 `ZombieInitialize()`：`if (!IsOnBoard() || mBoard->mLevel == 48) aPoleVariant = 0`
+	/// （`mLevel` 0 起：48 = 5-9；本作 `adventure_level` 1 起，所以是 49）
+	/// </summary>
+	public const int GARGANTUAR_NO_POLE_VARIANT_LEVEL = 49;
+
+	public const string GARGANTUAR_ZOMBIE_SIGN_TEXTURE = "res://pak/reanim/Zombie_gargantuar_zombie.png";
+
+	public const string GARGANTUAR_DUCKXING_TEXTURE = "res://pak/reanim/Zombie_gargantuar_duckxing.png";
+
+	/// <summary>
+	/// 原版坚果保龄球关：撑杆跳攻击框 `Rect(-229, 0, 270, 115)`（普通关是 `(-29,0,70,115)`）
+	/// </summary>
+	public static readonly Rect2 BOWLING_VAULT_ATTACK_RECT = new Rect2(-229.0f, 0.0f, 270.0f, 115.0f);
+
 	public static readonly Godot.Collections.Array<string> GROAN_SOUNDS = new Godot.Collections.Array<string>
 	{
 		"res://pak/sounds/groan.ogg",
@@ -378,6 +393,14 @@ public partial class Zombie : Entity
 	public const float SURFACE_ANIM_SPEED = (24.0f / REANIM_FPS);
 
 	/// <summary>
+	/// 潜水僵尸泳姿动画帧率（原版 `PlayZombieReanim("anim_swim", ..., 12.0f)`）
+	///
+	/// 这条走 `mOriginalAnimRate`，`UpdateAnimSpeed()` 的 `PHASE_SNORKEL_WALKING_IN_POOL`
+	/// 分支直接写回 12，不跟 `mVelX`、也不吃冰冻减速
+	/// </summary>
+	public const float SWIM_ANIM_RATE = 12.0f;
+
+	/// <summary>
 	/// 从墓碑里爬出来的时长（原版 `mPhaseCounter = 150`，1.5 秒）
 	/// </summary>
 	public const float RISE_SECONDS = 1.5f;
@@ -402,6 +425,11 @@ public partial class Zombie : Entity
 	/// 从水里爬出来的时长（原版泳池分支 `mPhaseCounter = 50`：0.5 秒，整段都在抬，没有前摇）
 	/// </summary>
 	public const float RISE_POOL_SECONDS = 0.5f;
+
+	/// <summary>
+	/// 从水里爬出来后仍要沉住的量（原版泳池分支抬到 `mAltitude = -40`，和普通下水僵尸一样半沉）
+	/// </summary>
+	public const float RISE_POOL_SINK = 40.0f;
 
 	/// <summary>
 	/// 出土裁剪线：落点下方多少像素是「地面」（原版 `DrawReanim()` 折出来的 `113`，reanim 里的脚底线）
@@ -462,13 +490,29 @@ public partial class Zombie : Entity
 
 	/// <summary>
 	/// 原版 `ZOMBIE_MINDCONTROLLED_COLOR`（128,64,192）：被迷糊菇策反后的紫色
+	///
+	/// 原版 `DrawReanim()` 先按这个色 colorize 画一遍、再 additive 画一遍；
+	/// 对不透明像素等价于「源色 × 2 × (128,64,192)/255」，这里给整只一个超亮 modulate：
+	/// R 1.004 / G 0.502 / B 1.506（与冰冻染色同一套折法，见 `ICE_TINT`）。
+	/// 差别只在半透明边缘：原版两遍叠加，这里一遍乘法，会略淡。
 	/// </summary>
-	public static readonly Color MIND_CONTROL_TINT = new Color(1.0f, 0.62f, 1.0f);
+	public static readonly Color MIND_CONTROL_TINT = new Color(1.0039216f, 0.5019608f, 1.5058824f);
+
+	/// <summary>
+	/// 被策反那一拍的人声（原版 `SOUND_MINDCONTROLLED`）
+	/// </summary>
+	public const string MIND_CONTROL_SOUND = "res://pak/sounds/mindcontrolled.ogg";
 
 	/// <summary>
 	/// 被策反后的走速（原版 `StartMindControlled()` 的 `mVelX = 0.17`）
 	/// </summary>
 	public const float MIND_CONTROL_SPEED = 0.17f;
+
+	/// <summary>
+	/// 被策反后走路动画的帧间隔（原版 `mAnimTicksPerFrame = 18`，本次按 ~5.5 fps 走）：
+	/// 只有 reanim 没有 ground 轨道时才拿它推帧率
+	/// </summary>
+	public const float MIND_CONTROL_ANIM_TICKS = 18.0f;
 
 	/// <summary>
 	/// 策反僵尸走出棋盘右沿的余量（原版 `CheckForBoardEdge()`：`mPosX &gt; BOARD_WIDTH + 40`）
@@ -571,6 +615,11 @@ public partial class Zombie : Entity
 	public static readonly StringName ANIM_SURFACE = "surface";
 
 	/// <summary>
+	/// 潜水僵尸吃完沉回水里（原版 `PHASE_SNORKEL_DOWN_FROM_EAT`：`anim_uptoeat` 倒放，rate -24）
+	/// </summary>
+	public static readonly StringName ANIM_SINK = "surface_down";
+
+	/// <summary>
 	/// 潜水僵尸跳水（`jumpinpool`，播一次停住；跳完由 `ZombiePoolComponent` 接泳姿）
 	/// </summary>
 	public static readonly StringName ANIM_JUMP_IN = "jumpinpool";
@@ -661,6 +710,34 @@ public partial class Zombie : Entity
 	/// 波次提前发波的判据读这个数（见 `BattleFlow._apply_wave_skip()`）。
 	/// </summary>
 	public int from_wave = 0;
+
+	/// <summary>
+	/// 原版 `mVariant`：20% 的僵尸吐舌头（`anim_tongue`）；初始化分支里写 `mVariant = false`
+	/// 的类型不会有（见 `ZombieDef.can_be_variant()`）
+	/// </summary>
+	public bool variant = false;
+
+	/// <summary>
+	/// 本场冒险关序号（原版 `mBoard->mLevel`）：巨人电线杆换牌的 48 关特例读它。
+	/// 由 `BattleManager.spawn_zombie()` 按当前关卡写；非冒险关留 0。
+	/// </summary>
+	public int adventure_level = 0;
+
+	/// <summary>
+	/// 本场是不是坚果保龄球（原版 `IsWallnutBowlingLevel()`）：撑杆跳的攻击框换 `(-229,0,270,115)`
+	/// </summary>
+	public bool is_bowling_level = false;
+
+	/// <summary>
+	/// 本场是不是砸罐子（原版 `IsScaryPotterLevel()`）：小丑僵尸落地 10 tick 即炸
+	/// </summary>
+	public bool is_potter_level = false;
+
+	/// <summary>
+	/// 原版 `mIsAllergicToNuts`：普通僵尸 0.1%（`RandRangeInt(0,1000)==0`）「对坚果过敏」，
+	/// 咬坚果第一口当场倒地（`mBodyHealth = 0; PlayDeathAnim(0)`），彩蛋
+	/// </summary>
+	public bool allergic_to_nuts = false;
 
 	/// <summary>
 	/// 当前行为状态
@@ -797,6 +874,38 @@ public partial class Zombie : Entity
 	public Callable summon_service = default;
 
 	/// <summary>
+	/// 砸罐子：某格有没有没开的罐子 / 原地开一只（由 `ScaryPotDirector` 注入）。
+	/// 巨人砸罐用（原版 `UpdateZombieGargantuar()` 直接查 `GetScaryPotAt()`），组件不反向引用罐子层。
+	/// </summary>
+	public Callable scary_pot_probe = default;
+
+	public Callable scary_pot_open = default;
+
+	/// <summary>
+	/// 这一格有没有没开的罐子（没有服务 = 不是砸罐子关）
+	/// </summary>
+	public bool has_scary_pot_at(int pot_lane, int pot_col)
+	{
+		if (scary_pot_probe.Target == null && scary_pot_probe.Delegate == null)
+		{
+			return false;
+		}
+		return scary_pot_probe.Call(pot_lane, pot_col).AsBool();
+	}
+
+	/// <summary>
+	/// 原地开一只罐子（巨人砸击 0.64 相位）
+	/// </summary>
+	public void open_scary_pot_at(int pot_lane, int pot_col)
+	{
+		if (scary_pot_open.Target == null && scary_pot_open.Delegate == null)
+		{
+			return;
+		}
+		scary_pot_open.Call(pot_lane, pot_col);
+	}
+
+	/// <summary>
 	/// 我是僵尸：这一只属于解谜关（咬植物掉阳光、到左沿不判负、只吃脑子）
 	/// </summary>
 	public bool is_izombie_mode = false;
@@ -843,6 +952,12 @@ public partial class Zombie : Entity
 	/// 不等倒地（原版 `DropHead()` 里 `DropLoot()`）
 	/// </summary>
 	public Callable loot_service = default;
+
+	/// <summary>
+	/// 判胜的口子（`BattleManager` 注入）：原版 `StartMindControlled()` 之后紧跟的
+	/// `TrySpawnLevelAward()` —— 策反掉最后一只敌方僵尸就当场结算，奖励落在它脚下
+	/// </summary>
+	public Callable level_award_service = default;
 
 	/// <summary>
 	/// 这次生命有没有掉过战利品（原版 `mDroppedLoot`）：掉头 / 魅惑 / 死亡三条路只掉一次
@@ -925,9 +1040,24 @@ public partial class Zombie : Entity
 	private float _rise_depth = RISE_DEPTH;
 
 	/// <summary>
+	/// 本次出土抬到位后停在哪个下沉量（陆地 0；泳池照原版停在 -40 → 画面下沉 40）
+	/// </summary>
+	private float _rise_end_offset = 0.0f;
+
+	/// <summary>
 	/// 出土时画面下沉量（原版 `mAltitude` 的负值，即 `GetDrawPos().mBodyY`）：碰撞框跟着走
 	/// </summary>
 	private float _body_offset_y = 0.0f;
+
+	/// <summary>
+	/// 纯绘制补偿（原版 `GetDrawPos()` 的 `mImageOffsetX/Y`）：只挪画面，不进碰撞框
+	/// </summary>
+	private Vector2 _image_draw_offset = Vector2.Zero;
+
+	/// <summary>
+	/// 按实例覆盖的受击框（原版可写的 `mZombieRect`）：海豚骑士跃完改成 `(20,0,42,115)`
+	/// </summary>
+	private Rect2 _zombie_rect_override = default;
 
 	/// <summary>
 	/// 冰封剩余秒数（原版 `mIceTrapCounter`）：大于 0 时完全不动
@@ -1064,7 +1194,22 @@ public partial class Zombie : Entity
 			set_faction(Faction.ZOMBIE);
 			_setup_behavior();
 			_apply_head_override(false);
-			_groan_left = (float)GD.RandRange((double)GROAN_SECONDS_MIN, (double)GROAN_SECONDS_MAX);
+			// 原版 `mGroanCounter = RandRangeInt(300, 400)`（3~4 秒），之后每次播完再抽 500~1500
+			_groan_left = (float)GD.RandRange(300.0, 400.0) / LOGIC_TICKS_PER_SECOND;
+			// 原版初始化末尾：`if (mVariant) ReanimShowPrefix("anim_tongue", RENDER_GROUP_NORMAL)`
+			if (def.can_be_variant() && GD.RandRange(0, 4) == 0)
+			{
+				variant = true;
+				if (animator is ZombieAnimator zombie_animator)
+				{
+					zombie_animator.remove_hidden_prefix("Anim_tongue");
+				}
+			}
+			// 原版：只有普通僵尸抽这一条，千分之一
+			if (def.id == "pvz:normal" && GD.RandRange(0, 1000) == 0)
+			{
+				allergic_to_nuts = true;
+			}
 		}
 		return ok;
 	}
@@ -1138,6 +1283,11 @@ public partial class Zombie : Entity
 		{
 			shield_max_health = Mathf.Max((int)Mathf.Floor((float)shield_max_health * factor), 1);
 			shield_health = shield_max_health;
+		}
+		// 原版 `SetScaleZombie()` 连飞行血一起 ÷4
+		if (balloon != null)
+		{
+			balloon.scale_flying_health(factor);
 		}
 		if (animator != null)
 		{
@@ -1420,6 +1570,9 @@ public partial class Zombie : Entity
 		if (definition != null && definition.is_snorkel())
 		{
 			anim_state.register(ANIM_SURFACE, ZombieDef.ROLE_SURFACE, false, SURFACE_ANIM_SPEED);
+			// 吃完沉回水里：原版 `PlayZombieReanim("anim_uptoeat", PLAY_ONCE_AND_HOLD, 0, -24.0f)`
+			// —— 同一段动画倒放，播完由 `_on_animation_state_finished()` 接回泳姿
+			anim_state.register(ANIM_SINK, ZombieDef.ROLE_SURFACE, false, -SURFACE_ANIM_SPEED);
 			// 跳水：原版 `PlayZombieReanim("anim_jumpinpool", PLAY_ONCE_AND_HOLD, 20, 16.0f)`
 			anim_state.register(ANIM_JUMP_IN, ZombieDef.ROLE_JUMP_IN_POOL, false, 16.0f / REANIM_FPS);
 			if (!anim_state.IsConnected(AnimationStateMachine.SignalName.state_finished,
@@ -1660,6 +1813,40 @@ public partial class Zombie : Entity
 		{
 			zombotany.start();
 		}
+		_apply_gargantuar_pole_variant();
+	}
+
+	/// <summary>
+	/// 巨人手里的电线杆换牌（原版 `ZombieInitialize()` 的 `aPoleVariant`）：
+	/// 10% 换成「僵尸路牌」、再 25% 换成「鸭子过街牌」；5-6（第 48 关）和非棋盘不换。
+	/// 换的是 `Zombie_gargantuar_telephonepole` 这一条 track 的贴图。
+	/// </summary>
+	public void _apply_gargantuar_pole_variant()
+	{
+		if (definition == null || !definition.is_gargantuar() || animator == null)
+		{
+			return;
+		}
+		if (adventure_level == GARGANTUAR_NO_POLE_VARIANT_LEVEL)
+		{
+			return;
+		}
+		int roll = GD.RandRange(0, 99);
+		string path = "";
+		if (roll < 10)
+		{
+			path = GARGANTUAR_ZOMBIE_SIGN_TEXTURE;
+		}
+		else if (roll < 35)
+		{
+			path = GARGANTUAR_DUCKXING_TEXTURE;
+		}
+		if (path == "")
+		{
+			return;
+		}
+		(animator as ZombieAnimator).set_texture_override("Zombie_gargantuar_telephonepole",
+			AssetRegistry.get_texture(path));
 	}
 
 	/// <summary>
@@ -1887,8 +2074,23 @@ public partial class Zombie : Entity
 				return dolphin_role;
 			}
 		}
+		// 潜水僵尸跳水途中（原版 `PHASE_SNORKEL_INTO_POOL`）：位移读 `anim_jumpinpool` 的
+		// `_ground`（这条轨迹是静止的 → 走「匀速 mVelX」口径），别继续拿 `walk` 的迈步曲线
+		if (pool != null && pool.is_jump_phase() && has_animation(ZombieDef.ROLE_JUMP_IN_POOL))
+		{
+			return ZombieDef.ROLE_JUMP_IN_POOL;
+		}
 		// 潜水僵尸在水里只露呼吸管（原版 `PHASE_SNORKEL_WALKING_IN_POOL` 播 `anim_swim`）
 		if (is_swimming())
+		{
+			return ZombieDef.ROLE_SWIM;
+		}
+		// 平系僵尸沉到水面后也切 `anim_swim`（原版 `StartWalkAnim()` 的
+		// `mInPool && mZombieHeight != IN/OUT && TrackExists("anim_swim")` 分支）：
+		// 这条动画带的是 `Zombie_duckytube_inwater`（圈底下那圈水花）和可见的白水尾迹，
+		// 只靠整体下沉 40px 是画不出「泡在水里」的。
+		// 该 reanim 没有 `swim` 的品种（豌豆头这类专用骨架）按原版 `TrackExists()` 的语义继续用 `walk`。
+		if (pool != null && pool.is_settled_in_pool() && has_animation(ZombieDef.ROLE_SWIM))
 		{
 			return ZombieDef.ROLE_SWIM;
 		}
@@ -1926,6 +2128,22 @@ public partial class Zombie : Entity
 	}
 
 	/// <summary>
+	/// 这只僵尸的骨架里有没有某个动作（原版 `Reanimation::TrackExists("anim_xxx")`）
+	///
+	/// 只看角色能不能解析出动画名：`ZombieAnimator` 的别名表里没有这一段就是没有。
+	/// 给泳池 `swim` 这类「按骨架分支」的判定用 —— 普通平系都有 `anim_swim`，
+	/// 豌豆头那种专用骨架没有，原版靠 `TrackExists()` 跳过，这里同一口径。
+	/// </summary>
+	public bool has_animation(StringName role)
+	{
+		if (animator == null || definition == null || role.ToString().Length == 0)
+		{
+			return false;
+		}
+		return animator.resolve_role_name(role).ToString().Length > 0;
+	}
+
+	/// <summary>
 	/// 啃食（循环）：啃植物时切过去；伤害结算由 `ZombieEatComponent` 每 4 tick 结一次
 	///
 	/// 走路姿势 → 吃第 0 帧同样混 `TRANSITION_BLEND_SECONDS`（原版 `StartEating()` 的 20）。
@@ -1942,8 +2160,8 @@ public partial class Zombie : Entity
 		state = State.EAT;
 		if (entering && is_swimming())
 		{
-			if (play_state(ANIM_SURFACE, false, false, AnimationStateMachine.NO_SPEED,
-				TRANSITION_BLEND_SECONDS))
+			// 原版 `PHASE_SNORKEL_UP_TO_EAT` 的 `PlayZombieReanim(..., 0, 24.0f)`：混合 0 tick
+			if (play_state(ANIM_SURFACE, false, false, AnimationStateMachine.NO_SPEED, 0.0f))
 			{
 				return true;
 			}
@@ -1958,10 +2176,27 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void start_eating()
 	{
-		if (state == State.WALK)
+		if (state == State.WALK && (pool == null || !pool.is_down_from_eat()))
 		{
 			play_eat();
 		}
+	}
+
+	/// <summary>
+	/// 潜水僵尸吃完沉回水里（原版 `PHASE_SNORKEL_DOWN_FROM_EAT`：`anim_uptoeat` 倒放，rate -24）
+	///
+	/// 播完由 `_on_animation_state_finished()` 交回 `ZombiePoolComponent` 接泳姿；
+	/// 返回 false 表示这条品种没有 `uptoeat`（模组），调用方退回直接走。
+	/// </summary>
+	public bool play_sink()
+	{
+		if (state == State.DIE)
+		{
+			return false;
+		}
+		state = State.WALK;
+		_walk_role_override = "";
+		return play_state(ANIM_SINK, false, false, AnimationStateMachine.NO_SPEED, 0.0f);
 	}
 
 	/// <summary>
@@ -1988,7 +2223,9 @@ public partial class Zombie : Entity
 		{
 			return 0.0f;
 		}
-		if (!play_state(ANIM_JUMP_IN, false, false, AnimationStateMachine.NO_SPEED, 0.0f))
+		// 原版 `PlayZombieReanim("anim_jumpinpool", PLAY_ONCE_AND_HOLD, 20, 16.0f)`：混 20 tick
+		if (!play_state(ANIM_JUMP_IN, false, false, AnimationStateMachine.NO_SPEED,
+			TRANSITION_BLEND_SECONDS))
 		{
 			return 0.0f;
 		}
@@ -2395,6 +2632,19 @@ public partial class Zombie : Entity
 	}
 
 	/// <summary>
+	/// 对坚果过敏（原版 `EatPlant()` 的 `mIsAllergicToNuts` 分支）：咬坚果第一口 `mBodyHealth = 0`
+	/// 当场倒地，坚果照样挨这一口。掉头 / 掉胳膊的残血演出一律跳过
+	/// </summary>
+	public void die_of_nut_allergy()
+	{
+		if (!is_alive())
+		{
+			return;
+		}
+		take_damage(DamageKeys.create(9999, this, (int)DamageFlag.BYPASSES_SHIELD, DamageKeys.TYPE_EAT));
+	}
+
+	/// <summary>
 	/// 三叶草吹飞（原版 `Board::BlowAwayFliers()` 置 `mBlowingAway`）：整只往右 10 px/tick 飘走
 	/// </summary>
 	public void blow_away()
@@ -2580,10 +2830,17 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void stop_eating()
 	{
-		if (state == State.EAT)
+		if (state != State.EAT)
 		{
-			play_walk();
+			return;
 		}
+		// 水里吃完：原版 `PHASE_SNORKEL_DOWN_FROM_EAT` —— 先按 `anim_uptoeat` 倒放沉回去，
+		// 播完才回 `WALKING_IN_POOL` 继续游，不是直接切泳姿
+		if (pool != null && pool.begin_down_from_eat())
+		{
+			return;
+		}
+		play_walk();
 	}
 
 	public bool is_eating()
@@ -2737,13 +2994,20 @@ public partial class Zombie : Entity
 		{
 			return;
 		}
+		// 原版 `TOD_ASSERT(mZombiePhase == PHASE_ZOMBIE_NORMAL)`：只对刚入场的普通状态生效，
+		// 啃食 / 撑杆 / 定格中的僵尸不该被拽回墓碑重演一遍
+		if (state != State.WALK)
+		{
+			Log.Warn($"墓碑：{definition?.id} 当前状态 {state} 不是走路，跳过出土");
+			return;
+		}
 		float duration = seconds > 0.0f ? seconds : RISE_SECONDS;
 		Position = at;
 		_rise_left = duration;
 		_rise_span = hold_underground ? Mathf.Min(duration, RISE_SPAN_SECONDS) : duration;
 		_rise_hold = Mathf.Max(duration - _rise_span, 0.0f);
 		_rise_depth = RISE_DEPTH;
-		play_walk(0.0f);
+		_rise_end_offset = 0.0f;
 		state = State.RISE;
 		if (shadow != null)
 		{
@@ -2785,6 +3049,10 @@ public partial class Zombie : Entity
 		_rise_span = RISE_POOL_SECONDS;
 		_rise_hold = 0.0f;
 		_rise_depth = RISE_POOL_DEPTH;
+		// 原版泳池分支抬到 `mAltitude = -40`（不是 0）：出水后和普通下水僵尸一样半沉，
+		// 这里把 40 记账到池子组件，避免它以为自己还浮在水面（`ZombiePoolComponent` 出土期间不接管）
+		_rise_end_offset = RISE_POOL_SINK;
+		pool?.adopt_altitude(-RISE_POOL_SINK);
 		play_walk(0.0f);
 		state = State.RISE;
 		if (shadow != null)
@@ -2806,12 +3074,13 @@ public partial class Zombie : Entity
 		// 原版 `TodAnimateCurve(50, 0, mPhaseCounter, -200, 0)`：counter > 50 时钳在起点
 		var span_left = Mathf.Clamp(_rise_left - _rise_hold, 0.0f, _rise_span);
 		var progress = span_left / Mathf.Max(_rise_span, 0.001f);
-		_apply_rise_offset(_rise_depth * progress);
+		// 起点 `_rise_depth` → 终点 `_rise_end_offset`（陆地 0，泳池 40：原版 -150 → -40）
+		_apply_rise_offset(Mathf.Lerp(_rise_end_offset, _rise_depth, progress));
 		_apply_rise_clip();
 		if (_rise_left <= 0.0f)
 		{
 			state = State.WALK;
-			_apply_rise_offset(0.0f);
+			_apply_rise_offset(_rise_end_offset);
 			// 水里不出影子（原版 `HasShadow()` 对 `mInPool` 也是 false）
 			if (shadow != null && is_alive() && !_in_pool)
 			{
@@ -2855,7 +3124,26 @@ public partial class Zombie : Entity
 		{
 			return;
 		}
-		animator.Position = ZombieDef.get_draw_offset(id) + _scale_offset + new Vector2(0.0f, offset);
+		animator.Position = ZombieDef.get_draw_offset(id) + _scale_offset + _image_draw_offset
+			+ new Vector2(0.0f, offset);
+	}
+
+	/// <summary>
+	/// 纯绘制补偿（原版 `GetDrawPos()` 的 `mImageOffsetX/Y`）：只挪画面，**不进碰撞框**
+	///
+	/// 和 `set_visual_offset()` 的区别：后者是 `mAltitude` 折出来的 `mBodyY`，原版会把
+	/// `mBodyY` 叠进 `GetZombieRect()` / `GetZombieAttackRect()`，所以碰撞框要跟着走；
+	/// `mImageOffset` 原版只喂给绘制坐标，判定不读。海豚骑士的 ±70 / +50 全属于这一类。
+	/// </summary>
+	public void set_image_draw_offset(Vector2 offset)
+	{
+		_image_draw_offset = offset;
+		_apply_rise_offset(_body_offset_y);
+	}
+
+	public Vector2 get_image_draw_offset()
+	{
+		return _image_draw_offset;
 	}
 
 	/// <summary>
@@ -3013,6 +3301,11 @@ public partial class Zombie : Entity
 		{
 			return new Rect2();
 		}
+		// 原版蹦极的攻击框是 `Rect(0,0,0,0)`：任何相位都不会「啃」，判定一律空
+		if (definition != null && definition.is_bungee())
+		{
+			return new Rect2();
+		}
 		Rect2 rect;
 		if (state == State.VAULT)
 		{
@@ -3020,10 +3313,11 @@ public partial class Zombie : Entity
 		}
 		else if (definition != null && definition.is_pole_vaulter() && !_vaulted)
 		{
-			rect = definition.vault_rect;
+			rect = is_bowling_level ? BOWLING_VAULT_ATTACK_RECT : definition.vault_rect;
 		}
-		else if (pool != null && pool.is_swimming_phase())
+		else if (pool != null && (pool.is_swimming_phase() || pool.is_down_from_eat()))
 		{
+			// 原版沉回去那一段仍沿用泳姿的 `Rect(-5, 0, 55, 115)`
 			rect = SNORKEL_POOL_ATTACK_RECT;
 		}
 		else if (dolphin != null)
@@ -3072,12 +3366,30 @@ public partial class Zombie : Entity
 	/// </summary>
 	public float _walk_anim_speed()
 	{
+		// 泳姿固定 12fps（原版 `PHASE_SNORKEL_WALKING_IN_POOL` 走 `mOriginalAnimRate`，不吃冰冻）
+		if (is_swimming())
+		{
+			return SWIM_ANIM_RATE / REANIM_FPS;
+		}
+		// 投石车：原版初始化 `PlayZombieReanim("anim_walk", ..., 5.5f)`，打完 20 发后是 `6.0f`；
+		// 两条都是硬编码，不走 `_ground` 轨道反算
+		if (definition != null && definition.is_catapult())
+		{
+			float catapult_rate = (catapult != null && catapult.get_ammo() < ZombieCatapultComponent.AMMO) ? 6.0f : 5.5f;
+			return catapult_rate / REANIM_FPS;
+		}
 		float rate = walk != null ? walk.get_anim_rate() : 0.0f;
 		if (rate <= 0.0f)
 		{
 			float mvelx = walk != null ? walk.speed : ZombieDef.DEFAULT_WALK_SPEED_MIN;
 			float ticks_per_frame = WALK_TICKS_PER_FRAME_SLOW;
-			if (definition != null && definition.ticks_per_frame > 0)
+			// 原版 `StartMindControlled()` 把 `mAnimTicksPerFrame` 统一定成 18：
+			// 没有 ground 轨道的角色（橄榄球 / 巨人这类）也按 18 走，而不是各自数据表那一档
+			if (mind_controlled)
+			{
+				ticks_per_frame = MIND_CONTROL_ANIM_TICKS;
+			}
+			else if (definition != null && definition.ticks_per_frame > 0)
 			{
 				ticks_per_frame = (float)definition.ticks_per_frame;
 			}
@@ -3363,6 +3675,17 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _drop_gear_for_mow()
 	{
+		_drop_armor();
+		_drop_flag_for_mow();
+		_break_pogo_for_mow();
+	}
+
+	/// <summary>
+	/// 防具脱手（原版 `DropShield()` / `DropHelm()`）：盾按种类恢复手臂、盔藏掉并露出头发，
+	/// 两样都带掉落粒子。只对**真戴着**的那层调 —— `_drop_shield()` 会无条件改门手臂的显隐。
+	/// </summary>
+	public void _drop_armor()
+	{
 		if (definition == null)
 		{
 			return;
@@ -3373,14 +3696,15 @@ public partial class Zombie : Entity
 			shield_health = 0;
 			_drop_shield(shield_index);
 		}
-		if (helmet_health > 0 && definition.helmet_kind != "")
+		if (helmet_health > 0 && definition.helmet_kind != ""
+			&& (definition.is_nut_helmet() || GEAR_TRACKS.ContainsKey(definition.helmet_kind)))
 		{
+			// 雪橇车的 `bobsled` 盔原版走 `BobsledCrash()`（拆队），不是普通的藏件 + 粒子，
+			// 那条机制还没接；这里先跳过，别把雪橇盔当普通头盔摘掉。
 			int helm_index = _damage_index(helmet_health, helmet_max_health);
 			helmet_health = 0;
 			_drop_helm(helm_index);
 		}
-		_drop_flag_for_mow();
-		_break_pogo_for_mow();
 	}
 
 	/// <summary>
@@ -3571,6 +3895,33 @@ public partial class Zombie : Entity
 	}
 
 	/// <summary>
+	/// 冰川菇把池面冻住时走进水格（原版 `CheckForPool()` 的 `mBoard->mIceTrapCounter &gt; 0` 分支）：
+	/// **不进水**，把板上剩余时间抄给 `mIceTrapCounter` + `ApplyChill(true)`（没有伤害），
+	/// 僵尸就站在冰面上被冻住；板上计时归零后它才继续沉进水里。
+	///
+	/// 原版每 tick 是**直接赋值**（不是取 max）：水面化开那一拍僵尸的计数器刚好也清零，同步解冻。
+	/// </summary>
+	public void freeze_on_ice(float seconds)
+	{
+		if (!is_alive())
+		{
+			return;
+		}
+		apply_chill();
+		bool started = !is_frozen();
+		_freeze_left = Mathf.Max(seconds, 0.0f);
+		if (started && _freeze_left > 0.0f)
+		{
+			if (animator != null)
+			{
+				animator.SetFrozen(true);
+			}
+			_set_ice_tint(true);
+			_refresh_anim_speed();
+		}
+	}
+
+	/// <summary>
 	/// 能不能被冻成冰块（原版 `CanBeFrozen()`：先过 `CanBeChilled()`；倒下 / 冰车不行；被策反的也不吃）
 	/// </summary>
 	public bool can_be_frozen()
@@ -3597,6 +3948,10 @@ public partial class Zombie : Entity
 
 	/// <summary>
 	/// 被迷糊菇策反：换阵营、掉头朝右，慢慢走、开始啃僵尸（原版 `StartMindControlled()`）
+	///
+	/// 顺序照原版：`SOUND_MINDCONTROLLED` → 换阵营 / 紫色 / 掉头 / 0.17 速 →
+	/// 舞王与伴舞互相摘关系 → 雪人当场掉 4 钻 → 最后交给关卡判「是不是最后一只」。
+	/// 原版**不**清寒冷 / 冰冻计数，这里也不清。
 	/// </summary>
 	public void start_mind_controlled()
 	{
@@ -3604,13 +3959,11 @@ public partial class Zombie : Entity
 		{
 			return;
 		}
+		SoundManager.Instance.play_foley(AssetRegistry.get_audio(MIND_CONTROL_SOUND));
 		mind_controlled = true;
 		set_faction(Faction.PLANT);
-		_chill_left = 0.0f;
-		_freeze_left = 0.0f;
 		if (animator != null)
 		{
-			animator.SetFrozen(false);
 			animator.SetBodyTint(MIND_CONTROL_TINT);
 		}
 		set_facing(1);
@@ -3627,11 +3980,26 @@ public partial class Zombie : Entity
 		{
 			eat.forget_target();
 		}
+		// 原版把 `mFollowerZombieID[]`（舞王）和 `mRelatedZombieID`（伴舞）互相清掉
+		if (dancer != null)
+		{
+			dancer.detach_all_backups();
+		}
+		if (backup_dancer != null)
+		{
+			backup_dancer.detach_leader();
+		}
 		if (definition != null && definition.id == "pvz:yeti")
 		{
 			request_loot("mind_control");
 		}
 		_refresh_anim_speed();
+		// 原版 `AnimateChewSound()` 紧接着 `TrySpawnLevelAward()`：
+		// 策反掉的正好是最后一只敌方僵尸 → 当场判胜、奖励落在这只脚下
+		if (_callable_valid(level_award_service))
+		{
+			level_award_service.Call(this);
+		}
 	}
 
 	public bool is_mind_controlled()
@@ -3713,6 +4081,19 @@ public partial class Zombie : Entity
 			return 0.0f;
 		}
 		return is_chilled() ? 0.5f : 1.0f;
+	}
+
+	/// <summary>
+	/// 走位位移用的冰冻系数：原版 `PHASE_SNORKEL_INTO_POOL` 分支直接写 `aSpeed = 0.2f`，
+	/// 不吃 `mChilled`（冻住时照样按 0.2 漂），只有 `mBodyHealth <= 0` 才 0
+	/// </summary>
+	public float get_walk_chill_factor()
+	{
+		if (pool != null && pool.is_jump_phase())
+		{
+			return is_frozen() ? 0.0f : 1.0f;
+		}
+		return get_chill_speed_factor();
 	}
 
 	/// <summary>
@@ -4014,7 +4395,11 @@ public partial class Zombie : Entity
 			return new Rect2(Position + new Vector2(700.0f, 80.0f), new Vector2(90.0f, 430.0f));
 		}
 		Rect2 rect = ZOMBIE_RECT;
-		if (_airborne && definition != null && definition.air_zombie_rect.Size != Vector2.Zero)
+		if (_zombie_rect_override.Size != Vector2.Zero)
+		{
+			rect = _zombie_rect_override;
+		}
+		else if (_airborne && definition != null && definition.air_zombie_rect.Size != Vector2.Zero)
 		{
 			rect = definition.air_zombie_rect;
 		}
@@ -4027,6 +4412,15 @@ public partial class Zombie : Entity
 			rect.Position = new Vector2(_body_width() - rect.Position.X - rect.Size.X, rect.Position.Y);
 		}
 		return new Rect2(Position + rect.Position + new Vector2(0.0f, _body_offset_y), rect.Size);
+	}
+
+	/// <summary>
+	/// 按实例改受击框（原版 `mZombieRect = Rect(...)` 是普通字段，谁都能写）：
+	/// 海豚骑士跃完那一帧改成 `(20,0,42,115)`，之后一直用它
+	/// </summary>
+	public void set_zombie_rect_override(Rect2 rect)
+	{
+		_zombie_rect_override = rect;
 	}
 
 	#endregion
@@ -4213,7 +4607,7 @@ public partial class Zombie : Entity
 
 	/// <summary>
 	/// 是不是潜在水里（原版 `EffectedByDamage()` 的 `submerged`）：
-	/// 只有潜水僵尸在泳姿、没在啃（啃食要上浮）时才成立
+	/// 潜水僵尸只要还在池子里、没在啃就成立（不看相位：跳水尚未 `mInPool`，上浮出水期间仍是）
 	/// </summary>
 	public bool is_submerged()
 	{
@@ -4267,10 +4661,12 @@ public partial class Zombie : Entity
 	///
 	/// 原版不等 `CheckForPool()`：僵尸一落在水道行，读动画时就把 `zombie_duckytube` 亮出来，
 	/// 所以它从右侧走进来时已经套着救生圈；水波纹仍等真正入水再显示。
+	/// [param force] 鸭子圈类型自己（`ZOMBIE_DUCKY_TUBE` 那只展示壳）走这条：
+	/// 原版那个 `|| mZombieType == ZOMBIE_DUCKY_TUBE` 不管在不在水道行、是不是水生都无条件挂圈。
 	/// </summary>
-	public void show_pool_tube()
+	public void show_pool_tube(bool force = false)
 	{
-		if (is_aquatic())
+		if (is_aquatic() && !force)
 		{
 			return;
 		}
@@ -4306,7 +4702,10 @@ public partial class Zombie : Entity
 	}
 
 	/// <summary>
-	/// 出水（原版 `CheckForPool()` 的 `mInPool = false` 分支）：摘掉鸭子圈 / 波纹，换回走路
+	/// 出水（原版 `CheckForPool()` 的 `mInPool = false` 分支）：把影子放回来、换回走路
+	///
+	/// 原版出水**不摘救生圈**：render group 一直是 NORMAL，波浪那两条 track 的显隐也只由动画帧决定，
+	/// 所以被大蒜换到草地行、被吹回右沿再走进来，救生圈都还挂在身上 —— 这里照抄，不 `remove_shown_prefix`。
 	/// </summary>
 	public void exit_pool(bool with_sound = true)
 	{
@@ -4316,13 +4715,6 @@ public partial class Zombie : Entity
 		}
 		_in_pool = false;
 		_swimming = false;
-		var zombie_animator = animator as ZombieAnimator;
-		if (zombie_animator != null)
-		{
-			zombie_animator.remove_shown_prefix("Zombie_whitewater");
-			zombie_animator.remove_shown_prefix("Zombie_whitewater2");
-			zombie_animator.remove_shown_prefix("Zombie_duckytube");
-		}
 		if (shadow != null && is_alive())
 		{
 			shadow.Visible = true;
@@ -4334,6 +4726,45 @@ public partial class Zombie : Entity
 		if (state == State.WALK)
 		{
 			play_walk(0.0f);
+		}
+	}
+
+	/// <summary>
+	/// 潜水僵尸开始上浮出水（原版 `PHASE_SNORKEL_OUT_OF_POOL` 起手）
+	///
+	/// 这一段只有 0.45 秒，但原版这时 **还没** 把 `mInPool` 清掉：`IsSubmerged()` 仍为真、
+	/// `HasShadow()` 仍返回 false，直到 `+90` 的 `mAltitude` 抬到 0（爬升播完）才算真正上岸。
+	/// 所以这里只「藏影子 + 播 walk（出水这一拍是 `anim_walk` 的原地起步）+ 出水声」，
+	/// `_in_pool` 留给 `finish_pool_climb()` 收尾。也不能直接调 `exit_pool()`：
+	/// 那会重复播 `plant_water` 并且再 `play_walk()` 一次打断刚起头的迈步。
+	/// </summary>
+	public void begin_pool_climb()
+	{
+		_swimming = false;
+		if (shadow != null && is_alive())
+		{
+			shadow.Visible = false;
+		}
+		if (state == State.WALK)
+		{
+			play_walk(0.0f);
+		}
+		_play_pool_splash(WATER_EXIT_SOUND);
+	}
+
+	/// <summary>
+	/// 潜水僵尸爬升播完：原版 `mInPool = false`（影子恢复），相位回 `WALKING`
+	///
+	/// 只收状态，不再出声 / 不重播 walk —— 走速由调用方（`ZombiePoolComponent`）按
+	/// `PickRandomSpeed()` 的 0.66~0.68 重抽后再 `play_walk(0)`。
+	/// </summary>
+	public void finish_pool_climb()
+	{
+		_in_pool = false;
+		_swimming = false;
+		if (shadow != null && is_alive())
+		{
+			shadow.Visible = true;
 		}
 	}
 
@@ -5220,6 +5651,10 @@ public partial class Zombie : Entity
 		{
 			_drop_head();
 		}
+		// 防具同理：原版 `PlayDeathAnim()` 起手就有 `DropShield(1U)`，而头盔在那条路上必然
+		// 先被伤害打掉（护甲先吃伤害才轮到本体），所以倒地时两样都不在身上。非伤害致死
+		// 没有这两步，这里一起补，别让尸体顶着路障 / 铁桶 / 铁网门倒下。
+		_drop_armor();
 		bool pole_dropped = false;
 		if (definition != null && definition.is_pole_vaulter() && !_vaulted)
 		{
@@ -5375,6 +5810,10 @@ public partial class Zombie : Entity
 		else if (finished_state == ANIM_SURFACE && state == State.EAT && is_alive())
 		{
 			play_state(ANIM_EAT, false, false, AnimationStateMachine.NO_SPEED, 0.0f);
+		}
+		else if (finished_state == ANIM_SINK && pool != null)
+		{
+			pool.finish_down_from_eat();
 		}
 	}
 

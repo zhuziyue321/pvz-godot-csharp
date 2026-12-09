@@ -124,7 +124,10 @@ public partial class ZombieZombotanyComponent : Node
 
 	public const string JUICY_SOUND = "res://pak/sounds/juicy.ogg";
 
-	public const string THUMP_SOUND = "res://pak/sounds/thump.ogg";
+	/// <summary>
+	/// 压扁落地：原版 `FOLEY_THUMP` → `SOUND_GARGANTUAR_THUMP`（`pak/sounds/gargantuar_thump.ogg`）
+	/// </summary>
+	public const string THUMP_SOUND = "res://pak/sounds/gargantuar_thump.ogg";
 
 	public static readonly StringName ZOMBIE_PEA_BULLET = "pvz:zombie_pea";
 
