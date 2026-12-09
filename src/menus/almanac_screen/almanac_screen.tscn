@@ -52,18 +52,17 @@ texture = ExtResource("3_index_back")
 
 [node name="Title" type="Label" parent="Stage"]
 offset_left = 40.0
-offset_top = 28.0
+offset_top = 60.0
 offset_right = 760.0
-offset_bottom = 72.0
+offset_bottom = 100.0
 mouse_filter = 2
 theme_override_colors/font_color = Color(0.862745, 0.862745, 0.862745, 1)
-theme_override_colors/font_outline_color = Color(0.117647, 0.117647, 0.117647, 1)
-theme_override_constants/outline_size = 6
+theme_override_constants/outline_size = 0
 theme_override_fonts/font = ExtResource("2_font")
-theme_override_font_sizes/font_size = 26
-text = "图鉴索引"
+theme_override_font_sizes/font_size = 28
+text = "大图鉴 — 目录"
 horizontal_alignment = 1
-vertical_alignment = 1
+vertical_alignment = 0
 
 [node name="IndexLayer" type="Control" parent="Stage"]
 offset_right = 800.0
@@ -159,26 +158,29 @@ offset_right = 783.0
 offset_bottom = 302.0
 mouse_filter = 2
 theme_override_colors/font_color = Color(1, 1, 1, 1)
-theme_override_colors/font_outline_color = Color(0.0941176, 0.0588235, 0.0313726, 1)
-theme_override_constants/outline_size = 4
+theme_override_constants/outline_size = 0
 theme_override_fonts/font = ExtResource("2_font")
 theme_override_font_sizes/font_size = 18
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="DescScroll" type="ScrollContainer" parent="Stage/PlantLayer"]
+[node name="DescScroll" type="Control" parent="Stage/PlantLayer"]
+clip_contents = true
 offset_left = 485.0
 offset_top = 309.0
 offset_right = 743.0
-offset_bottom = 505.0
-horizontal_scroll_mode = 0
-
-[node name="Desc" type="Label" parent="Stage/PlantLayer/DescScroll"]
-size_flags_horizontal = 3
+offset_bottom = 539.0
 mouse_filter = 2
-theme_override_colors/font_color = Color(0.156863, 0.196078, 0.352941, 1)
-theme_override_fonts/font = ExtResource("2_font")
-theme_override_font_sizes/font_size = 13
+
+[node name="Desc" type="RichTextLabel" parent="Stage/PlantLayer/DescScroll"]
+offset_right = 258.0
+offset_bottom = 230.0
+mouse_filter = 2
+theme_override_colors/default_color = Color(0.156863, 0.196078, 0.352941, 1)
+theme_override_fonts/normal_font = ExtResource("2_font")
+theme_override_font_sizes/normal_font_size = 13
+bbcode_enabled = true
+scroll_active = false
 autowrap_mode = 3
 
 [node name="Cost" type="Label" parent="Stage/PlantLayer"]
@@ -188,8 +190,7 @@ offset_right = 625.0
 offset_bottom = 538.0
 mouse_filter = 2
 theme_override_colors/font_color = Color(1, 1, 1, 1)
-theme_override_colors/font_outline_color = Color(0.117647, 0.117647, 0.117647, 1)
-theme_override_constants/outline_size = 3
+theme_override_constants/outline_size = 0
 theme_override_fonts/font = ExtResource("2_font")
 theme_override_font_sizes/font_size = 13
 
@@ -246,8 +247,7 @@ offset_right = 779.0
 offset_bottom = 376.0
 mouse_filter = 2
 theme_override_colors/font_color = Color(0.745098, 1, 0.921569, 1)
-theme_override_colors/font_outline_color = Color(0.0313726, 0.117647, 0.0941176, 1)
-theme_override_constants/outline_size = 4
+theme_override_constants/outline_size = 0
 theme_override_fonts/font = ExtResource("2_font")
 theme_override_font_sizes/font_size = 18
 horizontal_alignment = 1
@@ -264,19 +264,23 @@ theme_override_fonts/font = ExtResource("2_font")
 theme_override_font_sizes/font_size = 13
 autowrap_mode = 3
 
-[node name="BodyScroll" type="ScrollContainer" parent="Stage/ZombieLayer"]
+[node name="BodyScroll" type="Control" parent="Stage/ZombieLayer"]
+clip_contents = true
 offset_left = 484.0
 offset_top = 377.0
-offset_right = 734.0
+offset_right = 746.0
 offset_bottom = 547.0
-horizontal_scroll_mode = 0
+mouse_filter = 1
 
-[node name="Body" type="Label" parent="Stage/ZombieLayer/BodyScroll"]
-size_flags_horizontal = 3
+[node name="Body" type="RichTextLabel" parent="Stage/ZombieLayer/BodyScroll"]
+offset_right = 248.0
+offset_bottom = 170.0
 mouse_filter = 2
-theme_override_colors/font_color = Color(0.156863, 0.196078, 0.352941, 1)
-theme_override_fonts/font = ExtResource("2_font")
-theme_override_font_sizes/font_size = 13
+theme_override_colors/default_color = Color(0.156863, 0.196078, 0.352941, 1)
+theme_override_fonts/normal_font = ExtResource("2_font")
+theme_override_font_sizes/normal_font_size = 13
+bbcode_enabled = true
+scroll_active = false
 autowrap_mode = 3
 
 [node name="CloseButton" type="TextureButton" parent="Stage"]

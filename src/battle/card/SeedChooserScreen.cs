@@ -45,10 +45,10 @@ public partial class SeedChooserScreen : Control
 	public delegate void menu_requestedEventHandler();
 
 	/// <summary>
-	/// 点图鉴按钮（图鉴覆盖层由宿主开）
+	/// 点图鉴按钮 / 右键卡面（参数为要直接翻到的植物 id，空串 = 索引页；图鉴覆盖层由宿主开）
 	/// </summary>
 	[Signal]
-	public delegate void almanac_requestedEventHandler();
+	public delegate void almanac_requestedEventHandler(StringName plant_id);
 
 	/// <summary>
 	/// 单卡场景（`SeedPacketWidget`）
@@ -487,6 +487,8 @@ public partial class SeedChooserScreen : Control
 			widget.setup(i, _candidates[i], true);
 			widget.set_chooser_mode();
 			widget.clicked += _on_card_clicked;
+			// 右键卡面：原版直接翻到这株植物的图鉴页
+			widget.alt_clicked += _on_card_alt_clicked;
 			_candidate_widgets.Add(widget);
 		}
 	}
@@ -1203,7 +1205,24 @@ public partial class SeedChooserScreen : Control
 	public void _on_almanac_pressed()
 	{
 		_play_sfx(SFX_BUTTONCLICK);
-		EmitSignal(SignalName.almanac_requested);
+		EmitSignal(SignalName.almanac_requested, new StringName(""));
+	}
+
+	/// <summary>右键卡面：原版 `DoAlmanacDialog(aSeedType)`，模仿者卡翻到模仿者那格</summary>
+	public void _on_card_alt_clicked(int index)
+	{
+		if (_confirmed || _opening || index < 0 || index >= _candidates.Count)
+		{
+			return;
+		}
+		var card = _candidates[index];
+		if (card == null)
+		{
+			return;
+		}
+		_play_sfx(SFX_TAP);
+		EmitSignal(SignalName.almanac_requested,
+			card.is_imitater_copy ? new StringName("pvz:imitater") : card.plant_id);
 	}
 
 	public void _on_start_hover(bool hover)

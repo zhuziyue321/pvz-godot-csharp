@@ -44,6 +44,12 @@ public partial class SeedPacketWidget : Control
 	public delegate void clickedEventHandler(int index);
 
 	/// <summary>
+	/// 右键点这张卡（原版选卡界面 `theClickCount == -1` → `DoAlmanacDialog(aSeedType)`）
+	/// </summary>
+	[Signal]
+	public delegate void alt_clickedEventHandler(int index);
+
+	/// <summary>
 	/// 原版卡片尺寸（`SEED_PACKET_WIDTH` / `SEED_PACKET_HEIGHT`）
 	/// </summary>
 	public static readonly Vector2 CARD_SIZE = new Vector2(50.0f, 70.0f);
@@ -237,6 +243,18 @@ public partial class SeedPacketWidget : Control
 		// 悬停提示（原版 `SeedChooserScreen::ShowToolTip()` / 卡槽同款）：卡片正下方出植物名 + 图鉴描述
 		_button.MouseEntered += _on_hover_enter;
 		_button.MouseExited += _on_hover_exit;
+		_button.GuiInput += _on_button_gui_input;
+	}
+
+	/// <summary>右键 = 看这株植物的图鉴（原版 `SeedChooserScreen` 的 `theClickCount == -1` 分支）</summary>
+	private void _on_button_gui_input(InputEvent @event)
+	{
+		if (@event is InputEventMouseButton button
+			&& button.ButtonIndex == MouseButton.Right && button.Pressed)
+		{
+			EmitSignal(SignalName.alt_clicked, index);
+			AcceptEvent();
+		}
 	}
 
 	/// <summary>

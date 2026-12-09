@@ -31,12 +31,10 @@ namespace Pvz;
 ///
 /// 与原版的差异：
 ///   · 卡面 / 僵尸缩略图是**活的动画**（R2GA 场景），原版是 `ReanimatorCache` 的静态缓存图；
-///     缩略图仍按原版逐类型偏移，蹦极按实际包围盒落在窗口里（见 `_fit_thumbnail`）；
-///   · 僵尸描述框用 `ScrollContainer` 做滚动（原版是自绘 Scrollbar），页内滚轮行为一致；
-///   · 僵尸参数表（韧性 / 速度 / 特性 / 弱点）画在描述上方，文案来自 `../Dream` 的图鉴数据；
-///   · 雪橇小队只补 4 名乘客的静态跳姿，原版那套 `IMAGE_ZOMBIE_BOBSLED_INSIDE` 叠图未移植。
-///
-/// 移植自 `src/menus/almanac_screen/almanac_screen.gd`（`extends Control`）。
+///     缩略图仍按原版逐类型偏移，蹦极 / 僵王按实际包围盒落位；
+///   · 僵尸描述框用自绘 8px `AlmanacScrollBar` + 原版惯性滚动（`ScrollbarWidget` 分支）；
+///   · 文案优先读 `LawnStrings` 的 `[%s_DESCRIPTION]`，僵尸 header 单独一行；
+///   · 雪橇小队照缓存构图叠「车内 + 4 乘客 + 车头」，乘客用活动画定格。
 /// </summary>
 public partial class AlmanacScreen : Control
 {
@@ -176,18 +174,25 @@ public partial class AlmanacScreen : Control
         ["pvz:boss"] = new Vector2(-540.0f, -175.0f),
     };
 
-    /// <summary>缩略图逐类型偏移（原版 `DrawZombies()` 的 `TranslateF` 表；坐标是缓存图的落点补偿）</summary>
+    /// <summary>
+    /// 缩略图逐类型偏移（原版 `DrawZombies()` 的 `TranslateF` 表；坐标是缓存图的落点补偿）。
+    ///
+    /// 三条要把**缓存内的额外位移**算进去，不能只抄 `TranslateF`：
+    ///   · 撑杆跳用「带杆」缓存，缓存里 `aPosX += 50*0.5` → 本表补 `+25`，净 `+0.75`；
+    ///   · 巨人缓存 `aPosY = 60*0.5`（常规 40*0.5）→ 多 10，`TranslateF(15,17)` → `(15,27)`；
+    ///   · 冰车缓存 `aPosX += 50*0.5` → 多 25，`TranslateF(-25,3)` → `(0,3)`。
+    /// </summary>
     public static readonly Dictionary<string, Vector2> ZOMBIE_THUMB_OFFSETS = new()
     {
-        ["pvz:pole_vaulter"] = new Vector2(-24.25f, -3.0f),
+        ["pvz:pole_vaulter"] = new Vector2(0.75f, -3.0f),
         ["pvz:flag"] = new Vector2(2.0f, 10.0f),
         ["pvz:cone"] = new Vector2(0.0f, 12.0f),
         ["pvz:bucket"] = new Vector2(0.0f, 9.0f),
         ["pvz:football"] = new Vector2(-15.0f, -1.0f),
-        ["pvz:zomboni"] = new Vector2(-25.0f, 3.0f),
+        ["pvz:zomboni"] = new Vector2(0.0f, 3.0f),
         ["pvz:dolphin_rider"] = new Vector2(-2.0f, -10.0f),
         ["pvz:pogo"] = new Vector2(0.0f, -3.0f),
-        ["pvz:gargantuar"] = new Vector2(15.0f, 17.0f),
+        ["pvz:gargantuar"] = new Vector2(15.0f, 27.0f),
         ["pvz:imp"] = new Vector2(-8.0f, -7.0f),
         ["pvz:bungee"] = new Vector2(-4.0f, 3.0f),
         ["pvz:backup_dancer"] = new Vector2(-2.0f, 5.0f),
@@ -197,6 +202,14 @@ public partial class AlmanacScreen : Control
         ["pvz:bobsled"] = new Vector2(0.0f, -8.0f),
         ["pvz:ladder"] = new Vector2(0.0f, -3.0f),
     };
+
+    /// <summary>雪橇小队缩略图：原版缓存是「车内叠图 + 4 名乘客 + 车头」四层拼出来的</summary>
+    public const string BOBSLED_INSIDE = "res://pak/images/Zombie_bobsled_inside.png";
+
+    public const string BOBSLED_FRONT = "res://pak/images/Zombie_bobsled1.png";
+
+    /// <summary>雪橇小队缓存比例（原版舞者系 `0.79872 * 0.5`）</summary>
+    public const float DANCER_CACHE_SCALE = 0.79872f;
 
     public static readonly Vector2 SEED_GRID_ORIGIN = new(26.0f, 92.0f);
     public static readonly Vector2 SEED_GRID_STEP = new(52.0f, 78.0f);
@@ -224,8 +237,7 @@ public partial class AlmanacScreen : Control
     private TextureRect _plant_ground;
     private Control _plant_character;
     private Label _plant_name;
-    private Label _plant_desc;
-    private ScrollContainer _plant_desc_scroll;
+    private RichTextLabel _plant_desc;
     private Label _plant_cost;
     private Label _plant_recharge;
     private Control _zombie_layer;
@@ -234,10 +246,25 @@ public partial class AlmanacScreen : Control
     private Control _zombie_clip;
     private Label _zombie_name;
     private Label _zombie_header;
-    private Label _zombie_body;
-    private ScrollContainer _zombie_body_scroll;
+    private RichTextLabel _zombie_body;
+    private Control _zombie_body_clip;
+    private AlmanacScrollBar _zombie_bar;
     private TextureButton _close_button;
     private TextureButton _index_button;
+
+    /// <summary>泳池水面（原版 `PoolEffectDraw()` 在植物页画的那块，只有水生植物有）</summary>
+    private Control _plant_water;
+    private ShaderMaterial _plant_water_material;
+    private float _plant_pool_ticks = 0.0f;
+
+    /// <summary>僵尸描述框：内容高、视口高、滚动值与惯性量（原版 `mScrollAmount` 那套）</summary>
+    private float _zombie_body_height = 0.0f;
+    private float _zombie_view_height = 0.0f;
+    private float _zombie_scroll = 0.0f;
+    private float _zombie_scroll_amount = 0.0f;
+
+    /// <summary>僵尸页脚底的影子（原版 `Zombie::DrawShadow()`），跟角色实例一起释放</summary>
+    private readonly List<ShadowSprite> _shadows = new();
 
     /// <summary>是否在看僵尸页（兼容旧的 `_zombie_page` 口径）</summary>
     private int _page = PAGE_INDEX;
@@ -269,10 +296,26 @@ public partial class AlmanacScreen : Control
     /// </summary>
     public bool overlay_mode = false;
 
+    /// <summary>打开时直接翻到某一株植物 / 某一只僵尸（原版 `DoAlmanacDialog(aSeed, aZombie)`）</summary>
+    public StringName initial_plant = "";
+    public StringName initial_zombie = "";
+
     /// <summary>由宿主在 `add_child()` 前调用（战斗暂停菜单里的「查看图鉴」）</summary>
     public void set_overlay_mode(bool value)
     {
         overlay_mode = value;
+    }
+
+    /// <summary>由宿主在 `add_child()` 前调用：直接看某株植物（选卡界面右键卡面）</summary>
+    public void set_initial_plant(StringName plant_id)
+    {
+        initial_plant = plant_id;
+    }
+
+    /// <summary>由宿主在 `add_child()` 前调用：直接看某只僵尸（原版 `DoAlmanacDialog(SEED_NONE, aZombie)`）</summary>
+    public void set_initial_zombie(StringName zombie_id)
+    {
+        initial_zombie = zombie_id;
     }
 
     public override void _Ready()
@@ -297,8 +340,7 @@ public partial class AlmanacScreen : Control
         _plant_ground = GetNode<TextureRect>("Stage/PlantLayer/Ground");
         _plant_character = GetNode<Control>("Stage/PlantLayer/Character");
         _plant_name = GetNode<Label>("Stage/PlantLayer/Name");
-        _plant_desc = GetNode<Label>("Stage/PlantLayer/DescScroll/Desc");
-        _plant_desc_scroll = GetNode<ScrollContainer>("Stage/PlantLayer/DescScroll");
+        _plant_desc = GetNode<RichTextLabel>("Stage/PlantLayer/DescScroll/Desc");
         _plant_cost = GetNode<Label>("Stage/PlantLayer/Cost");
         _plant_recharge = GetNode<Label>("Stage/PlantLayer/Recharge");
         _zombie_layer = GetNode<Control>("Stage/ZombieLayer");
@@ -307,10 +349,16 @@ public partial class AlmanacScreen : Control
         _zombie_clip = GetNode<Control>("Stage/ZombieLayer/CharacterClip");
         _zombie_name = GetNode<Label>("Stage/ZombieLayer/Name");
         _zombie_header = GetNode<Label>("Stage/ZombieLayer/Header");
-        _zombie_body = GetNode<Label>("Stage/ZombieLayer/BodyScroll/Body");
-        _zombie_body_scroll = GetNode<ScrollContainer>("Stage/ZombieLayer/BodyScroll");
+        _zombie_body = GetNode<RichTextLabel>("Stage/ZombieLayer/BodyScroll/Body");
+        _zombie_body_clip = GetNode<Control>("Stage/ZombieLayer/BodyScroll");
         _close_button = GetNode<TextureButton>("Stage/CloseButton");
         _index_button = GetNode<TextureButton>("Stage/IndexButton");
+
+        _zombie_bar = new AlmanacScrollBar { Name = "Scrollbar", Visible = false };
+        _zombie_body_clip.AddChild(_zombie_bar);
+        _zombie_bar.scrolled += _on_zombie_bar_scrolled;
+        _zombie_body_clip.GuiInput += _on_zombie_body_gui_input;
+        _zombie_body_clip.MouseFilter = MouseFilterEnum.Stop;
 
         _close_button.Pressed += _on_close_pressed;
         _index_button.Pressed += _on_index_pressed;
@@ -322,6 +370,7 @@ public partial class AlmanacScreen : Control
         }
         _build_index_previews();
         _show_page(PAGE_INDEX);
+        _open_initial_page();
         var profile = UserManager.Instance.get_current_profile();
         Log.Info($"图鉴：打开（等级 {(profile != null ? profile.level : 0)}，已击败僵尸 {(profile != null ? profile.defeated_zombies.Count : 0)} 种）");
     }
@@ -329,6 +378,8 @@ public partial class AlmanacScreen : Control
     /// <summary>每帧做格子悬停：原版 `SeedHitTest()` / `ZombieHitTest()` 每帧算一次</summary>
     public override void _Process(double delta)
     {
+        _advance_zombie_scroll();
+        _advance_pool_water((float)delta);
         var mouse = _stage.GetLocalMousePosition();
         if (_page == PAGE_PLANTS)
         {
@@ -342,6 +393,32 @@ public partial class AlmanacScreen : Control
         {
             _update_seed_hover(-1);
             _update_zombie_hover(-1);
+        }
+    }
+
+    /// <summary>宿主定的初始页：植物 / 僵尸直接翻过去（选卡界面右键 / 后续从别处跳页）</summary>
+    private void _open_initial_page()
+    {
+        if (initial_plant.ToString().Length > 0)
+        {
+            var index = Array.IndexOf(ALMANAC_SEEDS, initial_plant);
+            if (index >= 0)
+            {
+                _show_page(PAGE_PLANTS);
+                _selected_seed = index;
+                _refresh_plant_detail();
+                return;
+            }
+        }
+        if (initial_zombie.ToString().Length > 0)
+        {
+            var index = Array.IndexOf(ALMANAC_ZOMBIES, initial_zombie);
+            if (index >= 0 && _zombie_is_shown(initial_zombie, UserManager.Instance.get_current_profile()))
+            {
+                _show_page(PAGE_ZOMBIES);
+                _selected_zombie = index;
+                _refresh_zombie_detail();
+            }
         }
     }
 
@@ -363,13 +440,16 @@ public partial class AlmanacScreen : Control
         var index_page = page == PAGE_INDEX;
         _back.Texture = AssetRegistry.get_texture(
             index_page ? INDEX_BACK : zombie_page ? ZOMBIE_BACK : PLANT_BACK);
-        _title.Text = index_page ? "图鉴索引" : zombie_page ? "僵尸图鉴" : "植物图鉴";
+        // 标题文案 / 字号 / 落点照原版：`[SUBURBAN_ALMANAC_*]`，
+        // 索引 HouseOfTerror28 @y=60、植物 20 @y=48、僵尸 DwarvenTodCraft24 @y=54（y 是文字顶端）
+        _title.Text = AlmanacStrings.title(page);
         _title.AddThemeColorOverride("font_color",
             index_page ? new Color(0.86f, 0.86f, 0.86f)
             : zombie_page ? new Color(0.0f, 0.77f, 0.0f)
             : new Color(0.84f, 0.62f, 0.17f));
-        _title.AddThemeFontSizeOverride("font_size", index_page ? 26 : zombie_page ? 24 : 22);
-        _title.Position = new Vector2(_title.Position.X, index_page ? 28.0f : 26.0f);
+        _title.AddThemeFontSizeOverride("font_size", index_page ? 28 : zombie_page ? 24 : 20);
+        _title.Position = new Vector2(40.0f, index_page ? 60.0f : zombie_page ? 54.0f : 48.0f);
+        _title.Size = new Vector2(720.0f, 40.0f);
         _set_layer_active(_index_layer, index_page);
         _set_layer_active(_plant_layer, !index_page && !zombie_page);
         _set_layer_active(_zombie_layer, zombie_page);
@@ -449,6 +529,7 @@ public partial class AlmanacScreen : Control
         var zombie = ZombieRegistry.create_animator(ModLoader.Instance.registries, "pvz:normal");
         if (zombie != null)
         {
+            _add_zombie_shadow(_index_zombie_spot, "pvz:normal", new Vector2(535.0f, 215.0f));
             _index_zombie_spot.AddChild(zombie);
             zombie.Position = new Vector2(535.0f, 215.0f);
             zombie.play_idle();
@@ -564,17 +645,26 @@ public partial class AlmanacScreen : Control
             _plant_name.Text = def.display_name;
         }
         var entry = AlmanacText.plant_entry(plant_id);
-        var parts = new List<string>();
-        if (!string.IsNullOrEmpty(entry.desc))
+        // 正文优先取原版 `[%s_DESCRIPTION]`（自带参数行 + 分隔线 + 简介）；
+        // 文本表缺条目时才回退旧文案表（Dream 的 desc + flavor），并补上排版标记的转换
+        var body = AlmanacStrings.plant_body(plant_id);
+        if (string.IsNullOrEmpty(body))
         {
-            parts.Add(entry.desc);
+            var parts = new List<string>();
+            if (!string.IsNullOrEmpty(entry.desc))
+            {
+                parts.Add(AlmanacStrings.to_bbcode(entry.desc));
+            }
+            if (!string.IsNullOrEmpty(entry.flavor))
+            {
+                parts.Add(AlmanacStrings.to_bbcode(entry.flavor));
+            }
+            body = string.Join("\n\n", parts);
         }
-        if (!string.IsNullOrEmpty(entry.flavor))
-        {
-            parts.Add(entry.flavor);
-        }
-        _plant_desc.Text = string.Join("\n\n", parts);
-        _plant_desc_scroll.ScrollVertical = 0;
+        _plant_desc.Text = body;
+        _plant_desc.Position = Vector2.Zero;
+        _rebuild_pool_water(plant_id);
+
         // 模仿者没有花费 / 冷却（原版这两项对 SEED_IMITATER 不画）；拿不到卡片时也不画
         var shows_stats = plant_id != ZOMBIE_IMITATER && card != null;
         _plant_cost.Visible = shows_stats;
@@ -586,9 +676,91 @@ public partial class AlmanacScreen : Control
         }
     }
 
-    /// <summary>这一株的地面底图：原版 `DrawPlants()` 的分支</summary>
-    private string _plant_ground_path(StringName plant_id)
+    /// <summary>水生植物才画泳池水面（原版 `DrawPlants()` 的 `GROUND_POOL / GROUND_NIGHT_POOL` 分支）</summary>
+    private static bool _is_pool_plant(StringName plant_id)
     {
+        return plant_id == "pvz:sea_shroom" || Array.IndexOf(POOL_PLANTS, plant_id) >= 0;
+    }
+
+    /// <summary>把上一条目的水面摘掉（换植物 / 离开植物页时）</summary>
+    private void _clear_pool_water()
+    {
+        if (_plant_water != null && IsInstanceValid(_plant_water))
+        {
+            _plant_water.QueueFree();
+        }
+        _plant_water = null;
+        _plant_water_material = null;
+        _plant_pool_ticks = 0.0f;
+    }
+
+    /// <summary>
+    /// 植物页的泳池水面：原版在植物页 `g->mTransY -= 145` 后整块 `PoolEffectDraw()`，
+    /// 再裁到 `(475,0,397,500)`。这里用同一张 shader / 底色 / 明暗层，按原版 720x159 的
+    /// 水面矩形摆在裁切窗里（矩形被窗口裁掉左边 440，正好露出水边到卡片右侧）。
+    /// </summary>
+    private void _rebuild_pool_water(StringName plant_id)
+    {
+        _clear_pool_water();
+        if (!_is_pool_plant(plant_id))
+        {
+            return;
+        }
+        bool night = plant_id == "pvz:sea_shroom";
+        var shader = AssetRegistry.get_resource(BattleMap.POOL_WATER_SHADER) as Shader;
+        var shading = AssetRegistry.get_texture(
+            night ? BattleMap.POOL_SHADING_NIGHT : BattleMap.POOL_SHADING_DAY);
+        var caustic = AssetRegistry.get_texture(BattleMap.POOL_CAUSTIC);
+        if (shader == null || shading == null || caustic == null)
+        {
+            Log.Warn("图鉴：泳池水面缺资源（shader / 明暗层 / 焦散），退回静态底图");
+            return;
+        }
+        var clip = new Control
+        {
+            Name = "WaterClip",
+            Position = new Vector2(475.0f, 0.0f),
+            Size = new Vector2(397.0f, 500.0f),
+            ClipContents = true,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        var water = new TextureRect
+        {
+            Name = "Water",
+            Texture = AssetRegistry.get_texture(night ? BattleMap.POOL_BASE_NIGHT : BattleMap.POOL_BASE_DAY),
+            Position = new Vector2(-440.0f, 134.0f),
+            Size = BattleMap.POOL_SIZE,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        var material = new ShaderMaterial { Shader = shader };
+        material.SetShaderParameter("shading_tex", shading);
+        material.SetShaderParameter("caustic_tex", caustic);
+        material.SetShaderParameter("is_night", night ? 1.0f : 0.0f);
+        material.SetShaderParameter("pool_ticks", 0.0f);
+        water.Material = material;
+        clip.AddChild(water);
+        _plant_layer.AddChild(clip);
+        // 压在植物下面、地面之上（原版先画地面，再画水，再画植物）
+        _plant_layer.MoveChild(clip, _plant_character.GetIndex());
+        _plant_water = clip;
+        _plant_water_material = material;
+        _plant_pool_ticks = 0.0f;
+    }
+
+    private void _advance_pool_water(float delta)
+    {
+        if (_plant_water_material == null || _plant_layer == null || !_plant_layer.Visible)
+        {
+            return;
+        }
+        _plant_pool_ticks += delta * BattleMap.POOL_TICKS_PER_SECOND;
+        _plant_water_material.SetShaderParameter("pool_ticks", _plant_pool_ticks);
+    }
+
+    /// <summary>这一株的地面底图：原版 `DrawPlants()` 的分支</summary>
+    private string _plant_ground_path(StringName plant_id)    {
         if (plant_id == "pvz:sea_shroom")
         {
             return GROUND_NIGHT_POOL;
@@ -736,12 +908,18 @@ public partial class AlmanacScreen : Control
         };
         cell.AddChild(clip);
         var def = ZombieRegistry.find(ModLoader.Instance.registries, zombie_id);
+        if (zombie_id == ZOMBIE_BOBSLED && def != null)
+        {
+            _build_bobsled_thumbnail(clip, def, profile);
+            return _finish_zombie_cell(cell, index);
+        }
         var animator = ZombieRegistry.create_animator(ModLoader.Instance.registries, zombie_id);
         if (animator != null)
         {
             clip.AddChild(animator);
             animator.Scale = new Vector2(THUMB_SCALE, THUMB_SCALE);
             animator.Position = _thumb_position(zombie_id);
+            _apply_thumbnail_pose(animator, zombie_id);
             _play_static(animator, def);
             if (_zombie_is_silhouette(zombie_id, profile))
             {
@@ -750,6 +928,12 @@ public partial class AlmanacScreen : Control
             // 蹦极 / 僵王的缓存落点和本体原点对不上，按实际包围盒落进窗口
             _fit_thumbnail(animator, clip);
         }
+        return _finish_zombie_cell(cell, index);
+    }
+
+    /// <summary>窗口第二层底板 + 悬停高亮 + 点击区：两种缩略图建完后共用</summary>
+    private Control _finish_zombie_cell(Control cell, int index)
+    {
         var overlay = new TextureRect
         {
             Size = new Vector2(76.0f, 76.0f),
@@ -779,6 +963,74 @@ public partial class AlmanacScreen : Control
         button.Pressed += () => _select_zombie(captured);
         cell.AddChild(button);
         return cell;
+    }
+
+    /// <summary>
+    /// 雪橇小队缩略图：原版缓存画的是「车内图 (-55,80) + 4 名乘客 (40/90/140/190,30) + 车头 (-55,80)」，
+    /// 全部按 0.5 缩进 200x210 的画布；这里照抄四层，按缓存坐标摆在同一个 0.5 缩放的容器里。
+    /// </summary>
+    private void _build_bobsled_thumbnail(Control clip, ZombieDef def, PlayerProfile profile)
+    {
+        var silhouette = _zombie_is_silhouette(ZOMBIE_BOBSLED, profile);
+        var tint = new Color(0.0f, 0.0f, 0.0f, 0.157f);
+        var group = new Node2D
+        {
+            Name = "BobsledComposite",
+            Position = new Vector2(-1.0f, -16.0f),
+            Scale = new Vector2(THUMB_SCALE, THUMB_SCALE),
+        };
+        clip.AddChild(group);
+        var inside = new Sprite2D
+        {
+            Name = "Inside",
+            Texture = AssetRegistry.get_texture(BOBSLED_INSIDE),
+            Centered = false,
+            Position = new Vector2(-55.0f, 80.0f),
+        };
+        if (silhouette)
+        {
+            inside.Modulate = tint;
+        }
+        group.AddChild(inside);
+        var jump = new StringName(def.reanim_name + "_jump");
+        for (int i = 0; i < 4; i++)
+        {
+            var rider = ZombieRegistry.create_animator(ModLoader.Instance.registries, ZOMBIE_BOBSLED);
+            if (rider == null)
+            {
+                continue;
+            }
+            rider.Position = new Vector2(40.0f + 50.0f * (float)i, 30.0f);
+            group.AddChild(rider);
+            rider.play(jump, false, 20.0f / 12.0f, 1.0f);
+            if (silhouette)
+            {
+                rider.set_body_tint(tint);
+            }
+        }
+        var front = new Sprite2D
+        {
+            Name = "Front",
+            Texture = AssetRegistry.get_texture(BOBSLED_FRONT),
+            Centered = false,
+            Position = new Vector2(-55.0f, 80.0f),
+        };
+        if (silhouette)
+        {
+            front.Modulate = tint;
+        }
+        group.AddChild(front);
+    }
+
+    /// <summary>舞者 / 伴舞的缓存姿势：原版缩到 0.79872、原点再挪 (+8,+32) 缓存像素</summary>
+    private void _apply_thumbnail_pose(ZombieAnimator animator, StringName zombie_id)
+    {
+        if (zombie_id != "pvz:dancer" && zombie_id != "pvz:backup_dancer")
+        {
+            return;
+        }
+        animator.Scale *= DANCER_CACHE_SCALE;
+        animator.Position += new Vector2(-8.0f, -2.0f);
     }
 
     /// <summary>缩略图落点：原版缓存图 `(aPosX + 1, aPosY - 6)` + 缓存原点补偿 `(20,20)` + 逐类型偏移</summary>
@@ -863,6 +1115,7 @@ public partial class AlmanacScreen : Control
             {
                 _add_bobsled_followers(def);
             }
+            _add_zombie_shadow(_zombie_clip, zombie_id, _zombie_detail_position(zombie_id));
             _zombie_clip.AddChild(animator);
             animator.Position = _zombie_detail_position(zombie_id);
             _play_zombie_detail(animator, def);
@@ -920,9 +1173,11 @@ public partial class AlmanacScreen : Control
             {
                 continue;
             }
-            _zombie_clip.AddChild(follower);
-            follower.Position = -ZOMBIE_CLIP_OFFSET + new Vector2(50.0f + 50.0f * (float)i, 0.0f)
+            var follower_position = -ZOMBIE_CLIP_OFFSET + new Vector2(50.0f + 50.0f * (float)i, 0.0f)
                 + _offset(ZOMBIE_IMAGE_OFFSETS, ZOMBIE_BOBSLED);
+            _add_zombie_shadow(_zombie_clip, ZOMBIE_BOBSLED, follower_position);
+            _zombie_clip.AddChild(follower);
+            follower.Position = follower_position;
             follower.play(jump, false, 20.0f / 12.0f, 1.0f);
             _followers.Add(follower);
         }
@@ -934,32 +1189,19 @@ public partial class AlmanacScreen : Control
         var described = _zombie_has_description(zombie_id, profile);
         _zombie_header.Visible = false;
         _zombie_header.Text = "";
-        _zombie_body.Text = "";
         var header_height = 0;
+        string body;
         if (described)
         {
             var entry = AlmanacText.zombie_entry(zombie_id);
-            var lines = new List<string>();
-            foreach (var pair in entry.parameters)
+            // 原版：上面 `[%s_DESCRIPTION_HEADER]` 一句话，下面 `[%s_DESCRIPTION]`（参数行 + 简介）
+            var header_raw = AlmanacStrings.zombie_header(zombie_id);
+            if (string.IsNullOrEmpty(header_raw))
             {
-                if (pair != null && pair.Length >= 2)
-                {
-                    lines.Add($"{pair[0]}：{pair[1]}");
-                }
+                header_raw = entry.desc;
             }
-            _zombie_header.Text = string.Join("\n", lines);
-            _zombie_header.Visible = !string.IsNullOrEmpty(_zombie_header.Text);
-            var parts = new List<string>();
-            var desc = entry.desc;
-            if (!string.IsNullOrEmpty(desc) && _trim_suffix(desc, "。") != (def != null ? def.display_name : ""))
-            {
-                parts.Add(desc);
-            }
-            if (!string.IsNullOrEmpty(entry.flavor))
-            {
-                parts.Add(entry.flavor);
-            }
-            _zombie_body.Text = string.Join("\n\n", parts);
+            _zombie_header.Text = AlmanacStrings.plain(header_raw).Trim();
+            _zombie_header.Visible = _zombie_header.Text.Length > 0;
             if (_zombie_header.Visible)
             {
                 var font = _zombie_header.GetThemeFont("font");
@@ -970,21 +1212,130 @@ public partial class AlmanacScreen : Control
                     header_height = Mathf.CeilToInt(measured.Y) + 4;
                 }
             }
+            body = AlmanacStrings.zombie_body(zombie_id);
+            if (string.IsNullOrEmpty(body))
+            {
+                // 文本表缺条目：回退旧文案表（参数行 + 简介）
+                var lines = new List<string>();
+                foreach (var pair in entry.parameters)
+                {
+                    if (pair != null && pair.Length >= 2)
+                    {
+                        lines.Add($"{pair[0]}：{pair[1]}");
+                    }
+                }
+                if (!string.IsNullOrEmpty(entry.flavor))
+                {
+                    lines.Add(entry.flavor);
+                }
+                body = AlmanacStrings.to_bbcode(string.Join("\n", lines));
+            }
         }
         else
         {
-            _zombie_body.Text = "尚未遇到这种僵尸。";
-            if (silhouette)
-            {
-                _zombie_body.Text = "你还没有遇到这种僵尸。";
-            }
+            // 原版 `[NOT_ENCOUNTERED_YET]` 是居中的一条（`DS_ALIGN_CENTER_VERTICAL_MIDDLE`）
+            body = "[center]" + AlmanacStrings.not_encountered() + "[/center]";
         }
         _zombie_header.Position = new Vector2(484.0f, 377.0f);
         _zombie_header.Size = new Vector2(258.0f, (float)header_height);
         var body_top = 377.0f + (float)header_height + (header_height > 0 ? 6.0f : 0.0f);
-        _zombie_body_scroll.Position = new Vector2(484.0f, body_top);
-        _zombie_body_scroll.Size = new Vector2(250.0f, 547.0f - body_top);
-        _zombie_body_scroll.ScrollVertical = 0;
+        _zombie_body_clip.Position = new Vector2(484.0f, body_top);
+        _zombie_body_clip.Size = new Vector2(262.0f, 547.0f - body_top);
+
+        // 描述高度按同一字体量（BBCode 的颜色标记不占宽度，纯文本量出来的行高一致）
+        var body_font = _zombie_body.GetThemeFont("normal_font");
+        var body_size = _zombie_body.GetThemeFontSize("normal_font_size");
+        var plain_body = AlmanacStrings.plain(body);
+        var view_height = Mathf.Max(20.0f, _zombie_body_clip.Size.Y);
+        var content_width = 248.0f;
+        var content_height = 170.0f;
+        if (body_font != null)
+        {
+            content_height = body_font.GetMultilineStringSize(
+                plain_body, HorizontalAlignment.Left, content_width, body_size).Y + 4.0f;
+        }
+        // 原版 `mScrollbar->SetDisabled(mScrollRange <= 34)`：不用滚时文字宽 258、不出滚动条
+        var disabled = content_height - view_height <= 34.0f;
+        if (disabled)
+        {
+            content_width = 258.0f;
+            if (body_font != null)
+            {
+                content_height = body_font.GetMultilineStringSize(
+                    plain_body, HorizontalAlignment.Left, content_width, body_size).Y + 4.0f;
+            }
+        }
+        _zombie_body.Text = body;
+        _zombie_body.Size = new Vector2(content_width, content_height);
+        _zombie_body_height = content_height;
+        _zombie_view_height = view_height;
+        _zombie_scroll = 0.0f;
+        _zombie_scroll_amount = 0.0f;
+        _zombie_bar.disabled = disabled || !described;
+        _zombie_bar.Visible = !_zombie_bar.disabled;
+        _zombie_bar.Position = new Vector2(254.0f, 0.0f);
+        _zombie_bar.Size = new Vector2(8.0f, view_height);
+        _zombie_body.Position = Vector2.Zero;
+        _apply_zombie_scroll();
+        if (!described)
+        {
+            _zombie_body.Position = new Vector2(0.0f, Mathf.Max(0.0f, (view_height - content_height) * 0.5f));
+        }
+    }
+
+    /// <summary>把滚动值落到画面上（文字整体上移、滚动条同步）</summary>
+    private void _apply_zombie_scroll()
+    {
+        if (_zombie_bar.disabled)
+        {
+            _zombie_bar.configure(0.0f, 0.0f);
+            return;
+        }
+        var max = Mathf.Max(0.0f, _zombie_body_height - _zombie_view_height);
+        _zombie_scroll = Mathf.Clamp(_zombie_scroll, 0.0f, max);
+        _zombie_body.Position = new Vector2(0.0f, -_zombie_scroll);
+        _zombie_bar.configure(max, _zombie_scroll);
+    }
+
+    /// <summary>原版滚轮那套：`mScrollAmount += 0.5`，每帧 `scroll += amount * (1 + |amount| * 0.1)`、再 ×0.9</summary>
+    private void _advance_zombie_scroll()
+    {
+        if (_zombie_body_clip == null || !_zombie_body_clip.Visible || _zombie_bar == null || _zombie_bar.disabled)
+        {
+            return;
+        }
+        if (Mathf.Abs(_zombie_scroll_amount) < 0.001f)
+        {
+            return;
+        }
+        _zombie_scroll += _zombie_scroll_amount * (1.0f + Mathf.Abs(_zombie_scroll_amount) * 0.1f);
+        _zombie_scroll_amount *= 0.9f;
+        _apply_zombie_scroll();
+    }
+
+    private void _on_zombie_body_gui_input(InputEvent @event)
+    {
+        if (@event is not InputEventMouseButton button || !button.Pressed)
+        {
+            return;
+        }
+        if (button.ButtonIndex == MouseButton.WheelUp)
+        {
+            _zombie_scroll_amount = Mathf.Clamp(_zombie_scroll_amount - 0.5f, -3.0f, 3.0f);
+            GetViewport().SetInputAsHandled();
+        }
+        else if (button.ButtonIndex == MouseButton.WheelDown)
+        {
+            _zombie_scroll_amount = Mathf.Clamp(_zombie_scroll_amount + 0.5f, -3.0f, 3.0f);
+            GetViewport().SetInputAsHandled();
+        }
+    }
+
+    private void _on_zombie_bar_scrolled(float value)
+    {
+        _zombie_scroll = value;
+        _zombie_scroll_amount = 0.0f;
+        _apply_zombie_scroll();
     }
 
     private Vector2 _zombie_position(int index)
@@ -1138,12 +1489,43 @@ public partial class AlmanacScreen : Control
                 node.QueueFree();
             }
         }
+        foreach (var shadow in _shadows)
+        {
+            if (shadow != null && IsInstanceValid(shadow))
+            {
+                shadow.QueueFree();
+            }
+        }
+        _shadows.Clear();
+        _clear_pool_water();
         _plant_animator = null;
         _zombie_animator = null;
         _followers.Clear();
     }
 
-    /// <summary>缩略图 / 卡面口径：定格在待机帧（原版缓存图就是静态帧）</summary>
+    /// <summary>给僵尸加一块脚底影子（原版 `DrawZombies()` 在 `Draw()` 前调 `DrawShadow()`）</summary>
+    private void _add_zombie_shadow(Node parent, StringName zombie_id, Vector2 body_position)
+    {
+        // 原版这四种不画影子：蹦极（吊着）/ 僵王 / 冰车 / 投石车
+        if (zombie_id == ZOMBIE_BUNGEE || zombie_id == ZOMBIE_BOSS
+            || zombie_id == ZOMBIE_ZOMBONI || zombie_id == ZOMBIE_CATAPULT)
+        {
+            return;
+        }
+        var profile = ShadowProfile.for_zombie(zombie_id);
+        if (profile == null || !profile.visible)
+        {
+            return;
+        }
+        var shadow = new ShadowSprite { Name = "Shadow" };
+        parent.AddChild(shadow);
+        shadow.apply(profile);
+        shadow.set_night(false);
+        shadow.Position += body_position;
+        _shadows.Add(shadow);
+    }
+
+    /// <summary>缩略图 / 卡面口径：定格在原版缓存用的那一帧（默认待机，蹦蹦 / 舞者系有专用姿势）</summary>
     private void _play_static(ZombieAnimator animator, ZombieDef def)
     {
         if (def == null)
@@ -1151,6 +1533,21 @@ public partial class AlmanacScreen : Control
             return;
         }
         var anim_name = def.get_animation_name(ZombieDef.ROLE_IDLE);
+        if (def.id == "pvz:pogo")
+        {
+            anim_name = new StringName(def.reanim_name + "_pogo");
+        }
+        else if (def.id == "pvz:dancer")
+        {
+            anim_name = new StringName(def.reanim_name + "_moonwalk");
+        }
+        else if (def.id == "pvz:backup_dancer")
+        {
+            // 原版 `anim_armraise` 定格在 0.5 秒
+            animator.play(new StringName(def.reanim_name + "_armraise"), false, 1.0f, 0.5f);
+            animator.set_frozen(true);
+            return;
+        }
         if (anim_name.ToString().Length == 0)
         {
             anim_name = def.get_animation_name(ZombieDef.ROLE_WALK);
@@ -1233,13 +1630,5 @@ public partial class AlmanacScreen : Control
         var text = id.ToString();
         var colon = text.IndexOf(':');
         return colon >= 0 ? text.Substring(colon + 1) : text;
-    }
-
-    /// <summary>去掉结尾的一段（对应源版 `String.trim_suffix()`）</summary>
-    private static string _trim_suffix(string text, string suffix)
-    {
-        return text.EndsWith(suffix, StringComparison.Ordinal)
-            ? text.Substring(0, text.Length - suffix.Length)
-            : text;
     }
 }
