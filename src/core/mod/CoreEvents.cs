@@ -267,6 +267,20 @@ public static class CoreEvents
         return bus == null ? dict : bus.emit_typed(@event, payload, dict);
     }
 
+    /// <summary>
+    /// 用掉一张卡（`card.used`）的唯一发射口：卡槽按卡种种下 / 我是僵尸下僵尸卡 / 保龄球滚坚果
+    /// 三条出卡路共用。少发一次，教程计数、成就、统计就少一次。
+    /// </summary>
+    public static void emit_card_used(int card_index, StringName card_id, int sun_cost)
+    {
+        emit(CARD_USED, new GodotDictionary
+        {
+            { "index", card_index },
+            { "card_id", card_id },
+            { "sun_cost", sun_cost },
+        });
+    }
+
     /// <summary>下一帧再发（表现类事件用；可取消 / 改值的核心玩法事件必须同步 emit）</summary>
     public static void emit_deferred(StringName @event, GodotDictionary payload = null)
     {

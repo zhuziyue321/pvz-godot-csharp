@@ -210,19 +210,13 @@ public partial class BowlingMode : BattleMode
 			nut.QueueFree();
 			return null;
 		}
-		if (!seed_bank.try_use(card_index))
+		if (!seed_bank.try_use_or_undo(card_index, nut))
 		{
-			nut.QueueFree();
 			return null;
 		}
 		_nuts.Add(nut);
 		nut.finished += (BowlingNut ended) => _on_nut_finished(ended);
-		CoreEvents.emit(CoreEvents.CARD_USED, new GodotDictionary
-		{
-			{ "index", card_index },
-			{ "card_id", card.id },
-			{ "sun_cost", card.sun_cost },
-		});
+		CoreEvents.emit_card_used(card_index, card.id, card.sun_cost);
 		return nut;
 	}
 

@@ -2705,7 +2705,7 @@ public partial class BattleScreen : Control
 			return;
 		}
 		_level_coins = clamped;
-		_hud?.set_coins(_wallet_coins() + _level_coins);
+		_refresh_coins_hud();
 	}
 
 	/// <summary>
@@ -2849,11 +2849,7 @@ public partial class BattleScreen : Control
 			return;
 		}
 		_level_coins += value;
-		if (_hud == null || !IsInstanceValid(_hud))
-		{
-			return;
-		}
-		_hud.set_coins(_wallet_coins() + _level_coins);
+		_refresh_coins_hud();
 	}
 
 	private void _on_coin_scored(int value)
@@ -2924,6 +2920,17 @@ public partial class BattleScreen : Control
 	{
 		var profile = UserManager.Instance?.get_current_profile();
 		return profile?.coins ?? 0;
+	}
+
+	/// <summary>
+	/// 钱库显示的唯一算法：**钱包余额 + 本关已捡**（原版 HUD 显示的就是这个数）
+	///
+	/// 开局 / 捡到钱 / 联机回执 / 买卡槽后都调它 —— 加一处新规则（双倍、本关钱不进钱包）只改这里。
+	/// [param wallet] 传了就用它当钱包（刚花完钱那一拍，档案里已经是新值，省一次读）。
+	/// </summary>
+	private void _refresh_coins_hud(int? wallet = null)
+	{
+		_hud?.set_coins((wallet ?? _wallet_coins()) + _level_coins);
 	}
 
 	/// <summary>
@@ -4385,17 +4392,11 @@ public partial class BattleScreen : Control
 			return false;
 		}
 		// 卡在「召唤之后」才扣；扣不动就把它撤掉，别留一只白嫖的僵尸
-		if (!_seed_bank.try_use(card_index))
+		if (!_seed_bank.try_use_or_undo(card_index, zombie))
 		{
-			zombie.QueueFree();
 			return false;
 		}
-		CoreEvents.emit(CoreEvents.CARD_USED, new GodotDictionary
-		{
-			{ "index", card_index },
-			{ "card_id", card.id },
-			{ "sun_cost", card.sun_cost },
-		});
+		CoreEvents.emit_card_used(card_index, card.id, card.sun_cost);
 		return true;
 	}
 
@@ -5263,7 +5264,7 @@ public partial class BattleScreen : Control
 			return;
 		}
 		// 原版报价那一拍会亮钱库
-		_hud?.set_coins(coins + _level_coins);
+		_refresh_coins_hud(coins);
 		// `hold_reached` 与 `finished` 谁先来听谁：角色资源缺失时戴夫会直接 `finished`
 		var held = false;
 		var finished = false;
@@ -5409,7 +5410,7 @@ public partial class BattleScreen : Control
 		{
 			_level_def.card_slot_count = profile.get_card_slot_num();
 		}
-		_hud?.set_coins(profile.coins + _level_coins);
+		_refresh_coins_hud(profile.coins);
 		Log.Info($"战斗场景：买下第 {profile.card_slot_upgrades} 档卡槽扩充（-{BattleHud.format_money(price)}，" +
 			$"现 {profile.get_card_slot_num()} 格，余额 {BattleHud.format_money(profile.coins)}）");
 		return true;

@@ -889,6 +889,25 @@ public partial class SeedBank : RefCounted
 	}
 
 	/// <summary>
+	/// 「先放后扣」的唯一写法：扣得动就返回 true；扣不动就把刚放出来的那个实体撤掉再返回 false
+	///
+	/// 我是僵尸下僵尸卡（`BattleScreen.command_place_zombie` / `IzombieDirector.place_card`）这类
+	/// 「实体先入树、卡后结算」的路共用。少了这一句回滚，就会留一只白嫖的僵尸。
+	/// </summary>
+	public bool try_use_or_undo(int index, Node spawned = null, int sun_cost = -1)
+	{
+		if (try_use(index, sun_cost))
+		{
+			return true;
+		}
+		if (spawned != null && GodotObject.IsInstanceValid(spawned))
+		{
+			spawned.QueueFree();
+		}
+		return false;
+	}
+
+	/// <summary>
 	/// 传送带用掉一张：后面的卡前移一格（原版 `SeedBank::RemoveSeed`：
 	/// 后一张的 `mOffsetX + 51` 补进当前格，视觉上只挪 1px）
 	/// </summary>

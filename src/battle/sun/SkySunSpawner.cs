@@ -363,6 +363,12 @@ public partial class SkySunSpawner : Node
 	/// </summary>
 	public Sun spawn_tutorial(Vector2 at, int value)
 	{
+		// 教程那颗也归闸门管：联机客户端点了它只会走 `collect_gate` 上传、本地不计数
+		// （`get_tutorial_progress` 的 `COLLECT_SUN` 在客户端本来就等不到），留着只是多一颗点不动的太阳
+		if (spawn_gate != null && spawn_gate())
+		{
+			return null;
+		}
 		if (_manager == null || _layer == null)
 		{
 			Log.Warn("教程阳光：阳光层还没接上，这一颗被丢弃");

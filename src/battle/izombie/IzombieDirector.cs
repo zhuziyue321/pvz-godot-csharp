@@ -379,18 +379,12 @@ public partial class IzombieDirector : BattleMode
 		{
 			zombie.set_izombie_bungee_target(new Vector2I(col, lane));
 		}
-		if (!seed_bank.try_use(card_index))
+		if (!seed_bank.try_use_or_undo(card_index, zombie))
 		{
-			zombie.QueueFree();
 			return null;
 		}
 		_apply_zombie_rules(zombie);
-		CoreEvents.emit(CoreEvents.CARD_USED, new GodotDictionary
-		{
-			{ "index", card_index },
-			{ "card_id", card.id },
-			{ "sun_cost", card.sun_cost },
-		});
+		CoreEvents.emit_card_used(card_index, card.id, card.sun_cost);
 		manager.EmitSignal(BattleManager.SignalName.izombie_zombie_placed, zombie);
 		return zombie;
 	}
