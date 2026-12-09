@@ -1,30 +1,24 @@
 ﻿Godot Engine v4.7.2.stable.mono.official.ed1daf0bf - https://godotengine.org
 
-画面：屏幕比例 16:9，视口 1066 × 600
+画面：屏幕比例 4:3，视口 800 × 600
 玩法：滑动收集 开 / 自动收阳光 关 / 自动收钱币 关 / 操作提示 关 / 显示僵尸受伤 关 / 快捷键（卡槽 关 / 铲子 关 / 一键收集 关）/ 调试显示（植物血 关 / 僵尸血 关 / 植物框 关 / 僵尸框 关）
 用户系统：已加载 1 个用户（当前：PROBE）
-CoreBattleContent：核心战斗内容已登记（死亡方法 7 条 / 场景 7 条 / 流程 2 条 / 关卡 98 条 / 植物 53 条 / 僵尸 33 条 / 子弹 15 条 / 卡片 66 条 / 战利品 67 条）
+CoreBattleContent：核心战斗内容已登记（死亡方法 7 条 / 场景 7 条 / 流程 5 条 / 关卡 98 条 / 植物 53 条 / 僵尸 33 条 / 子弹 15 条 / 卡片 66 条 / 战利品 67 条）
 设置面板：已就绪（Ctrl + M 呼出）
-[Stress] 开始：每种 1000 个，预热 15 帧、计时 60 帧，场景 全部，引擎 4.7.2-stable (official)，渲染 无头
-[Stress][baseline] 空场景 帧间隔 均 0.01 ms
-[Stress][bullet] 单个样本：节点 4 / Sprite2D 2 / AnimationPlayer 0 / 动画轨道合计 0
-[Stress][bullet] 创建 1000 个 118.2 ms（0.118 ms/个）
-[Stress][bullet] 入树 1000 个 69.2 ms（0.069 ms/个）
-[Stress][bullet] 运行 60 帧 总 636.8 ms；帧间隔 均 10.61 / 中位 10.06 / p95 15.15 / 最大 40.65 ms
-[Stress][bullet] 销毁 排队 0.3 ms，回收完成 54.7 ms；节点 4245，静态内存 98.1 MB
+[Stress] 开始：每种 300 个，预热 15 帧、计时 90 帧，场景 plant,zombie，引擎 4.7.2-stable (official)，渲染 无头
+[Stress][baseline] 空场景 帧间隔 均 0.02 ms
 [Stress][plant] 单个样本：节点 93 / Sprite2D 55 / AnimationPlayer 27 / 动画轨道合计 252
-[Stress][plant] 创建 1000 个 4539.2 ms（4.539 ms/个）
-[Stress][plant] 入树 1000 个 533.1 ms（0.533 ms/个）
-[Stress][plant] 运行 60 帧 总 24648.3 ms；帧间隔 均 410.80 / 中位 370.90 / p95 691.75 / 最大 704.95 ms
-[Stress][plant] 销毁 排队 0.3 ms，回收完成 1098.9 ms；节点 93245，静态内存 539.5 MB
+[Stress][plant] 创建 300 个 1721.7 ms（5.739 ms/个）
+[Stress][plant] 入树 300 个 244.3 ms（0.814 ms/个）
+[Stress][plant] 运行 90 帧 总 7459.0 ms；帧间隔 均 82.88 / 中位 71.93 / p95 160.40 / 最大 187.95 ms
+[Stress][plant] 销毁 排队 0.3 ms，回收完成 327.3 ms；节点 28147，静态内存 223.9 MB
 [Stress][zombie] 单个样本：节点 76 / Sprite2D 43 / AnimationPlayer 22 / 动画轨道合计 294
-[Stress][zombie] 创建 1000 个 9760.9 ms（9.761 ms/个）
-[Stress][zombie] 入树 1000 个 2581.2 ms（2.581 ms/个）
-[Stress][zombie] 运行 60 帧 总 57398.7 ms；帧间隔 均 956.64 / 中位 635.06 / p95 2898.55 / 最大 4001.43 ms
-[Stress][zombie] 销毁 排队 0.4 ms，回收完成 1964.2 ms；节点 76245，静态内存 572.3 MB
+[Stress][zombie] 创建 300 个 4465.3 ms（14.884 ms/个）
+[Stress][zombie] 入树 300 个 456.2 ms（1.521 ms/个）
+[Stress][zombie] 运行 90 帧 总 6873.3 ms；帧间隔 均 76.37 / 中位 83.46 / p95 191.98 / 最大 234.18 ms
+[Stress][zombie] 销毁 排队 0.1 ms，回收完成 480.7 ms；节点 23047，静态内存 247.8 MB
 [Stress] ==== 汇总（ms；帧间隔含引擎自身开销，baseline 为参照）====
 [Stress] 场景        创建      入树     帧均    中位     p95     最大   销毁(回收)
-[Stress] baseline         0.0       0.0    0.01   0.01   0.01    0.09       0.0
-[Stress] bullet         118.2      69.2   10.61  10.06  15.15   40.65      54.7
-[Stress] plant         4539.2     533.1  410.80 370.90 691.75  704.95    1098.9
-[Stress] zombie        9760.9    2581.2  956.64 635.06 2898.55 4001.43    1964.2
+[Stress] baseline         0.0       0.0    0.02   0.01   0.04    0.22       0.0
+[Stress] plant         1721.7     244.3   82.88  71.93 160.40  187.95     327.3
+[Stress] zombie        4465.3     456.2   76.37  83.46 191.98  234.18     480.7

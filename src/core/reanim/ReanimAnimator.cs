@@ -110,21 +110,6 @@ void fragment() {
 	private Godot.Collections.Array<Sprite2D> _sprites = new Godot.Collections.Array<Sprite2D> {  };
 
 	/// <summary>
-	/// `_sprites` 同序的节点名（遮罩每帧要比对名字，别每帧再 `Name.ToString()`）
-	/// </summary>
-	private string[] _sprite_names = System.Array.Empty<string>();
-
-	/// <summary>
-	/// 上次算出来的「该不该显示」，与 `_sprites` 同序；只有 `_mask_dirty` 时才重算
-	/// </summary>
-	private bool[] _mask_applied = System.Array.Empty<bool>();
-
-	/// <summary>
-	/// 前缀表 / 可见并集改过，下一帧要重算 `_mask_applied`
-	/// </summary>
-	private bool _mask_dirty = true;
-
-	/// <summary>
 	/// `_ground` 轨道那个节点（有就走路时读它，见 `get_ground_offset_x()`）
 	/// </summary>
 	private Sprite2D _ground_sprite = null;
@@ -332,7 +317,6 @@ void fragment() {
 		   结果是一只僵尸掉头、全场同类僵尸的头一起消失。 */
 		_hidden_prefixes = (string[])hidden.Clone();
 		_shown_prefixes = (string[])shown.Clone();
-		_mask_dirty = true;
 		_apply_mask();
 	}
 
@@ -351,7 +335,6 @@ void fragment() {
 		{
 			_collect_visible(anim_name, all_keys);
 		}
-		_mask_dirty = true;
 		_apply_mask();
 	}
 
@@ -365,7 +348,6 @@ void fragment() {
 			return;
 		}
 		_force_visible.Clear();
-		_mask_dirty = true;
 		_apply_mask();
 	}
 
@@ -1159,7 +1141,6 @@ void fragment() {
 			else if (child is Sprite2D sprite)
 			{
 				_sprites.Add(sprite);
-				_sprite_names = _append(_sprite_names, sprite.Name.ToString());
 				if (sprite.Name.ToString() == GROUND_NODE_NAME)
 				{
 					_ground_sprite = sprite;
@@ -1167,14 +1148,6 @@ void fragment() {
 			}
 			_collect_nodes(child);
 		}
-	}
-
-	/// <summary>往定长数组尾巴接一个（`_sprite_names` 只在收集阶段长，量很小）</summary>
-	private static string[] _append(string[] source, string item)
-	{
-		System.Array.Resize(ref source, source.Length + 1);
-		source[^1] = item;
-		return source;
 	}
 
 	public void _stop_all()
@@ -1188,42 +1161,25 @@ void fragment() {
 	/// <summary>
 	/// 把部件遮罩 / 可见并集写到 `Visible` 上
 	///
-	/// 每帧都要跑（`AnimationPlayer` 的 `visible` 轨道每帧会把 `Visible` 写回来，只有推进之后再压一遍才管得住），
-	/// 但**只在值真的变了才写**：`Visible` 的 setter 要走渲染服务器，一次几十微秒，
-	/// 43 个部件全写一遍就是 0.9 ms/只 —— 而真正需要改的通常只有个位数（见 `docs/模块/压力测试.md`）。
-	/// 前缀表 / 并集只在换动作、掉胳膊时变，所以「该不该显示」按脏标记缓存，不用每帧重比字符串。
+	/// 每帧都要跑：`AnimationPlayer` 的 `visible` 轨道每帧会把 `Visible` 写回来，
+	/// 只有推进之后再压一遍才管得住。
 	/// </summary>
 	public void _apply_mask()
 	{
 		if (_hidden_prefixes.Length == 0 && _shown_prefixes.Length == 0 && _force_visible.Count == 0)
 		{
-			/* 没遮罩：交回动画自己管（和原来一样，清掉遮罩不会把部件全点亮） */
-			_mask_dirty = true;
 			return;
 		}
-		if (_mask_applied.Length != _sprites.Count)
+		bool union_only = _force_visible.Count > 0;
+		foreach (Sprite2D sprite in _sprites)
 		{
-			_mask_applied = new bool[_sprites.Count];
-			_mask_dirty = true;
-		}
-		if (_mask_dirty)
-		{
-			bool union_only = _force_visible.Count > 0;
-			for (var i = 0; i < _sprites.Count; i++)
+			string node_name = sprite.Name.ToString();
+			if (union_only)
 			{
-				string node_name = i < _sprite_names.Length ? _sprite_names[i] : _sprites[i].Name.ToString();
-				_mask_applied[i] = union_only
-					? _force_visible.ContainsKey(node_name) || _is_forced_shown(node_name)
-					: _is_visible_by_mask(node_name);
+				sprite.Visible = _force_visible.ContainsKey(node_name) || _is_forced_shown(node_name);
+				continue;
 			}
-			_mask_dirty = false;
-		}
-		for (var i = 0; i < _sprites.Count; i++)
-		{
-			if (_sprites[i].Visible != _mask_applied[i])
-			{
-				_sprites[i].Visible = _mask_applied[i];
-			}
+			sprite.Visible = _is_visible_by_mask(node_name);
 		}
 	}
 
