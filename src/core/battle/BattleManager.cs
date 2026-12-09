@@ -812,8 +812,7 @@ public partial class BattleManager : Node
 	///
 	/// 梯子挂在战场层、只做贴图；爬梯判定由 `ZombieClimbComponent` 读 `has_ladder_at()`。
 	/// </summary>
-	public Ladder add_ladder(int lane, int col)
-	{
+	public Ladder add_ladder(int lane, int col)	{
 		var key = cell_key(lane, col);
 		if (_ladders.ContainsKey(key))
 		{
@@ -835,6 +834,24 @@ public partial class BattleManager : Node
 		get_battlefield().AddChild(ladder);
 		_ladders[key] = ladder;
 		return ladder;
+	}
+
+	/// <summary>
+	/// 拆掉一格上的梯子（原版 `GridItemDie()`）：蹦极抓走该格植物时顺手拆梯
+	/// （`Zombie::BungeeStealTarget()` 里的 `GetLadderAt() → GridItemDie()`）
+	/// </summary>
+	public void remove_ladder(int lane, int col)
+	{
+		var key = cell_key(lane, col);
+		if (!_ladders.ContainsKey(key))
+		{
+			return;
+		}
+		if (_ladders[key].As<Ladder>() is Ladder ladder && IsInstanceValid(ladder))
+		{
+			ladder.QueueFree();
+		}
+		_ladders.Remove(key);
 	}
 
 	#endregion
@@ -868,6 +885,9 @@ public partial class BattleManager : Node
 		var cells = new System.Collections.Generic.List<Vector2I>();
 		var weights = new System.Collections.Generic.List<int>();
 		var total = 0;
+		// 原版 `CountBungeesTargetingSunFlowers() == CountSunFlowers() - 1` 时本次不许再选产阳光植物
+		// （最后一只向日葵留给地面僵尸，别被蹦极全偷光）
+		bool allow_sunflower = _count_bungees_on_sun_plants() != _count_sun_plants() - 1;
 		for (var lane = 0; lane < get_row_count(); lane++)
 		{
 			if (map != null && !map.can_use_row(lane))
@@ -893,6 +913,10 @@ public partial class BattleManager : Node
 				var plant = get_plant_at(lane, col);
 				if (plant != null)
 				{
+					if (!allow_sunflower && _makes_sun(plant))
+					{
+						continue;
+					}
 					if (plant.definition != null && (plant.definition.id == GRAVE_BUSTER_ID
 						|| plant.definition.id == "pvz:cob_cannon"))
 					{
@@ -922,8 +946,67 @@ public partial class BattleManager : Node
 	}
 
 	/// <summary>
+	/// 原版 `Plant::MakesSun()`：向日葵 / 双子向日葵 / 阳光菇
+	/// </summary>
+	public static bool _makes_sun(Plant plant)
+	{
+		if (plant == null || plant.definition == null)
+		{
+			return false;
+		}
+		string id = plant.definition.id;
+		return id == "pvz:sunflower" || id == "pvz:twin_sunflower" || id == "pvz:sun_shroom";
+	}
+
+	/// <summary>
+	/// 原版 `Board::CountSunFlowers()`：场上还活着的产阳光植物数
+	/// </summary>
+	public int _count_sun_plants()
+	{
+		int count = 0;
+		foreach (var plant in get_plants())
+		{
+			if (plant != null && plant.is_alive() && _makes_sun(plant))
+			{
+				count += 1;
+			}
+		}
+		return count;
+	}
+
+	/// <summary>
+	/// 原版 `CountBungeesTargetingSunFlowers()`：已经瞄着产阳光植物的蹦极数
+	/// </summary>
+	public int _count_bungees_on_sun_plants()
+	{
+		int count = 0;
+		foreach (var zombie in _zombies)
+		{
+			if (zombie == null || !IsInstanceValid(zombie) || !zombie.is_alive())
+			{
+				continue;
+			}
+			if (zombie.bungee == null || !zombie.bungee.has_target())
+			{
+				continue;
+			}
+			Vector2I cell = zombie.bungee.target_cell;
+			if (cell.X < 0 || cell.Y < 0)
+			{
+				continue;
+			}
+			if (_makes_sun(get_plant_at(cell.Y, cell.X)))
+			{
+				count += 1;
+			}
+		}
+		return count;
+	}
+
+	/// <summary>
 	/// 蹦极把一格最上面的植物抓走（原版 `BungeeStealTarget()` + `BungeeLiftTarget()`）：
-	/// 植物按 `bungee` 死因直接移除，花盆 / 莲叶垫底那一层留下。
+	/// 植物按 `bungee` 死因直接移除，花盆 / 莲叶垫底那一层留下；
+	/// 抓走时顺手拆该格的梯子（`BungeeStealTarget()` 的 `GridItemDie()`）。
 	/// </summary>
 	public Plant steal_plant_at(int lane, int col)
 	{
@@ -932,9 +1015,27 @@ public partial class BattleManager : Node
 		{
 			return null;
 		}
+		string stolen_id = plant.definition != null ? plant.definition.id : "";
+		bool had_pumpkin = false;
+		foreach (var other in get_plants_at(lane, col))
+		{
+			if (other != null && other.is_alive() && other.definition != null
+				&& other.definition.id == "pvz:pumpkin")
+			{
+				had_pumpkin = true;
+				break;
+			}
+		}
+		// 原版 `BungeeStealTarget()`：抓走这一格的植物时，先把该格的梯子拆掉
+		remove_ladder(lane, col);
 		plant.set_death_cause("bungee");
 		plant.die();
 		Log.Info($"战斗管理器：蹦极抓走 ({lane}, {col}) 的 {plant.id}");
+		// 原版 `BungeeLiftTarget()`：香蒲被拎走、格子里还套着南瓜 → 水下补一片荷叶
+		if (stolen_id == "pvz:cattail" && had_pumpkin)
+		{
+			spawn_plant_at("pvz:lily_pad", lane, col);
+		}
 		return plant;
 	}
 

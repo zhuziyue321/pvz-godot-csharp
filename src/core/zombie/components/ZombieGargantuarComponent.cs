@@ -64,6 +64,11 @@ public partial class ZombieGargantuarComponent : Node
 	public const float IMP_OFFSET_X = -133.0f;
 
 	/// <summary>
+	/// 魅惑巨人扔小鬼：原版 `aZombieImp-&gt;mPosX = mPosX + mWidth`（往身后扔，朝右飞）
+	/// </summary>
+	public const float MIND_CONTROL_SPAWN_OFFSET = 80.0f;
+
+	/// <summary>
 	/// 小鬼被扔出时的初始海拔（原版 `mAltitude = 88`）
 	/// </summary>
 	public const float IMP_START_ALTITUDE = 88.0f;
@@ -259,6 +264,15 @@ public partial class ZombieGargantuarComponent : Node
 			// 原版 0.64 相位：先按罐子所在格开罐（和砸植物互不排斥）
 			_zombie.open_scary_pot_at(cell.Y, cell.X);
 		}
+		if (_zombie.is_izombie_mode)
+		{
+			// 原版 0.64 相位：`IZombieGetBrainTarget(this)` 命中就压扁脑子
+			IzombieBrain brain = _zombie.get_brain_target();
+			if (brain != null && brain.is_alive())
+			{
+				brain.squish();
+			}
+		}
 		Plant plant = _find_plant();
 		if (plant == null)
 		{
@@ -447,15 +461,22 @@ public partial class ZombieGargantuarComponent : Node
 		}
 		float distance = _throw_distance();
 		float vel_z = 0.5f * (distance / 3.0f) * 0.05f * Zombie.LOGIC_TICKS_PER_SECOND;
+		bool mind_controlled = _zombie.is_mind_controlled();
+		float scale = _zombie.get_body_scale();
+		bool chilled = _zombie.is_chilled();
+		float spawn_x = mind_controlled
+			? _zombie.Position.X + MIND_CONTROL_SPAWN_OFFSET
+			: _zombie.Position.X + IMP_OFFSET_X;
+		float vel_x = mind_controlled ? -IMP_THROW_SPEED : IMP_THROW_SPEED;
 		Callable summon = _zombie.summon_service;
 		if (summon.Target != null || summon.Delegate != null)
 		{
 			Variant summoned = summon.Call("pvz:imp", _zombie.lane,
-				new Vector2(_zombie.Position.X + IMP_OFFSET_X, 0.0f), _zombie.from_wave);
+				new Vector2(spawn_x, 0.0f), _zombie.from_wave);
 			Zombie imp = summoned.AsGodotObject() as Zombie;
 			if (imp != null && imp.imp != null)
 			{
-				imp.imp.start_thrown(IMP_THROW_SPEED, vel_z, IMP_START_ALTITUDE);
+				imp.imp.start_thrown(vel_x, vel_z, IMP_START_ALTITUDE, scale, mind_controlled, chilled);
 			}
 		}
 		_play_sound(SOUND_THROW);

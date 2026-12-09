@@ -53,6 +53,11 @@ public partial class ZombieBungeeComponent : Node
 	public float dive_seconds = DIVE_SECONDS;
 
 	/// <summary>
+	/// 本次下潜已经叫过（原版 `PHASE_BUNGEE_DIVING_SCREAMING`，只叫一次）
+	/// </summary>
+	private bool _screamed = false;
+
+	/// <summary>
 	/// 落地停留（原版 `mPhaseCounter = 300`）
 	/// </summary>
 	public const float IDLE_SECONDS = 3.0f;
@@ -83,6 +88,12 @@ public partial class ZombieBungeeComponent : Node
 		"res://pak/sounds/bungee_scream2.ogg",
 		"res://pak/sounds/bungee_scream3.ogg",
 	};
+
+	/// <summary>
+	/// 原版 `BungeeLanding()`：`mAltitude &lt; 1500` 才尖叫（画面上限 600 px → 150 px）；
+	/// 僵王关（`IsFinalBossLevel()`）不叫
+	/// </summary>
+	public const float SCREAM_HEIGHT = 150.0f;
 
 	public const string SOUND_GRASSSTEP = "res://pak/sounds/grassstep.ogg";
 
@@ -237,7 +248,7 @@ public partial class ZombieBungeeComponent : Node
 		_zombie.Visible = true;
 		_phase = Phase.DIVING;
 		_timer = dive_seconds;
-		_play(SOUND_SCREAMS[(int)(GD.Randi() % (uint)SOUND_SCREAMS.Count)]);
+		_screamed = false;
 	}
 
 	/// <summary>
@@ -291,6 +302,13 @@ public partial class ZombieBungeeComponent : Node
 				_timer -= (float)delta;
 				_height = start_height * Mathf.Clamp(_timer / Mathf.Max(dive_seconds, 0.001f), 0.0f, 1.0f);
 				_zombie.set_visual_offset(-_height);
+				// 原版在 `mAltitude < 1500` 那一拍才叫（僵王关 `IsFinalBossLevel()` 不叫；
+				// 僵王放的那只 `dive_seconds` 只有 0.04 秒，用这个口径把两种区分开）
+				if (!_screamed && _height <= SCREAM_HEIGHT && dive_seconds >= 0.5f)
+				{
+					_screamed = true;
+					_play(SOUND_SCREAMS[(int)(GD.Randi() % (uint)SOUND_SCREAMS.Count)]);
+				}
 				if (_timer <= 0.0f)
 				{
 					_land();

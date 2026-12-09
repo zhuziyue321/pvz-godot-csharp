@@ -51,12 +51,29 @@ public partial class ZombieImpComponent : Node
 
 	/// <summary>
 	/// 被巨人扔出：给竖直 / 横向初速与起始海拔（像素秒制）
+	///
+	/// 原版 `UpdateZombieGargantuar()` 的投掷块还会把巨人的三件事一起过继给小鬼：
+	/// `mScaleZombie`（缩放连着本体血量一起乘 `s²`）、`mChilledCounter`（挨冻同步）、
+	/// `mMindControlled`（魅惑巨人扔出来的小鬼也是魅惑的，朝右飞）。
 	/// </summary>
-	public void start_thrown(float vel_x, float vel_z, float altitude)
+	public void start_thrown(float vel_x, float vel_z, float altitude, float scale = 1.0f,
+		bool mind_controlled = false, bool chilled = false)
 	{
 		if (_zombie == null)
 		{
 			return;
+		}
+		if (scale > 0.0f && !Mathf.IsEqualApprox(scale, 1.0f))
+		{
+			_zombie.set_body_scale(scale);
+		}
+		if (chilled)
+		{
+			_zombie.apply_chill();
+		}
+		if (mind_controlled)
+		{
+			_zombie.start_mind_controlled();
 		}
 		_vel_x = vel_x;
 		_vel_z = vel_z;

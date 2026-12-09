@@ -75,6 +75,15 @@ public partial class ZombieWalkComponent : Node
 	private float _last_ground_x = float.NaN;
 
 	/// <summary>
+	/// 橄榄球扬尘：本圈已走时长 / 本圈两次是否已经撒过
+	/// </summary>
+	private float _dust_cycle = 0.0f;
+
+	private bool _dust_first = false;
+
+	private bool _dust_second = false;
+
+	/// <summary>
 	/// 绑定宿主并抽速度；`def` 为空时用原版兜底区间
 	/// </summary>
 	public void setup(Zombie host, ZombieDef def)
@@ -173,6 +182,7 @@ public partial class ZombieWalkComponent : Node
 			_zombie.Position.X + _take_step((float)delta) * _forward_sign(),
 			_zombie.Position.Y);
 		_follow_row_y((float)delta);
+		_foot_dust((float)delta);
 		// 倒着走（矿工出土 / 雪人逃跑）：朝右走出棋盘就消失（原版 `CheckForBoardEdge()`
 		// 的 `if (IsWalkingBackwards() && mPosX > 850) DieNoLoot()`）
 		if (_zombie.is_walking_backwards())
@@ -250,6 +260,45 @@ public partial class ZombieWalkComponent : Node
 			return step < 0.0f ? -step * _body_scale() : 0.0f;
 		}
 		return step > 0.0f ? step * _body_scale() : 0.0f;
+	}
+
+	/// <summary>
+	/// 橄榄球僵尸的脚下扬尘（原版 `UpdateZombieWalking()` 里 `ShouldTriggerTimedEvent(0.03f)` /
+	/// `(0.61f)` 两次）：走完一圈在 3% 和 61% 各撒一把 `PARTICLE_DUST_FOOT`
+	/// </summary>
+	public void _foot_dust(float delta)
+	{
+		if (_zombie.definition == null || !_zombie.definition.is_football())
+		{
+			return;
+		}
+		if (_zombie.animator is not ZombieAnimator animator)
+		{
+			return;
+		}
+		float length = animator.get_current_animation_length();
+		if (length <= 0.0f)
+		{
+			return;
+		}
+		float previous = _dust_cycle;
+		_dust_cycle = Mathf.PosMod(_dust_cycle + delta, length);
+		float t = _dust_cycle / length;
+		if (_dust_cycle < previous)
+		{
+			_dust_first = false;
+			_dust_second = false;
+		}
+		if (!_dust_first && t >= 0.03f)
+		{
+			_dust_first = true;
+			ZombieParticles.dust_foot(_zombie);
+		}
+		if (!_dust_second && t >= 0.61f)
+		{
+			_dust_second = true;
+			ZombieParticles.dust_foot(_zombie);
+		}
 	}
 
 	/// <summary>
