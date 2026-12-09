@@ -241,6 +241,7 @@ public partial class ZombieSpawner : Node
 					{ "mini_boss", manager.level.is_mini_boss },
 					{ "final_boss", manager.level.is_final_boss },
 					{ "flag_wave_plain", manager.level.flag_wave_spawns_plain_zombies },
+					{ "ignore_zombie_value", manager.level.ignore_zombie_value },
 				});
 			var decorated = manager.level.decorate_wave(ids, wave, total, manager.round_index);
 			var wave_array = new GodotArray();
@@ -294,6 +295,7 @@ public partial class ZombieSpawner : Node
 					{ "mini_boss", manager.level.is_mini_boss },
 					{ "final_boss", manager.level.is_final_boss },
 					{ "flag_wave_plain", manager.level.flag_wave_spawns_plain_zombies },
+					{ "ignore_zombie_value", manager.level.ignore_zombie_value },
 				});
 			var decorated = manager.level.decorate_wave(ids, wave, total, manager.round_index);
 			var wave_array = new GodotArray();
@@ -326,6 +328,7 @@ public partial class ZombieSpawner : Node
 					{ "mini_boss", manager.level.is_mini_boss },
 					{ "final_boss", manager.level.is_final_boss },
 					{ "flag_wave_plain", manager.level.flag_wave_spawns_plain_zombies },
+					{ "ignore_zombie_value", manager.level.ignore_zombie_value },
 				});
 			ids = manager.level.decorate_wave(ids, wave, total, manager.round_index);
 		}

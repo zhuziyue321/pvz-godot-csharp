@@ -34,7 +34,7 @@ public partial class ChallengeProgress : RefCounted
 		{ (Variant)23, (Variant)"pvz:minigame_08_beghouled_twist" },
 		{ (Variant)24, (Variant)"pvz:minigame_10_little_trouble" },
 		{ (Variant)29, (Variant)"pvz:minigame_15_whack_a_zombie" },
-		{ (Variant)33, (Variant)"pvz:minigame_bungee_blitz" },
+		{ (Variant)33, (Variant)"pvz:minigame_pogo_party" },
 		{ (Variant)35, (Variant)"pvz:puzzle_vasebreaker_1" },
 		{ (Variant)36, (Variant)"pvz:puzzle_vasebreaker_2" },
 		{ (Variant)37, (Variant)"pvz:puzzle_vasebreaker_3" },

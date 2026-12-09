@@ -311,6 +311,15 @@ public partial class BattleLevel : RefCounted
 	public bool respect_zombie_first_wave = true;
 
 	/// <summary>
+	/// 随机抽怪是否无视「剩余点数够不够买这只僵尸」
+	///
+	/// 原版 `PickZombieType()` 把蹦蹦舞会 / 全面冻结 / 蹦极闪电战排除在整段限制之外：
+	/// 既不看出怪波数，**也不看剩余点数**（`theZombiePoints &lt; mZombieValue`）。
+	/// 蹦蹦舞会就是靠这条，前几波点数只有 1~3 也能出价值 4 的蹦蹦僵尸。
+	/// </summary>
+	public bool ignore_zombie_value = false;
+
+	/// <summary>
 	/// 旗帜波是否先补「普僵 + 旗帜僵尸」再乘 2.5（植物僵尸单独关掉）
 	/// </summary>
 	public bool flag_wave_spawns_plain_zombies = true;

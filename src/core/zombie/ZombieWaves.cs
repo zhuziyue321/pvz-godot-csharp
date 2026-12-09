@@ -194,7 +194,7 @@ public partial class ZombieWaves : RefCounted
 		while (points > 0 && ids.Count < MAX_ZOMBIES_IN_WAVE)
 		{
 			StringName picked = _pick_type(registries, allowed, wave_index, points, generator,
-				respect_first_wave);
+				respect_first_wave, _opt_bool(options, "ignore_zombie_value", false));
 			if (picked == "")
 			{
 				break;
@@ -350,7 +350,7 @@ public partial class ZombieWaves : RefCounted
 	/// <summary>
 	/// 按权重抽一只「价值 ≤ 剩余点数」的僵尸；抽不到返回空
 	/// </summary>
-	public static StringName _pick_type(ModRegistries registries, Godot.Collections.Array<StringName> allowed, int wave_index, int points, RandomNumberGenerator rng, bool respect_first_wave = true)
+	public static StringName _pick_type(ModRegistries registries, Godot.Collections.Array<StringName> allowed, int wave_index, int points, RandomNumberGenerator rng, bool respect_first_wave = true, bool ignore_value = false)
 	{
 		var candidates = new Godot.Collections.Array<StringName>();
 		var weights = new System.Collections.Generic.List<int>();
@@ -358,7 +358,8 @@ public partial class ZombieWaves : RefCounted
 		foreach (StringName zombie_id in allowed)
 		{
 			ZombieDef def = ZombieRegistry.find(registries, zombie_id);
-			if (def == null || def.value <= 0 || def.value > points)
+			// 原版把蹦蹦舞会这类关卡整段跳过「剩余点数」检查（见 `ignore_zombie_value`）
+			if (def == null || def.value <= 0 || (!ignore_value && def.value > points))
 			{
 				continue;
 			}
