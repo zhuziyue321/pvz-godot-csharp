@@ -28,7 +28,8 @@ namespace Pvz;
 ///   · 土包高度单独走 `TodAnimateCurve(500, 1000, heightPos, 91, 0)`：前一半从 0 长满、之后保持，
 ///     并且**画在墓碑之后**（压在碑脚上，盖住那 14 px 接缝）；
 ///   · 被咬咬碑啃食时碑顶再扣 `aExtraTopClip = TodAnimateCurve(400, 0, countdown, 10, 40)`
-///     （越啃越矮），由 `PlantGraveBusterComponent` 每帧写 `set_eat_progress()`。
+///     （越啃越矮），由 `PlantGraveBusterComponent` 每帧写 `set_eat_progress()`；
+///   · 这几档在原版都是 int（`TodAnimateCurve` 的返回值），本作同样按整数截断后再切 `RegionRect`。
 ///
 /// 移植自 `src/core/battle/grave_stone.gd`（`extends Node2D`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>
@@ -140,6 +141,17 @@ public partial class GraveStone : Node2D
 	};
 
 	/// <summary>
+	/// 升起时的音效（原版 `GridItem::AddGraveStoneParticles()` 里的 `FOLEY_DIRT_RISE`；
+	/// 和打僵尸关僵尸出土同一个 foley，0.1 秒内整族只响一次 —— 原版 9 座碑同拍升起也只响一声）
+	/// </summary>
+	public const string DIRT_RISE_FOLEY = "res://pak/sounds/dirt_rise.ogg";
+
+	/// <summary>
+	/// 原版 `FOLEY_DIRT_RISE` 的 `mPitchRange`：每次随机升 0~5 个半音
+	/// </summary>
+	public const float DIRT_RISE_PITCH = 5.0f;
+
+	/// <summary>
 	/// 墓碑节点组（原版 `GetGraveStoneAt()` 的替代：咬咬碑按组找本格墓碑）
 	/// </summary>
 	public static readonly StringName GRAVESTONE_GROUP = "pvz:gravestone";
@@ -171,9 +183,9 @@ public partial class GraveStone : Node2D
 	private float _counter = 0.0f;
 
 	/// <summary>
-	/// 原版 `aHeightPosition`（1000 → 0，越大越没升起来）
+	/// 原版 `aHeightPosition`（1000 → 0，越大越没升起来）；原版是 `TodAnimateCurve` 的 int 返回值
 	/// </summary>
-	private float _height_pos = 1000.0f;
+	private int _height_pos = 1000;
 
 	/// <summary>
 	/// 当前可见高度（0~91，调试 / 外界直设用）
@@ -181,9 +193,9 @@ public partial class GraveStone : Node2D
 	private float _visible = 0.0f;
 
 	/// <summary>
-	/// 原版 `aExtraTopClip`（被啃食时才有值）
+	/// 原版 `aExtraTopClip`（被啃食时才有值；`TodAnimateCurveFloat` 赋给 int，按整数截断）
 	/// </summary>
-	private float _eat_top_clip = 0.0f;
+	private int _eat_top_clip = 0;
 
 	private bool _risen = false;
 
@@ -194,13 +206,22 @@ public partial class GraveStone : Node2D
 	private bool _rise_particle_played = false;
 
 	/// <summary>
-	/// 摆到一格：`look` 决定切格，[param delay] 是升起前的随机等待（原版 `Rand(50)` 那一段）
+	/// 升起那一拍自己撒不撒土（原版夜晚关 / 墓危险是这样）；
+	/// 打僵尸关由宿主在「过场统一升碑」那一拍对全场碑调一次 [method play_rise_dust]，
+	/// 每波补碑（原版 `WhackAZombiePlaceGraves()`）则**不撒也不响**，所以这里置 false
 	/// </summary>
-	public void setup(int lane_, int col_, int look_, float delay = -1.0f)
+	private bool _auto_rise_particle = true;
+
+	/// <summary>
+	/// 摆到一格：`look` 决定切格，[param delay] 是升起前的随机等待（原版 `Rand(50)` 那一段）；
+	/// [param auto_rise_particle] false = 不自己撒土（由调用方统一触发）
+	/// </summary>
+	public void setup(int lane_, int col_, int look_, float delay = -1.0f, bool auto_rise_particle = true)
 	{
 		lane = lane_;
 		col = col_;
 		look = Mathf.Max(look_, 0);
+		_auto_rise_particle = auto_rise_particle;
 		// 原版 `mGridItemCounter = -Rand(50)`：负段 0~49 tick；显式给秒的按秒折 tick
 		_counter = delay < 0.0f
 			? -(float)GD.RandRange(0, Mathf.RoundToInt(RISE_DELAY_MAX * TICKS_PER_SECOND) - 1)
@@ -266,12 +287,12 @@ public partial class GraveStone : Node2D
 			return;
 		}
 		// 原版：counter → aHeightPosition → 可见高度，两次 `CURVE_EASE_IN_OUT`（S(S(t))）
-		_height_pos = 1000.0f * (1.0f - _ease_in_out(Mathf.Clamp(_counter / 100.0f, 0.0f, 1.0f)));
+		// 	`TodAnimateCurve()` 返回 `FloatRoundToInt()`（四舍五入），这里同样取整
+		_height_pos = Mathf.RoundToInt(1000.0f * (1.0f - _ease_in_out(Mathf.Clamp(_counter / 100.0f, 0.0f, 1.0f))));
 		_refresh();
-		if (!_rise_particle_played)
+		if (_auto_rise_particle && !_rise_particle_played)
 		{
-			_rise_particle_played = true;
-			_play_rise_particle();
+			play_rise_dust();
 		}
 		if (_counter >= 100.0f)
 		{
@@ -297,12 +318,15 @@ public partial class GraveStone : Node2D
 
 	/// <summary>
 	/// 按 `_height_pos` 重算可见高度 / 碑底收边 / 土包高度，再切两层贴图
+	///
+	/// 原版这四档都是 int：前三档走 `TodAnimateCurve()`（内部 `FloatRoundToInt`，四舍五入），
+	/// `aExtraTopClip` 是 `TodAnimateCurveFloat` 赋给 int（直接截断）—— 这里按同样口径取整。
 	/// </summary>
 	public void _refresh()
 	{
-		var visible = CEL_SIZE.Y * (1.0f - _smoothstep(Mathf.Clamp(_height_pos / 1000.0f, 0.0f, 1.0f)));
-		var bottom_clip = BOTTOM_CLIP_MAX * _smoothstep(Mathf.Clamp(_height_pos / 50.0f, 0.0f, 1.0f));
-		var dirt = CEL_SIZE.Y * (1.0f - _smoothstep(Mathf.Clamp((_height_pos - 500.0f) / 500.0f, 0.0f, 1.0f)));
+		var visible = Mathf.RoundToInt(CEL_SIZE.Y * (1.0f - _smoothstep(Mathf.Clamp(_height_pos / 1000.0f, 0.0f, 1.0f))));
+		var bottom_clip = Mathf.RoundToInt(BOTTOM_CLIP_MAX * _smoothstep(Mathf.Clamp(_height_pos / 50.0f, 0.0f, 1.0f)));
+		var dirt = Mathf.RoundToInt(CEL_SIZE.Y * (1.0f - _smoothstep(Mathf.Clamp((_height_pos - 500.0f) / 500.0f, 0.0f, 1.0f))));
 		_visible = visible;
 		_layout(visible, bottom_clip, dirt, _eat_top_clip);
 	}
@@ -313,10 +337,10 @@ public partial class GraveStone : Node2D
 	public void _apply_visible_height(float height)
 	{
 		_visible = Mathf.Clamp(height, 0.0f, CEL_SIZE.Y);
-		_layout(_visible, 0.0f, 0.0f, _eat_top_clip);
+		_layout(Mathf.FloorToInt(_visible), 0, 0, _eat_top_clip);
 	}
 
-	private void _layout(float visible, float bottom_clip, float dirt, float top_clip)
+	private void _layout(int visible, int bottom_clip, int dirt, int top_clip)
 	{
 		var cel = _cel_origin();
 		if (_tombstone != null)
@@ -324,7 +348,7 @@ public partial class GraveStone : Node2D
 			// 原版 srcRect = 行顶 + topClip，高 = visible - bottomClip - topClip；
 			// 绘制 y = y - visible + topClip（底边不动，只把上面啃掉 / 只露上面那截）
 			var height = visible - bottom_clip - top_clip;
-			_tombstone.Visible = height > 0.5f;
+			_tombstone.Visible = height > 0;
 			if (_tombstone.Visible)
 			{
 				_tombstone.RegionRect = new Rect2(cel + new Vector2(0.0f, top_clip),
@@ -334,7 +358,7 @@ public partial class GraveStone : Node2D
 		}
 		if (_mound != null)
 		{
-			_mound.Visible = dirt > 0.5f;
+			_mound.Visible = dirt > 0;
 			if (_mound.Visible)
 			{
 				_mound.RegionRect = new Rect2(cel, new Vector2(CEL_SIZE.X, dirt));
@@ -362,15 +386,32 @@ public partial class GraveStone : Node2D
 		return new Vector2((float)cel_col * CEL_SIZE.X, (float)cel_row * CEL_SIZE.Y);
 	}
 
-	public void _play_rise_particle()
+	/// <summary>
+	/// 原版 `GridItem::AddGraveStoneParticles()`：格子左上 + (14, 78) + 本格偏移撒一把土，
+	/// 同时播 `FOLEY_DIRT_RISE`（同帧多座碑共用 0.1 秒限流，只响一声）。
+	///
+	/// 每座碑只撒一次（自动 / 统一触发共用这个闸）。
+	/// </summary>
+	public void play_rise_dust()
 	{
+		if (_rise_particle_played)
+		{
+			return;
+		}
+		_rise_particle_played = true;
 		var parent = GetParent();
 		if (parent == null)
+		{
 			return;
-		// 原版 `AddGraveStoneParticles()`：格子左上 + (14, 78) + 本格偏移
+		}
 		TodParticle.spawn(parent,
 			Position + new Vector2(14.0f - DRAW_OFFSET.X, 78.0f - DRAW_OFFSET.Y),
 			RISE_PARTICLE);
+		var stream = AssetRegistry.get_audio(DIRT_RISE_FOLEY);
+		if (stream != null)
+		{
+			SoundManager.Instance.play_foley(stream, 0.0f, default, DIRT_RISE_PITCH);
+		}
 	}
 
 	#endregion
@@ -417,7 +458,17 @@ public partial class GraveStone : Node2D
 	/// </summary>
 	public void set_eat_progress(float progress)
 	{
-		_eat_top_clip = Mathf.Lerp(EAT_TOP_CLIP_MIN, EAT_TOP_CLIP_MAX, Mathf.Clamp(progress, 0.0f, 1.0f));
+		_eat_top_clip = Mathf.FloorToInt(Mathf.Lerp(EAT_TOP_CLIP_MIN, EAT_TOP_CLIP_MAX, Mathf.Clamp(progress, 0.0f, 1.0f)));
+		_refresh();
+	}
+
+	/// <summary>
+	/// 撤销啃食（原版 `DrawGraveStone()` 里 `aExtraTopClip = 0` 的那一支）：
+	/// 咬咬碑中途被啃死 / 被清场时调，碑顶恢复满高，不把缺角留在场上
+	/// </summary>
+	public void clear_eat_progress()
+	{
+		_eat_top_clip = 0;
 		_refresh();
 	}
 

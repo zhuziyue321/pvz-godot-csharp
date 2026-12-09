@@ -69,8 +69,10 @@ public partial class Adventure0201 : BattleLevel
 		if (!is_cleared())
 			await dave_dialog(DAVE_OPENING);
 		await preview_zombie();
-		await spawn_graves();
+		// 原版 `CutScene` 选卡期间过场时钟是停的（`mSeedChoosing`），`TimeGraveStoneStart`
+		// 要等面板关掉、镜头归位那一拍才到 —— 所以碑在选卡之后才升
 		await choose_card();
+		await spawn_graves();
 		await init_lawn_mover();
 		await ready_set_plant();
 		await start_battle();

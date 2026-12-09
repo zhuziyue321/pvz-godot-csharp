@@ -37,7 +37,7 @@ public partial class Adventure0202 : BattleLevel
 	}
 
 	/// <summary>
-	/// 流程：预览僵尸 → 立墓碑 → 选卡 → 小推车 → 准备安放植物 → 开战 → 结算
+	/// 流程：预览僵尸 → 选卡 → 立墓碑 → 小推车 → 准备安放植物 → 开战 → 结算
 	/// </summary>
 	public override async Task run_flow(Node host)
 	{
@@ -45,8 +45,10 @@ public partial class Adventure0202 : BattleLevel
 		// 戴夫的卡槽推销排在开场预览之前（原版 `CutScene` 的开场段）
 		await dave_sell_card_slot();
 		await preview_zombie();
-		await spawn_graves();
+		// 原版 `CutScene` 选卡期间过场时钟是停的（`mSeedChoosing`），`TimeGraveStoneStart`
+		// 要等面板关掉、镜头归位那一拍才到 —— 所以碑在选卡之后才升
 		await choose_card();
+		await spawn_graves();
 		await init_lawn_mover();
 		await ready_set_plant();
 		await start_battle();
