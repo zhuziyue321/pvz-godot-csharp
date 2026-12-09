@@ -157,10 +157,51 @@ public partial class BattleManager : Node
 	public static readonly StringName CATTAIL_ID = "pvz:cattail";
 
 	/// <summary>
+	/// 紫卡 → 它只能顶替的白卡（原版 `Plant::IsUpgradableTo()`，八条一一对应）。
+	/// 猫尾草 ← 莲叶、机枪豌豆 ← 双发、冰西瓜 ← 西瓜投手、双子向日葵 ← 向日葵、
+	/// 钢地刺 ← 地刺、吸金磁 ← 磁力菇、忧郁菇 ← 大喷菇、玉米炮 ← 玉米投手（另要右邻也是玉米投手）。
+	///
+	/// 种下去时旧底座 `Die()`、新株满血顶上（原版 `Board::AddPlant()`）；底座被南瓜头罩住时
+	/// 拿到的顶层是南瓜头，自然对不上、按「这一格已经有植物」拒掉（原版 `aPumpkinPlant` 分支同结论）。
+	/// </summary>
+	public static readonly Godot.Collections.Dictionary UPGRADE_BASES = new Godot.Collections.Dictionary
+	{
+		{ (Variant)"pvz:gatling_pea", (Variant)"pvz:repeater" },
+		{ (Variant)"pvz:winter_melon", (Variant)"pvz:melon_pult" },
+		{ (Variant)"pvz:twin_sunflower", (Variant)"pvz:sunflower" },
+		{ (Variant)"pvz:spike_rock", (Variant)"pvz:spikeweed" },
+		{ (Variant)"pvz:gold_magnet", (Variant)"pvz:magnet_shroom" },
+		{ (Variant)"pvz:gloom_shroom", (Variant)"pvz:fume_shroom" },
+		{ (Variant)"pvz:cattail", (Variant)"pvz:lily_pad" },
+		{ (Variant)"pvz:cob_cannon", (Variant)"pvz:kernel_pult" },
+	};
+
+	/// <summary>
+	/// 玉米投手 / 玉米加农炮：紫卡升级要两格（原版 `IsValidCobCannonSpot()` 左右都是玉米投手）
+	/// </summary>
+	public static readonly StringName KERNEL_PULT_ID = "pvz:kernel_pult";
+
+	/// <summary>
+	/// 玉米加农炮（原版 `SEED_COBCANNON`）：`mWidth = 140`，占两格
+	/// </summary>
+	public static readonly StringName COB_CANNON_ID = "pvz:cob_cannon";
+
+	/// <summary>
 	/// 坚果愈合术（原版 `STORE_ITEM_FIRSTAID`）能修的三类：坚果 / 高坚果 / 南瓜头
 	/// （`Board::CanPlantAt()` 的 `SEED_WALLNUT || SEED_TALLNUT` 分支 + `SEED_PUMPKINSHELL` 分支）
 	/// </summary>
 	public static readonly Godot.Collections.Array<StringName> FIRST_AID_PLANT_IDS = new Godot.Collections.Array<StringName> { "pvz:wall_nut", "pvz:tall_nut", "pvz:pumpkin" };
+
+	/// <summary>
+	/// 排山倒海整列补种时「同格同类直接拆旧换新」的两种坚果
+	/// （原版 `Board::MouseDownWithPlant()` 的 `SEED_WALLNUT || SEED_TALLNUT` 分支）
+	/// </summary>
+	public static readonly Godot.Collections.Array<StringName> COLUMN_REPLACE_NUT_IDS = new Godot.Collections.Array<StringName> { "pvz:wall_nut", "pvz:tall_nut" };
+
+	/// <summary>
+	/// 南瓜头（原版 `SEED_PUMPKINSHELL`）：整列补种时同格已有南瓜头也拆旧换新
+	/// </summary>
+	public static readonly StringName COLUMN_PUMPKIN_ID = "pvz:pumpkin";
 
 	/// <summary>
 	/// 最后一波之后，墓碑 / 水面 / 空投补僵尸的延迟（原版 `mRiseFromGraveCounter = 210`）
@@ -1521,29 +1562,40 @@ public partial class BattleManager : Node
 				return level_reason;
 			}
 		}
-		// 玉米加农炮占两格（原版 `mWidth = 140`）：右邻格也必须空着、不是弹坑 / 墓碑 / 已占
+		// 玉米加农炮占两格（原版 `mWidth = 140`）：右邻格也必须空着、不是弹坑 / 墓碑 / 已占。
+		// 例外是紫卡升级这一支：右邻那株玉米投手会跟着一起让位（原版 `IsValidCobCannonSpot()`）
 		var span = def.get_column_span();
 		if (span > 1)
 		{
-			if (col + span > PLANT_COLUMNS)
+			var under = get_plant_at(lane, col);
+			bool cob_upgrade = def.id == COB_CANNON_ID && under != null && under.id == KERNEL_PULT_ID;
+			if (!cob_upgrade)
 			{
-				return "玉米加农炮要占两格，右边没有地方了";
+				if (col + span > PLANT_COLUMNS)
+				{
+					return "玉米加农炮要占两格，右边没有地方了";
+				}
+				for (var offset = 1; offset < span; offset++)
+				{
+					var next_col = col + offset;
+					if (is_crater_at(lane, next_col))
+					{
+						return "玉米加农炮要占两格，右边有弹坑";
+					}
+					if (get_plant_at(lane, next_col) != null)
+					{
+						return "玉米加农炮要占两格，右边已经有植物";
+					}
+					if (get_grave_at(lane, next_col) != null)
+					{
+						return "玉米加农炮要占两格，右边有墓碑";
+					}
+				}
 			}
-			for (var offset = 1; offset < span; offset++)
+			else if (col + span > PLANT_COLUMNS || is_crater_at(lane, col + 1)
+				|| get_grave_at(lane, col + 1) != null)
 			{
-				var next_col = col + offset;
-				if (is_crater_at(lane, next_col))
-				{
-					return "玉米加农炮要占两格，右边有弹坑";
-				}
-				if (get_plant_at(lane, next_col) != null)
-				{
-					return "玉米加农炮要占两格，右边已经有植物";
-				}
-				if (get_grave_at(lane, next_col) != null)
-				{
-					return "玉米加农炮要占两格，右边有墓碑";
-				}
+				return "玉米加农炮要两株相邻的玉米投手";
 			}
 		}
 		var top = get_plant_at(lane, col);
@@ -1557,6 +1609,20 @@ public partial class BattleManager : Node
 		}
 		if (top != null)
 		{
+			// 紫卡升级（原版 `Plant::IsUpgradableTo()`）：只能顶替对应的那张白卡。
+			// 玉米炮另要右邻也是玉米投手（两株一起让位，见 `_consume_upgrade_base()`）
+			if (_is_upgrade_target(top, def.id))
+			{
+				if (def.id == COB_CANNON_ID)
+				{
+					var second = get_plant_at(lane, col + 1);
+					if (second == null || second.id != KERNEL_PULT_ID)
+					{
+						return "玉米加农炮要两株相邻的玉米投手";
+					}
+				}
+				return "";
+			}
 			// 咖啡豆只能叫醒睡着的植物（原版 `CanPlantAt(SEED_INSTANT_COFFEE)`：下面那株
 			// `mIsAsleep` 才放行、否则 `PLANTING_NEEDS_SLEEPING`）。南瓜头罩着睡蘑菇时，
 			// 拿走的是下面那株，所以整栈都看一遍。
@@ -1605,6 +1671,11 @@ public partial class BattleManager : Node
 					}
 				}
 				return "";
+			}
+			// 紫卡落在不对的植物上：原版 `PLANTING_NEEDS_UPGRADE`（「需要种在对应的植物上」）
+			if (is_upgrade_plant(def.id))
+			{
+				return "紫卡只能种在对应的植物上";
 			}
 			return "这一格已经有植物了";
 		}
@@ -1660,8 +1731,30 @@ public partial class BattleManager : Node
 	}
 
 	/// <summary>
+	/// 这张卡是不是紫卡（原版 `Plant::IsUpgrade()`：在 `UPGRADE_BASES` 表里的八张）
+	/// </summary>
+	public static bool is_upgrade_plant(StringName plant_id)
+	{
+		return UPGRADE_BASES.ContainsKey(plant_id);
+	}
+
+	/// <summary>
+	/// [param top] 这张白卡能不能被 [param plant_id] 顶掉（原版 `Plant::IsUpgradableTo()` 的前置配对）
+	/// </summary>
+	public static bool _is_upgrade_target(Plant top, StringName plant_id)
+	{
+		if (top == null || top.definition == null || !UPGRADE_BASES.ContainsKey(plant_id))
+		{
+			return false;
+		}
+		return top.id == new StringName(UPGRADE_BASES[plant_id].AsString());
+	}
+
+	/// <summary>
 	/// 紫卡升级把底座顶掉（原版 `Plant::IsUpgradableTo()` + `Board::AddPlant()`）：
-	/// 猫尾草种在莲叶上时，莲叶先 `Die()` 让位（猫尾草的 reanim 自带底座），格子里只剩猫尾草。
+	/// 底座先 `Die()` 让位、新株满血顶上。猫尾草 ← 莲叶（reanim 自带底座）、
+	/// 机枪豌豆 ← 双发、冰西瓜 ← 西瓜投手、双子向日葵 ← 向日葵、钢地刺 ← 地刺、
+	/// 吸金磁 ← 磁力菇、忧郁菇 ← 大喷菇；玉米炮 ← 两株相邻玉米投手（两格一起让位）。
 	///
 	/// 原版铲掉 / 蹦极吊走猫尾草、且上面还压着南瓜头时会补回一层莲叶
 	/// （`Board::MouseDownWithTool()` / `Zombie::BungeeLiftTarget()`）；本作一格一栈，
@@ -1669,18 +1762,29 @@ public partial class BattleManager : Node
 	/// </summary>
 	private void _consume_upgrade_base(int lane, int col, StringName plant_id)
 	{
-		if (plant_id != CATTAIL_ID)
+		if (!UPGRADE_BASES.ContainsKey(plant_id))
 		{
 			return;
 		}
+		var base_id = new StringName(UPGRADE_BASES[plant_id].AsString());
 		var base_plant = get_plant_at(lane, col);
-		if (base_plant == null || !base_plant.is_lily_pad())
+		if (base_plant == null || base_plant.id != base_id)
 		{
 			return;
 		}
 		base_plant.set_death_cause("upgrade");
 		base_plant.die();
-		Log.Info($"战斗管理器：猫尾草顶掉莲叶（{lane}, {col}）");
+		// 玉米炮占两格：右邻那株玉米投手也一起让位（原版 `IsValidCobCannonSpot()` 要求左右都是玉米投手）
+		if (plant_id == COB_CANNON_ID)
+		{
+			var second = get_plant_at(lane, col + 1);
+			if (second != null && second.id == KERNEL_PULT_ID)
+			{
+				second.set_death_cause("upgrade");
+				second.die();
+			}
+		}
+		Log.Info($"战斗管理器：紫卡升级 {plant_id} 顶掉 ({lane}, {col}) 的 {base_id}");
 	}
 
 	/// <summary>
