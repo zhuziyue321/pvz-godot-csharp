@@ -1710,6 +1710,69 @@ public partial class BattleManager : Node
 	}
 
 	/// <summary>
+	/// 夜晚关的套色（原版 `IMAGE_PLANTSHADOW2`）：落地路里那四份「两行连写」统一到这里
+	/// </summary>
+	private void _apply_night_shadow(Plant plant)
+	{
+		var night = is_night_stage();
+		plant.set_shadow_night(night);
+		plant.set_stage_night(night);
+	}
+
+	/// <summary>
+	/// 植物**落地**的唯一收尾口（按卡种 / 免费种子 / 模仿者变身 / 关卡摆位与联机镜像四条路共用）
+	///
+	/// 只做「入树之后大家都一样」的那一截：套房主编号 → 定格子 → 摆锚点 → 入树 → 记账 →
+	/// 接 `removed` → 发 `plant_placed` / `BATTLE_PLANT_PLACED` →（可选）播种植特效。
+	/// 判定、扣阳光、夜影、花盆抬高、叠层、换底座这些**有分歧的前置步骤留在调用方**。
+	///
+	/// [param card_index] 免费种子 / 关卡摆位传 -1；
+	/// [param entity_id] 联机镜像的房主编号（必须在入树前套，`_Ready()` 才会按它登记在场表）；
+	/// [param play_effect] 只有「玩家真的种下去」那两条路开（原版：开场摆位 / 变身不出泥点）；
+	/// [param extra] 追加进 `BATTLE_PLANT_PLACED` 的字段（`imitater_target` / `morphed_from` 之类）。
+	/// </summary>
+	private Plant _admit_plant(Plant plant, int lane, int col, int card_index, bool free_seed,
+		int entity_id, bool play_effect, GodotDictionary extra = null)
+	{
+		if (entity_id > 0)
+		{
+			plant.adopt_entity_id(entity_id);
+		}
+		plant.set_cell(lane, col);
+		if (map != null)
+		{
+			plant.Position = map.get_plant_anchor(col, lane);
+		}
+		get_battlefield().AddChild(plant);
+		_plants.Add(plant);
+		_register_plant(plant, lane, col);
+		plant.removed += () => _on_plant_removed(plant);
+		EmitSignal(SignalName.plant_placed, plant);
+		var payload = new GodotDictionary
+		{
+			{ "plant", plant },
+			{ "card_index", card_index },
+			{ "lane", lane },
+			{ "col", col },
+			{ "plant_id", plant.id },
+			{ "free_seed", free_seed },
+		};
+		if (extra != null)
+		{
+			foreach (var key in extra.Keys)
+			{
+				payload[key] = extra[key];
+			}
+		}
+		CoreEvents.emit(CoreEvents.BATTLE_PLANT_PLACED, payload);
+		if (play_effect)
+		{
+			_play_planting_effect(plant, lane, col);
+		}
+		return plant;
+	}
+
+	/// <summary>
 	/// 种下一张卡：成功返回植物实体（已入树、已扣阳光、已进冷却），失败返回 null
 	///
 	/// 落位：`BattleMap.get_plant_anchor()`（原版格子左上，与目标格子幽灵同一个点）；
@@ -1758,8 +1821,7 @@ public partial class BattleManager : Node
 		{
 			plant.set_imitater_target(card.imitater_target);
 		}
-		plant.set_shadow_night(is_night_stage());
-		plant.set_stage_night(is_night_stage());
+		_apply_night_shadow(plant);
 		if (!seed_bank.try_use(card_index, sun_cost))
 		{
 			plant.Free();
@@ -1784,32 +1846,9 @@ public partial class BattleManager : Node
 		// 用 `body_id` 而不是 `target_plant_id`：模仿者变身前本体还是茄子，莲叶留到变身再说。
 		_consume_upgrade_base(lane, col, body_id);
 		plant.stack_level = get_plants_at(lane, col).Count;
-		plant.set_cell(lane, col);
-		if (map != null)
-		{
-			plant.Position = map.get_plant_anchor(col, lane);
-		}
-		get_battlefield().AddChild(plant);
-		_plants.Add(plant);
-		_register_plant(plant, lane, col);
-		plant.removed += () => _on_plant_removed(plant);
-		EmitSignal(SignalName.plant_placed, plant);
-		CoreEvents.emit(CoreEvents.BATTLE_PLANT_PLACED, new GodotDictionary
-		{
-			{ "plant", plant },
-			{ "card_index", card_index },
-			{ "lane", lane },
-			{ "col", col },
-			{ "plant_id", plant.id },
-			{ "imitater_target", plant.imitater_target },
-		});
-		CoreEvents.emit(CoreEvents.CARD_USED, new GodotDictionary
-		{
-			{ "index", card_index },
-			{ "card_id", card.id },
-			{ "sun_cost", sun_cost },
-		});
-		_play_planting_effect(plant, lane, col);
+		_admit_plant(plant, lane, col, card_index, false, 0, true,
+			new GodotDictionary { { "imitater_target", plant.imitater_target } });
+		CoreEvents.emit_card_used(card_index, card.id, sun_cost);
 		return plant;
 	}
 
@@ -1864,27 +1903,7 @@ public partial class BattleManager : Node
 		}
 		_consume_upgrade_base(lane, col, plant_id);
 		plant.stack_level = get_plants_at(lane, col).Count;
-		plant.set_cell(lane, col);
-		if (map != null)
-		{
-			plant.Position = map.get_plant_anchor(col, lane);
-		}
-		get_battlefield().AddChild(plant);
-		_plants.Add(plant);
-		_register_plant(plant, lane, col);
-		plant.removed += () => _on_plant_removed(plant);
-		EmitSignal(SignalName.plant_placed, plant);
-		CoreEvents.emit(CoreEvents.BATTLE_PLANT_PLACED, new GodotDictionary
-		{
-			{ "plant", plant },
-			{ "card_index", -1 },
-			{ "lane", lane },
-			{ "col", col },
-			{ "plant_id", plant.id },
-			{ "free_seed", true },
-		});
-		_play_planting_effect(plant, lane, col);
-		return plant;
+		return _admit_plant(plant, lane, col, -1, true, 0, true);
 	}
 
 	/// <summary>
@@ -1925,28 +1944,17 @@ public partial class BattleManager : Node
 			return null;
 		}
 		spawned.set_imitater_copy(true, Plant.IMITATER_LESS_WASHED_IDS.Contains(target_id));
-		spawned.set_shadow_night(is_night_stage());
-		spawned.set_stage_night(is_night_stage());
+		_apply_night_shadow(spawned);
 		spawned.stack_level = stack;
-		spawned.set_cell(lane, col);
-		spawned.Position = at;
-		get_battlefield().AddChild(spawned);
-		_plants.Add(spawned);
-		_register_plant(spawned, lane, col);
-		spawned.removed += () => _on_plant_removed(spawned);
-		EmitSignal(SignalName.plant_placed, spawned);
-		CoreEvents.emit(CoreEvents.BATTLE_PLANT_PLACED, new GodotDictionary
+		var admitted = _admit_plant(spawned, lane, col, -1, false, 0, false, new GodotDictionary
 		{
-			{ "plant", spawned },
-			{ "card_index", -1 },
-			{ "lane", lane },
-			{ "col", col },
-			{ "plant_id", target_id },
 			{ "imitater_target", target_id },
 			{ "morphed_from", new StringName("pvz:imitater") },
 		});
+		// 变身沿用本体的落点（本体刚 `Die()`，锚点已经拿不到了）
+		admitted.Position = at;
 		Log.Info($"战斗管理器：模仿者变身 ({lane}, {col}) → {target_id}");
-		return spawned;
+		return admitted;
 	}
 
 	/// <summary>
@@ -1990,14 +1998,7 @@ public partial class BattleManager : Node
 		{
 			return null;
 		}
-		plant.set_shadow_night(is_night_stage());
-		plant.set_stage_night(is_night_stage());
-		plant.set_cell(lane, col);
-		// 联机镜像：房主编号在入树前套上（`_Ready()` 才会按它登记在场表）
-		if (entity_id > 0)
-		{
-			plant.adopt_entity_id(entity_id);
-		}
+		_apply_night_shadow(plant);
 		// 镜像补种要照房主那边的叠层口径：垫着花盆的往上抬 5 px、层级按「第几层」给
 		if (from_host)
 		{
@@ -2009,24 +2010,7 @@ public partial class BattleManager : Node
 			}
 			plant.stack_level = get_plants_at(lane, col).Count;
 		}
-		if (map != null)
-		{
-			plant.Position = map.get_plant_anchor(col, lane);
-		}
-		get_battlefield().AddChild(plant);
-		_plants.Add(plant);
-		_register_plant(plant, lane, col);
-		plant.removed += () => _on_plant_removed(plant);
-		EmitSignal(SignalName.plant_placed, plant);
-		CoreEvents.emit(CoreEvents.BATTLE_PLANT_PLACED, new GodotDictionary
-		{
-			{ "plant", plant },
-			{ "card_index", -1 },
-			{ "lane", lane },
-			{ "col", col },
-			{ "plant_id", plant_id },
-		});
-		return plant;
+		return _admit_plant(plant, lane, col, -1, false, entity_id, false);
 	}
 
 	/// <summary>
@@ -2755,6 +2739,57 @@ public partial class BattleManager : Node
 	public static System.Func<StringName, int, bool> zombie_spawn_gate = null;
 
 	/// <summary>
+	/// 僵尸**落地**的唯一收尾口（波次出场 / 关卡固定登场 / 召唤 / 墓碑 / 水面共用）
+	///
+	/// 只做建好之后大家都一样的那一截：夜影 → 关卡缩放 → 波号与关卡口径 → 行 → 房主编号 →
+	/// 位置 → 入树记账（`_register_zombie`）→（可选）出场音 → `zombie_spawned` / `BATTLE_ZOMBIE_SPAWNED`。
+	/// 出生点算法与「出不出出场音」留在调用方 —— 那是两条路唯一的真差异。
+	///
+	/// [param at] 屏幕坐标（调用方已经按行 / 场外错开算好）；
+	/// [param summoned] 召唤（舞王伴舞 / 卡片召唤）会多一个 `summoned` 字段给监听方。
+	/// </summary>
+	private Zombie _admit_zombie(Zombie zombie, StringName zombie_id, int lane, Vector2 at,
+		int wave_number, int entity_id, bool summoned, bool play_foley)
+	{
+		zombie.set_shadow_night(is_night_stage());
+		_apply_level_zombie_scale(zombie);
+		zombie.from_wave = Mathf.Max(wave_number, 0);
+		// 原版初始化读 `mBoard->mLevel` / `IsWallnutBowlingLevel()` / `IsScaryPotterLevel()` 的几个特例，
+		// 由这里统一把当前关卡口径写进僵尸
+		zombie.adventure_level = level != null ? level.adventure_level : 0;
+		zombie.is_bowling_level = level != null && level.is_bowling;
+		zombie.is_potter_level = level != null && level.is_pot_mode;
+		zombie.set_cell(lane);
+		// 联机镜像：房主编号在入树前套上（`_Ready()` 才会按它登记在场表）
+		if (entity_id > 0)
+		{
+			zombie.adopt_entity_id(entity_id);
+		}
+		zombie.Position = at;
+		_register_zombie(zombie);
+		if (play_foley)
+		{
+			_play_appear_foley(zombie_id);
+		}
+		EmitSignal(SignalName.zombie_spawned, zombie);
+		if (CoreEvents.has_listeners(CoreEvents.BATTLE_ZOMBIE_SPAWNED))
+		{
+			var payload = new GodotDictionary
+			{
+				{ "zombie", zombie },
+				{ "lane", lane },
+				{ "zombie_id", zombie_id },
+			};
+			if (summoned)
+			{
+				payload["summoned"] = true;
+			}
+			CoreEvents.emit(CoreEvents.BATTLE_ZOMBIE_SPAWNED, payload);
+		}
+		return zombie;
+	}
+
+	/// <summary>
 	/// 放一只僵尸到某一行：成功返回实体（已入树），失败返回 null
 	///
 	/// 出生点在棋盘右沿之外（原版 `mPosX = 780 + Rand(40)`）：一波同帧生成时靠
@@ -2799,36 +2834,10 @@ public partial class BattleManager : Node
 		{
 			return null;
 		}
-		// 夜晚关用夜影（原版 `IMAGE_PLANTSHADOW2`）
-		zombie.set_shadow_night(is_night_stage());
-		_apply_level_zombie_scale(zombie);
-		zombie.from_wave = Mathf.Max(wave_number, 0);
-		// 原版初始化读 `mBoard->mLevel` / `IsWallnutBowlingLevel()` / `IsScaryPotterLevel()` 的几个特例，
-		// 由这里统一把当前关卡口径写进僵尸
-		zombie.adventure_level = level != null ? level.adventure_level : 0;
-		zombie.is_bowling_level = level != null && level.is_bowling;
-		zombie.is_potter_level = level != null && level.is_pot_mode;
-		zombie.set_cell(spawn_lane);
-		// 联机镜像：房主编号在入树前套上（`_Ready()` 才会按它登记在场表）
-		if (entity_id > 0)
-		{
-			zombie.adopt_entity_id(entity_id);
-		}
 		var offset = _spawn_offset_x(spawn_id) + extra_offset_x;
-		zombie.Position = get_zombie_spawn_position(spawn_lane) + new Vector2(offset, 0.0f);
-		_register_zombie(zombie);
-		_play_appear_foley(spawn_id);
-		EmitSignal(SignalName.zombie_spawned, zombie);
-		if (CoreEvents.has_listeners(CoreEvents.BATTLE_ZOMBIE_SPAWNED))
-		{
-			CoreEvents.emit(CoreEvents.BATTLE_ZOMBIE_SPAWNED, new GodotDictionary
-			{
-				{ "zombie", zombie },
-				{ "lane", spawn_lane },
-				{ "zombie_id", spawn_id },
-			});
-		}
-		return zombie;
+		return _admit_zombie(zombie, spawn_id, spawn_lane,
+			get_zombie_spawn_position(spawn_lane) + new Vector2(offset, 0.0f),
+			wave_number, entity_id, false, true);
 	}
 
 	/// <summary>
@@ -2892,36 +2901,13 @@ public partial class BattleManager : Node
 		{
 			return null;
 		}
-		zombie.set_shadow_night(is_night_stage());
-		_apply_level_zombie_scale(zombie);
-		zombie.from_wave = Mathf.Max(wave_number, 0);
-		zombie.adventure_level = level != null ? level.adventure_level : 0;
-		zombie.is_bowling_level = level != null && level.is_bowling;
-		zombie.is_potter_level = level != null && level.is_pot_mode;
-		zombie.set_cell(lane);
-		if (entity_id > 0)
-		{
-			zombie.adopt_entity_id(entity_id);
-		}
 		var y = at.Y;
 		if (map != null)
 		{
 			y = map.get_zombie_y(at.X, lane);
 		}
-		zombie.Position = new Vector2(at.X, y);
-		_register_zombie(zombie);
-		EmitSignal(SignalName.zombie_spawned, zombie);
-		if (CoreEvents.has_listeners(CoreEvents.BATTLE_ZOMBIE_SPAWNED))
-		{
-			CoreEvents.emit(CoreEvents.BATTLE_ZOMBIE_SPAWNED, new GodotDictionary
-			{
-				{ "zombie", zombie },
-				{ "lane", lane },
-				{ "zombie_id", spawn_id },
-				{ "summoned", true },
-			});
-		}
-		return zombie;
+		return _admit_zombie(zombie, spawn_id, lane, new Vector2(at.X, y),
+			wave_number, entity_id, true, false);
 	}
 
 	/// <summary>

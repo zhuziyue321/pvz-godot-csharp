@@ -19,6 +19,9 @@ public partial class ScenarioDriver : Node
     /// <summary>默认跑多少帧（60 fps 下约 10 秒）</summary>
     public const int DEFAULT_FRAMES = 600;
 
+    /// <summary>带 `:plant` 时，进关后第几帧动手（够选卡收工、卡槽就绪）</summary>
+    public const int ACTION_AT_FRAME = 30;
+
     private enum Kind
     {
         Menu,
@@ -36,6 +39,11 @@ public partial class ScenarioDriver : Node
     private int _waited = 0;
     private bool _counting = false;
     private BattleManager _manager = null;
+
+    /// <summary>多带一个 `:plant` = 进关跑到第 30 帧后「种一株 + 放一只僵尸」（验落地路径不靠手点）</summary>
+    private bool _do_plant = false;
+    private bool _acted = false;
+    private string _action_log = "";
 
     public override void _Ready()
     {
@@ -63,6 +71,11 @@ public partial class ScenarioDriver : Node
             return;
         }
         _waited += 1;
+        if (_do_plant && !_acted && _waited >= ACTION_AT_FRAME)
+        {
+            _acted = true;
+            RunAction();
+        }
         if (_waited >= _frames)
         {
             DumpAndQuit();
@@ -85,6 +98,7 @@ public partial class ScenarioDriver : Node
                 _kind = Kind.Battle;
                 _index = ReadInt(parts, 1, 0);
                 _frames = ReadInt(parts, 2, DEFAULT_FRAMES);
+                _do_plant = HasToken(parts, "plant");
                 if (_index <= 0)
                 {
                     _kind = Kind.Bad;
@@ -116,6 +130,66 @@ public partial class ScenarioDriver : Node
             return fallback;
         }
         return int.TryParse(parts[index].Trim(), out var value) ? value : fallback;
+    }
+
+    /// <summary>参数里有没有这个标记（`battle:2:300:plant`）</summary>
+    private static bool HasToken(string[] parts, string token)
+    {
+        for (var i = 1; i < parts.Length; i++)
+        {
+            if (string.Equals(parts[i].Trim(), token, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// 落地路径的跑批动作：按卡种一株 + 放一只僵尸，把两条「入树 + 记账 + 发事件」的路真的走一遍
+    ///
+    /// 不模拟鼠标，只调 `BattleManager` 的公开入口 —— 这一步挂了说明落地收尾（`_admit_plant` /
+    /// `_admit_zombie`）坏了，比手点更早暴露。
+    /// </summary>
+    private void RunAction()
+    {
+        if (_manager == null)
+        {
+            _manager = FindManager();
+        }
+        if (_manager == null)
+        {
+            _action_log = "no-manager";
+            Log.Warn("SCENARIO_ACTION 拿不到战斗管理器，落地动作跳过");
+            return;
+        }
+        var bank = _manager.get_seed_bank();
+        var planted = "none";
+        if (bank != null)
+        {
+            var count = bank.get_count();
+            for (var i = 0; i < count; i++)
+            {
+                var packet = bank.get_packet(i);
+                if (packet?.card == null || packet.card.is_zombie())
+                {
+                    continue;
+                }
+                var plant = _manager.place_plant(i, 2, 3);
+                if (plant == null)
+                {
+                    // 开局阳光只有 50，而 2-1 的卡是 100 的豌豆：先补够再种，这条只验「落地路径」通不通
+                    _manager.add_sun(200);
+                    plant = _manager.place_plant(i, 2, 3);
+                }
+                planted = plant != null ? plant.id.ToString() : "rejected";
+                break;
+            }
+        }
+        var zombie = _manager.spawn_zombie(new StringName("pvz:normal"), 2, 0.0f, 1);
+        _action_log = $"plant={planted} zombie={(zombie != null ? "ok" : "null")}"
+            + $" plants={_manager.get_plants().Count} zombies={_manager.get_living_zombie_count()}";
+        Log.Info($"SCENARIO_ACTION {_action_log}");
     }
 
     private void Enter()
@@ -187,6 +261,10 @@ public partial class ScenarioDriver : Node
                 data["plants"] = _manager.get_plants().Count;
                 data["zombies"] = _manager.get_living_zombie_count();
                 data["mowers"] = _manager.count_untriggered_mowers();
+                if (_do_plant)
+                {
+                    data["action"] = _action_log;
+                }
             }
         }
         return data;
