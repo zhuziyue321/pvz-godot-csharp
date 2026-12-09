@@ -815,6 +815,11 @@ public partial class BattleScreen : Control
 
 	public override void _Process(double delta)
 	{
+		// 鼓点分层的输入：场上僵尸数（原版 `Music::UpdateMusicBurst()` 每帧读 Board）
+		if (SoundManager.Instance != null)
+		{
+			SoundManager.Instance.set_music_burst_zombies(_count_zombies_on_screen());
+		}
 		if (_flow == null || _leaving)
 		{
 			return;
@@ -3446,6 +3451,27 @@ public partial class BattleScreen : Control
 			return;
 		}
 		SoundManager.Instance.make_sure_music(tune);
+	}
+
+	/// <summary>
+	/// 原版 `Board::CountZombiesOnScreen()`：有头、没死 / 没在倒地、没被魅惑的场上僵尸。
+	/// 鼓点分层（`Music::UpdateMusicBurst()` 的 ≥10 起 / &lt;4 收）按这个口径数。
+	/// </summary>
+	private int _count_zombies_on_screen()
+	{
+		if (_manager == null)
+		{
+			return 0;
+		}
+		var count = 0;
+		foreach (var zombie in _manager.get_zombies())
+		{
+			if (zombie.is_alive() && zombie.has_head() && !zombie.is_mind_controlled())
+			{
+				count += 1;
+			}
+		}
+		return count;
 	}
 
 	/// <summary>

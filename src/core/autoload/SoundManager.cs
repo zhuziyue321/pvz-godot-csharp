@@ -33,11 +33,42 @@ public partial class SoundManager : Node
     private readonly System.Collections.Generic.Dictionary<StringName, ulong> _foleyLastPlayed = new();
     /// <summary>命名声道 → 独占播放器（play_sfx_channel() 用）</summary>
     private readonly System.Collections.Generic.Dictionary<StringName, AudioStreamPlayer> _channels = new();
-    /// <summary>背景音乐播放器（只有一路：原版同时播的是同一首曲子的主 / 鼓 / 踩镲声道）</summary>
+    /// <summary>背景音乐播放器（主曲；原版同时播的是同一首曲子的主 / 鼓 / 踩镲声道）</summary>
     private AudioStreamPlayer _music_player;
+    /// <summary>鼓层（原版 `MUSIC_FILE_DRUMS`；只有 burst scheme 1 的曲目才有）</summary>
+    private AudioStreamPlayer _drums_player;
+    /// <summary>踩镲层（原版 `MUSIC_FILE_HIHATS`）</summary>
+    private AudioStreamPlayer _hihats_player;
     /// <summary>当前曲目（`MusicTracks` 的键；空 = 没在播）</summary>
     private string _music_key = "";
+    private MusicTracks.Track _music_track;
     private Tween _music_tween;
+
+    // --- burst 状态机（原版 `Music::UpdateMusicBurst()`，scheme 1）---
+    // 原版按 100 tick/秒 的帧计数推进；这里把 delta 累加成 tick，再逐 tick 跑同一套计数。
+    private const int BURST_TICKS_PER_SECOND = 100;
+    private const int BURST_ZOMBIE_START = 10;      // 僵尸 ≥ 10 起 burst
+    private const int BURST_ZOMBIE_STOP = 4;        // 僵尸 < 4 收 burst
+    private const int MUSIC_BURST_OFF = 0;
+    private const int MUSIC_BURST_STARTING = 1;
+    private const int MUSIC_BURST_ON = 2;
+    private const int MUSIC_BURST_FINISHING = 3;
+    private const int MUSIC_DRUMS_OFF = 0;
+    private const int MUSIC_DRUMS_ON_QUEUED = 1;
+    private const int MUSIC_DRUMS_ON = 2;
+    private const int MUSIC_DRUMS_OFF_QUEUED = 3;
+    private const int MUSIC_DRUMS_FADING = 4;
+
+    private bool _music_paused;
+    private int _burst_state = MUSIC_BURST_OFF;
+    private int _burst_counter;
+    private int _drums_state = MUSIC_DRUMS_OFF;
+    private int _drums_counter;
+    private float _hihats_gain;
+    private float _drums_gain;
+    private double _burst_tick_accum;
+    /// <summary>场上僵尸数（`BattleScreen` 每帧喂；不在战场时 0）</summary>
+    private int _burst_zombies;
 
     public override void _EnterTree()
     {
@@ -64,6 +95,10 @@ public partial class SoundManager : Node
         }
         _music_player = new AudioStreamPlayer { Bus = "Master" };
         AddChild(_music_player);
+        _drums_player = new AudioStreamPlayer { Bus = "Master" };
+        AddChild(_drums_player);
+        _hihats_player = new AudioStreamPlayer { Bus = "Master" };
+        AddChild(_hihats_player);
         ReadAudio();
         // 音量要在读档之后再落到播放器上（否则第一首曲子用的是默认 0.65）
         _music_player.VolumeDb = VolumeDb(music_volume);
@@ -247,9 +282,12 @@ public partial class SoundManager : Node
         _music_player.Stream = stream;
         _music_player.StreamPaused = false;
         _music_key = key;
+        _music_track = track;
         _music_player.VolumeDb = fade_in_seconds > 0.0f ? -80.0f : VolumeDb(music_volume);
         _music_player.Play();
-        Log.Info($"音乐：切到 {key}（循环点 {track.loop_offset:0.###}s / 一遍 {track.seconds:0.#}s）");
+        _start_music_layers(track);
+        Log.Info($"音乐：切到 {key}（循环点 {track.loop_offset:0.###}s / 一遍 {track.seconds:0.#}s"
+                 + $"{(track.has_burst ? " / 含鼓层" : "")}）");
         if (fade_in_seconds > 0.0f)
         {
             _music_tween = CreateTween();
@@ -275,6 +313,9 @@ public partial class SoundManager : Node
             return;
         }
         _music_key = "";
+        _music_track = null;
+        _reset_burst();
+        StopMusicLayers();
         _music_tween?.Kill();
         _music_tween = null;
         if (fade_out_seconds <= 0.0f || !_music_player.Playing)
@@ -299,10 +340,260 @@ public partial class SoundManager : Node
     /// <summary>战斗暂停 / 恢复（原版 `Music::GameMusicPause()`）：暂停期间不推进播放位置</summary>
     public void pause_music(bool paused)
     {
+        _music_paused = paused;
         if (_music_player != null)
         {
             _music_player.StreamPaused = paused;
         }
+        if (_drums_player != null && _drums_player.Playing)
+        {
+            _drums_player.StreamPaused = paused;
+        }
+        if (_hihats_player != null && _hihats_player.Playing)
+        {
+            _hihats_player.StreamPaused = paused;
+        }
+    }
+
+    /// <summary>
+    /// 喂给 burst 状态机的「场上僵尸数」（原版 `Board::CountZombiesOnScreen()`）。
+    /// 只有 burst scheme 1 的曲目会用到；不在战场时由 `stop_music()` 复位。
+    /// </summary>
+    public void set_music_burst_zombies(int count)
+    {
+        _burst_zombies = Mathf.Max(count, 0);
+    }
+
+    /// <summary>鼓层当前增益（0~1；`test/music_probe` 的断言用）</summary>
+    public float get_drums_gain()
+    {
+        return _drums_gain;
+    }
+
+    /// <summary>踩镲层当前增益（0~1；`test/music_probe` 的断言用）</summary>
+    public float get_hihats_gain()
+    {
+        return _hihats_gain;
+    }
+
+    /// <summary>鼓 / 踩镲两路是否已经挂在当前曲上（回归探针用）</summary>
+    public bool is_music_layers_active()
+    {
+        return _drums_player != null && _drums_player.Stream != null;
+    }
+
+    //region burst 分层
+
+    /// <summary>
+    /// 起两路 stem（原版 `PlayFromOffset(DRUMS/HIHATS, ..., 0.0)`）：和主曲同一时间轴、音量 0，
+    /// 等 `UpdateMusicBurst()` 把音量抬起来。
+    /// </summary>
+    private void _start_music_layers(MusicTracks.Track track)
+    {
+        _reset_burst();
+        if (!track.has_burst)
+        {
+            StopMusicLayers();
+            return;
+        }
+        var drums = AssetRegistry.get_audio(track.drums_path);
+        var hihats = AssetRegistry.get_audio(track.hihats_path);
+        if (drums == null || hihats == null)
+        {
+            Log.Warn($"SoundManager：鼓层缺失（{track.drums_path} / {track.hihats_path}），这首按单层播");
+            StopMusicLayers();
+            return;
+        }
+        ApplyLoop(drums, track.loop_offset);
+        ApplyLoop(hihats, track.loop_offset);
+        foreach (var (player, stream) in new[]
+                 {
+                     (_drums_player, drums), (_hihats_player, hihats),
+                 })
+        {
+            player.Stop();
+            player.Stream = stream;
+            player.StreamPaused = false;
+            player.VolumeDb = -80.0f;
+            player.Play();
+        }
+    }
+
+    private void StopMusicLayers()
+    {
+        foreach (var player in new[] { _drums_player, _hihats_player })
+        {
+            if (player == null)
+            {
+                continue;
+            }
+            player.Stop();
+            player.Stream = null;
+        }
+        _drums_gain = 0.0f;
+        _hihats_gain = 0.0f;
+    }
+
+    private void _reset_burst()
+    {
+        _burst_state = MUSIC_BURST_OFF;
+        _burst_counter = 0;
+        _drums_state = MUSIC_DRUMS_OFF;
+        _drums_counter = 0;
+        _burst_tick_accum = 0.0;
+        _drums_gain = 0.0f;
+        _hihats_gain = 0.0f;
+    }
+
+    /// <summary>
+    /// 每帧推进 burst：原版 `Music::UpdateMusicBurst()` 的 scheme 1（白天 / 泳池 / 浓雾 / 屋顶）。
+    ///
+    /// 与原版的两处差异（写进 `docs/模块/音乐.md`）：
+    /// 1. 鼓层「排队等 order 变化」省掉 —— 本作三路 stem 是同一 order 区间烘的，天然等相位，
+    ///    直接抬音量不会错拍（原版靠 `BASS_POS_MUSIC_ORDER` 对齐）。
+    /// 2. 层音量按「主曲当前音量 × 层增益」算，主曲的淡入淡出、音量滑条会自动带上层。
+    /// </summary>
+    private void _update_music_burst(double delta)
+    {
+        if (_music_player == null || _music_player.Stream == null || _music_track == null || !_music_track.has_burst)
+        {
+            return;
+        }
+        if (_music_paused)
+        {
+            return;
+        }
+        _burst_tick_accum += delta * BURST_TICKS_PER_SECOND;
+        var ticks = (int)_burst_tick_accum;
+        if (ticks <= 0)
+        {
+            return;
+        }
+        _burst_tick_accum -= ticks;
+        for (var i = 0; i < ticks; i++)
+        {
+            _step_burst_tick();
+        }
+        _drums_player.VolumeDb = VolumeDb(_layer_base_linear() * _drums_gain);
+        _hihats_player.VolumeDb = VolumeDb(_layer_base_linear() * _hihats_gain);
+        _sync_music_layers();
+    }
+
+    private void _step_burst_tick()
+    {
+        if (_burst_counter > 0)
+        {
+            _burst_counter--;
+        }
+        if (_drums_counter > 0)
+        {
+            _drums_counter--;
+        }
+        switch (_burst_state)
+        {
+            case MUSIC_BURST_OFF:
+                _hihats_gain = 0.0f;
+                _drums_gain = 0.0f;
+                if (_burst_zombies >= BURST_ZOMBIE_START)
+                {
+                    _burst_state = MUSIC_BURST_STARTING;
+                    _burst_counter = 400;
+                }
+                break;
+            case MUSIC_BURST_STARTING:
+                // 踩镲 4 秒线性淡入；第 1 秒鼓点进来（原版 400→100 排队 → order 变化起鼓）
+                _hihats_gain = 1.0f - _burst_counter / 400.0f;
+                _drums_gain = 0.0f;
+                if (_drums_state == MUSIC_DRUMS_OFF && _burst_counter <= 100)
+                {
+                    _drums_state = MUSIC_DRUMS_ON;
+                }
+                _drums_gain = _drums_state == MUSIC_DRUMS_ON ? 1.0f : 0.0f;
+                if (_burst_counter == 0)
+                {
+                    _burst_state = MUSIC_BURST_ON;
+                    _burst_counter = 800;
+                }
+                break;
+            case MUSIC_BURST_ON:
+                _hihats_gain = 1.0f;
+                _drums_gain = 1.0f;
+                if (_burst_counter == 0 && _burst_zombies < BURST_ZOMBIE_STOP)
+                {
+                    _burst_state = MUSIC_BURST_FINISHING;
+                    _burst_counter = 800;
+                    _drums_state = MUSIC_DRUMS_FADING;
+                    _drums_counter = 50;
+                }
+                break;
+            case MUSIC_BURST_FINISHING:
+                _hihats_gain = _burst_counter / 800.0f;
+                if (_drums_state == MUSIC_DRUMS_FADING)
+                {
+                    _drums_gain = _drums_counter / 50.0f;
+                    if (_drums_counter == 0)
+                    {
+                        _drums_state = MUSIC_DRUMS_OFF;
+                        _drums_gain = 0.0f;
+                    }
+                }
+                if (_burst_counter == 0 && _drums_state == MUSIC_DRUMS_OFF)
+                {
+                    _burst_state = MUSIC_BURST_OFF;
+                    _hihats_gain = 0.0f;
+                    _drums_gain = 0.0f;
+                }
+                break;
+        }
+    }
+
+    /// <summary>层音量的基准 = 主曲此刻的线性音量（已含音乐音量滑条与淡入淡出）</summary>
+    private float _layer_base_linear()
+    {
+        return _music_player != null ? Mathf.DbToLinear(_music_player.VolumeDb) : music_volume;
+    }
+
+    /// <summary>
+    /// 三路纠偏：同一 order 区间烘出来的 stem 长度一致，只需按循环周期算相位差，
+    /// 差超过 80ms 就把层 seek 回主曲的位置（原版 `MusicResync()` 的等价物）。
+    /// </summary>
+    private void _sync_music_layers()
+    {
+        if (_music_track == null || !_drums_player.Playing || !_hihats_player.Playing)
+        {
+            return;
+        }
+        var loop_offset = _music_track.loop_offset;
+        var period = _music_track.seconds - loop_offset;
+        if (period <= 0.0)
+        {
+            return;
+        }
+        var main_pos = _music_player.GetPlaybackPosition();
+        foreach (var player in new[] { _drums_player, _hihats_player })
+        {
+            var diff = (main_pos - loop_offset) - (player.GetPlaybackPosition() - loop_offset);
+            diff %= period;
+            if (diff > period * 0.5)
+            {
+                diff -= period;
+            }
+            else if (diff < -period * 0.5)
+            {
+                diff += period;
+            }
+            if (System.Math.Abs(diff) > 0.08)
+            {
+                player.Seek(main_pos);
+            }
+        }
+    }
+
+    //endregion
+
+    public override void _Process(double delta)
+    {
+        _update_music_burst(delta);
     }
 
     /// <summary>给流挂上循环（OGG / MP3 两种都用得上；别的格式原样）</summary>
@@ -343,6 +634,15 @@ public partial class SoundManager : Node
             _music_tween?.Kill();
             _music_tween = null;
             _music_player.VolumeDb = VolumeDb(music_volume);
+            // 层音量按主曲线性音量换算，这里跟着重算一次
+            if (_drums_player != null && _drums_player.Playing)
+            {
+                _drums_player.VolumeDb = VolumeDb(_layer_base_linear() * _drums_gain);
+            }
+            if (_hihats_player != null && _hihats_player.Playing)
+            {
+                _hihats_player.VolumeDb = VolumeDb(_layer_base_linear() * _hihats_gain);
+            }
         }
         SaveAudio();
         CoreEvents.emit(CoreEvents.SETTINGS_VOLUME_CHANGED, new GodotDictionary

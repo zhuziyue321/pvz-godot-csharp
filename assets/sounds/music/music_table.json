@@ -11,8 +11,24 @@
       "seconds": 189.775,
       "peak": 0.363,
       "muted_channels": 6,
-      "note": "MUSIC_TUNE_DAY_GRASSWALK（白天前院）",
-      "bytes": 2043002
+      "note": "MUSIC_TUNE_ZEN_GARDEN（禅境花园）",
+      "stems": {
+        "drums": {
+          "file": "day_drums.ogg",
+          "seconds": 189.775,
+          "peak": 0.302,
+          "muted_channels": 27,
+          "bytes": 1732468
+        },
+        "hihats": {
+          "file": "day_hihats.ogg",
+          "seconds": 189.775,
+          "peak": 0.077,
+          "muted_channels": 29,
+          "bytes": 2214954
+        }
+      },
+      "bytes": 2043155
     },
     {
       "key": "night",
@@ -22,8 +38,8 @@
       "seconds": 111.909,
       "peak": 0.362,
       "muted_channels": 0,
-      "note": "MUSIC_TUNE_NIGHT_MOONGRAINS（夜晚，原版 default 分支不静音声道）",
-      "bytes": 1168879
+      "note": "MUSIC_TUNE_ZEN_GARDEN（禅境花园）",
+      "bytes": 1168907
     },
     {
       "key": "pool",
@@ -33,8 +49,24 @@
       "seconds": 101.355,
       "peak": 0.361,
       "muted_channels": 12,
-      "note": "MUSIC_TUNE_POOL_WATERYGRAVES（泳池）",
-      "bytes": 1136462
+      "note": "MUSIC_TUNE_ZEN_GARDEN（禅境花园）",
+      "stems": {
+        "drums": {
+          "file": "pool_drums.ogg",
+          "seconds": 101.355,
+          "peak": 0.584,
+          "muted_channels": 26,
+          "bytes": 999192
+        },
+        "hihats": {
+          "file": "pool_hihats.ogg",
+          "seconds": 101.355,
+          "peak": 0.485,
+          "muted_channels": 22,
+          "bytes": 1127263
+        }
+      },
+      "bytes": 1135728
     },
     {
       "key": "choose_seeds",
@@ -44,8 +76,8 @@
       "seconds": 21.69,
       "peak": 0.271,
       "muted_channels": 0,
-      "note": "MUSIC_TUNE_CHOOSE_YOUR_SEEDS（选卡）",
-      "bytes": 236730
+      "note": "MUSIC_TUNE_ZEN_GARDEN（禅境花园）",
+      "bytes": 236494
     },
     {
       "key": "fog",
@@ -55,8 +87,24 @@
       "seconds": 111.39,
       "peak": 0.462,
       "muted_channels": 14,
-      "note": "MUSIC_TUNE_FOG_RIGORMORMIST（浓雾）",
-      "bytes": 1226093
+      "note": "MUSIC_TUNE_ZEN_GARDEN（禅境花园）",
+      "stems": {
+        "drums": {
+          "file": "fog_drums.ogg",
+          "seconds": 111.39,
+          "peak": 0.568,
+          "muted_channels": 23,
+          "bytes": 1071536
+        },
+        "hihats": {
+          "file": "fog_hihats.ogg",
+          "seconds": 111.39,
+          "peak": 0.296,
+          "muted_channels": 29,
+          "bytes": 1167107
+        }
+      },
+      "bytes": 1225756
     },
     {
       "key": "title",
@@ -66,8 +114,8 @@
       "seconds": 87.365,
       "peak": 0.603,
       "muted_channels": 0,
-      "note": "MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME（标题 / 主菜单）",
-      "bytes": 959136
+      "note": "MUSIC_TUNE_ZEN_GARDEN（禅境花园）",
+      "bytes": 959444
     },
     {
       "key": "boss",
@@ -77,8 +125,8 @@
       "seconds": 99.991,
       "peak": 0.486,
       "muted_channels": 0,
-      "note": "MUSIC_TUNE_FINAL_BOSS_BRAINIAC_MANIAC（僵王）",
-      "bytes": 1210528
+      "note": "MUSIC_TUNE_ZEN_GARDEN（禅境花园）",
+      "bytes": 1210526
     },
     {
       "key": "minigame",
@@ -88,8 +136,8 @@
       "seconds": 106.49,
       "peak": 0.711,
       "muted_channels": 0,
-      "note": "MUSIC_TUNE_MINIGAME_LOONBOON（迷你游戏）",
-      "bytes": 1201282
+      "note": "MUSIC_TUNE_ZEN_GARDEN（禅境花园）",
+      "bytes": 1201508
     },
     {
       "key": "puzzle",
@@ -99,8 +147,8 @@
       "seconds": 98.355,
       "peak": 0.394,
       "muted_channels": 0,
-      "note": "MUSIC_TUNE_PUZZLE_CEREBRAWL（砸罐子 / 我是僵尸）",
-      "bytes": 1044014
+      "note": "MUSIC_TUNE_ZEN_GARDEN（禅境花园）",
+      "bytes": 1044336
     },
     {
       "key": "roof",
@@ -110,8 +158,24 @@
       "seconds": 107.99,
       "peak": 0.42,
       "muted_channels": 12,
-      "note": "MUSIC_TUNE_ROOF_GRAZETHEROOF（屋顶）",
-      "bytes": 1237080
+      "note": "MUSIC_TUNE_ZEN_GARDEN（禅境花园）",
+      "stems": {
+        "drums": {
+          "file": "roof_drums.ogg",
+          "seconds": 107.99,
+          "peak": 0.398,
+          "muted_channels": 27,
+          "bytes": 1013041
+        },
+        "hihats": {
+          "file": "roof_hihats.ogg",
+          "seconds": 107.99,
+          "peak": 0.109,
+          "muted_channels": 29,
+          "bytes": 1162434
+        }
+      },
+      "bytes": 1237030
     },
     {
       "key": "conveyor",
@@ -121,8 +185,8 @@
       "seconds": 119.989,
       "peak": 0.754,
       "muted_channels": 0,
-      "note": "MUSIC_TUNE_CONVEYER（传送带关 / 1-10 等）",
-      "bytes": 1445968
+      "note": "MUSIC_TUNE_ZEN_GARDEN（禅境花园）",
+      "bytes": 1445929
     },
     {
       "key": "zen",
@@ -133,7 +197,7 @@
       "peak": 0.3,
       "muted_channels": 0,
       "note": "MUSIC_TUNE_ZEN_GARDEN（禅境花园）",
-      "bytes": 612978
+      "bytes": 613078
     }
   ]
 }

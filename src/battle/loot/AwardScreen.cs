@@ -229,6 +229,16 @@ public partial class AwardScreen : Control
 		{
 			_apply_launch_payload(AwardLauncher.take());
 		}
+		// 原版 `AwardScreen` 收尾（`IsPaperNote()`）：发纸条（含第 5 张制作名单）整段停乐，
+		// 其余颁奖屏切禅境花园曲 —— 这首在原版里就是「拿到新植物」的曲子
+		if (_kind == (int)LootDef.Award.NOTE || _kind == (int)LootDef.Award.CREDITS_NOTE)
+		{
+			SoundManager.Instance.stop_music();
+		}
+		else
+		{
+			SoundManager.Instance.make_sure_music(MusicTracks.MUSIC_TUNE_ZEN_GARDEN);
+		}
 	}
 
 	#region 装配

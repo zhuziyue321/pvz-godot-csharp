@@ -5,10 +5,12 @@
 循环点（白天曲 0..45 跳回 12，雾/屋顶/传送带带一小段前奏）。Godot 播不了 MO3，
 所以这里用 libopenmpt 逐段渲染成独立 OGG：
 
-* **只渲染该曲的主音乐声道。** 原版 `SetupMusicFileForTune()` 按曲把鼓(24~26)/
-  踩镲(27) 声道音量压成 0，等场上僵尸够多（`UpdateMusicBurst()`）才淡入，这就是
-  burst（鼓点）层。本作暂不搬 burst，所以渲染时把这些声道静音，得到的就是原版
-  「没起鼓」的那一版。
+* **主曲只留主音乐声道。** 原版 `SetupMusicFileForTune()` 按曲把鼓 / 踩镲声道
+  音量压成 0，等场上僵尸够多（`UpdateMusicBurst()`）才淡入，这就是 burst（鼓点）层。
+  主曲烘焙时把这些声道静音，得到的就是原版「没起鼓」的那一版。
+* **burst 两路 stem（`--stems`）**：白天 / 泳池 / 浓雾 / 屋顶四首再各烘两条只留鼓、
+  只留踩镲的轨道（同一 order 区间、同一时间轴），运行时三路同 timeline 起播、按
+  僵尸数改音量 —— 对应原版 `MUSIC_FILE_DRUMS` / `MUSIC_FILE_HIHATS` 两支。
 * **渲染到模块自己跳回循环点为止**，所以一个文件正好一遍，Godot 里 `loop = true`
   就能无缝循环；带前奏的曲子把循环点秒数一并算出来（`loop_offset`）。
 
@@ -69,6 +71,15 @@ TUNES = [
     ("conveyor", 0xD4, None, "MUSIC_TUNE_CONVEYER（传送带关 / 1-10 等）"),
     ("zen", 0xDD, None, "MUSIC_TUNE_ZEN_GARDEN（禅境花园）"),
 ]
+
+# burst 分层：key → {stem: [(lo, hi), ...]}，声道区间照抄原版 `SetupMusicFileForTune()`
+# （day / pool / fog / roof 四首走 burst scheme 1；night 走 scheme 2，段落不同，暂不烘）。
+BURST_STEMS = {
+    "day": {"drums": [(24, 26)], "hihats": [(27, 27)]},
+    "pool": {"drums": [(25, 28)], "hihats": [(18, 24), (29, 29)]},
+    "fog": {"drums": [(16, 22)], "hihats": [(23, 23)]},
+    "roof": {"drums": [(18, 20)], "hihats": [(21, 21)]},
+}
 
 
 # region libopenmpt 绑定
@@ -154,17 +165,21 @@ class OpenMpt:
         return iface
 
     def mute_outside(self, mod_ext, keep_range):
-        """把 keep_range 之外的声道静音（= 原版 BASS_ATTRIB_MUSIC_VOL_CHAN 置 0）。"""
+        """把 keep_range 之外的声道静音（= 原版 BASS_ATTRIB_MUSIC_VOL_CHAN 置 0）。
+
+        [param keep_range] 单个 `(lo, hi)` 或若干区间组成的列表；None = 全开。
+        """
         if keep_range is None:
             return 0
-        lo, hi = keep_range
+        ranges = [keep_range] if (isinstance(keep_range, tuple) and len(keep_range) == 2
+                                  and isinstance(keep_range[0], int)) else list(keep_range)
         iface = self.interactive(mod_ext)
         set_mute = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_int32, ctypes.c_int)(
             iface.set_channel_mute_status)
         n = self.lib.openmpt_module_get_num_channels(self.mod)
         muted = 0
         for ch in range(n):
-            if lo <= ch <= hi:
+            if any(lo <= ch <= hi for lo, hi in ranges):
                 continue
             set_mute(mod_ext, ch, 1)
             muted += 1
@@ -274,6 +289,9 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=OUT_DIR)
     parser.add_argument("--quality", type=int, default=4, help="Vorbis q（0~10，默认 4≈128kbps）")
     parser.add_argument("--dry-run", action="store_true", help="只渲染并打印曲目表，不写文件")
+    parser.add_argument("--no-stems", dest="stems", action="store_false",
+                        help="不烘 burst 的鼓 / 踩镲分层（只出 12 首主曲）")
+    parser.set_defaults(stems=True)
     args = parser.parse_args()
 
     if not args.mo3.exists():
@@ -288,44 +306,69 @@ def main() -> int:
     rows = []
     tmpdir = Path(tempfile.mkdtemp(prefix="pvz_music_"))
     print(f"[render] {args.mo3.name} → {tmpdir}")
+    jobs = []          # (文件名, 起始 order, guard, keep 区间, 归属曲)
     for idx, (key, start, keep, note) in enumerate(TUNES):
         guard = starts[idx + 1] if idx + 1 < len(starts) else 9999
+        jobs.append((key, start, guard, keep, key))
+        if args.stems:
+            for stem, ranges in BURST_STEMS.get(key, {}).items():
+                jobs.append((f"{key}_{stem}", start, guard, ranges, key))
+
+    rendered = {}
+    for name, start, guard, keep, key in jobs:
         omp.open(args.mo3)
         muted = omp.mute_outside(omp._ext, keep)
         pcm, frames, loop_order, loop_seconds = render(omp, start, guard)
         peak = peak_of(pcm)
-        wav_path = tmpdir / f"{key}.wav"
-        write_wav(wav_path, pcm)
-        rows.append({
-            "key": key,
-            "order": start,
-            "loop_order": loop_order,
-            "loop_offset": round(loop_seconds, 3),
-            "seconds": round(frames / SAMPLERATE, 3),
-            "peak": round(peak, 3),
-            "muted_channels": muted,
-            "note": note,
-        })
-        print(f"  {key:12s} order 0x{start:02X} → {frames / SAMPLERATE:7.3f}s "
+        write_wav(tmpdir / f"{name}.wav", pcm)
+        rendered[name] = {"pcm": pcm, "frames": frames, "peak": peak,
+                          "loop_offset": round(loop_seconds, 3), "muted": muted}
+        print(f"  {name:14s} order 0x{start:02X} → {frames / SAMPLERATE:7.3f}s "
               f"loop→0x{(loop_order if loop_order is not None else start):02X} "
               f"offset {loop_seconds:6.3f}s peak {peak:.3f} muted {muted}")
+        if name == key:
+            rows.append({
+                "key": key,
+                "order": start,
+                "loop_order": loop_order,
+                "loop_offset": round(loop_seconds, 3),
+                "seconds": round(frames / SAMPLERATE, 3),
+                "peak": round(peak, 3),
+                "muted_channels": muted,
+                "note": note,
+            })
+        else:
+            stem = name[len(key) + 1:]
+            for r in rows:
+                if r["key"] == key:
+                    r.setdefault("stems", {})[stem] = {
+                        "file": name + ".ogg",
+                        "seconds": round(frames / SAMPLERATE, 3),
+                        "peak": round(peak, 3),
+                        "muted_channels": muted,
+                    }
 
     global_peak = max(r["peak"] for r in rows)
     if not args.dry_run:
         # 统一增益：原版 BASS 没有额外归一化，这里只在会削波时整体压一点，
-        # 所有曲子用同一个系数，避免各曲响度不一致。
+        # 所有曲（含 stem）用同一个系数，避免各曲响度不一致。
         gain = 1.0 if global_peak <= 0.98 else 0.98 / global_peak
         args.out.mkdir(parents=True, exist_ok=True)
-        for r in rows:
-            wav_path = tmpdir / f"{r['key']}.wav"
-            ogg_path = args.out / f"{r['key']}.ogg"
-            cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(wav_path)]
-            if gain < 1.0:
-                cmd += ["-af", f"volume={gain:.4f}"]
-            cmd += ["-c:a", "libvorbis", "-q:a", str(args.quality), str(ogg_path)]
-            subprocess.run(cmd, check=True)
-            r["bytes"] = ogg_path.stat().st_size
-        print(f"[encode] {len(rows)} 首 → {args.out}（增益 ×{gain:.4f}）")
+        for row in rows:
+            names = [row["key"]] + [s["file"][:-4] for s in row.get("stems", {}).values()]
+            for name in names:
+                wav_path = tmpdir / f"{name}.wav"
+                ogg_path = args.out / f"{name}.ogg"
+                cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(wav_path)]
+                if gain < 1.0:
+                    cmd += ["-af", f"volume={gain:.4f}"]
+                cmd += ["-c:a", "libvorbis", "-q:a", str(args.quality), str(ogg_path)]
+                subprocess.run(cmd, check=True)
+                if name == row["key"]:
+                    row["bytes"] = ogg_path.stat().st_size
+                else:
+                    row["stems"][name[len(row["key"]) + 1:]]["bytes"] = ogg_path.stat().st_size
+        print(f"[encode] {len(jobs)} 个文件 → {args.out}（增益 ×{gain:.4f}）")
         table = {
             "source": "pak/sounds/mainmusic.mo3",
             "samplerate": SAMPLERATE,

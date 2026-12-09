@@ -277,6 +277,12 @@ public partial class AlmanacScreen : Control
 
     public override void _Ready()
     {
+        // 原版 `AlmanacDialog` 一打开就切选卡曲；本作的图鉴既能从主菜单整页进、也能在暂停菜单里
+        // 叠在战场上，叠层时不碰音乐（战斗曲已被 pause_music 停住，换曲会和恢复态打架）
+        if (!overlay_mode)
+        {
+            SoundManager.Instance.make_sure_music(MusicTracks.MUSIC_TUNE_CHOOSE_YOUR_SEEDS);
+        }
         _stage = GetNode<Control>("Stage");
         _back = GetNode<TextureRect>("Stage/Back");
         _title = GetNode<Label>("Stage/Title");
