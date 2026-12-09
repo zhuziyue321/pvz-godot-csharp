@@ -56,4 +56,41 @@ public partial class Ladder : Node2D
 		_sprite.Scale = new Vector2(DRAW_SCALE, DRAW_SCALE);
 		AddChild(_sprite);
 	}
+
+	/// <summary>
+	/// 原版 `Board::KillAllZombiesInRadius()` 的收尾段：圆心格切比雪夫 ≤ [param range] 的梯子全部拆掉。
+	/// 樱桃（115 / ±1 行）、毁灭菇（250 / ±3 行）、玉米炮（115 / ±1 行）都靠这条清梯子。
+	/// [param context] 只用来往上找 `BattleManager`（植物 / 子弹都行）。
+	/// </summary>
+	public static void die_in_area(Node context, int lane, int col, int range)
+	{
+		BattleManager manager = null;
+		Node node = context;
+		while (node != null)
+		{
+			if (node is BattleManager found)
+			{
+				manager = found;
+				break;
+			}
+			node = node.GetParent();
+		}
+		if (manager == null || manager.get_battlefield() == null)
+		{
+			return;
+		}
+		foreach (Node child in manager.get_battlefield().GetChildren())
+		{
+			if (child is not Ladder ladder || !IsInstanceValid(ladder))
+			{
+				continue;
+			}
+			if (Mathf.Abs(ladder.col - col) > range || Mathf.Abs(ladder.lane - lane) > range)
+			{
+				continue;
+			}
+			/* `GridItemDie()`：连字典一起清，下次还能量 */
+			manager.remove_ladder(ladder.lane, ladder.col);
+		}
+	}
 }

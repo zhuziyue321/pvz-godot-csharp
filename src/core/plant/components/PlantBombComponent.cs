@@ -963,6 +963,8 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 		}
 		if (_mode == Mode.TIMED)
 		{
+			/* 原版 `KillAllZombiesInRadius()` 末尾那段：±rowRange 格内的梯子一起拆（樱桃 ±1、毁灭菇 ±3） */
+			Ladder.die_in_area(plant, plant.lane, plant.col, _row_range);
 			_play_explosion(center);
 			// 原版数的是**命中数**（`aKilledZombies++` 在扣血前），不是击杀数
 			_report_explodonator(hits);

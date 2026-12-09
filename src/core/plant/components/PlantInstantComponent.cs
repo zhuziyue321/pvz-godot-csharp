@@ -322,6 +322,8 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 		{
 			zombie.apply_burn(plant);
 		}
+		// 原版 `KillAllZombiesInRadius()` 末尾：圆心格 ±3 格内的梯子一起拆
+		Ladder.die_in_area(plant, plant.lane, plant.col, DOOM_ROW_RANGE);
 		// 原版 `KillAllPlantsNearDoom()`：同一格里的其它植物一起没
 		_kill_stacked_plants();
 		var parent = plant.GetParent();

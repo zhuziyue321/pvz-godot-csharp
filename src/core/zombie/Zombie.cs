@@ -4147,6 +4147,23 @@ public partial class Zombie : Entity
 		{
 			return;
 		}
+		/* 原版 `ApplyButter()` 的排除清单：无头 / 不可冻 / 冰车 / 僵王 / 水草目标 / 带橇的车队 / 飞行 */
+		if (!has_head() || !can_be_frozen())
+		{
+			return;
+		}
+		if (definition != null && definition.is_zamboni())
+		{
+			return;
+		}
+		if (is_being_dragged() || is_flying())
+		{
+			return;
+		}
+		if (bobsled != null && bobsled.has_sled())
+		{
+			return;
+		}
 		_butter_left = Mathf.Max(_butter_left, seconds);
 		if (_butter_hold)
 		{

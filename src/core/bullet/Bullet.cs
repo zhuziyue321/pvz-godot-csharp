@@ -758,6 +758,13 @@ public partial class Bullet : Entity
 				zombie.take_damage(DamageKeys.create(COB_DAMAGE, this, 0, DamageKeys.TYPE_EXPLOSION, new GodotDictionary()));
 			}
 		}
+		/* `KillAllZombiesInRadius()` 末尾：落点格 ±1 内的梯子一起拆 */
+		BattleMap map = _find_battle_map();
+		if (map != null)
+		{
+			int impact_col = Mathf.RoundToInt((center.X - BattleMap.LAWN_XMIN) / map.cell_width);
+			Ladder.die_in_area(this, lane, impact_col, COB_ROW_RANGE);
+		}
 		die();
 	}
 
@@ -1311,8 +1318,9 @@ public partial class Bullet : Entity
 			}
 			splash_targets.Add(zombie);
 		}
-		/* 原版：同时在溅射里的目标超过 7 个时，把单发伤害压回「7 份 × 1/3」 */
-		int max_total = splash_damage * 7;
+		/* 原版：普通溅射的总量上限是「1/3 伤害 × 7」，火球的上限是**原始伤害**
+		   （`aMaxSplashDamageAmount = aOriginalDamage`），所以火球溅到 4 只以上时单发会被压到 10 左右 */
+		int max_total = definition.burns() ? damage : splash_damage * 7;
 		if (splash_damage * splash_targets.Count > max_total)
 		{
 			splash_damage = Mathf.Max(damage * max_total / (splash_targets.Count * 3), 1);
