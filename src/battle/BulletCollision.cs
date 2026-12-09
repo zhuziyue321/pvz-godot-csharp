@@ -70,7 +70,7 @@ public partial class BulletCollision : Node
 					continue;
 				}
 				var bullet = child as Bullet;
-				if (bullet == null || !bullet.is_alive())
+				if (bullet == null || !bullet.is_alive() || bullet.puppet)
 				{
 					continue;
 				}
@@ -89,7 +89,7 @@ public partial class BulletCollision : Node
 				continue;
 			}
 			var bullet = child as Bullet;
-			if (bullet == null)
+			if (bullet == null || bullet.puppet)
 			{
 				continue;
 			}

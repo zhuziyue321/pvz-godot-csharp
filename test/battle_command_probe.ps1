@@ -45,6 +45,8 @@ $checks = @(
     @{ Name = "gates all null";   Pattern = "probe: gates_null=True" },
     @{ Name = "drop id seq";      Pattern = "probe: drop_id_next=100" },
     @{ Name = "bank snapshot";    Pattern = "probe: bank_snapshot_ok packets=0" },
+    @{ Name = "bullet mirror";    Pattern = "probe: bullet_gate blocked=True mirror_created=True" },
+    @{ Name = "bullet puppet";    Pattern = "probe: bullet_puppet stayed=True" },
     @{ Name = "probe verdict";    Pattern = "probe: battle command ok" }
 )
 $failed = @()

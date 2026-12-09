@@ -48,7 +48,7 @@ $checks = @(
     @{ Name = "client connected";      Lines = $clientText; Pattern = "probe: state=3" },
     @{ Name = "client got enter level"; Lines = $clientText; Pattern = "probe: level_enter=pvz:adventure_01_01" },
     @{ Name = "host sent snapshot";    Lines = $hostText;   Pattern = "probe: snapshot_sent=True" },
-    @{ Name = "client got snapshot";   Lines = $clientText; Pattern = "probe: snapshot z=1 s=50 w=2 c=1" }
+    @{ Name = "client got snapshot";   Lines = $clientText; Pattern = "probe: snapshot z=1 p=1 b=1 s=50 w=2 c=1" }
 )
 $failed = @()
 foreach ($check in $checks) {

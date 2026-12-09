@@ -1845,8 +1845,12 @@ public partial class BattleManager : Node
 	/// 不经过卡槽、不扣阳光、不进冷却，也不出种植特效 —— 1-5 铲子教学那 3 株豌豆射手用它。
 	///
 	/// 成功返回植物实体（已入树、已占格），失败返回 null（已打日志）。
+	///
+	/// [param entity_id] 联机镜像：房主分配的编号，入树前套上（`0` = 自己领号）；
+	/// [param from_host] 快照补种专用：跳过「这一格已有植物」的判定 —— 花盆 / 南瓜 / 莲叶
+	/// 本来就是叠在别的植物之上的，按格占位判会把镜像挡掉。
 	/// </summary>
-	public Plant spawn_plant_at(StringName plant_id, int lane, int col)
+	public Plant spawn_plant_at(StringName plant_id, int lane, int col, int entity_id = 0, bool from_host = false)
 	{
 		if (_closing)
 		{
@@ -1867,7 +1871,7 @@ public partial class BattleManager : Node
 			Log.Warn($"战斗管理器：第 {lane} 行还没铺草皮，摆植物被跳过");
 			return null;
 		}
-		if (get_plant_at(lane, col) != null)
+		if (!from_host && get_plant_at(lane, col) != null)
 		{
 			Log.Warn($"战斗管理器：({lane}, {col}) 已有植物，摆植物被跳过");
 			return null;
@@ -1880,6 +1884,22 @@ public partial class BattleManager : Node
 		plant.set_shadow_night(is_night_stage());
 		plant.set_stage_night(is_night_stage());
 		plant.set_cell(lane, col);
+		// 联机镜像：房主编号在入树前套上（`_Ready()` 才会按它登记在场表）
+		if (entity_id > 0)
+		{
+			plant.adopt_entity_id(entity_id);
+		}
+		// 镜像补种要照房主那边的叠层口径：垫着花盆的往上抬 5 px、层级按「第几层」给
+		if (from_host)
+		{
+			var below = get_plant_at(lane, col);
+			if (below != null && below.id == Plant.FLOWER_POT_ID && below.is_alive()
+				&& plant_id != Plant.FLOWER_POT_ID)
+			{
+				plant.set_on_flower_pot(true);
+			}
+			plant.stack_level = get_plants_at(lane, col).Count;
+		}
 		if (map != null)
 		{
 			plant.Position = map.get_plant_anchor(col, lane);

@@ -160,6 +160,13 @@ public partial class Bullet : Entity
 	public int damage = 0;
 
 	/// <summary>
+	/// 联机镜像：客户端只画这一颗（不自己飞、不判命中、不判过期），位置 / 存亡全听房主快照
+	///
+	/// 由 `NetplaySnapshot` 建出来后置位；本体的开火方从不碰它，单机恒 false。
+	/// </summary>
+	public bool puppet = false;
+
+	/// <summary>
 	/// 当前速度（px/s）
 	/// </summary>
 	public Vector2 velocity = Vector2.Zero;
@@ -630,6 +637,13 @@ public partial class Bullet : Entity
 	{
 		if (definition == null || !is_alive())
 		{
+			return;
+		}
+		if (puppet)
+		{
+			// 联机镜像：只推进表现（出场缩放 / 地面影子），位置与存亡由快照给
+			age += delta;
+			_update_visual();
 			return;
 		}
 		age += delta;

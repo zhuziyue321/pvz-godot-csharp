@@ -13,7 +13,8 @@ namespace Pvz.Mods.Netplay;
 /// <code>
 /// {
 ///   "z":  [{ i = entity_id, d = 僵尸类型 id, l = 行, x = 位置 X, h = 当前血量, m = 最大血量 }, ...],
-///   "p":  [{ i = entity_id, h = 当前血量, m = 最大血量 }, ...],
+///   "p":  [{ i = entity_id, d = 植物 id, l = 行, c = 列, h = 当前血量, m = 最大血量 }, ...],
+///   "b":  [{ i = entity_id, d = 子弹 id, l = 行, x, y }, ...],
 ///   "sn": [{ i = drop_id, x, y, v = 面值, s = 倍率 }, ...],
 ///   "c":  [{ id = 卡 id, cd = 剩余冷却, total = 总冷却 }, ...],
 ///   "s":  可用阳光,
@@ -25,10 +26,12 @@ namespace Pvz.Mods.Netplay;
 ///   1. **闸门**（<see cref="install_gates()"/>）：本地不许出怪 / 出弹 / 出阳光 / 出钱 / 补传送带卡 /
 ///      开波 —— 所有这些「生成权」都归房主。少了任何一道，两端就会各打各的。
 ///   2. **对齐**（<see cref="_apply()"/>）：僵尸按 `entity_id` 认领（没见过的补一只木偶）、
-///      位置 / 血量照抄（不再重算伤害），阳光按 `drop_id` 认领，卡槽整表覆盖。
+///      位置 / 血量照抄（不再重算伤害），阳光按 `drop_id` 认领，卡槽整表覆盖；
+///      植物 / 子弹也按 `entity_id` 认领（没见过的补一株 / 一颗纯画面），所以中途加入的客户端
+///      到场就能看到整片草坪 —— 不再只会「从这一笔种植往后」有植物。
 ///
-/// 已知边界：**子弹 / 钱币不同步**，客户端子弹被闸门全拦、伤害以房主为准；中途加入的客户端
-/// 只补僵尸与阳光，不补植物（植物靠种下发一笔下发时建）。
+/// 已知边界：**钱币不同步**（客户端不落钱也不捡钱，钱包只在房主那边涨）；子弹只同步画面、
+/// 不算伤害（镜像是 `Bullet.puppet`，不飞、不判命中、不判过期）；僵尸命中谁、掉多少血全在房主那边算。
 ///
 /// 关联：NetplayBattle.cs ｜ NetplaySession.cs ｜ src/core/battle/BattleManager.cs
 /// </summary>
@@ -49,6 +52,13 @@ public sealed partial class NetplaySnapshot : Node
     /// <summary>客户端：每只木偶的目标 x（一份快照更新一次，帧间靠插值靠过去）</summary>
     private readonly System.Collections.Generic.Dictionary<int, float> _targets = new();
 
+    /// <summary>客户端：上一拍见过的子弹编号，与镜像节点本身（房主那边没了就收掉）</summary>
+    private readonly System.Collections.Generic.HashSet<int> _seen_bullets = new();
+    private readonly System.Collections.Generic.Dictionary<int, Bullet> _bullet_mirrors = new();
+
+    /// <summary>客户端：每颗镜像子弹的目标点（帧间插值，直接硬套 15Hz 坐标会一跳一跳）</summary>
+    private readonly System.Collections.Generic.Dictionary<int, Vector2> _bullet_targets = new();
+
     /// <summary>客户端：房主那边的胜负只收一次（`apply_host_finished()` 自己也幂等）</summary>
     private bool _finished_applied;
 
@@ -62,6 +72,9 @@ public sealed partial class NetplaySnapshot : Node
         _finished_applied = false;
         _seen_zombies.Clear();
         _seen_suns.Clear();
+        _seen_bullets.Clear();
+        _bullet_mirrors.Clear();
+        _bullet_targets.Clear();
         if (!_is_host)
         {
             install_gates();
@@ -80,8 +93,9 @@ public sealed partial class NetplaySnapshot : Node
         }
         if (!_is_host)
         {
-            // 客户端的僵尸位置每帧往房主给的目标点靠（15 次/秒的坐标直接硬套会一跳一跳）
+            // 客户端的僵尸 / 子弹位置每帧往房主给的目标点靠（15 次/秒的坐标直接硬套会一跳一跳）
             _smooth_zombies((float)delta);
+            _smooth_bullets((float)delta);
             return;
         }
         _accum += delta;
@@ -124,11 +138,64 @@ public sealed partial class NetplaySnapshot : Node
         }
     }
 
+    /// <summary>
+    /// 客户端：镜像子弹的位置往目标点插值（比僵尸快：子弹生存期短，跟不上会看着错位）
+    /// </summary>
+    private void _smooth_bullets(float delta)
+    {
+        if (_bullet_mirrors.Count == 0)
+        {
+            return;
+        }
+        float blend = 1.0f - Mathf.Exp(-25.0f * delta);
+        System.Collections.Generic.List<int> stale = null;
+        foreach (System.Collections.Generic.KeyValuePair<int, Bullet> pair in _bullet_mirrors)
+        {
+            Bullet bullet = pair.Value;
+            if (bullet == null || !GodotObject.IsInstanceValid(bullet))
+            {
+                stale ??= new System.Collections.Generic.List<int>();
+                stale.Add(pair.Key);
+                continue;
+            }
+            if (_bullet_targets.TryGetValue(pair.Key, out Vector2 target))
+            {
+                bullet.Position = new Vector2(
+                    Mathf.Lerp(bullet.Position.X, target.X, blend),
+                    Mathf.Lerp(bullet.Position.Y, target.Y, blend));
+            }
+        }
+        if (stale != null)
+        {
+            foreach (int id in stale)
+            {
+                _bullet_mirrors.Remove(id);
+                _bullet_targets.Remove(id);
+            }
+        }
+    }
+
+    /// <summary>退关 / 卸载：镜像子弹连着场景一起没，这里只清表</summary>
+    private void _clear_bullet_mirrors()
+    {
+        foreach (Bullet bullet in _bullet_mirrors.Values)
+        {
+            if (bullet != null && GodotObject.IsInstanceValid(bullet))
+            {
+                bullet.QueueFree();
+            }
+        }
+        _bullet_mirrors.Clear();
+        _bullet_targets.Clear();
+        _seen_bullets.Clear();
+    }
+
     public override void _ExitTree()
     {
         if (!_is_host)
         {
             uninstall_gates();
+            _clear_bullet_mirrors();
         }
         _session = null;
         _screen = null;
@@ -244,11 +311,41 @@ public sealed partial class NetplaySnapshot : Node
             plants.Add(new GodotDictionary
             {
                 { "i", plant.entity_id },
+                { "d", plant.definition != null ? plant.definition.id : new StringName("") },
+                { "l", plant.lane },
+                { "c", plant.col },
                 { "h", plant.get_health() },
                 { "m", plant.health != null ? plant.health.maximum : 0 },
             });
         }
         payload["p"] = plants;
+
+        // 子弹：只同步画面（房主的弹道 / 命中在本地算，客户端镜像不参与任何结算）
+        var bullets = new Godot.Collections.Array<GodotDictionary>();
+        Node field = manager.get_battlefield();
+        if (field != null && GodotObject.IsInstanceValid(field))
+        {
+            foreach (Node child in field.GetChildren())
+            {
+                if (child is not Bullet bullet || !GodotObject.IsInstanceValid(bullet) || !bullet.is_alive())
+                {
+                    continue;
+                }
+                if (bullet.entity_id <= 0 || bullet.definition == null)
+                {
+                    continue;
+                }
+                bullets.Add(new GodotDictionary
+                {
+                    { "i", bullet.entity_id },
+                    { "d", bullet.definition.id },
+                    { "l", bullet.lane },
+                    { "x", bullet.Position.X },
+                    { "y", bullet.Position.Y },
+                });
+            }
+        }
+        payload["b"] = bullets;
 
         var suns = new Godot.Collections.Array<GodotDictionary>();
         SkySunSpawner spawner = _screen.get_sun_spawner();
@@ -314,6 +411,7 @@ public sealed partial class NetplaySnapshot : Node
         }
         _apply_zombies(manager, payload);
         _apply_plants(manager, payload);
+        _apply_bullets(manager, payload);
         _apply_suns(payload);
         _apply_cards(payload);
         _apply_wave(manager, payload);
@@ -417,10 +515,35 @@ public sealed partial class NetplaySnapshot : Node
             var plant = Entity.find_by_id(id) as Plant;
             if (plant == null || !GodotObject.IsInstanceValid(plant))
             {
-                // 中途加入的客户端没看过那一笔种植：只补血量的口径到这里为止（不补种，见类注释）
-                continue;
+                // 没领到号：要么是中途加入（房主那边早就种下了），要么是 `applied` 还没到 ——
+                // 先在写这一格里找一株本端刚种、还没套上房主编号的，套上就是同一株；
+                // 真没有才补种一株纯画面的镜像
+                int lane = entry.ContainsKey("l") ? entry["l"].AsInt32() : -1;
+                int col = entry.ContainsKey("c") ? entry["c"].AsInt32() : -1;
+                plant = _claim_local_plant(manager, id, lane, col);
+                if (plant == null && lane >= 0 && col >= 0 && entry.ContainsKey("d"))
+                {
+                    var def_id = new StringName(entry["d"].AsString());
+                    if (!GlobalUtils.is_empty_name(def_id))
+                    {
+                        plant = manager.spawn_plant_at(def_id, lane, col, id, true);
+                        if (plant != null)
+                        {
+                            plant.Name = "PlantMirror";
+                        }
+                    }
+                }
+                if (plant == null)
+                {
+                    continue;
+                }
             }
             _write_health(plant.health, entry);
+            // 刚补出来的镜像也立刻冻住（不等下一份快照的那一圈）
+            if (plant.behavior != null && GodotObject.IsInstanceValid(plant.behavior))
+            {
+                plant.behavior.SetProcess(false);
+            }
         }
         // 房主那边没了的植物（挖掉 / 被吃 / 炸掉）：本地也收掉
         // 只收房主号段（`id < MIRROR_ID_BASE`）：客户端刚种下、还没套上房主编号的那一株不算
@@ -440,6 +563,118 @@ public sealed partial class NetplaySnapshot : Node
         foreach (Plant plant in gone)
         {
             plant.QueueFree();
+        }
+    }
+
+    /// <summary>
+    /// 在写定这一格里找一株「本端刚种下、还没套上房主编号」的植物，替它套房主号
+    /// （`applied` 比快照先到 / 后到的两种顺序都收敛成同一株；真没有就返回 null 让调用方补种）
+    /// </summary>
+    private static Plant _claim_local_plant(BattleManager manager, int id, int lane, int col)
+    {
+        if (lane < 0 || col < 0)
+        {
+            return null;
+        }
+        foreach (Plant candidate in manager.get_plants_at(lane, col))
+        {
+            if (candidate == null || !GodotObject.IsInstanceValid(candidate) || !candidate.is_alive())
+            {
+                continue;
+            }
+            if (candidate.entity_id < NetplayBattle.MIRROR_ID_BASE)
+            {
+                continue;
+            }
+            candidate.adopt_entity_id(id);
+            return candidate;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 客户端：子弹按 `entity_id` 认领 —— 没见过的补一颗纯画面的镜像（`Bullet.puppet`：
+    /// 不自己飞、不判命中、不判过期），位置每份快照照抄，房主那边没了就收掉
+    /// </summary>
+    private void _apply_bullets(BattleManager manager, GodotDictionary payload)
+    {
+        Node field = manager.get_battlefield();
+        if (field == null || !GodotObject.IsInstanceValid(field) || ModLoader.Instance == null)
+        {
+            return;
+        }
+        _seen_bullets.Clear();
+        if (payload.ContainsKey("b") && payload["b"].VariantType == Variant.Type.Array)
+        {
+            foreach (Variant raw in payload["b"].AsGodotArray())
+            {
+                if (raw.VariantType != Variant.Type.Dictionary)
+                {
+                    continue;
+                }
+                GodotDictionary entry = raw.AsGodotDictionary();
+                int id = entry.ContainsKey("i") ? entry["i"].AsInt32() : 0;
+                if (id <= 0 || !entry.ContainsKey("d"))
+                {
+                    continue;
+                }
+                var def_id = new StringName(entry["d"].AsString());
+                if (GlobalUtils.is_empty_name(def_id))
+                {
+                    continue;
+                }
+                _seen_bullets.Add(id);
+                var at = new Vector2(
+                    entry.ContainsKey("x") ? entry["x"].AsSingle() : 0.0f,
+                    entry.ContainsKey("y") ? entry["y"].AsSingle() : 0.0f);
+                if (!_bullet_mirrors.TryGetValue(id, out Bullet bullet) || bullet == null
+                    || !GodotObject.IsInstanceValid(bullet) || !bullet.is_alive())
+                {
+                    bullet = BulletRegistry.spawn(ModLoader.Instance.registries, def_id, at,
+                        Entity.Faction.PLANT, null, 0, null, float.NaN, true);
+                    if (bullet == null)
+                    {
+                        continue;
+                    }
+                    bullet.puppet = true;
+                    bullet.Name = "BulletMirror";
+                    int lane = entry.ContainsKey("l") ? entry["l"].AsInt32() : -1;
+                    if (lane >= 0)
+                    {
+                        bullet.set_cell(lane);
+                    }
+                    field.AddChild(bullet);
+                    _bullet_mirrors[id] = bullet;
+                }
+                _bullet_targets[id] = at;
+            }
+        }
+        // 房主那边没了的（命中 / 飞出屏 / 过期）：本地也收掉
+        if (_bullet_mirrors.Count > 0)
+        {
+            System.Collections.Generic.List<int> gone = null;
+            foreach (System.Collections.Generic.KeyValuePair<int, Bullet> pair in _bullet_mirrors)
+            {
+                if (_seen_bullets.Contains(pair.Key))
+                {
+                    continue;
+                }
+                gone ??= new System.Collections.Generic.List<int>();
+                gone.Add(pair.Key);
+            }
+            if (gone != null)
+            {
+                foreach (int id in gone)
+                {
+                    if (_bullet_mirrors.TryGetValue(id, out Bullet bullet) && bullet != null
+                        && GodotObject.IsInstanceValid(bullet))
+                    {
+                        bullet.QueueFree();
+                    }
+                    _bullet_mirrors.Remove(id);
+                    _bullet_targets.Remove(id);
+                }
+            }
         }
     }
 

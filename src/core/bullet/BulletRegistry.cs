@@ -95,10 +95,11 @@ public partial class BulletRegistry : RefCounted
 	/// 从 `BulletDef.scene_path` 实例化对应 `.tscn`；失败返回 null
 	/// （未登记 / 场景坏 / 根节点不是 `Bullet`，已打日志）。
 	/// [param faction_] 阵营；传 `NONE` 且给了 `source_` 时取发射者阵营
+	/// [param from_host] 联机镜像专用后门：`true` 时不过发射闸门（只有 `NetplaySnapshot` 会传）
 	/// </summary>
-	public static Bullet create(ModRegistries registries, Variant bullet_id, Entity.Faction faction_ = Entity.Faction.NONE, Entity source_ = null)
+	public static Bullet create(ModRegistries registries, Variant bullet_id, Entity.Faction faction_ = Entity.Faction.NONE, Entity source_ = null, bool from_host = false)
 	{
-		if (spawn_gate != null)
+		if (!from_host && spawn_gate != null)
 		{
 			var gated_id = bullet_id.VariantType == Variant.Type.StringName
 				? bullet_id.AsStringName()
@@ -139,9 +140,9 @@ public partial class BulletRegistry : RefCounted
 	/// <summary>
 	/// 建并发射一颗（`direction_index` 给杨桃选方向，`target` 给追踪弹用）；不入树
 	/// </summary>
-	public static Bullet spawn(ModRegistries registries, Variant bullet_id, Vector2 from, Entity.Faction faction_ = Entity.Faction.NONE, Entity source_ = null, int direction_index = 0, Node2D target = null, float shadow_y_arg = float.NaN)
+	public static Bullet spawn(ModRegistries registries, Variant bullet_id, Vector2 from, Entity.Faction faction_ = Entity.Faction.NONE, Entity source_ = null, int direction_index = 0, Node2D target = null, float shadow_y_arg = float.NaN, bool from_host = false)
 	{
-		Bullet bullet = create(registries, bullet_id, faction_, source_);
+		Bullet bullet = create(registries, bullet_id, faction_, source_, from_host);
 		if (bullet == null)
 		{
 			return null;

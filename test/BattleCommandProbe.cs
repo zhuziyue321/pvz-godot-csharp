@@ -40,6 +40,7 @@ public partial class BattleCommandProbe : Node
 		_check_anim_broadcast();
 		_check_anim_mirror();
 		_check_generation_gates();
+		_check_bullet_mirror();
 
 		AnimationStateMachine.broadcast_enabled = false;
 		AnimationStateMachine.mirror_enabled = false;
@@ -199,6 +200,45 @@ public partial class BattleCommandProbe : Node
 		{
 			_fail($"empty bank snapshot has {packets} packets");
 		}
+	}
+
+	/// <summary>
+	/// 联机镜像子弹：`from_host` 是唯一能过发射闸门的后门，且 `puppet` 置位后不自己飞
+	/// （位置由快照给，命中 / 过期全听房主）
+	/// </summary>
+	private void _check_bullet_mirror()
+	{
+		var loader = ModLoader.Instance;
+		if (loader == null)
+		{
+			_fail("ModLoader.Instance missing");
+			return;
+		}
+		BulletRegistry.spawn_gate = (id, source) => true;
+		Bullet gated = BulletRegistry.create(loader.registries, "pvz:pea", Entity.Faction.PLANT, null);
+		Bullet mirror = BulletRegistry.create(loader.registries, "pvz:pea", Entity.Faction.PLANT, null, true);
+		BulletRegistry.spawn_gate = null;
+		Log.Info($"probe: bullet_gate blocked={gated == null} mirror_created={mirror != null}");
+		if (gated != null)
+		{
+			_fail("bullet gate did not block a local shot");
+			gated.Free();
+		}
+		if (mirror == null)
+		{
+			_fail("from_host bullet was blocked by the gate");
+			return;
+		}
+		mirror.launch(new Vector2(100.0f, 200.0f));
+		mirror.puppet = true;
+		mirror.advance(0.5f);
+		bool stayed = mirror.Position.IsEqualApprox(new Vector2(100.0f, 200.0f));
+		Log.Info($"probe: bullet_puppet stayed={stayed} pos={mirror.Position}");
+		if (!stayed)
+		{
+			_fail($"puppet bullet moved on its own: {mirror.Position}");
+		}
+		mirror.Free();
 	}
 
 	private void _on_anim_event(GodotDictionary payload)
