@@ -183,6 +183,8 @@ public partial class ZombieJackboxComponent : Node
 		_play(SOUND_EXPLOSION);
 		Node parent = _zombie.GetParent();
 		Vector2 center = _zombie.get_zombie_rect().GetCenter();
+		/* 原版魅惑小丑只炸僵尸（`KillAllZombiesInRadius(..., 127)`），不炸植物 */
+		bool mind_controlled = _zombie.is_mind_controlled();
 		if (parent != null)
 		{
 			foreach (Node child in parent.GetChildren())
@@ -190,24 +192,28 @@ public partial class ZombieJackboxComponent : Node
 				if (child is Zombie other && other != _zombie && other.is_zombie_side()
 					&& other.lane == _zombie.lane && other.is_alive())
 				{
-					if (Mathf.Abs(other.Position.X - _zombie.Position.X) <= ZOMBIE_RADIUS)
+					// 原版走 `KillAllZombiesInRadius()`：圆心到**僵尸矩形**的最近距离 ≤ 115（不是点位差）
+					if (Bullet._distance_to_rect(center, other.get_zombie_rect()) <= ZOMBIE_RADIUS)
 					{
 						other.take_damage(DamageKeys.create(EXPLODE_DAMAGE, _zombie, 0,
 							DamageKeys.TYPE_EXPLOSION));
 					}
 				}
 			}
-			foreach (Node child in parent.GetChildren())
+			if (!mind_controlled)
 			{
-				if (child is not Plant plant || !plant.is_alive())
+				foreach (Node child in parent.GetChildren())
 				{
-					continue;
-				}
-				float distance = center.DistanceTo(plant.get_collision_rect().GetCenter());
-				if (distance <= PLANT_RADIUS)
-				{
-					plant.take_damage(DamageKeys.create(EXPLODE_DAMAGE, _zombie, 0,
-						DamageKeys.TYPE_EXPLOSION));
+					if (child is not Plant plant || !plant.is_alive())
+					{
+						continue;
+					}
+					float distance = center.DistanceTo(plant.get_collision_rect().GetCenter());
+					if (distance <= PLANT_RADIUS)
+					{
+						plant.take_damage(DamageKeys.create(EXPLODE_DAMAGE, _zombie, 0,
+							DamageKeys.TYPE_EXPLOSION));
+					}
 				}
 			}
 			ZombieParticles.jackbox_explode(parent, center, _zombie.ZIndex);

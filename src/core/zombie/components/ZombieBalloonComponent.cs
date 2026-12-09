@@ -48,6 +48,11 @@ public partial class ZombieBalloonComponent : Node
 
 	public const float POOL_SINK_SECONDS = 0.25f;
 
+	/// <summary>
+	/// 原版 `LandFlyer()` 的落水判定的右边界：`mX &lt; 680` 才算泳池格，再往右按地面处理
+	/// </summary>
+	public const float POOL_LAND_MAX_X = 680.0f;
+
 	public const string SOUND_POP = "res://pak/sounds/balloon_pop.ogg";
 
 	public enum Phase
@@ -66,12 +71,9 @@ public partial class ZombieBalloonComponent : Node
 	private int _flying_health = FLYING_HEALTH;
 
 	/// <summary>
-	/// 小小大僵尸（`SetScaleZombie`）：原版 `mFlyingHealth /= 4`，与本体血吃同一个 `s²`
+	/// 贴地飞行（原版对战 `mAltitude = 0`）：飞过植物、不吃不啃，但高度 0 —— 谁都能打
 	/// </summary>
-	public void scale_flying_health(float factor)
-	{
-		_flying_health = Mathf.Max((int)Mathf.Floor((float)_flying_health * factor), 1);
-	}
+	private bool _low_flight = false;
 
 	private Phase _phase = Phase.AIR;
 
@@ -88,6 +90,58 @@ public partial class ZombieBalloonComponent : Node
 	private float _height = FLY_HEIGHT;
 
 	private bool _started = false;
+
+	/// <summary>
+	/// 小小大僵尸（`SetScaleZombie`）：原版 `mFlyingHealth /= 4`，与本体血吃同一个 `s²`
+	/// </summary>
+	public void scale_flying_health(float factor)
+	{
+		_flying_health = Mathf.Max((int)Mathf.Floor((float)_flying_health * factor), 1);
+	}
+
+	/// <summary>直接指定飞行血（原版对战模式把 `mFlyingHealth` 从 20 抬到 370）</summary>
+	public void set_flying_health(int value)
+	{
+		_flying_health = Mathf.Max(value, 1);
+	}
+
+	/// <summary>当前飞行血（探针 / 调试用，读 `_flying_health`）</summary>
+	public int get_flying_health()
+	{
+		return _flying_health;
+	}
+
+	/// <summary>现在是贴地飞行吗（原版对战 `mAltitude = 0` 那一档）</summary>
+	public bool is_low_flight()
+	{
+		return _low_flight;
+	}
+
+	/// <summary>
+	/// 贴地飞行（原版对战模式 `mAltitude = 0` 那一档）：照样飞过植物不吃不啃，
+	/// 但高度是 0 —— 所以**任何伤害都能命中**（原版 `Zombie::CanBeHit()` 的
+	/// `IsVSMode() &amp;&amp; mAltitude &lt; FLYER_ALTITUDE` 分支），画面也不抬。
+	///
+	/// 由模式方在 `start()` 之前或之后调都行：已经在飞就当场把姿态换过来。
+	/// </summary>
+	public void set_low_flight(bool value)
+	{
+		if (_low_flight == value)
+		{
+			return;
+		}
+		_low_flight = value;
+		if (_started)
+		{
+			_apply_flight_pose();
+		}
+	}
+
+	/// <summary>这一发能不能打中它：正常模式只有 `FLYING` 位能碰，贴地飞行时什么都行</summary>
+	public bool accepts_hit(int damage_flags)
+	{
+		return _low_flight || (damage_flags & DamageRangeFlags.FLYING) != 0;
+	}
 
 	/// <summary>
 	/// 我是僵尸：飞到这条 x 线自动爆（原版 `UpdateZombieFlyer()` 的 `IsIZombieLevel() &amp;&amp; mPosX &lt; 50`
@@ -110,18 +164,28 @@ public partial class ZombieBalloonComponent : Node
 			return;
 		}
 		_started = true;
-		_zombie.set_airborne(true);
-		_zombie.set_visual_offset(-FLY_HEIGHT);
-		if (_zombie.shadow != null)
-		{
-			_zombie.shadow.Visible = false;
-		}
+		_apply_flight_pose();
 		_zombie.set_eat_blocked(true);
 		if (_zombie.eat != null)
 		{
 			_zombie.eat.target = null;
 		}
 		_zombie.play_balloon_fly();
+	}
+
+	/// <summary>
+	/// 按「正常飞行 / 贴地飞行」两档摆姿态：画面高度、影子、受击框都跟着 `_height` 走。
+	/// 贴地那档不抬画面（`set_airborne(false)`），受击 / 攻击框回到地面那一套。
+	/// </summary>
+	private void _apply_flight_pose()
+	{
+		_height = _low_flight ? 0.0f : FLY_HEIGHT;
+		_zombie.set_airborne(!_low_flight);
+		_zombie.set_visual_offset(-_height);
+		if (_zombie.shadow != null)
+		{
+			_zombie.shadow.Visible = _low_flight;
+		}
 	}
 
 	public bool is_flying_phase()
@@ -263,7 +327,11 @@ public partial class ZombieBalloonComponent : Node
 	}
 
 	/// <summary>
-	/// 落点所在格是不是水道（原版 `Board::IsPoolSquare(mX + 45, mY)`）
+	/// 落点是不是水道（原版 `LandFlyer()`：
+	/// `IsPoolSquare(PixelToGridX(mX + 75)) &amp;&amp; IsPoolSquare(PixelToGridX(mX + 45)) &amp;&amp; mX &lt; 680`）
+	///
+	/// 三个条件都要满足：气球够长，前 +75 和后 +45 两个点都压在水上才算掉进泳池，
+	/// 且 `x &lt; 680` —— 靠近房子那段按地面算（不然会死在最后几格）。
 	/// </summary>
 	public bool _is_over_pool()
 	{
@@ -272,8 +340,18 @@ public partial class ZombieBalloonComponent : Node
 		{
 			return false;
 		}
-		// 列号反推：`BattleMap.LAWN_XMIN = 40`、`BattleMap.COLUMNS = 9`
-		int col = (int)Mathf.Floor((_zombie.Position.X + 45.0f - BattleMap.LAWN_XMIN) / map.cell_width);
+		if (_zombie.Position.X >= POOL_LAND_MAX_X)
+		{
+			return false;
+		}
+		return _is_pool_at(map, _zombie.Position.X + 75.0f)
+			&& _is_pool_at(map, _zombie.Position.X + 45.0f);
+	}
+
+	/// <summary>某个 x 落在不在水道格里（列号反推：`BattleMap.LAWN_XMIN = 40`）</summary>
+	private bool _is_pool_at(BattleMap map, float x)
+	{
+		int col = (int)Mathf.Floor((x - BattleMap.LAWN_XMIN) / map.cell_width);
 		if (col < 0 || col >= BattleMap.COLUMNS)
 		{
 			return false;

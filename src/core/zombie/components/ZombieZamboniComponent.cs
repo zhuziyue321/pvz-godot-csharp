@@ -58,6 +58,11 @@ public partial class ZombieZamboniComponent : Node
 	public const float ICE_MIN_X = 25.0f;
 
 	/// <summary>
+	/// 屋顶关冰道起点下限（原版 `anIceX = max(anIceX, 500)`）
+	/// </summary>
+	public const float ICE_MIN_X_ROOF = 500.0f;
+
+	/// <summary>
 	/// 原版 `ZamboniDeath()`：爆胎后 `mPhaseCounter = 280` tick（2.8 秒）再进 `ZOMBIE_DYING`
 	/// </summary>
 	public const float FLAT_DEATH_SECONDS = 2.8f;
@@ -155,7 +160,8 @@ public partial class ZombieZamboniComponent : Node
 		{
 			return;
 		}
-		map.lay_ice(_zombie.lane, Mathf.Max(_zombie.Position.X + ICE_AHEAD_X, ICE_MIN_X));
+		map.lay_ice(_zombie.lane, Mathf.Max(_zombie.Position.X + ICE_AHEAD_X,
+			_zombie.stage_has_roof ? ICE_MIN_X_ROOF : ICE_MIN_X));
 	}
 
 	/// <summary>

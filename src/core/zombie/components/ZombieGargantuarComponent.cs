@@ -88,6 +88,16 @@ public partial class ZombieGargantuarComponent : Node
 	public const string SOUND_THROW = "res://pak/sounds/imp.ogg";
 
 	/// <summary>
+	/// 原版进 SMASHING 相位时播 `FOLEY_LOW_GROAN`
+	/// </summary>
+	public const string SOUND_SMASH_START = "res://pak/sounds/lowgroan.ogg";
+
+	/// <summary>
+	/// 原版 0.74 相位松手时播 `FOLEY_SWING`，小鬼落地 / 出手后才是 `FOLEY_IMP`
+	/// </summary>
+	public const string SOUND_SWING = "res://pak/sounds/swing.ogg";
+
+	/// <summary>
 	/// 原版砸钢地刺：巨人自己吃 20、钢地刺按 `SpikeRockTakeDamage()` 掉 50（450 血 = 9 下）
 	/// </summary>
 	public const int SPIKEROCK_SELF_DAMAGE = 20;
@@ -161,17 +171,18 @@ public partial class ZombieGargantuarComponent : Node
 		{
 			return;
 		}
+		// 原版投掷判断在魅惑分支**之前**：魅惑巨人半血、离房子 400 px 时也会把手里的小鬼朝身后扔出去
+		if (_can_throw())
+		{
+			_begin_throw();
+			return;
+		}
 		if (_zombie.is_mind_controlled())
 		{
 			if (_find_zombie_target() != null)
 			{
 				_begin_smash(null);
 			}
-			return;
-		}
-		if (_can_throw())
-		{
-			_begin_throw();
 			return;
 		}
 		Plant plant = _find_plant();
@@ -228,6 +239,7 @@ public partial class ZombieGargantuarComponent : Node
 			_length = 1.0f;
 		}
 		_zombie.set_motion_hold(true);
+		_play_sound(SOUND_SMASH_START);
 	}
 
 	public void _advance_smash(float delta)
@@ -459,6 +471,8 @@ public partial class ZombieGargantuarComponent : Node
 		{
 			zombie_animator.add_hidden_prefixes(THROWN_HIDDEN_PREFIXES);
 		}
+		// 原版松手这一拍先 `FOLEY_SWING`，出手后再 `FOLEY_IMP`
+		_play_sound(SOUND_SWING);
 		float distance = _throw_distance();
 		float vel_z = 0.5f * (distance / 3.0f) * 0.05f * Zombie.LOGIC_TICKS_PER_SECOND;
 		bool mind_controlled = _zombie.is_mind_controlled();
