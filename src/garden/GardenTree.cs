@@ -12,8 +12,8 @@ namespace Pvz;
 /// 施肥那一下 `TreeOfWisdomGrow()` 换 8 fps 从头播一遍。
 ///
 /// 节点只负责画：高度 / 是否已买在 `GardenSave`，喂食由界面扣库存后调 `grow()`。
-/// **没有 .tscn**，场景树全部代码建；树身来自 `TreeOfWisdom.tscn`（52 段动画烘成一个场景，
-/// 见 `tools/split_reanim_segments.py` + `tools/merge_reanim_chunks.py`）。
+/// **没有 .tscn**，场景树全部代码建；树身来自 `TreeOfWisdom.tscn`（52 段动画一次烘成，
+/// 见 `tools/postprocess_reanim_scene.py` + `docs/架构.md` §5.3）。
 ///
 /// 烘出来的场景里 `Bg` / `Grass` 两块由 reanim 自己画（原版按 render group 1/3 铺底），
 /// 因为转成场景后没有 render group，这里把背景留在界面层（`Background`，z 在树后面），
