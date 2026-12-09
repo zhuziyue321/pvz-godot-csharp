@@ -188,6 +188,40 @@ public static class CoreEvents
         { "save.after_write", new Array { "target", "ok" } },
     };
 
+    /// <summary>
+    /// 关键事件的**键类型**表（开发期校验用；只登记高频 / 可取消 / 有强类型 payload 的事件）
+    ///
+    /// 值 = `{ 键 → Variant.Type }`；String 与 StringName 互认（模组常写字符串）。
+    /// 没登记的事件不校验类型，只校验 `SCHEMA` 的必填键。
+    /// </summary>
+    private static readonly GodotDictionary SCHEMA_TYPES = new()
+    {
+        { "battle.sun_changed", new GodotDictionary { { "value", (int)Variant.Type.Int } } },
+        { "battle.plant_placing", new GodotDictionary
+            {
+                { "card_index", (int)Variant.Type.Int },
+                { "lane", (int)Variant.Type.Int },
+                { "col", (int)Variant.Type.Int },
+                { "plant_id", (int)Variant.Type.StringName },
+                { "sun_cost", (int)Variant.Type.Int },
+            }
+        },
+        { "battle.zombie_spawning", new GodotDictionary
+            {
+                { "zombie_id", (int)Variant.Type.StringName },
+                { "lane", (int)Variant.Type.Int },
+                { "wave", (int)Variant.Type.Int },
+                { "summoned", (int)Variant.Type.Bool },
+            }
+        },
+        { "card.use_check", new GodotDictionary
+            {
+                { "index", (int)Variant.Type.Int },
+                { "ignored", (int)Variant.Type.Bool },
+            }
+        },
+    };
+
     /// <summary>进程内缓存的总线：由 ModLoader 创建时注入</summary>
     private static ModEventBus _cachedBus;
     /// <summary>开发期必填键校验开关</summary>
@@ -212,6 +246,22 @@ public static class CoreEvents
         }
         var bus = Bus();
         return bus == null ? payload : bus.emit_core(@event, payload);
+    }
+
+    /// <summary>
+    /// 发一个强类型 payload 的核心事件（推荐写法）：字段写入 → 转字典校验 → 分发 → 结果回写
+    ///
+    /// 监听侧拿到的仍是 Dictionary（模组 API 不变）；发射侧用字段，键名拼错编译期就报。
+    /// </summary>
+    public static GodotDictionary emit_typed<T>(StringName @event, T payload) where T : class, IEventPayload
+    {
+        var dict = payload.ToDictionary();
+        if (_validationEnabled)
+        {
+            ValidateOrLog(@event, dict);
+        }
+        var bus = Bus();
+        return bus == null ? dict : bus.emit_typed(@event, payload, dict);
     }
 
     /// <summary>下一帧再发（表现类事件用；可取消 / 改值的核心玩法事件必须同步 emit）</summary>
@@ -281,6 +331,43 @@ public static class CoreEvents
         return missing;
     }
 
+    /// <summary>调试：返回键类型不符的条目（`键: 期望 → 实际`；没登记类型表的事件返回空列表）</summary>
+    public static List<string> validate_types(StringName @event, GodotDictionary payload)
+    {
+        var bad = new List<string>();
+        if (!SCHEMA_TYPES.ContainsKey(@event))
+        {
+            return bad;
+        }
+        var rules = SCHEMA_TYPES[@event].AsGodotDictionary();
+        foreach (var key in rules.Keys)
+        {
+            if (!payload.ContainsKey(key))
+            {
+                continue;
+            }
+            var expected = (Variant.Type)rules[key].AsInt32();
+            var actual = payload[key].VariantType;
+            if (!_type_matches(expected, actual))
+            {
+                bad.Add($"{key}: 期望 {expected} → 实际 {actual}");
+            }
+        }
+        return bad;
+    }
+
+    /// <summary>类型是否相容：String / StringName 互认，其余必须完全一致</summary>
+    private static bool _type_matches(Variant.Type expected, Variant.Type actual)
+    {
+        if (expected == actual)
+        {
+            return true;
+        }
+        var expected_str = expected == Variant.Type.String || expected == Variant.Type.StringName;
+        var actual_str = actual == Variant.Type.String || actual == Variant.Type.StringName;
+        return expected_str && actual_str;
+    }
+
     //endregion
 
     //region 诊断
@@ -305,16 +392,26 @@ public static class CoreEvents
 
     //endregion
 
-    /// <summary>校验并记日志（只在开发期跑；缺键不阻断分发）</summary>
+    /// <summary>校验并记日志（只在开发期跑；缺键 / 类型不符都不阻断分发）</summary>
     private static void ValidateOrLog(StringName @event, GodotDictionary payload)
     {
         var missing = validate(@event, payload);
-        if (missing.Count == 0)
+        var bad_types = validate_types(@event, payload);
+        if (missing.Count == 0 && bad_types.Count == 0)
         {
             return;
         }
+        var problems = new List<string>();
+        if (missing.Count > 0)
+        {
+            problems.Add($"缺必填键 [{string.Join(", ", missing)}]");
+        }
+        if (bad_types.Count > 0)
+        {
+            problems.Add($"键类型不符 [{string.Join("; ", bad_types)}]");
+        }
         var keys = string.Join(", ", System.Linq.Enumerable.Select(payload.Keys, k => k.ToString()));
-        Log.Error($"CoreEvents：事件「{@event}」缺必填键 [{string.Join(", ", missing)}]（payload 键：[{keys}]）");
+        Log.Error($"CoreEvents：事件「{@event}」{string.Join("；", problems)}（payload 键：[{keys}]）");
     }
 
     /// <summary>取事件总线：ModLoader 注入的那一个（总线还没建好时返回 null，事件静默丢弃）</summary>

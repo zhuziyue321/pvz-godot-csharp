@@ -37,9 +37,9 @@ public partial class Main : ModBase
         listen(CoreEvents.CORE_MODS_LOADED, _on_all_mods_loaded);
         listen(CoreEvents.CORE_TITLE_SCREEN_READY, _on_title_screen_ready);
         listen(CoreEvents.CORE_SCENE_CHANGING, _on_scene_changing);
-        // 自定义事件：先订阅再发，证明总线能收回来
+        // 自定义事件：先订阅再发，证明总线能收回来（走 ModBase.emit，前缀自动校验 = 本模组 id）
         listen(EVENT_HELLO, _on_hello);
-        events.emit(EVENT_HELLO, new GodotDictionary
+        emit(EVENT_HELLO, new GodotDictionary
         {
             { "from", id },
             { "message", "事件总线往返正常" },

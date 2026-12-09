@@ -1,5 +1,6 @@
 using Godot;
 using GodotDictionary = Godot.Collections.Dictionary;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -15,8 +16,16 @@ public delegate void ModListener(GodotDictionary payload);
 ///   · 监听按优先级从高到低依次调用，同优先级按注册先后；
 ///   · emit() 返回同一个 payload 字典，监听把 payload["cancelled"] 置 true 后中断后续监听；
 ///   · 发射过程中订阅 / 退订安全（遍历快照）；
+///   · 单个监听抛异常只记 error，后面的监听照跑（差异：源版会连带中断整条分发）；
 ///   · 总线不持有节点、不发信号、不排队（除非显式 emit_deferred）；
 ///   · 核心命名空间只读：模组只能发 &lt;自己的命名空间&gt;.&lt;动作&gt;。
+///
+/// C# 侧新增（源版没有）：
+///   · `emit_as(source_namespace, ...)`：带来源命名空间发事件，冒充别人的命名空间会被拒；
+///     `ModBase.emit()` 走的就是这条，直接调 `emit()` 则不校验来源（核心内部用）；
+///   · `emit_typed&lt;T&gt;()`：强类型 payload（见 `EventPayloads.cs`）转字典后分发，
+///     分发完把结果键回写到对象上，发射点不用再手写键名；
+///   · 分发用缓存的快照数组：没人增删监听时不分发期分配，语义仍是「发射中增删不影响本轮」。
 /// </summary>
 public sealed class ModEventBus
 {
@@ -46,7 +55,19 @@ public sealed class ModEventBus
         public ulong Serial;
     }
 
-    private readonly System.Collections.Generic.Dictionary<StringName, List<Entry>> _listeners = new();
+    /// <summary>一个事件的全部监听 + 分发用快照（增删时置空，下次分发重建）</summary>
+    private sealed class Bucket
+    {
+        public readonly List<Entry> Entries = new();
+        public Entry[] Snapshot;
+
+        public void Invalidate()
+        {
+            Snapshot = null;
+        }
+    }
+
+    private readonly System.Collections.Generic.Dictionary<StringName, Bucket> _listeners = new();
     private readonly System.Collections.Generic.Dictionary<StringName, int> _emitCounts = new();
     private readonly List<(StringName Event, GodotDictionary Payload)> _deferred = new();
     private bool _traceEnabled;
@@ -68,10 +89,10 @@ public sealed class ModEventBus
         var key = new StringName(@event);
         if (!_listeners.TryGetValue(key, out var bucket))
         {
-            bucket = new List<Entry>();
+            bucket = new Bucket();
             _listeners[key] = bucket;
         }
-        var existing = bucket.FirstOrDefault(e => e.Callback == callback);
+        var existing = bucket.Entries.FirstOrDefault(e => e.Callback == callback);
         if (existing != null)
         {
             existing.Priority = priority;
@@ -82,7 +103,7 @@ public sealed class ModEventBus
             SortBucket(bucket);
             return;
         }
-        bucket.Add(new Entry { Callback = callback, Priority = priority, Owner = owner, Serial = _serial++ });
+        bucket.Entries.Add(new Entry { Callback = callback, Priority = priority, Owner = owner, Serial = _serial++ });
         SortBucket(bucket);
     }
 
@@ -94,17 +115,19 @@ public sealed class ModEventBus
         {
             return;
         }
-        for (var i = bucket.Count - 1; i >= 0; i--)
+        for (var i = bucket.Entries.Count - 1; i >= 0; i--)
         {
-            if (bucket[i].Callback == callback)
+            if (bucket.Entries[i].Callback == callback)
             {
-                bucket.RemoveAt(i);
+                bucket.Entries.RemoveAt(i);
             }
         }
-        if (bucket.Count == 0)
+        if (bucket.Entries.Count == 0)
         {
             _listeners.Remove(key);
+            return;
         }
+        bucket.Invalidate();
     }
 
     /// <summary>按归属对象批量退订：节点 _exit_tree / 模组卸载时一条就够</summary>
@@ -117,16 +140,22 @@ public sealed class ModEventBus
         foreach (var key in _listeners.Keys.ToList())
         {
             var bucket = _listeners[key];
-            for (var i = bucket.Count - 1; i >= 0; i--)
+            var removed = false;
+            for (var i = bucket.Entries.Count - 1; i >= 0; i--)
             {
-                if (ReferenceEquals(bucket[i].Owner, owner))
+                if (ReferenceEquals(bucket.Entries[i].Owner, owner))
                 {
-                    bucket.RemoveAt(i);
+                    bucket.Entries.RemoveAt(i);
+                    removed = true;
                 }
             }
-            if (bucket.Count == 0)
+            if (bucket.Entries.Count == 0)
             {
                 _listeners.Remove(key);
+            }
+            else if (removed)
+            {
+                bucket.Invalidate();
             }
         }
     }
@@ -138,12 +167,45 @@ public sealed class ModEventBus
     /// <summary>发出一个模组事件（对外口）：事件名必须是 &lt;自己的命名空间&gt;.&lt;动作&gt;</summary>
     public GodotDictionary emit(StringName @event, GodotDictionary payload = null)
     {
+        return emit_as(default, @event, payload);
+    }
+
+    /// <summary>
+    /// 带来源命名空间发事件：`&lt;source_namespace&gt;.xxx` 之外的命名空间一律拒绝（防冒用）
+    ///
+    /// 模组走 `ModBase.emit()`（自带自己的命名空间）；核心 / 内部调用用 `emit()`（空来源，不校验）。
+    /// </summary>
+    public GodotDictionary emit_as(StringName source_namespace, StringName @event, GodotDictionary payload = null)
+    {
         payload ??= new GodotDictionary();
         if (!AcceptsModEvent(@event))
         {
             return payload;
         }
+        if (!GlobalUtils.is_empty_name(source_namespace))
+        {
+            var text = @event.ToString();
+            var prefix = new StringName(text[..text.IndexOf('.')]);
+            if (prefix != source_namespace)
+            {
+                Log.Error($"ModEventBus：模组「{source_namespace}」不能发命名空间「{prefix}」的事件「{text}」");
+                return payload;
+            }
+        }
         return Dispatch(@event, payload);
+    }
+
+    /// <summary>
+    /// 强类型 payload 分发（核心事件用）：先转字典再走同一条分发，结束后把结果键回写到对象
+    ///
+    /// 监听侧拿到的仍是 Dictionary（模组 API 不变）；发射侧拿到强类型字段。
+    /// </summary>
+    public GodotDictionary emit_typed<T>(StringName @event, T payload, GodotDictionary dict = null) where T : class, IEventPayload
+    {
+        var built = dict ?? payload.ToDictionary();
+        var result = Dispatch(@event, built);
+        payload.ApplyResults(result);
+        return result;
     }
 
     /// <summary>发一个核心事件（只给 CoreEvents.Emit() 用；不做命名空间检查）</summary>
@@ -187,25 +249,39 @@ public sealed class ModEventBus
     {
         var key = new StringName(@event);
         _emitCounts[key] = (_emitCounts.TryGetValue(key, out var count) ? count : 0) + 1;
-        _listeners.TryGetValue(key, out var bucket);
+        if (!_listeners.TryGetValue(key, out var bucket))
+        {
+            if (_traceEnabled)
+            {
+                Log.Info($"[事件] {key}（监听 0）");
+            }
+            return payload;
+        }
+        // 快照只在「有监听增删」后重建：稳态分发不分配；本轮增删不影响正在跑的循环
+        var snapshot = bucket.Snapshot ??= bucket.Entries.ToArray();
         if (_traceEnabled)
         {
             var keys = string.Join(", ", payload.Keys.Select(k => k.ToString()));
-            Log.Info($"[事件] {key}（监听 {bucket?.Count ?? 0}，键 {keys}）");
-        }
-        if (bucket == null || bucket.Count == 0)
-        {
-            return payload;
+            Log.Info($"[事件] {key}（监听 {snapshot.Length}，键 {keys}）");
         }
         var hasDead = false;
-        foreach (var entry in bucket.ToList())
+        foreach (var entry in snapshot)
         {
             if (!IsAlive(entry))
             {
                 hasDead = true;
                 continue;
             }
-            entry.Callback(payload);
+            // 一个模组炸了不该带走核心玩法：记 error 后继续发给下一个监听。
+            // 差异：源版（GDScript）里 Callable 报错会中断整条分发。
+            try
+            {
+                entry.Callback(payload);
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"ModEventBus：监听执行出错（event={key}）：{ex.GetType().Name}: {ex.Message}");
+            }
             if (payload.ContainsKey(CANCEL_KEY) && payload[CANCEL_KEY].AsBool())
             {
                 break;
@@ -226,7 +302,7 @@ public sealed class ModEventBus
         {
             return false;
         }
-        foreach (var entry in bucket)
+        foreach (var entry in bucket.Entries)
         {
             if (IsAlive(entry))
             {
@@ -241,7 +317,7 @@ public sealed class ModEventBus
     public int get_listener_count(StringName @event)
     {
         var key = new StringName(@event);
-        return _listeners.TryGetValue(key, out var bucket) ? bucket.Count(IsAlive) : 0;
+        return _listeners.TryGetValue(key, out var bucket) ? bucket.Entries.Count(IsAlive) : 0;
     }
 
     /// <summary>清空全部监听（只给 ModLoader.unload_all() 用）</summary>
@@ -351,24 +427,31 @@ public sealed class ModEventBus
         {
             return;
         }
-        for (var i = bucket.Count - 1; i >= 0; i--)
+        var removed = false;
+        for (var i = bucket.Entries.Count - 1; i >= 0; i--)
         {
-            if (!IsAlive(bucket[i]))
+            if (!IsAlive(bucket.Entries[i]))
             {
-                bucket.RemoveAt(i);
+                bucket.Entries.RemoveAt(i);
+                removed = true;
             }
         }
-        if (bucket.Count == 0)
+        if (bucket.Entries.Count == 0)
         {
             _listeners.Remove(key);
+        }
+        else if (removed)
+        {
+            bucket.Invalidate();
         }
     }
 
     /// <summary>按优先级降序排序（同优先级保持注册顺序）</summary>
-    private static void SortBucket(List<Entry> bucket)
+    private static void SortBucket(Bucket bucket)
     {
-        var sorted = bucket.OrderByDescending(e => e.Priority).ThenBy(e => e.Serial).ToList();
-        bucket.Clear();
-        bucket.AddRange(sorted);
+        var sorted = bucket.Entries.OrderByDescending(e => e.Priority).ThenBy(e => e.Serial).ToList();
+        bucket.Entries.Clear();
+        bucket.Entries.AddRange(sorted);
+        bucket.Invalidate();
     }
 }

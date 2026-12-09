@@ -646,15 +646,15 @@ public partial class SeedBank : RefCounted
 				return cached_dict.TryGetValue("ignored", out Variant cached_ignored) && cached_ignored.AsBool();
 			}
 		}
-		GodotDictionary result = CoreEvents.emit(CoreEvents.CARD_USE_CHECK, new GodotDictionary
+		var check = new CardUseCheckPayload
 		{
-			{ "index", index },
-			{ "card", packet.card },
-			{ "card_id", packet.card.id },
-			{ "reason", reason },
-			{ "ignored", false },
-		});
-		bool ignored = CoreEvents.get_flag(result, CoreEvents.KEY_IGNORED);
+			index = index,
+			card = packet.card,
+			card_id = packet.card.id,
+			reason = reason,
+		};
+		CoreEvents.emit_typed(CoreEvents.CARD_USE_CHECK, check);
+		bool ignored = check.ignored;
 		_use_check_cache[index] = new GodotDictionary
 		{
 			{ "sig", sig },

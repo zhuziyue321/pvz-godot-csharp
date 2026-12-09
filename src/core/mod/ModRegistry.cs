@@ -14,7 +14,7 @@ namespace Pvz;
 /// 约定：
 ///   · key 一律 `命名空间:路径`（见 `ModId`）；省略命名空间时按核心命名空间补全。
 ///   · 同一 key 只能登记一次：重复登记是**错误**，先来的留下、后来的被拒（不静默覆盖）；
-///     冻结前可用 `register_override()` 显式替换（模组改核心数值走这条）。
+///     冻结前可用 `register_override()` 显式替换（模组改核心数值走这条；只能改 `pvz` 登记的条目）。
 ///   · 表可以带一份 `schema`（见 `EntrySchema`）：登记时校验条目类型与必填键，坏条目当场被拒。
 ///   · 全部模组装完后由 `ModLoader` 统一 `freeze()`；冻结后登记 / 覆盖一律拒绝 ——
 ///     读的一方因此可以假设「内容集合在游戏进行中不变」。
@@ -102,6 +102,7 @@ public partial class ModRegistry : RefCounted
     /// 与 `register()` 的区别：
     ///   · id 已存在 → 替换值、保留原登记顺序，发 `registry.overridden`（带原登记方）；
     ///   · id 不存在 → 等同普通登记（模组可以「有则改、无则加」一次写完）；
+    ///   · **只能覆盖核心（`pvz`）登记的条目**：覆盖别的模组的条目会被拒，防模组互斗；
     ///   · 仍受 schema 校验与冻结限制，仍记来源命名空间。
     /// </summary>
     public bool register_override(object id, Variant value)
@@ -133,6 +134,14 @@ public partial class ModRegistry : RefCounted
 
         var replaced = _entries.ContainsKey(key);
         var previous_origin = replaced && _origins.ContainsKey(key) ? _origins[key].AsString() : "";
+        // 只允许覆盖**核心登记**的条目：模组之间互相覆盖一律拒，避免两个模组争同一个 id
+        if (replaced && previous_origin != ModId.CORE_NAMESPACE)
+        {
+            _reject(key, $"只允许覆盖核心条目（原登记方「{previous_origin}」）");
+            Log.Error($"ModRegistry({get_name_key()})：{key} 由模组「{previous_origin}」登记，"
+                + $"「{entry_id.namespace_name}」不能覆盖别的模组的条目");
+            return false;
+        }
         if (!replaced)
         {
             _order.Add(key);

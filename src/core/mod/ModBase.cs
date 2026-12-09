@@ -242,6 +242,21 @@ public partial class ModBase : RefCounted
         _subscriptions.Add((new StringName(@event), callback));
     }
 
+    /// <summary>
+    /// 发一个**本模组命名空间**的事件（推荐写法，别直接 `events.emit()`）
+    ///
+    /// 总线会校验 `&lt;namespace&gt;` 前缀必须等于本模组 id，防 A 冒用 B 的命名空间。
+    /// </summary>
+    public GodotDictionary emit(StringName @event, GodotDictionary payload = null)
+    {
+        if (events == null)
+        {
+            Log.Error($"ModBase.emit：事件总线未注入（模组 {id}）");
+            return payload ?? new GodotDictionary();
+        }
+        return events.emit_as(namespace_name, @event, payload);
+    }
+
     /// <summary>退订一个由 `listen()` 注册的监听</summary>
     public void unlisten(StringName @event, ModListener callback)
     {
