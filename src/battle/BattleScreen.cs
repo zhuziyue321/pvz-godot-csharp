@@ -365,6 +365,12 @@ public partial class BattleScreen : Control
 	public const int COIN_GROUND_JITTER = 20;
 
 	/// <summary>
+	/// `_make_coin` 的伪 `kind`：砸罐子无尽奖励的钱袋（`AwardBagCoin`，本体 0 元，
+	/// 点开才扇出 5 金币 / 1 钻石）。它不对应 `COIN_SCENES` 里任何一个场景，所以单独给个名。
+	/// </summary>
+	public static readonly StringName KIND_AWARD_BAG = "award_bag";
+
+	/// <summary>
 	/// 点开后棋盘淡出的总时长（原版 `mBoardFadeOutCounter = 600` tick）
 	/// </summary>
 	public const float LOOT_FADE_SECONDS = 6.0f;
@@ -1370,35 +1376,18 @@ public partial class BattleScreen : Control
 		{
 			return;
 		}
-		if (coin_spawn_gate != null && coin_spawn_gate())
-		{
-			return;
-		}
 		var plant = payload.ContainsKey("plant") ? payload["plant"].As<Plant>() : null;
 		if (plant != null && (!IsInstanceValid(plant) || !plant.is_alive()))
 		{
 			return;
 		}
 		var kind = payload.ContainsKey("kind") ? payload["kind"].AsStringName() : new StringName("silver");
-		var scene = _coin_scene(kind);
-		var coin = AssetRegistry.instantiate(scene) as CoinBase;
+		var board_at = payload.ContainsKey("position") ? payload["position"].AsVector2() : Vector2.Zero;
+		var coin = _drop_coin_at(kind, board_at, _coin_ground_y(board_at));
 		if (coin == null)
 		{
-			Log.Error($"战斗场景：金盏花产钱场景实例化失败（{scene}）");
 			return;
 		}
-		var board_at = payload.ContainsKey("position") ? payload["position"].AsVector2() : Vector2.Zero;
-		var origin = _manager.get_map()?.get_battle_origin() ?? Vector2.Zero;
-		var ground = Mathf.Clamp(board_at.Y + COIN_GROUND_DROP + _battle_randi() % COIN_GROUND_JITTER,
-			COIN_GROUND_Y_MIN, COIN_GROUND_Y_MAX);
-		const float half = 30.0f;
-		coin.setup_ground(origin.Y + ground,
-			new Rect2(origin.X + half, 0.0f, BattleMap.BOARD_SIZE.X - half * 2.0f, 1.0f), false);
-		coin.scored += _on_coin_scored;
-		coin.expired += _on_coin_expired;
-		_ui_layer.AddChild(coin);
-		coin.Position = origin + board_at;
-		_coins_in_flight += 1;
 		Log.Info($"战斗场景：金盏花冒钱（{coin.get_label()}）");
 	}
 
@@ -2560,20 +2549,118 @@ public partial class BattleScreen : Control
 		});
 	}
 
-	private CoinBase _spawn_coin(StringName kind, Vector2 at, Vector2 bank)
+	/// <summary>
+	/// 造一枚钱币 / 礼盒 / 钱袋（**全场景唯一的创建口**，还没挂进场景）
+	///
+	/// 这里统一做三件事：过 `coin_spawn_gate`（联机客户端恒拦 → 本端一颗钱都不落）、
+	/// 按 `kind` 挑场景、按类型挂 `scored` / `expired`。落地或飞行的装配留给调用方
+	/// （`setup_ground` / `setup` 都必须**在 `add_child()` 之前**调），最后由
+	/// [`_finish_coin`] 挂进 UI 层。
+	///
+	/// [param kind] `COIN_SCENES` 里的名（`gold` / `silver` / `diamond`…），或 [`KIND_AWARD_BAG`]；
+	/// [param present_content] 非空 = 造礼盒（`plant` / `chocolate`，此时不看 `kind`）；
+	/// [param diamond_bag] 只在 `KIND_AWARD_BAG` 时有意义：钻石袋还是金币袋。
+	/// </summary>
+	private CoinBase _make_coin(StringName kind, string present_content = "", bool diamond_bag = false)
 	{
-		var scene = _coin_scene(kind);
-		var coin = AssetRegistry.instantiate(scene) as CoinBase;
+		if (_ui_layer == null || _leaving)
+		{
+			return null;
+		}
+		if (coin_spawn_gate != null && coin_spawn_gate())
+		{
+			return null;
+		}
+		CoinBase coin;
+		if (present_content != "")
+		{
+			var present = new GardenPresent { content = present_content };
+			// 礼盒点开是「塞一盆植物 / 一块巧克力」，入账不走钱袋
+			present.scored += (int _) => _on_garden_present_scored(present);
+			coin = present;
+		}
+		else if (kind == KIND_AWARD_BAG)
+		{
+			coin = new AwardBagCoin { diamond = diamond_bag };
+			coin.scored += _on_coin_scored;
+		}
+		else
+		{
+			var scene = _coin_scene(kind);
+			coin = AssetRegistry.instantiate(scene) as CoinBase;
+			if (coin == null)
+			{
+				Log.Error($"战斗场景：金币场景实例化失败（{kind} / {scene}）");
+				return null;
+			}
+			coin.scored += _on_coin_scored;
+		}
+		coin.expired += _on_coin_expired;
+		return coin;
+	}
+
+	/// <summary>把造好的币挂进 UI 层并记一笔飞行数（`setup*` 之后再调）</summary>
+	private void _finish_coin(CoinBase coin)
+	{
+		_ui_layer.AddChild(coin);
+		_coins_in_flight += 1;
+	}
+
+	/// <summary>
+	/// 落地高度（棋盘坐标 → 屏幕底部，宿主已钳在 80~521）
+	///
+	/// [param jitter] 要不要加 0~19 的随机左右落地差；**保龄球关不加**（原版那一支是定值）。
+	/// </summary>
+	private float _coin_ground_y(Vector2 board_at, bool jitter = true)
+	{
+		var ground = board_at.Y + COIN_GROUND_DROP;
+		if (jitter)
+		{
+			ground += _battle_randi() % COIN_GROUND_JITTER;
+		}
+		return Mathf.Clamp(ground, COIN_GROUND_Y_MIN, COIN_GROUND_Y_MAX);
+	}
+
+	/// <summary>
+	/// 在草坪上掉一枚钱（僵尸掉落 / 保龄球命中 / 金盏花产钱 / 雪人钻石 / 砸罐子奖励共用）
+	///
+	/// [param ground_y] 落地高度，调用方用 [`_coin_ground_y`] 算（砸罐子是定值 `+55`）；
+	/// [param bounce] 原版「挂了拾取箭头」那枚会弹一下（只给 2-1 的第一枚僵尸掉币）；
+	/// 返回 `null` = 被闸门拦下 / 场景实例化失败，调用方按「这枚没造出来」收尾。
+	/// </summary>
+	private CoinBase _drop_coin_at(StringName kind, Vector2 board_at, float ground_y,
+		bool bounce = false, string present_content = "", bool diamond_bag = false)
+	{
+		var coin = _make_coin(kind, present_content, diamond_bag);
 		if (coin == null)
 		{
-			Log.Error($"战斗场景：金币场景实例化失败（{kind} / {scene}）");
+			return null;
+		}
+		var origin = _manager?.get_map()?.get_battle_origin() ?? Vector2.Zero;
+		// 原版撞边是拿「60x60 的钱框」算的，所以中心留 30
+		const float half = 30.0f;
+		coin.setup_ground(origin.Y + ground_y,
+			new Rect2(origin.X + half, 0.0f, BattleMap.BOARD_SIZE.X - half * 2.0f, 1.0f), bounce);
+		coin.Position = origin + board_at;
+		_finish_coin(coin);
+		return coin;
+	}
+
+	/// <summary>
+	/// 扇出来 / 收走时飞向钱袋的币（战利品扇币、推车折钱、钱袋点开扇币共用）
+	///
+	/// [param at] 出生点（屏幕坐标）；[param bank] 收走时飞向哪（屏幕坐标）。
+	/// </summary>
+	private CoinBase _spawn_coin(StringName kind, Vector2 at, Vector2 bank)
+	{
+		var coin = _make_coin(kind);
+		if (coin == null)
+		{
 			return null;
 		}
 		coin.setup(bank);
-		coin.scored += _on_coin_scored;
-		_ui_layer.AddChild(coin);
 		coin.Position = at;
-		_coins_in_flight += 1;
+		_finish_coin(coin);
 		return coin;
 	}
 
@@ -2640,33 +2727,21 @@ public partial class BattleScreen : Control
 		{
 			present = "chocolate";
 		}
-		var origin = _manager?.get_map()?.get_battle_origin() ?? Vector2.Zero;
-		const float half = 30.0f;
-		CoinBase coin;
-		if (present != "")
+		// 原版：15% 盆栽 / 15% 巧克力都没掉出来时，前 30% 是金币袋，后面 70% 是钻石袋
+		var diamond = present == "" && hit >= 30;
+		var coin = _drop_coin_at(present == "" ? KIND_AWARD_BAG : default, board_at, board_at.Y + 55.0f,
+			true, present, diamond);
+		if (coin == null)
 		{
-			var gift = new GardenPresent { content = present };
-			coin = gift;
-			gift.scored += (int _) => _on_garden_present_scored(gift);
+			return null;
 		}
-		else
+		// 点开那一拍先扇币（原版 `FanOutCoins()`：5 金币 / 1 钻石），本体再飞钱库
+		if (coin is AwardBagCoin bag)
 		{
-			// 原版：15% 盆栽 / 15% 巧克力都没掉出来时，前 30% 是金币袋，后面 70% 是钻石袋
-			var diamond = hit >= 30;
-			var bag = new AwardBagCoin { diamond = diamond };
-			coin = bag;
-			// 点开那一拍先扇币（原版 `FanOutCoins()`：5 金币 / 1 钻石），本体再飞钱库
 			bag.opened_bag += (Vector2 at) =>
 				_fan_out_pot_award(at + new Vector2(20.0f, 0.0f),
 					diamond ? "diamond" : "gold", diamond ? 1 : 5);
-			bag.scored += _on_coin_scored;
 		}
-		coin.setup_ground(origin.Y + board_at.Y + 55.0f,
-			new Rect2(origin.X + half, 0.0f, BattleMap.BOARD_SIZE.X - half * 2.0f, 1.0f), true);
-		coin.expired += _on_coin_expired;
-		_ui_layer.AddChild(coin);
-		coin.Position = origin + board_at;
-		_coins_in_flight += 1;
 		Log.Info($"砸罐子：无尽奖励掉落（{coin.get_label()}）");
 		return coin;
 	}
@@ -3119,41 +3194,15 @@ public partial class BattleScreen : Control
 		var rect = zombie.get_zombie_rect();
 		var center = rect.Position + new Vector2(rect.Size.X * 0.5f, rect.Size.Y * 0.25f);
 		var board_at = center + ZOMBIE_COIN_OFFSET;
-		var origin = _manager?.get_map()?.get_battle_origin() ?? Vector2.Zero;
-		var ground = Mathf.Clamp(board_at.Y + COIN_GROUND_DROP + _battle_randi() % COIN_GROUND_JITTER,
-			COIN_GROUND_Y_MIN, COIN_GROUND_Y_MAX);
-		// 原版撞边是拿「60x60 的钱框」算的，所以中心留 30
-		const float half = 30.0f;
-		CoinBase coin;
-		if (present_content != "")
-		{
-			coin = new GardenPresent { content = present_content };
-		}
-		else
-		{
-			var scene = _coin_scene(kind);
-			coin = AssetRegistry.instantiate(scene) as CoinBase;
-		}
+		var coin = _drop_coin_at(kind, board_at, _coin_ground_y(board_at), first, present_content);
 		if (coin == null)
 		{
-			Log.Error($"战斗场景：掉落物场景实例化失败（{kind}）");
 			return;
 		}
-		coin.setup_ground(origin.Y + ground,
-			new Rect2(origin.X + half, 0.0f, BattleMap.BOARD_SIZE.X - half * 2.0f, 1.0f), first);
-		if (coin is GardenPresent present)
+		if (coin is not GardenPresent)
 		{
-			present.scored += (int _) => _on_garden_present_scored(present);
-		}
-		else
-		{
-			coin.scored += _on_coin_scored;
 			coin.scored += (int scored) => _on_coin_advice_check(scored, coin);
 		}
-		coin.expired += _on_coin_expired;
-		_ui_layer.AddChild(coin);
-		coin.Position = origin + board_at;
-		_coins_in_flight += 1;
 		_first_coin_dropped = true;
 		Log.Info($"战斗场景：僵尸掉钱（{coin.get_label()} / 价值 {value} / 判定 {hit}）");
 	}
@@ -3207,26 +3256,8 @@ public partial class BattleScreen : Control
 
 	public void drop_bowling_coin(StringName kind, Vector2 board_at)
 	{
-		if (_ui_layer == null || _leaving)
-		{
-			return;
-		}
-		var origin = _manager?.get_map()?.get_battle_origin() ?? Vector2.Zero;
-		var scene = _coin_scene(kind);
-		var coin = AssetRegistry.instantiate(scene) as CoinBase;
-		if (coin == null)
-		{
-			Log.Error($"战斗场景：金币场景实例化失败（{kind} / {scene}）");
-			return;
-		}
-		var ground = Mathf.Clamp(board_at.Y + COIN_GROUND_DROP, COIN_GROUND_Y_MIN, COIN_GROUND_Y_MAX);
-		coin.setup_ground(origin.Y + ground,
-			new Rect2(origin.X + 30.0f, 0.0f, BattleMap.BOARD_SIZE.X - 60.0f, 1.0f));
-		coin.scored += _on_coin_scored;
-		coin.expired += _on_coin_expired;
-		_ui_layer.AddChild(coin);
-		coin.Position = origin + board_at;
-		_coins_in_flight += 1;
+		// 保龄球关的掉落不走落地抖动（原版定值），其余与大路上掉钱完全同一条路
+		_drop_coin_at(kind, board_at, _coin_ground_y(board_at, false));
 	}
 
 	private void _drop_yeti_diamonds(Zombie zombie)
@@ -3237,31 +3268,20 @@ public partial class BattleScreen : Control
 		}
 		// 原版 `StartMindControlled()` 的雪人分支：先 `FOLEY_SPAWN_SUN` 再撒 4 颗钻
 		SoundManager.Instance.play_foley(AssetRegistry.get_audio(PlantSunComponent.SPAWN_SUN_SOUND));
-		var origin = _manager?.get_map()?.get_battle_origin() ?? Vector2.Zero;
 		var rect = zombie.get_zombie_rect();
 		var center = rect.Position + new Vector2(rect.Size.X * 0.5f, rect.Size.Y * 0.25f);
 		var board_at = center + ZOMBIE_COIN_OFFSET;
-		var scene = _coin_scene("diamond");
+		var dropped = 0;
 		for (var index = 0; index < YETI_DIAMOND_COUNT; index++)
 		{
-			var coin = AssetRegistry.instantiate(scene) as CoinBase;
-			if (coin == null)
+			var spawn = board_at + new Vector2((index - 1) * 18.0f, -index * 8.0f);
+			if (_drop_coin_at("diamond", spawn, _coin_ground_y(spawn)) == null)
 			{
-				Log.Error($"战斗场景：钻石场景实例化失败（{scene}）");
 				return;
 			}
-			var spawn = board_at + new Vector2((index - 1) * 18.0f, -index * 8.0f);
-			var ground = Mathf.Clamp(spawn.Y + COIN_GROUND_DROP + _battle_randi() % COIN_GROUND_JITTER,
-				COIN_GROUND_Y_MIN, COIN_GROUND_Y_MAX);
-			coin.setup_ground(origin.Y + ground,
-				new Rect2(origin.X + 30.0f, 0.0f, BattleMap.BOARD_SIZE.X - 60.0f, 1.0f), false);
-			coin.scored += _on_coin_scored;
-			coin.expired += _on_coin_expired;
-			_ui_layer.AddChild(coin);
-			coin.Position = origin + spawn;
-			_coins_in_flight += 1;
+			dropped += 1;
 		}
-		Log.Info($"战斗场景：雪人掉钻石 ×{YETI_DIAMOND_COUNT}");
+		Log.Info($"战斗场景：雪人掉钻石 ×{dropped}");
 	}
 
 	private bool _is_first_zombie_coin()
