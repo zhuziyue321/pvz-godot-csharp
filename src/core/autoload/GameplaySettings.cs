@@ -7,7 +7,8 @@ namespace Pvz;
 /// 玩法开关（autoload: GameplaySettings）
 ///
 /// 移植自 `src/core/autoload/gameplay_settings.gd`：同一份 `user://settings.cfg` 的 [gameplay] 段，
-/// 只存「收集手感」与「操作辅助」两组，改动立即生效。
+/// 存「收集手感 / 操作辅助 / 调试显示 / 性能显示」四组开关，改动立即生效；
+/// 真正读开关的是战斗侧外挂与 `PerfOverlay`，本体实体不认识这些 key。
 /// </summary>
 public partial class GameplaySettings : Node
 {
@@ -26,6 +27,7 @@ public partial class GameplaySettings : Node
     public const string KEY_SHOW_ZOMBIE_HEALTH = "show_zombie_health";
     public const string KEY_SHOW_PLANT_BOX = "show_plant_box";
     public const string KEY_SHOW_ZOMBIE_BOX = "show_zombie_box";
+    public const string KEY_SHOW_PERF = "show_perf";
     public const string KEY_HOTKEY_CARD_SLOTS = "hotkey_card_slots";
     public const string KEY_HOTKEY_SHOVEL = "hotkey_shovel";
     public const string KEY_HOTKEY_COLLECT = "hotkey_collect";
@@ -41,6 +43,7 @@ public partial class GameplaySettings : Node
     private bool _showZombieHealth;
     private bool _showPlantBox;
     private bool _showZombieBox;
+    private bool _showPerf;
     private bool _hotkeyCardSlots;
     private bool _hotkeyShovel;
     private bool _hotkeyCollect;
@@ -72,7 +75,8 @@ public partial class GameplaySettings : Node
             + "）/ 调试显示（植物血 " + OnOff(_showPlantHealth)
             + " / 僵尸血 " + OnOff(_showZombieHealth)
             + " / 植物框 " + OnOff(_showPlantBox)
-            + " / 僵尸框 " + OnOff(_showZombieBox) + "）");
+            + " / 僵尸框 " + OnOff(_showZombieBox) + "）"
+            + " / 性能显示 " + OnOff(_showPerf));
     }
 
     //region 读取
@@ -85,6 +89,7 @@ public partial class GameplaySettings : Node
     public bool is_show_zombie_health() => _showZombieHealth;
     public bool is_show_plant_box() => _showPlantBox;
     public bool is_show_zombie_box() => _showZombieBox;
+    public bool is_show_perf() => _showPerf;
 
     /// <summary>四组调试显示里有没有一项开着</summary>
     public bool is_any_debug_show()
@@ -206,6 +211,18 @@ public partial class GameplaySettings : Node
         Log.Info($"玩法：显示僵尸碰撞箱 {OnOff(enabled)}");
     }
 
+    public void set_show_perf(bool enabled)
+    {
+        if (_showPerf == enabled)
+        {
+            return;
+        }
+        _showPerf = enabled;
+        Save();
+        EmitSignal(SignalName.Changed, KEY_SHOW_PERF, enabled);
+        Log.Info($"玩法：显示 FPS / MSPT {OnOff(enabled)}");
+    }
+
     public void set_hotkey_card_slots(bool enabled)
     {
         if (_hotkeyCardSlots == enabled)
@@ -259,6 +276,7 @@ public partial class GameplaySettings : Node
         cfg.SetValue(SECTION, KEY_SHOW_ZOMBIE_HEALTH, _showZombieHealth);
         cfg.SetValue(SECTION, KEY_SHOW_PLANT_BOX, _showPlantBox);
         cfg.SetValue(SECTION, KEY_SHOW_ZOMBIE_BOX, _showZombieBox);
+        cfg.SetValue(SECTION, KEY_SHOW_PERF, _showPerf);
         cfg.SetValue(SECTION, KEY_HOTKEY_CARD_SLOTS, _hotkeyCardSlots);
         cfg.SetValue(SECTION, KEY_HOTKEY_SHOVEL, _hotkeyShovel);
         cfg.SetValue(SECTION, KEY_HOTKEY_COLLECT, _hotkeyCollect);
@@ -285,6 +303,7 @@ public partial class GameplaySettings : Node
         _showZombieHealth = GetBool(cfg, KEY_SHOW_ZOMBIE_HEALTH);
         _showPlantBox = GetBool(cfg, KEY_SHOW_PLANT_BOX);
         _showZombieBox = GetBool(cfg, KEY_SHOW_ZOMBIE_BOX);
+        _showPerf = GetBool(cfg, KEY_SHOW_PERF);
         _hotkeyCardSlots = GetBool(cfg, KEY_HOTKEY_CARD_SLOTS);
         _hotkeyShovel = GetBool(cfg, KEY_HOTKEY_SHOVEL);
         _hotkeyCollect = GetBool(cfg, KEY_HOTKEY_COLLECT);

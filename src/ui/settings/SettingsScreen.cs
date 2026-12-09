@@ -177,7 +177,7 @@ public partial class SettingsScreen : Control
     }
 
     /// <summary>
-    /// 设置页：屏幕比例 + 收集开关 + 操作提示（改动立即生效并落盘）
+    /// 设置页：屏幕比例 + 收集开关 + 操作提示 + 战斗 / 调试显示 + 性能显示（改动立即生效并落盘）
     ///
     /// 不写说明文字、不套页面标题 —— 标题在面板左上角（= 页签文字）。
     /// 只转交 `DisplaySettings` / `GameplaySettings`，真数据 / 落盘都在那两个 autoload 里。
@@ -222,6 +222,11 @@ public partial class SettingsScreen : Control
             GameplaySettings.Instance.set_show_plant_box));
         debugShow.add_content(_setting_toggle("显示僵尸碰撞箱", GameplaySettings.Instance.is_show_zombie_box(),
             GameplaySettings.Instance.set_show_zombie_box));
+
+        var perf = page.add_section("性能显示");
+        // 左上角常驻一行 FPS / MSPT（autoload `PerfOverlay` 画，本页只转交开关）
+        perf.add_content(_setting_toggle("显示 FPS / MSPT", GameplaySettings.Instance.is_show_perf(),
+            GameplaySettings.Instance.set_show_perf));
     }
 
     /// <summary>一行「名称 + 勾选框」，勾选结果交给 <paramref name="setter"/>（`GameplaySettings` 的 setter）</summary>
