@@ -405,7 +405,7 @@ public partial class PlantData : RefCounted
 			{ (Variant)"subclass", (Variant)"normal" },
 			{ (Variant)"launch_rate", (Variant)0 },
 			{ (Variant)"behavior", (Variant)"nut" },
-			{ (Variant)"params", (Variant)new GodotDictionary { { (Variant)"crack_track", (Variant)"Anim_idle" }, { (Variant)"crack_textures", (Variant)new GodotArray { (Variant)"res://pak/reanim/Tallnut_body.png", (Variant)"res://pak/reanim/Tallnut_cracked1.png", (Variant)"res://pak/reanim/Tallnut_cracked2.png" } }, { (Variant)"particle_offset", (Variant)new Vector2(40.0f, 10.0f) } } },
+			{ (Variant)"params", (Variant)new GodotDictionary { { (Variant)"crack_track", (Variant)"Anim_idle" }, { (Variant)"crack_textures", (Variant)new GodotArray { (Variant)"res://pak/reanim/Tallnut_body.png", (Variant)"res://pak/reanim/Tallnut_cracked1.png", (Variant)"res://pak/reanim/Tallnut_cracked2.png" } }, { (Variant)"particle_offset", (Variant)new Vector2(40.0f, -22.0f) } } },
 			{ (Variant)"reanim", (Variant)"Tallnut" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/plants/tall_nut/Tallnut.tscn" },
 			{ (Variant)"animations", (Variant)new GodotArray { (Variant)"idle", (Variant)"blink_twice", (Variant)"blink_thrice" } },
