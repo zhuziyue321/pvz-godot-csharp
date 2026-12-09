@@ -66,8 +66,11 @@ namespace Pvz;
 ///     值是小数（原版取整），所以「1→4 在 20% 里长开」会一档一档补出来。
 ///   三者在场时优先于对应的旧键；旧键不动，别处的发射器照旧。
 ///
-/// 还有一个键 `follow`：一个返回 `Vector2` 的 `Callable`，每帧把整个系统挪到那个点
-/// （原版 `AttachParticle()` —— 战利品被点开后飞向棋盘中心，光芒得跟着走）。
+/// 还有一个键 `follow`：一个 `Callable`，每帧把整个系统摆到它返回的点上（原版 `AttachParticle()`）：
+///   · 返回 `Vector2` = 只挪位置；
+///   · 返回 `Vector3` = `(x, y)` 位置 + `z` 等比缩放 —— 对应原版
+///     `AttachmentUpdateAndMove()` + `AttachmentOverrideScale()`（战利品飞到中心放大到 2 倍时，
+///     挂在它身上的光芒也跟着一起长大）。
 ///
 /// 对齐原版剩下那批机制的键（2026-12 补齐，旧调用方不给时行为不变）：
 ///   · `max_launched`：`SpawnMaxLaunched`，**整条发射器总共**只发这么多颗（云类靠它封顶，
@@ -153,7 +156,7 @@ public partial class TodParticle : Node2D
 	private Vector2 _origin = Vector2.Zero;
 
 	/// <summary>
-	/// 跟着谁走（原版 `AttachParticle()`）：每帧返回一个 `Vector2`
+	/// 跟着谁走（原版 `AttachParticle()`）：每帧返回 `Vector2`（位置）或 `Vector3`（位置 + 缩放）
 	/// </summary>
 	private Callable _follow = default;
 
@@ -518,6 +521,9 @@ public partial class TodParticle : Node2D
 	/// <summary>
 	/// 原版 `AttachParticle()`：整个系统跟着某个点走（战利品点开后飞向棋盘中心，光芒得跟着）
 	///
+	/// 跟随者返回 `Vector2` 只挪位置；返回 `Vector3` 的第 3 个分量当等比缩放用
+	/// （原版 `AttachmentOverrideScale(aScale)` —— 挂件随宿主一起放大，比如战利品 1.01→2 倍）。
+	///
 	/// 跟随者自己必须扛住「被跟随对象先没」：Lambda 里别直接捕获那个节点（节点释放后捕获值变
 	/// null，每帧报 `Lambda capture at index 0 was freed`），要么捕获 `WeakRef`、要么捕获一个
 	/// 记最后位置的数组（`Bullet._spawn_trail()` / `BattleScreen._follow_anchor()` 就是这套）。
@@ -541,6 +547,15 @@ public partial class TodParticle : Node2D
 		{
 			_origin = point.AsVector2();
 			Position = _origin;
+		}
+		else if (point.VariantType == Variant.Type.Vector3)
+		{
+			Vector3 anchor = point.AsVector3();
+			_origin = new Vector2(anchor.X, anchor.Y);
+			Position = _origin;
+			/* 原版 `AttachmentOverrideScale()` 是**覆盖**而不是累乘：每帧直接写宿主的当前缩放 */
+			float uniform = Mathf.Max(anchor.Z, 0.0f);
+			Scale = new Vector2(uniform, uniform);
 		}
 	}
 

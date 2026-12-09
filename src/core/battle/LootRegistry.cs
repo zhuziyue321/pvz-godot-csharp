@@ -118,11 +118,13 @@ public partial class LootRegistry : RefCounted
 	public const string NOTE_TEXTURE = "res://pak/images/ZombieNoteSmall.png";
 
 	/// <summary>
-	/// `IMAGE_SUNFLOWER_TROPHY` 是两帧横排图（第 0 帧银、第 1 帧金），`Draw()` 里按 0.7 画
+	/// `IMAGE_SUNFLOWER_TROPHY` 是两帧横排图（第 0 帧银、第 1 帧金）。
+	/// 草坪上掉的那枚按 `Coin::Draw()` 的 `aDrawScale *= 0.6` 画（0.7 是颁奖屏 `AwardScreen`
+	/// 自己那支的倍率，别混用：两处差 17%）
 	/// </summary>
 	public const string SUNFLOWER_TROPHY_TEXTURE = "res://pak/images/Sunflower_trophy.png";
 
-	public const float SUNFLOWER_TROPHY_SCALE = 0.7f;
+	public const float SUNFLOWER_TROPHY_SCALE = 0.6f;
 
 	public static readonly Rect2 SUNFLOWER_TROPHY_CEL = new Rect2(0.0f, 0.0f, 157.0f, 269.0f);
 

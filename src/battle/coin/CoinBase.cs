@@ -321,10 +321,17 @@ public partial class CoinBase : DropItem
 	}
 
 	/// <summary>
+	/// 是从奖励里扇出来的（原版 `COIN_MOTION_FROM_PRESENT`）：换批的
+	/// `TryAutoCollectAfterLevelAward()` 不收这种，要玩家自己点
+	/// </summary>
+	public bool from_present = false;
+
+	/// <summary>
 	/// 扇开：原版 `FanOutCoins()` 写进 `mVelX/mVelY` 的那个初速（px/tick，转成 px/秒）
 	/// </summary>
 	public void launch(Vector2 velocity)
 	{
+		from_present = true;
 		_velocity = velocity * TICK_RATE;
 		_state = State.FAN;
 		_armed = true;

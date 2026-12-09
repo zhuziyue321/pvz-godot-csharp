@@ -255,12 +255,12 @@ public partial class LootEffects : RefCounted
 			{ (Variant)"additive", (Variant)(spec.ContainsKey("additive") ? spec["additive"].AsBool() : true) },
 			{ (Variant)"z_index", (Variant)z_index },
 		};
-		// `ParticleAlpha .2,50 0`：前半段恒定、后半段淡到 0（`0` 表示没这条轨道 = 恒 1）
+		// `ParticleAlpha .2,50 0`：前半段恒定、50% 寿命后淡到 0（`0` 表示没这条轨道 = 恒 1）
 		if (fade_from > 0.0f)
 		{
 			definition["alpha_track"] = new GodotArray
 			{
-				(Variant)new GodotArray { (Variant)fade_from, (Variant)0.0f },
+				(Variant)new GodotArray { (Variant)fade_from, (Variant)0.5f },
 				(Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f },
 			};
 		}
@@ -312,6 +312,8 @@ public partial class LootEffects : RefCounted
 			{ (Variant)"accel_y", (Variant)(heavy ? 5.0f : 0.5f) },
 			{ (Variant)"spin_min", (Variant)(-720.0f) },
 			{ (Variant)"spin_max", (Variant)720.0f },
+			/* `ParticleSpinSpeed [-720 720] [-90 90],80`：80% 之后角速度减到 1/8 */
+			{ (Variant)"spin_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)1.0f, (Variant)0.8f }, (Variant)new GodotArray { (Variant)0.125f, (Variant)1.0f } } },
 			{ (Variant)"random_launch_spin", (Variant)true },
 			{ (Variant)"alpha_fade_from", (Variant)0.8f },
 			{ (Variant)"additive", (Variant)true },

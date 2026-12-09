@@ -10,7 +10,8 @@ namespace Pvz;
 ///
 /// 一件战利品只负责自己的一生，业务（掉什么 / 入账 / 结算）全归宿主：
 ///   1. **掉落**：原版 `COIN_MOTION_COIN` —— 先向上弹（`mVelY = -3 ~ -5` 每 tick），
-///      重力 `0.15` 每 tick 拉回来，落到 `落点 + 45 + rand(20)`（奖励再 -30，夹 80..521），
+///      重力 `0.15` 每 tick 拉回来，落到 `落点 + 45 + rand(20)`（奖励再 -30，夹 80..521；
+///      原版这组数是框左上角，本节点是中心，所以起点 + 半宽半高、落地高度 + 半高），
 ///      横向带一点随机速度、撞到草坪两边反弹；
 ///   2. **停留**：周期闪光（`Coin::Draw()` 的 `GetFlashingColor(mCoinAge, 75)`：半周期 75 tick，
 ///      灰度在 55/255 与 1 之间来回）+ 头顶拾取光效（原版 `PARTICLE_AWARD_PICKUP_ARROW`：
@@ -20,9 +21,12 @@ namespace Pvz;
 ///      `Coin::UpdateCollected()` 飞向棋盘 `(400, 200)`：位置 350 tick、缩放 400 tick 到 2 倍，
 ///      到了就**停在中心**——原版这一段没有 `Die()`，奖励要等 600 tick 的白场把他连棋盘一起
 ///      盖掉；所以本类也**不自己 `queue_free()`**，跟着场景一起被释放。
+///      例外是纸条（`COIN_NOTE`）：原版点开就 `StartFade()` 原地淡掉（15 tick 后 `Die()`），
+///      不飞也不放大，见 [constant NOTE_FADE_SECONDS]。
 ///
-/// 坐标口径：本节点挂在 `UILayer`（屏幕坐标），原点 = 战利品中心；
-/// 物理仍按原版板坐标算（宿主传 [member board_rect] = 800x600 在屏幕上的矩形）。
+/// 坐标口径：本节点挂在 `UILayer`（屏幕坐标），原点 = 战利品中心；原版奖励的所有坐标
+/// （`mPosX/mPosY`、`aDestX/aDestY`、`mGroundY`、左右边）都是**框左上角**，所以进出各转一次
+/// 半个图标（[member _half]）：掉落起点 / 落地高度 / 反弹边要加，飞到中心要**不加**。
 ///
 /// 战利品图标由宿主建好传进来（贴图类 / 种子包的植物卡面），本类不认识植物与注册表。
 ///
@@ -90,6 +94,12 @@ public partial class LootDrop : DropItem
 	public const float FLY_SCALE_START = 1.01f;
 
 	public const float FLY_SCALE_END = 2.0f;
+
+	/// <summary>
+	/// 纸条点开后**不飞**：原版 `Coin::Collect()` 对 `COIN_NOTE` 走 `StartFade()`，
+	/// 15 tick（0.15 秒）原地淡掉后 `Die()`（`Coin.cpp:1292` / `UpdateFade()`）
+	/// </summary>
+	public const float NOTE_FADE_SECONDS = 0.15f;
 
 	/// <summary>
 	/// 点击框的最小边长与图标外的留白（原版 `MouseHitTest()` 用 `mWidth/mHeight` + `aExtraClickSize`）
@@ -191,12 +201,19 @@ public partial class LootDrop : DropItem
 	private float _arrow_base_y = 0.0f;
 
 	/// <summary>
+	/// 图标半尺寸（原版奖励框的 `mWidth/2`、`mHeight/2`）：原版奖励的坐标全按**框左上角**算，
+	/// 本节点原点是图标中心，凡是拿原版板坐标进来/出去的地方都要 ± 这一半
+	/// （掉落起点、落地高度、左右反弹边）
+	/// </summary>
+	private Vector2 _half = new Vector2(25.0f, 35.0f);
+
+	/// <summary>
 	/// 飞向哪儿（屏幕坐标，通常是棋盘中心）
 	/// </summary>
 	private Vector2 _fly_target = Vector2.Zero;
 
 	/// <summary>
-	/// 飞行起点 / 终点（原版 `mCollectX/mCollectY` → `aDestX/aDestY`）
+	/// 飞行起点 / 终点（原版 `mCollectX/mCollectY` → `aDestX/aDestY`），都是**图标中心**
 	/// </summary>
 	private Vector2 _fly_from = Vector2.Zero;
 
@@ -284,18 +301,24 @@ public partial class LootDrop : DropItem
 	}
 
 	/// <summary>
-	/// 开始下落：节点站在 [param spawn]（屏幕坐标），按原版 `COIN_MOTION_COIN` 起跳
+	/// 开始下落：节点站在 [param spawn]（屏幕坐标，**原版奖励框左上角**的口径），按原版
+	/// `COIN_MOTION_COIN` 起跳
+	///
+	/// 原版 `Board::AddCoin(aCenterX, aCenterY)` 给的这组坐标是框左上角（`mPosX/mPosY`），
+	/// 本节点原点是图标中心，所以整段（起点 / 落地高度 / 左右边）都要加半个图标。
 	/// </summary>
 	public void begin_drop(Vector2 spawn)
 	{
-		Position = spawn;
+		_half = _size() * 0.5f;
+		Position = spawn + _half;
 		_velocity = new Vector2(
 			_randf_range(-VEL_X_HALF, VEL_X_HALF),
 			_randf_range(VEL_Y_MIN, VEL_Y_MAX)) * TICK_RATE;
 		float ground = spawn.Y + GROUND_OFFSET + GD.Randf() * GROUND_RAND - GROUND_LIFT;
 		float top = _board_rect.Position.Y + GROUND_MIN;
 		float bottom = _board_rect.Position.Y + GROUND_MAX;
-		_ground_y = Mathf.Clamp(ground, Mathf.Min(top, bottom), Mathf.Max(top, bottom));
+		// 原版钳的是**框顶**（`mGroundY = clamp(...)`，再 `mPosY = mGroundY`），换成中心再加半个高
+		_ground_y = Mathf.Clamp(ground, Mathf.Min(top, bottom), Mathf.Max(top, bottom)) + _half.Y;
 		_state = State.DROPPING;
 		SetProcess(true);
 	}
@@ -391,20 +414,22 @@ public partial class LootDrop : DropItem
 
 	/// <summary>
 	/// 原版 `UpdateFall()` 的左右边界：贴边反弹并换向
+	///
+	/// 原版判的是**框**（`mPosX &gt; BOARD_WIDTH - mWidth` / `mPosX &lt; 0`），框始终整块留在
+	/// 0..800 里；本节点是中心，所以两边各内缩半个宽（不是点击框那个 `_hit_radius()`）。
 	/// </summary>
 	public void _step_bounce()
 	{
-		float left = _board_rect.Position.X;
-		float right = _board_rect.Position.X + _board_rect.Size.X;
-		float half = _hit_radius();
-		if (Position.X > right - half)
+		float left = _board_rect.Position.X + _half.X;
+		float right = _board_rect.Position.X + _board_rect.Size.X - _half.X;
+		if (Position.X > right)
 		{
-			Position = new Vector2(right - half, Position.Y);
+			Position = new Vector2(right, Position.Y);
 			_velocity.X = -Mathf.Abs(_velocity.X);
 		}
-		else if (Position.X < left + half)
+		else if (Position.X < left)
 		{
-			Position = new Vector2(left + half, Position.Y);
+			Position = new Vector2(left, Position.Y);
 			_velocity.X = Mathf.Abs(_velocity.X);
 		}
 	}
@@ -414,7 +439,8 @@ public partial class LootDrop : DropItem
 	/// </summary>
 	public void _land()
 	{
-		Position = new Vector2(Position.X, _ground_y);
+		// 原版落地那一拍 `mPosX = FloatRoundToInt(mPosX)`
+		Position = new Vector2(Mathf.Round(Position.X), _ground_y);
 		_velocity = Vector2.Zero;
 		_state = State.LANDED;
 		set_button_enabled(true);
@@ -512,6 +538,14 @@ public partial class LootDrop : DropItem
 			_arrow = null;
 		}
 		EmitSignal(SignalName.picked, _def);
+		// 纸条是原版唯一「点了不飞」的奖励：`StartFade()` 当场淡掉（15 tick 后 Die），
+		// 位置不动、不放大（`Coin.cpp:1292` 的 `COIN_NOTE` 分支 + `UpdateFade()`）
+		if (_def.award == LootDef.Award.NOTE)
+		{
+			_state = State.DONE;
+			start_fade(NOTE_FADE_SECONDS);
+			return;
+		}
 		_start_fly();
 	}
 
@@ -524,9 +558,12 @@ public partial class LootDrop : DropItem
 	/// </summary>
 	public void _start_fly()
 	{
-		Vector2 half = _size();
 		_fly_from = Position;
-		_fly_to = _fly_target - half * 0.5f;
+		// 原版 `aDestX = 400 - mWidth / 2` 是**奖励框左上角**（`Coin::MouseHitTest()` 也按
+		// `[mPosX, mPosX+mWidth]` 判命中），所以视觉中心正好落在 (400, 200)；
+		// 本节点原点已经是图标中心（`Sprite2D` 居中、种子包卡面 `Position = (-w/2, -h/2)`），
+		// 不能再减半个图标，否则整条轨迹偏左上半个身位。
+		_fly_to = _fly_target;
 		Scale = Vector2.One * FLY_SCALE_START;
 		Tween move = CreateTween();
 		move.TweenMethod(Callable.From<float>(_apply_fly_move), 0.0f, 1.0f, FLY_MOVE_SECONDS);
