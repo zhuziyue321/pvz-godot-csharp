@@ -100,7 +100,8 @@ public partial class BulletImpactEffect : RefCounted
 		{ (Variant)"random_angle", (Variant)true },
 		{ (Variant)"random_launch_spin", (Variant)true },
 		{ (Variant)"alpha", (Variant)0.9f },
-		{ (Variant)"alpha_fade_from", (Variant)1.0f },
+		/* `ParticleAlpha .9,70 0`：70% 寿命起淡到 0 */
+		{ (Variant)"particle_alpha_fade_from", (Variant)0.7f },
 	};
 
 	/// <summary>
@@ -128,7 +129,8 @@ public partial class BulletImpactEffect : RefCounted
 		{ (Variant)"spin_max", (Variant)200.0f },
 		{ (Variant)"random_launch_spin", (Variant)true },
 		{ (Variant)"alpha", (Variant)1.0f },
-		{ (Variant)"alpha_fade_from", (Variant)1.0f },
+		/* `ParticleAlpha 1,80 0`：80% 寿命起淡到 0 */
+		{ (Variant)"particle_alpha_fade_from", (Variant)0.8f },
 	};
 
 	/// <summary>
@@ -148,7 +150,8 @@ public partial class BulletImpactEffect : RefCounted
 		{ (Variant)"scale_start_max", (Variant)0.3f },
 		{ (Variant)"scale_min", (Variant)0.8f },
 		{ (Variant)"scale_max", (Variant)1.2f },
-		{ (Variant)"scale_ramp_ticks", (Variant)10 },
+		/* `ParticleScale .3,0 [.8 1.2],10 [.8 1.2],70 0,100`：10% 长到 .8~1.2，70% 之后收成 0 */
+		{ (Variant)"scale_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.3f, (Variant)0.0f, (Variant)"linear" }, (Variant)new GodotArray { (Variant)1.0f, (Variant)0.1f }, (Variant)new GodotArray { (Variant)1.0f, (Variant)0.7f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
 		{ (Variant)"radius_min", (Variant)0.0f },
 		{ (Variant)"radius_max", (Variant)1.0f },
 		{ (Variant)"speed_min", (Variant)150.0f },
@@ -159,7 +162,8 @@ public partial class BulletImpactEffect : RefCounted
 		{ (Variant)"spin_max", (Variant)200.0f },
 		{ (Variant)"random_launch_spin", (Variant)true },
 		{ (Variant)"alpha", (Variant)1.0f },
-		{ (Variant)"alpha_fade_from", (Variant)1.0f },
+		/* `ParticleAlpha 1,80 0`：80% 寿命起淡到 0 */
+		{ (Variant)"particle_alpha_fade_from", (Variant)0.8f },
 	};
 
 	/// <summary>
@@ -187,7 +191,8 @@ public partial class BulletImpactEffect : RefCounted
 		{ (Variant)"spin_max", (Variant)200.0f },
 		{ (Variant)"random_launch_spin", (Variant)true },
 		{ (Variant)"alpha", (Variant)1.0f },
-		{ (Variant)"alpha_fade_from", (Variant)1.0f },
+		/* `ParticleAlpha 1,80 0`：80% 寿命起淡到 0 */
+		{ (Variant)"particle_alpha_fade_from", (Variant)0.8f },
 	};
 
 	/// <summary>
@@ -215,7 +220,8 @@ public partial class BulletImpactEffect : RefCounted
 		{ (Variant)"spin_max", (Variant)200.0f },
 		{ (Variant)"random_launch_spin", (Variant)true },
 		{ (Variant)"alpha", (Variant)1.0f },
-		{ (Variant)"alpha_fade_from", (Variant)1.0f },
+		/* `ParticleAlpha 1,80 0`：80% 寿命起淡到 0 */
+		{ (Variant)"particle_alpha_fade_from", (Variant)0.8f },
 	};
 
 	/// <summary>
@@ -227,7 +233,9 @@ public partial class BulletImpactEffect : RefCounted
 		{ (Variant)"rows", (Variant)1 },
 		{ (Variant)"row", (Variant)0 },
 		{ (Variant)"frames", (Variant)9 },
-		{ (Variant)"count", (Variant)15 },
+		/* 原版 `SpawnRate 200` + `SpawnMaxLaunched 15` */
+		{ (Variant)"max_launched", (Variant)15 },
+		{ (Variant)"spawn_rate", (Variant)200.0f },
 		{ (Variant)"duration", (Variant)50 },
 		{ (Variant)"system_duration", (Variant)50 },
 		{ (Variant)"radius_min", (Variant)5.0f },
@@ -238,8 +246,13 @@ public partial class BulletImpactEffect : RefCounted
 		{ (Variant)"friction_x", (Variant)0.03f },
 		{ (Variant)"friction_y", (Variant)0.03f },
 		{ (Variant)"accel_y", (Variant)5.0f },
+		/* `Field Position X 0 20 / Y 0 10` */
+		{ (Variant)"pos_x_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)20.0f, (Variant)20.0f, (Variant)1.0f } } },
+		{ (Variant)"pos_y_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)10.0f, (Variant)10.0f, (Variant)1.0f } } },
 		{ (Variant)"spin_min", (Variant)(-1120.0f) },
 		{ (Variant)"spin_max", (Variant)1120.0f },
+		/* `ParticleSpinSpeed [-1120 1120] [-300 300]`：末端约为开头的 27% */
+		{ (Variant)"spin_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.27f, (Variant)1.0f } } },
 		{ (Variant)"random_launch_spin", (Variant)true },
 		{ (Variant)"alpha_fade_from", (Variant)0.8f },
 	};
@@ -281,6 +294,8 @@ public partial class BulletImpactEffect : RefCounted
 		{ (Variant)"accel_y", (Variant)5.0f },
 		{ (Variant)"spin_min", (Variant)(-720.0f) },
 		{ (Variant)"spin_max", (Variant)720.0f },
+		/* `ParticleSpinSpeed [-720 720] [-90 90],80`：80% 之后角速度减到 1/8 */
+		{ (Variant)"spin_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)1.0f, (Variant)0.8f }, (Variant)new GodotArray { (Variant)0.125f, (Variant)1.0f } } },
 		{ (Variant)"random_launch_spin", (Variant)true },
 		{ (Variant)"alpha_fade_from", (Variant)0.8f },
 	};

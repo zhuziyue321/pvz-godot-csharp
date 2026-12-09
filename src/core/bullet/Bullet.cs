@@ -1004,8 +1004,7 @@ public partial class Bullet : Entity
 	/// 跟着弹体走，参数表的 `follow` 由这里补（相对草坪层的坐标）
 	/// </summary>
 	public void _spawn_trail()
-	{
-		if (definition == null || definition.trail.Count == 0 || _trail != null)
+	{		if (definition == null || definition.trail.Count == 0 || _trail != null)
 		{
 			return;
 		}
@@ -1030,6 +1029,20 @@ public partial class Bullet : Entity
 			return anchor[0] + offset;
 		});
 		_trail = TodParticle.spawn(parent, Position + offset, trail_def);
+	}
+
+	/// <summary>
+	/// 拖尾是 `loop` 的发射器（`PuffShroomTrail.xml` / `SnowPeaTrail.xml` 的 `SystemLoops 1`），
+	/// 弹体一收场就把它一起收掉（原版跟随宿主 `DetachParticle`）
+	/// </summary>
+	public override void _ExitTree()
+	{
+		if (_trail != null && GodotObject.IsInstanceValid(_trail))
+		{
+			_trail.release();
+		}
+		_trail = null;
+		base._ExitTree();
 	}
 
 	#endregion
