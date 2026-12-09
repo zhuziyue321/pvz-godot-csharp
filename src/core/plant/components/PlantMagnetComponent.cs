@@ -8,8 +8,9 @@ namespace Pvz;
 /// <summary>
 /// 磁力菇：照原版 `Plant::UpdateMagnetShroom()` + `MagnetShroomAttactItem()`。
 ///
-/// 每 0.2 秒扫一次附近（本行 ±2）的金属：铁桶 / 橄榄球头盔 / 铁网门 / 跳跳杆 / 矿工镐
-/// （原版还包括梯子、杰克盒子 —— 盾牌表里没有梯子道具，杰克盒子未移植）。
+/// 每 0.2 秒扫一次附近（本行 ±2）的金属：铁桶 / 橄榄球头盔 / 铁网门 / 跳跳杆 / 矿工镐，
+/// 以及格子上架好的**梯子**（原版 `GRIDITEM_LADDER`，切比雪夫距离 ≤2 格；杰克盒子未移植）。
+/// 僵尸优先于梯子：两只都在范围里时先吸僵尸（原版吸到僵尸就 `return`）。
 /// 判定是植物中心 `(mX+40, mY+40)` 的椭圆（原版 230x270，僵尸正在吃时 280x320），
 /// 取「距离 + |行差| * 80」最近的一只。
 ///
@@ -50,6 +51,16 @@ public partial class PlantMagnetComponent : PlantBehaviorComponent
 	public static readonly Vector2 HOLD_OFFSET = new Vector2(40.0f, 5.0f);
 
 	/// <summary>
+	/// 梯子最远吸几格（原版 `max(|dcol|, |drow|) <= 2`）
+	/// </summary>
+	public const int LADDER_RANGE = 2;
+
+	/// <summary>
+	/// 梯子道具的起点：原版 `GridToPixelX(...) + 40`、`GridToPixelY(...)`
+	/// </summary>
+	public static readonly Vector2 LADDER_ITEM_OFFSET = new Vector2(40.0f, 0.0f);
+
+	/// <summary>
 	/// 僵尸正在吃植物时的判定椭圆（原版 280x320）
 	/// </summary>
 	public const float EATING_RADIUS_X = 280.0f;
@@ -86,6 +97,18 @@ public partial class PlantMagnetComponent : PlantBehaviorComponent
 		_hold_seconds = param("hold_seconds", 15.0f).AsSingle();
 		_radius_x = param("radius_x", 230.0f).AsSingle();
 		_radius_y = param("radius_y", 270.0f).AsSingle();
+	}
+
+	/// <summary>
+	/// 阶间把吸铁 / 充能倒计时压到 [param seconds] 以内（原版 `Challenge::LastStandCompletedStage()`：
+	/// `STATE_MAGNETSHROOM_SUCKING` / `STATE_MAGNETSHROOM_CHARGING` 的 `mStateCountdown` 压到 200 tick）
+	/// </summary>
+	public override void cap_state_countdown(float seconds)
+	{
+		if ((_state == State.SUCKING || _state == State.CHARGING) && _left > seconds)
+		{
+			_left = seconds;
+		}
 	}
 
 	public override void _Process(double delta)
@@ -130,26 +153,39 @@ public partial class PlantMagnetComponent : PlantBehaviorComponent
 	#region 内部
 
 	/// <summary>
-	/// 扫最近的一只带金属僵尸；吸到就切 `anim_shooting`
+	/// 先找最近的带金属僵尸，没有就找 2 格内的梯子；吸到切 `anim_shooting`
 	/// </summary>
 	public void _try_suck()
 	{
 		var target = _find_metal_zombie();
-		if (target == null)
+		if (target != null)
 		{
-			return;
+			var info = target.strip_metal_item();
+			if (info.Count > 0)
+			{
+				_start_suck();
+				_pull_item(info);
+				return;
+			}
 		}
-		var info = target.strip_metal_item();
-		if (info.Count == 0)
+		var ladder = _find_ladder();
+		if (ladder != null)
 		{
-			return;
+			_start_suck();
+			_suck_ladder(ladder);
 		}
+	}
+
+	/// <summary>
+	/// 吸住：播 `anim_shooting` + `FOLEY_MAGNETSHROOM`，进入 1500 tick 的吸铁态
+	/// </summary>
+	public void _start_suck()
+	{
 		_state = State.SUCKING;
 		_left = _suck_seconds;
 		plant.play_animation(_anim("shooting"), false, 12.0f / REANIM_FPS,
 				Plant.TRANSITION_BLEND_SECONDS);
 		SoundManager.Instance.play_foley(AssetRegistry.get_audio(MAGNET_SOUND));
-		_pull_item(info);
 	}
 
 	/// <summary>
@@ -192,6 +228,111 @@ public partial class PlantMagnetComponent : PlantBehaviorComponent
 			}
 		}
 		return best;
+	}
+
+	/// <summary>
+	/// 战场上的梯子，切比雪夫距离 ≤2 格；按原版 `max(|dcol|, |drow|) + |drow| * 0.05` 取最近
+	///
+	/// 梯子挂在战场层（`BattleManager.add_ladder()`），所以从植物父节点扫。
+	/// </summary>
+	public Ladder _find_ladder()
+	{
+		var parent = plant.GetParent();
+		if (parent == null)
+		{
+			return null;
+		}
+		Ladder best = null;
+		float best_distance = 0.0f;
+		foreach (Node child in parent.GetChildren())
+		{
+			if (child is not Ladder ladder || !IsInstanceValid(ladder))
+			{
+				continue;
+			}
+			int diff_col = Mathf.Abs(ladder.col - plant.col);
+			int diff_row = Mathf.Abs(ladder.lane - plant.lane);
+			int square = Mathf.Max(diff_col, diff_row);
+			if (square > LADDER_RANGE)
+			{
+				continue;
+			}
+			float distance = square + diff_row * 0.05f;
+			if (best == null || distance < best_distance)
+			{
+				best = ladder;
+				best_distance = distance;
+			}
+		}
+		return best;
+	}
+
+	/// <summary>
+	/// 吸走一把梯子（原版 `GridItemDie()` + `MAGNET_ITEM_LADDER_PLACED`）：
+	/// 梯子当场从格子上消失，贴图从原格飞向头顶
+	/// </summary>
+	public void _suck_ladder(Ladder ladder)
+	{
+		var from = ladder.Position + LADDER_ITEM_OFFSET;
+		int lane = ladder.lane;
+		int col = ladder.col;
+		_remove_ladder(ladder, lane, col);
+		_pull_ladder(from);
+	}
+
+	/// <summary>
+	/// 拆梯子：优先走 `BattleManager.remove_ladder()`（顺手清 `_ladders` 字典），
+	/// 不在战场里时直接 `QueueFree()`
+	/// </summary>
+	public void _remove_ladder(Ladder ladder, int lane, int col)
+	{
+		Node node = plant.GetParent();
+		while (node != null)
+		{
+			if (node is BattleManager manager)
+			{
+				manager.remove_ladder(lane, col);
+				return;
+			}
+			node = node.GetParent();
+		}
+		if (IsInstanceValid(ladder))
+		{
+			ladder.QueueFree();
+		}
+	}
+
+	/// <summary>
+	/// 梯子道具飞向头顶：贴图就是场上那把 `Zombie_ladder_5.png`
+	/// </summary>
+	public void _pull_ladder(Vector2 from)
+	{
+		var parent = plant.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		var texture = AssetRegistry.get_texture(Ladder.TEXTURE_PATH);
+		if (texture == null)
+		{
+			return;
+		}
+		_clear_item();
+		var sprite = new Sprite2D
+		{
+			Name = "MagnetItem",
+			Texture = texture,
+			Centered = true,
+			ZIndex = plant.ZIndex + 1,
+		};
+		sprite.Position = from;
+		parent.AddChild(sprite);
+		sprite.Position = from;
+		_item = sprite;
+		var target = plant.Position + HOLD_OFFSET;
+		var tween = CreateTween();
+		tween.TweenProperty(sprite, "position", target, PULL_SECONDS)
+				.SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.Out);
 	}
 
 	/// <summary>
