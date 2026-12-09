@@ -232,6 +232,38 @@ public partial class NetplaySession : Node
         return _peer_names.TryGetValue(peer_id, out var name) ? name : $"玩家 {peer_id}";
     }
 
+    /// <summary>房里所有人（含自己，按 peer id 升序）；没联机 = 空（UI 玩家列表用）</summary>
+    public GodotArray peer_ids()
+    {
+        var ids = new GodotArray();
+        var api = multiplayer_api();
+        if (!is_linked() || api == null)
+        {
+            return ids;
+        }
+        ids.Add(_local_peer_id);
+        foreach (var raw in api.GetPeers())
+        {
+            ids.Add((int)raw);
+        }
+        ids.Sort();
+        return ids;
+    }
+
+    /// <summary>
+    /// 某个 peer 的延迟（毫秒；0 = 还没量到 / 不知道）
+    ///
+    /// 房主量得到所有客户端；客户端只知道自己那条（房主那条 = 自己的往返），别人的没有。
+    /// </summary>
+    public int get_peer_latency(int peer_id)
+    {
+        if (peer_id == _local_peer_id)
+        {
+            return _latency_msec;
+        }
+        return _peer_latency.TryGetValue(peer_id, out var msec) ? msec : 0;
+    }
+
     /// <summary>房间这一局在打哪一关（房主不在关里 = 空字典）</summary>
     public GodotDictionary get_room_level_key()
     {
