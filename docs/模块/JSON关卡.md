@@ -68,7 +68,34 @@ registries.register(&"level", &"mymod:demo", {
 | `drop_sky_sun` | bool | 普通 true，罐 / 僵尸 false | 天降阳光 |
 | `flag_wave_gap` | bool | false | 旗帜波后等 45 秒 |
 | `loot` | String | 空 | 通关战利品 id |
-| `conveyor` | Object | 空 | `{cards, weights: [{card, weight}], initial_cards, initial_delay, interval_scale}` |
+| `conveyor` | Object | 空 | 传送带关：`{cards, weights: [{card, weight}], initial_cards, initial_delay, interval_scale, music}`，见下 |
+
+### 传送带：`conveyor`
+
+```json
+"can_choose_cards": false,
+"conveyor": {
+	"cards": ["pvz:peashooter", "pvz:sunflower", "pvz:wall_nut"],
+	"weights": [
+		{ "card": "pvz:peashooter", "weight": 25 },
+		{ "card": "pvz:sunflower", "weight": 20 },
+		{ "card": "pvz:wall_nut", "weight": 20 }
+	],
+	"initial_cards": ["pvz:sunflower"],
+	"initial_delay": 4.0,
+	"interval_scale": 1.0,
+	"music": true
+}
+```
+
+- 只要写了 `conveyor` 就进传送带模式，**必须同时 `can_choose_cards: false`**：`NormalBattleFlow` 只在这条路上
+  走「装配 → 卡槽落下 → 推车 → 皮带开转」，否则会按普通选卡关走、传送带形同虚设。
+- `cards` 缺省回落到顶层 `cards`；`weights` 缺省等概率；`initial_cards` 是开转时就摆在带上的卡
+  （全空则随机先给一张）。`initial_delay` 是开转到第一张卡的秒数（缺省 4），`interval_scale` 是补卡间隔倍率
+  （原速 1，越大越慢）。
+- `music` 缺省 `true`，整关播 `MUSIC_TUNE_CONVEYER`（原版 1-10 / 2-10 / 3-10、排山倒海同款）；
+  想用场景默认曲就写 `false`。
+- 传送带关通常也把 `drop_sky_sun` 关掉（卡是送的，阳光没用）。
 
 ### 流程可选演出参数（`NormalBattleFlow` 直接读）
 
@@ -131,7 +158,7 @@ JSON 的 `flow` 不要指向 `battle_flow`。流程只按 `BattleLevel` 字段�
 
 ## 4. 示例
 
-`mods/custom_level/levels/` 下三份可直接玩（主菜单 →「自制关卡」）：`json_normal`（白天 10 波 / 6 卡 / 选卡）、`json_pot`（夜前院砸罐子，第一批 25 罐）、`json_izombie`（白天我是僵尸，4 列植物盘 / 3 张僵尸卡）。
+`mods/custom_level/levels/` 下四份可直接玩（主菜单 →「自制关卡」）：`json_normal`（白天 10 波 / 6 卡 / 选卡）、`json_pot`（夜前院砸罐子，第一批 25 罐）、`json_izombie`（白天我是僵尸，4 列植物盘 / 3 张僵尸卡）、`json_conveyor`（白天传送带 / 7 卡权重 / 不选卡）。
 
 ## 5. 改这里要小心
 
@@ -143,8 +170,9 @@ JSON 的 `flow` 不要指向 `battle_flow`。流程只按 `BattleLevel` 字段�
 
 ## 6. 人工回归
 
-1. 启动后主菜单进「自制关卡」，三张 JSON 卡都在，名字对。
+1. 启动后主菜单进「自制关卡」，四张 JSON 卡都在，名字对。
 2. 普通关：能选 6 张卡 → 推车 → 准备安放 → 10 波打完 → 结算不崩。
 3. 砸罐子：进关 25 只罐、2 只提示罐；砸完一波结算。
 4. 我是僵尸：3 张僵尸卡、150 阳光、20 株植物 / 5 颗脑子；吃光脑子过关。
-5. 把一份 JSON 的 `flow` 改成 `pot` 但删掉 `batches`：控制台出现「没有 pot.batches」警告，进场不崩。
+5. 传送带：进关不弹选卡，卡槽从上方落下后带上已有 2 张（向日葵 / 豌豆），约 4 秒后滑进下一张；种下的卡按间隔补回，卡池里 7 种都会出现；背景是传送带曲。
+6. 把一份 JSON 的 `flow` 改成 `pot` 但删掉 `batches`：控制台出现「没有 pot.batches」警告，进场不崩。

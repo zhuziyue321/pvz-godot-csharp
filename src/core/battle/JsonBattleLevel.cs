@@ -22,7 +22,9 @@ namespace Pvz;
 ///   "initial_plants": [{"plant": "pvz:peashooter", "cells": [[5, 1]]}],
 ///   "camera_x": -220, "flag_wave_gap": false,
 ///   "pot": {"batches": [...], "dialogs": [...], "endless": false},
-///   "izombie": {"columns": 4, "cards": [...], "layout": [...], "endless": false}
+///   "izombie": {"columns": 4, "cards": [...], "layout": [...], "endless": false},
+///   "conveyor": {"cards": [...], "weights": [{"card": ..., "weight": ...}],
+///                "initial_cards": [...], "initial_delay": 4, "interval_scale": 1, "music": true}
 /// }
 /// </code>
 ///
@@ -269,6 +271,9 @@ public partial class JsonBattleLevel : BattleLevel
 		conveyor_weights = _weight_array(_lookup(conveyor, "weights"));
 		conveyor_initial_delay = Mathf.Max(_float(conveyor, "initial_delay", 4.0f), 0.0f);
 		conveyor_interval_scale = Mathf.Max(_float(conveyor, "interval_scale", 1.0f), 0.01f);
+		// 原版传送带关（1-10 / 2-10 / 3-10、排山倒海）都播 `MUSIC_TUNE_CONVEYER`，
+		// JSON 关按同样口径缺省开；不想要就写 `"music": false`
+		plays_conveyor_music = _bool(conveyor, "music", true);
 	}
 
 	#endregion

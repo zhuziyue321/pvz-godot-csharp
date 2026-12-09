@@ -1,0 +1,51 @@
+{
+	"name": "JSON · 传送带",
+	"flow": "normal",
+	"scene": "pvz:front_day",
+	"waves": 10,
+	"first_wave_delay": 10.0,
+	"starting_sun": 0,
+	"can_choose_cards": false,
+	"drop_sky_sun": false,
+	"cards": [
+		"pvz:peashooter",
+		"pvz:sunflower",
+		"pvz:wall_nut",
+		"pvz:snow_pea",
+		"pvz:repeater",
+		"pvz:cherry_bomb",
+		"pvz:squash"
+	],
+	"allowed_zombies": [
+		"pvz:normal",
+		"pvz:cone",
+		"pvz:bucket",
+		"pvz:flag"
+	],
+	"conveyor": {
+		"cards": [
+			"pvz:peashooter",
+			"pvz:sunflower",
+			"pvz:wall_nut",
+			"pvz:snow_pea",
+			"pvz:repeater",
+			"pvz:cherry_bomb",
+			"pvz:squash"
+		],
+		"weights": [
+			{ "card": "pvz:peashooter", "weight": 25 },
+			{ "card": "pvz:sunflower", "weight": 20 },
+			{ "card": "pvz:wall_nut", "weight": 20 },
+			{ "card": "pvz:snow_pea", "weight": 15 },
+			{ "card": "pvz:repeater", "weight": 10 },
+			{ "card": "pvz:cherry_bomb", "weight": 5 },
+			{ "card": "pvz:squash", "weight": 5 }
+		],
+		"initial_cards": [
+			"pvz:sunflower",
+			"pvz:peashooter"
+		],
+		"initial_delay": 4.0,
+		"interval_scale": 1.0
+	}
+}
