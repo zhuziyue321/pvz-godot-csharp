@@ -30,6 +30,12 @@ public partial class ZombieDef : RefCounted
 
 	public static readonly StringName ROLE_WALK = "walk";
 
+	/// <summary>
+	/// 走路第二支（原版 `anim_walk2`）：普通僵尸每次重播走路 `Rand(2)` 抽，抽到 0 就播这支
+	/// （`Zombie::StartWalkAnim()`，`Zombie.cpp:8011-8028`）
+	/// </summary>
+	public static readonly StringName ROLE_WALK_2 = "walk2";
+
 	public static readonly StringName ROLE_EAT = "eat";
 
 	public static readonly StringName ROLE_DIE = "die";
@@ -371,11 +377,11 @@ public partial class ZombieDef : RefCounted
 	public string head_override_damaged = "";
 
 	/// <summary>
-	/// 这一种固定播哪支走路动作（角色名，如 `walk2`）；空 = 走 `walk` 别名表
+	/// 这一种固定播哪支走路动作（角色名，如 `walk2`）；空 = 每次重播走路现抽 `walk` / `walk2`
 	///
 	/// 原版 `Zombie::StartWalkAnim()` 每次重播走路都 `Rand(2)` 抽 `anim_walk` / `anim_walk2`，
-	/// 但豌豆头 / 机枪头的 `aWalkAnimVariant` 被钉成 0（`Zombie.cpp:8012-8023`），所以这两种
-	/// 永远播 `anim_walk2`；窝瓜头在 `ZombieInitialize()` 里先 `SetFramesForLayer("anim_walk2")`。
+	/// 但豌豆头 / 机枪头 / 旗帜僵尸的 `aWalkAnimVariant` 被钉成 0（`Zombie.cpp:8012-8019`），
+	/// 所以这三种永远播 `anim_walk2`。
 	/// </summary>
 	public StringName walk_role = "";
 

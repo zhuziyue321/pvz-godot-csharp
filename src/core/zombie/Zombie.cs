@@ -1184,6 +1184,15 @@ public partial class Zombie : Entity
 	private StringName _walk_role_override = "";
 
 	/// <summary>
+	/// 走路变体（原版 `StartWalkAnim()` 里的局部变量 `aWalkAnimVariant`）：0 = `anim_walk2`、1 = `anim_walk`
+	///
+	/// 原版每次重播走路都 `Rand(2)` 抽一次，抽到什么就是这一轮走路的步态（不逐帧变）；
+	/// 抽签只发生在 [method play_walk] 真的要重播时，否则动画没换、脚速却换了会打滑。
+	/// 豌豆 / 机枪 / 旗帜僵尸的 `walk_role` 把变体钉死，不走这里。
+	/// </summary>
+	private int _walk_variant = 1;
+
+	/// <summary>
 	/// 暂时不许啃：雪橇车滑行段（原版 `CheckIfPreyCaught()` 只认 `PHASE_ZOMBIE_NORMAL`）
 	/// </summary>
 	private bool _eat_blocked = false;
@@ -2139,6 +2148,12 @@ public partial class Zombie : Entity
 		}
 		state = State.WALK;
 		_walk_role_override = "";
+		// 原版 `StartWalkAnim()`：**每次重播**走路现抽 `Rand(2)`（0 = `anim_walk2`）。
+		// 已经在走的时候调过来（状态机不会重播）就别换签，否则动画还是旧的那支、脚速换了会打滑。
+		if (anim_state == null || !anim_state.is_in_state(ANIM_WALK))
+		{
+			_walk_variant = (int)(GD.Randi() % 2);
+		}
 		return play_state(ANIM_WALK, false, false, AnimationStateMachine.NO_SPEED,
 			blend_seconds);
 	}
@@ -2208,16 +2223,22 @@ public partial class Zombie : Entity
 		{
 			return ZombieDef.ROLE_RUN;
 		}
-		// 植物僵尸（豌豆 / 机枪 / 窝瓜）：原版把 `aWalkAnimVariant` 钉成 0，只能播 `anim_walk2`
-		// （`Zombie.cpp:8012-8023`，`ZombieInitialize()` 里也先 `SetFramesForLayer("anim_walk2")`），
-		// 不是走 `walk` 别名表的默认第一支。
+		if (_newspaper_mad)
+		{
+			return ZombieDef.ROLE_WALK_NOPAPER;
+		}
+		// 植物僵尸（豌豆 / 机枪）与旗帜僵尸：原版把 `aWalkAnimVariant` 钉成 0，只能播 `anim_walk2`
+		// （`Zombie.cpp:8012-8019`），不是走 `walk` 别名表的默认第一支。
 		if (definition != null && definition.walk_role != "" && has_animation(definition.walk_role))
 		{
 			return definition.walk_role;
 		}
-		if (_newspaper_mad)
+		// 其余：`StartWalkAnim()` 每次重播现抽 `Rand(2)`，0 = `anim_walk2`、1 = `anim_walk`
+		// （条件照原版：`TrackExists("anim_walk2")` 才走 walk2）。抽签在 [method play_walk] 里做，
+		// 这里只读结果——脚速 / `_ground` 度量都读同一个结果，不能每帧重抽。
+		if (_walk_variant == 0 && has_animation(ZombieDef.ROLE_WALK_2))
 		{
-			return ZombieDef.ROLE_WALK_NOPAPER;
+			return ZombieDef.ROLE_WALK_2;
 		}
 		return ZombieDef.ROLE_WALK;
 	}
