@@ -607,8 +607,8 @@ public partial class ZenGardenScreen : Control
         _hide_tutorial_arrow();
         _cell_rects.Clear();
         _bg.Texture = AssetRegistry.get_texture(GardenDefs.AREA_BACKGROUNDS[(int)_area]);
-        // 教程期间商店 / 菜单禁用且不画（原版 `SetupForZenTutorial()`）；翻页箭头跟着菜单按钮一起藏
-        _apply_tutorial_locks();
+        // 顶栏三件（商店 / 主菜单 / 翻页箭头）：原版常驻，见 `_refresh_top_buttons()`
+        _refresh_top_buttons();
         _tool = -1;
         _update_cursor();
         if (_area == GardenDefs.Area.TREE)
@@ -2069,27 +2069,33 @@ public partial class ZenGardenScreen : Control
         _save.save();
         _show_message("欢迎来到禅境花园！",
             "这两盆金盏花送给你。\n先拿左上角的水壶给它们浇水，\n等它们想要肥料时，去商店买一包肥料。\n\n成熟以后，它们会自己掉钱。");
-        // 原版 `SetupForZenTutorial()`：商店 / 菜单一开始就禁用且不画（教程走完才放开）
-        _apply_tutorial_locks();
+        _refresh_top_buttons();
     }
 
     /// <summary>
-    /// 原版 `ZenGarden::SetupForZenTutorial()` 的两条：
-    /// `mStoreButton->mDisabled = true; mBtnNoDraw = true;` / `mMenuButton` 同理。
-    /// 教程（= 还没施肥完成，`_save.tutorial_done` 为假）期间不给离开，避免玩家卡在半截教程外。
+    /// 顶栏三件（商店木牌 / 主菜单石按钮 / 翻页箭头）的显隐与可用。
+    ///
+    /// 原版这三件对花园是**常驻**的：`Board` 构造里就 `mMenuButton->Resize(628, -10, 163, 46)` /
+    /// `mStoreButton->Resize(678, 33, …)`，`DrawZenButtons` 里翻页箭头只在 `mMenuButton->mDisabled`
+    /// 时才不画。会把它们 `mDisabled / mBtnNoDraw` 的只有 `ZenGarden::SetupForZenTutorial()`，
+    /// 而这份反编译里那个函数**没有调用点**（教程分支是死的）—— 也就是说玩家看得见的花园里，
+    /// 这三件永远在、永远可点。
+    ///
+    /// 本作原先照 `SetupForZenTutorial()` 在自家教程期间把三件全藏起来（`_apply_tutorial_locks()`），
+    /// 结果教程一旦没走完（<c>tutorial_done</c> 假）就没有出口、也翻不了页，等于把一条死代码的门槛
+    /// 变成活的门槛。这里按「可观察到的原版」放开：教程只保留 advice / 箭头 / 戴夫这套演出。
+    /// 智慧树页仍不画商店（`StoreScreen` 没有「进店直接落到 zen2」的入口，见文档 §8）。
     /// </summary>
-    private void _apply_tutorial_locks()
+    private void _refresh_top_buttons()
     {
-        var locked = !_save.tutorial_done;
-        _store_button.Disabled = locked;
-        _store_button.Visible = !locked && _area != GardenDefs.Area.TREE;
+        _store_button.Disabled = false;
+        _store_button.Visible = _area != GardenDefs.Area.TREE;
         if (_menu_button != null)
         {
-            _menu_button.set_action_enabled(!locked);
-            _menu_button.Visible = !locked;
+            _menu_button.set_action_enabled(true);
+            _menu_button.Visible = true;
         }
-        // 原版 `DrawZenButtons` 只在菜单按钮没被禁用时才画翻页箭头
-        _next_button.Visible = !locked && _owned_areas.Count > 1;
+        _next_button.Visible = _owned_areas.Count > 1;
     }
 
     /// <summary>
@@ -2240,7 +2246,7 @@ public partial class ZenGardenScreen : Control
         _save.save();
         _dave_leave();
         _hide_tutorial_arrow();
-        _apply_tutorial_locks();
+        _refresh_top_buttons();
         _show_message("干得好！",
             "这株植物长大了。\n继续照顾它，它会给你掉金币和钻石。\n花园里的钱点一下就能收进钱袋。");
     }
