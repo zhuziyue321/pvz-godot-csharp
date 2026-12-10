@@ -558,7 +558,12 @@ public partial class Zombie : Entity
 	/// <summary>
 	/// 大蒜恶心音效（原版 `FOLEY_YUCK`）
 	/// </summary>
-	public const string YUCK_FOLEY = "res://pak/sounds/yuck.ogg";
+	public static readonly Godot.Collections.Array<string> YUCK_FOLEY = new Godot.Collections.Array<string>
+	{
+		"res://pak/sounds/yuck.ogg",
+		"res://pak/sounds/yuck.ogg",
+		"res://pak/sounds/yuck2.ogg",
+	};
 
 	/// <summary>
 	/// 僵尸的当前行为状态（动画与互斥口径；位移 / 啃食由组件推进）
