@@ -80,6 +80,12 @@ public partial class ZombieJackboxComponent : Node
 
 	public const string SOUND_EXPLOSION = "res://pak/sounds/explosion.ogg";
 
+	/// <summary>
+	/// 原版开盖那一下的 `PlaySample(SOUND_BOING)`（`Zombie.cpp` 2310，紧接 `StopZombieSound()`
+	/// 停掉匣子音乐、再切 `anim_pop`）；和惊吓声（`FOLEY_JACK_SURPRISE`，0.8 tick 后）不是一回事
+	/// </summary>
+	public const string SOUND_BOING = "res://pak/sounds/boing.ogg";
+
 	private Zombie _zombie = null;
 
 	/// <summary>
@@ -177,6 +183,7 @@ public partial class ZombieJackboxComponent : Node
 			_zombie.eat.target = null;
 		}
 		_zombie.play_jackbox_pop();
+		_play(SOUND_BOING);
 	}
 
 	/// <summary>

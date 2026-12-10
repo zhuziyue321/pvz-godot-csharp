@@ -90,10 +90,11 @@ public partial class ZombieBungeeComponent : Node
 	};
 
 	/// <summary>
-	/// 原版 `BungeeLanding()`：`mAltitude &lt; 1500` 才尖叫（画面上限 600 px → 150 px）；
-	/// 僵王关（`IsFinalBossLevel()`）不叫
+	/// 原版 `BungeeLanding()`：`mAltitude &lt; 1500` 才尖叫（原版起跳高度 `BUNGEE_ZOMBIE_HEIGHT = 3000`，
+	/// 即掉到一半；本项目 `ENTRY_HEIGHT = 600`，按 3000:600 折算 → 300）。
+	/// 僵王关（`IsFinalBossLevel()`）不叫，走下面 `dive_seconds` 的旁路。
 	/// </summary>
-	public const float SCREAM_HEIGHT = 150.0f;
+	public const float SCREAM_HEIGHT = 300.0f;
 
 	public const string SOUND_GRASSSTEP = "res://pak/sounds/grassstep.ogg";
 

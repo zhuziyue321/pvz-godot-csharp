@@ -213,6 +213,11 @@ public partial class Zombie : Entity
 	public const string WATER_EXIT_SOUND = "res://pak/sounds/plant_water.ogg";
 
 	/// <summary>
+	/// 车炸那一声（原版 `MowDown()` 的 `FOLEY_EXPLOSION`，投石车 / 冰车被小推车碾到时响）
+	/// </summary>
+	public const string VEHICLE_EXPLOSION_SOUND = "res://pak/sounds/explosion.ogg";
+
+	/// <summary>
 	/// 原版 `Zombie::DragUnder()`：`mZombieHeight = HEIGHT_DRAGGED_UNDER`，绘制时整体往下沉
 	/// </summary>
 	public const float DRAG_UNDER_SINK = 22.0f;
@@ -3609,6 +3614,8 @@ public partial class Zombie : Entity
 		state = State.MOWERED;
 		_stop_actions_for_mow();
 		ZombieParticles.vehicle_explosion(this, zamboni);
+		// 原版 `MowDown()` 那两支都是「粒子 + `FOLEY_EXPLOSION`」成对出现（10326 / 10334）
+		SoundManager.Instance.play_foley(AssetRegistry.get_audio(VEHICLE_EXPLOSION_SOUND), 0.0f);
 		request_loot();
 		die(DeathMethods.CRUSH);
 		return true;

@@ -70,6 +70,11 @@ public partial class ZombieDiggerComponent : Node
 
 	public const string SOUND_RISE = "res://pak/sounds/dirt_rise.ogg";
 
+	/// <summary>
+	/// 出土那一声醒（原版 `FOLEY_WAKEUP`，`Zombie.cpp` 3066：和有镐的出土同一 tick 播）
+	/// </summary>
+	public const string SOUND_WAKEUP = "res://pak/sounds/wakeup.ogg";
+
 	public enum Phase
 	{
 		TUNNELING,
@@ -274,7 +279,8 @@ public partial class ZombieDiggerComponent : Node
 		}
 		if (_rise_without_axe)
 		{
-			// 原版 `PHASE_DIGGER_RISE_WITHOUT_AXE`：没有镐可挥，直接播 `anim_landing`
+			// 原版 `PHASE_DIGGER_RISE_WITHOUT_AXE`：没有镐可挥，直接播 `anim_landing`，
+			// 这一支只响 `FOLEY_DIRT_RISE`、不响 `FOLEY_WAKEUP`（`Zombie.cpp` 3113）
 			_zombie.play_digger_landing();
 			_landing_played = true;
 		}
@@ -284,6 +290,11 @@ public partial class ZombieDiggerComponent : Node
 		}
 		ZombieParticles.digger_rise(_zombie);
 		_play(SOUND_RISE);
+		if (!_rise_without_axe)
+		{
+			// 有镐那一支两声连响：`FOLEY_DIRT_RISE` 之后紧跟 `FOLEY_WAKEUP`（`Zombie.cpp` 3065 / 3066）
+			_play(SOUND_WAKEUP);
+		}
 	}
 
 	/// <summary>
