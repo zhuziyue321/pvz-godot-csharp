@@ -1203,6 +1203,17 @@ public partial class Zombie : Entity
 	/// </summary>
 	private bool _death_signal_bound = false;
 
+	/// <summary>
+	/// 倒地尸体落地那一声是否已经播过（原版 `UpdateDeath()` 每帧判 `ShouldTriggerTimedEvent(aFallTime)`，
+	/// 一圈只成立一次；这里用标志卡住，免得 `_Process` 判重）
+	/// </summary>
+	private bool _fall_sound_played = false;
+
+	/// <summary>
+	/// 上一帧倒地动画的归一化进度（&lt; 0 = 还没接到这一圈），用来判「这一帧跨过了落地相位」
+	/// </summary>
+	private float _fall_phase_prev = -1.0f;
+
 	private float _mow_elapsed = 0.0f;
 
 	private Vector2 _mow_start_pos = Vector2.Zero;
@@ -1935,6 +1946,7 @@ public partial class Zombie : Entity
 		}
 		if (state == State.DIE)
 		{
+			_check_fall_sound();
 			_advance_death_fade(dt);
 			return;
 		}
@@ -5741,6 +5753,154 @@ public partial class Zombie : Entity
 	/// 默认收场：按原版 `PlayDeathAnim()` 切 `death`（24~30 fps、混 0.2 秒），播完停在末帧，
 	/// 再按 `UpdateDeath()` 让尸体停 0.9 秒、最后 0.1 秒淡出才移除
 	/// </summary>
+	/// <summary>
+	/// 原版 `FOLEY_ZOMBIE_FALLING`：倒地尸体砸到地面那一声（两个样本随机）
+	/// </summary>
+	public static readonly Godot.Collections.Array<string> FALL_SOUNDS = new Godot.Collections.Array<string>
+	{
+		"res://pak/sounds/zombie_falling_1.ogg",
+		"res://pak/sounds/zombie_falling_2.ogg",
+	};
+
+	/// <summary>
+	/// 落地音的限流键（口径同 `ZombieChewEffect`：一个 FoleyType 一条）
+	/// </summary>
+	public static readonly StringName FALL_GATE_KEY = "foley:zombie_falling";
+
+	/// <summary>普通系倒地动画「普通 / 超长 / death2」三档的落地相位（原版 0.77 / 0.788 / 0.71）</summary>
+	public const float DEATH_FALL_PHASE = 0.77f;
+	public const float SUPERLONG_FALL_PHASE = 0.788f;
+	public const float DEATH_2_FALL_PHASE = 0.71f;
+
+	/// <summary>
+	/// 原版 `Zombie::UpdateDeath()` 的 `aFallTime`：倒地动画播到这个相位、尸体砸地，响一声。
+	/// `-1` = 这一型没有这一拍（水池里的尸体，以及冰车 / 蹦极 / 投石车 / 小鬼 / 僵王）。
+	/// 普通系按倒地动画的分支三选一（`anim_superlongdeath` 0.788 / `anim_death2` 0.71 / 其余 0.77）。
+	/// </summary>
+	private float _fall_phase()
+	{
+		if (definition == null)
+		{
+			return -1.0f;
+		}
+		switch (definition.id.ToString())
+		{
+			case "pvz:normal":
+			case "pvz:flag":
+			case "pvz:cone":
+			case "pvz:bucket":
+			case "pvz:screen_door":
+			case "pvz:trash_can":
+			case "pvz:pea_head":
+			case "pvz:wallnut_head":
+			case "pvz:tallnut_head":
+			case "pvz:jalapeno_head":
+			case "pvz:gatling_head":
+			case "pvz:squash_head":
+			case "pvz:ducky_tube":
+				if (anim_state != null && anim_state.is_in_state(ANIM_DIE_LONG))
+				{
+					return SUPERLONG_FALL_PHASE;
+				}
+				if (anim_state != null && anim_state.is_in_state(ANIM_DIE_2))
+				{
+					return DEATH_2_FALL_PHASE;
+				}
+				return DEATH_FALL_PHASE;
+			case "pvz:pole_vaulter":
+				return 0.68f;
+			case "pvz:football":
+				return 0.52f;
+			case "pvz:newspaper":
+				return 0.63f;
+			case "pvz:dancer":
+			case "pvz:backup_dancer":
+				return 0.83f;
+			case "pvz:bobsled":
+				return 0.81f;
+			case "pvz:jack_in_the_box":
+				return 0.64f;
+			case "pvz:balloon":
+				return 0.68f;
+			case "pvz:digger":
+				return 0.85f;
+			case "pvz:pogo":
+				return 0.84f;
+			case "pvz:yeti":
+				return 0.68f;
+			case "pvz:ladder":
+				return 0.62f;
+			case "pvz:gargantuar":
+			case "pvz:redeye_gargantuar":
+				return 0.86f;
+			case "pvz:snorkel":
+			case "pvz:dolphin_rider":
+				return 0.77f;
+			default:
+				return -1.0f;
+		}
+	}
+
+	/// <summary>
+	/// 倒地动画里判「这一帧尸体砸地了」：跨过 `aFallTime` 那拍播 `FOLEY_ZOMBIE_FALLING`，
+	/// 两只巨人再叠一声 `FOLEY_THUMP`（原版 `UpdateDeath()` 11113~11119）。
+	/// </summary>
+	private void _check_fall_sound()
+	{
+		if (_fall_sound_played || _in_pool || animator == null)
+		{
+			return;
+		}
+		float fall_time = _fall_phase();
+		if (fall_time <= 0.0f)
+		{
+			return;
+		}
+		StringName anim_name = animator.get_current_animation();
+		if (anim_name == "")
+		{
+			return;
+		}
+		float length = animator.get_animation_length(anim_name);
+		float playback = animator.get_playback_position(anim_name);
+		if (length <= 0.0f || playback < 0.0f)
+		{
+			return;
+		}
+		float phase = Mathf.PosMod(playback, length) / length;
+		float previous = _fall_phase_prev;
+		_fall_phase_prev = phase;
+		if (previous < 0.0f)
+		{
+			return;
+		}
+		float advance = phase - previous;
+		if (advance < 0.0f)
+		{
+			advance += 1.0f;
+		}
+		if (advance <= 0.0f || advance > 0.5f)
+		{
+			return;
+		}
+		float distance = fall_time - previous;
+		if (distance < 0.0f)
+		{
+			distance += 1.0f;
+		}
+		if (distance >= advance)
+		{
+			return;
+		}
+		_fall_sound_played = true;
+		string path = FALL_SOUNDS[(int)(GD.Randi() % (uint)FALL_SOUNDS.Count)];
+		SoundManager.Instance.play_foley(AssetRegistry.get_audio(path), 0.0f, FALL_GATE_KEY);
+		if (definition != null && (definition.id.ToString() == "pvz:gargantuar" || definition.id.ToString() == "pvz:redeye_gargantuar"))
+		{
+			SoundManager.Instance.play_foley(AssetRegistry.get_audio(ZombieGargantuarComponent.SOUND_SMASH), 0.0f);
+		}
+	}
+
 	public override void _play_default_death()
 	{
 		state = State.DIE;
