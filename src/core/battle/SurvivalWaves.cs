@@ -102,7 +102,9 @@ public partial class SurvivalWaves : RefCounted
 		else
 			picked.Add("pvz:cone");
 
-		var flags_completed = (int)((float)waves_per_stage * (float)(stage + 1) / 10.0f);
+		// 原版 `GetSurvivalFlagsCompleted()`：`mSurvivalStage * 每阶波数 / 每旗波数`
+		// 建「第 stage+1 阶」的计划时 mSurvivalStage 正好等于 stage，已经守住的旗数就是 stage 阶打完的旗数
+		var flags_completed = (int)((float)waves_per_stage * (float)stage / 10.0f);
 		var capacity = Mathf.Min(stage + 1, 9);
 		var guard = 0;
 		while (capacity > 0 && guard < PICK_GUARD)
