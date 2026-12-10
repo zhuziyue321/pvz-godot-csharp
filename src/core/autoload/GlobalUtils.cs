@@ -128,6 +128,21 @@ public partial class GlobalUtils : Node
         {
             return;
         }
+
+        // 启动阶段预热过的场景（见 `AssetPreloader`）：模板已经在 `AssetRegistry` 缓存里，
+        // 直接切，不再向 ResourceLoader 发起一次请求 —— 缓存命中时那个请求虽然也会拿到同一份
+        // 资源，但仍要等后台线程回一轮，切屏会多顿一帧；这里连那一帧都省掉。
+        if (AssetRegistry.is_cached(scenePath))
+        {
+            var preloaded = AssetRegistry.get_scene(scenePath);
+            if (preloaded != null)
+            {
+                tree.CallDeferred(SceneTree.MethodName.ChangeSceneToPacked, preloaded);
+                NotifySceneChanged(scenePath, serial);
+                return;
+            }
+        }
+
         var oldScene = tree.CurrentScene;
         var oldProcessMode = Node.ProcessModeEnum.Inherit;
         if (oldScene != null && IsInstanceValid(oldScene) && oldScene.IsInsideTree())

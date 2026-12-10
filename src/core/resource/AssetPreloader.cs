@@ -1,5 +1,6 @@
 using Godot;
 using Godot.Collections;
+using System;
 using System.Collections.Generic;
 
 namespace Pvz;
@@ -7,11 +8,18 @@ namespace Pvz;
 /// <summary>
 /// 启动阶段的一次性资源预热清单
 ///
-/// 移植自 `src/core/resource/asset_preloader.gd`。分三类：
-///   · 标题画面 / 主菜单要播的音效（少而短）；
-///   · 主菜单能直达的二级界面场景（整份 `.tscn`，贴图 / 字体跟着走）；
-///   · 已由 `.tscn` 的 `ext_resource` 绑定的图片 / 字体不单列，场景加载本身负责。
-/// 阶段划分口径：耗时量级相近的一批，标题画面按阶段加权算进度。
+/// 移植自 `src/core/resource/asset_preloader.gd`。分两类：
+///   · **点名清单**：标题画面 / 主菜单要播的音效（少而短）、主菜单能直达的二级界面场景；
+///   · **整目录扫描**：战斗界面场景、音效总表、图片总表。
+/// 口径：凡是「第一次用到才读盘」会在画面上卡一下的东西，都挪到加载条后面读完。
+/// 阶段划分按「谁先被用到」排：菜单 → 战斗界面 → 音效 → 图片；
+/// 标题画面按阶段实测耗时加权算进度（见 `TitleScreen._build_stages()`）。
+///
+/// ★ **角色动画（`assets/reanim` 下的僵尸 / 植物 `.tscn`）刻意不在这里**：
+///   实测单份僵尸场景解析要 2~5 s（`Zombie_boss.tscn` 光文本 10 MB、两千多条动画轨道，
+///   贴图只占几十毫秒），114 份全量丢给加载条要 16 s 以上，玩家等不起。
+///   它们改由 `AssetWarmup` 在**进关后按本关实际出怪 / 选卡**后台流式预热，
+///   到第一只僵尸该出场时场景已经在缓存里了（见 `docs/模块/加载界面.md` §3）。
 /// </summary>
 public static class AssetPreloader
 {
@@ -21,14 +29,41 @@ public static class AssetPreloader
     public const string STAGE_START_MENU_SFX = "主菜单音效";
     /// <summary>阶段名：主菜单能直达的二级界面（整份 `.tscn`，连它的贴图 / 字体一起读）</summary>
     public const string STAGE_MENU_SCENES = "二级界面";
+    /// <summary>阶段名：战斗界面（`src/battle` 下全部场景：战斗屏 / HUD / 卡槽 / 地图 / 阳光 …）</summary>
+    public const string STAGE_BATTLE_SCENES = "战斗界面";
+    /// <summary>阶段名：音效总表（`pak/sounds` 下全部 `.ogg`）</summary>
+    public const string STAGE_SOUND_BANK = "音效总表";
+    /// <summary>阶段名：图片总表（`pak/images` + `assets/image(s)` 下全部图片）</summary>
+    public const string STAGE_IMAGE_BANK = "图片总表";
+
+    /// <summary>战斗模块根目录（战斗屏 / HUD / 卡槽 / 地图 / 阳光 / 硬币 / 战利品 …）</summary>
+    private const string BATTLE_ROOT = "res://src/battle";
+    /// <summary>植物动画场景根目录（卡面 / 种植都要它，见 [method plant_scene_paths]）</summary>
+    private const string PLANT_ROOT = "res://assets/reanim/plants";
+    /// <summary>子弹场景（`BulletDef.scene_path` 指向这里，16 份，小但会卡首帧）</summary>
+    private const string BULLET_ROOT = "res://src/core/bullet/scenes";
+    /// <summary>音效根目录（原版 pak 解包）</summary>
+    private const string SOUND_ROOT = "res://pak/sounds";
+    /// <summary>图片根目录：pak 原版图 + 自制 UI 图（`assets/image`）与补充图（`assets/images`）</summary>
+    private static readonly string[] ImageRoots =
+    {
+        "res://pak/images",
+        "res://assets/image",
+        "res://assets/images",
+    };
 
     /// <summary>汇总本次启动要预热的**分阶段**路径清单：[{ "name": String, "paths": Array[String] }]</summary>
     public static Array<Dictionary> collect_stages()
     {
         var stages = new Array<Dictionary>();
-        AddStage(stages, STAGE_TITLE_SFX, TitleSfxPaths());
-        AddStage(stages, STAGE_START_MENU_SFX, StartMenuSfxPaths());
-        AddStage(stages, STAGE_MENU_SCENES, MenuScenePaths());
+        // 去重：同一条路径只归第一个点到它的阶段（后面的阶段少这一条，进度按实际条数算）
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        AddStage(stages, seen, STAGE_TITLE_SFX, TitleSfxPaths());
+        AddStage(stages, seen, STAGE_START_MENU_SFX, StartMenuSfxPaths());
+        AddStage(stages, seen, STAGE_MENU_SCENES, MenuScenePaths());
+        AddStage(stages, seen, STAGE_BATTLE_SCENES, BattleScenePaths());
+        AddStage(stages, seen, STAGE_SOUND_BANK, ScanDirectory(SOUND_ROOT, ".ogg"));
+        AddStage(stages, seen, STAGE_IMAGE_BANK, ImagePaths());
         return stages;
     }
 
@@ -46,14 +81,25 @@ public static class AssetPreloader
         return paths;
     }
 
-    private static void AddStage(Array<Dictionary> stages, string name, List<string> paths)
+    private static void AddStage(Array<Dictionary> stages, HashSet<string> seen, string name, List<string> paths)
     {
         if (paths.Count == 0)
         {
             return;
         }
         var array = new Godot.Collections.Array<string>();
-        array.AddRange(paths);
+        foreach (var path in paths)
+        {
+            if (string.IsNullOrEmpty(path) || !seen.Add(path))
+            {
+                continue;
+            }
+            array.Add(path);
+        }
+        if (array.Count == 0)
+        {
+            return;
+        }
         stages.Add(new Dictionary
         {
             { "name", name },
@@ -104,6 +150,106 @@ public static class AssetPreloader
             "res://src/menus/help_screen/help_screen.tscn",
             "res://src/menus/credits_screen/credits_screen.tscn",
         };
+    }
+
+    /// <summary>
+    /// 战斗界面：`src/battle` 下全部场景 + 子弹场景
+    ///
+    /// 这一批是「进关那一下」的大头：`battle_screen.tscn` 本身连着暂停面板 / 弹窗 / 按钮，
+    /// 进关后 `_Ready` 才实例化 HUD、卡槽、地图、阳光 —— 场景没读过就要在切屏时现读，
+    /// 于是从菜单点进关卡会明显顿一下。地图场景各自带底图（`background*.jpg`），
+    /// 一并读进来顺带把底图贴图预热掉（`battle_map._apply_background()` 走的就是这些路径）。
+    /// </summary>
+    private static List<string> BattleScenePaths()
+    {
+        var paths = ScanDirectory(BATTLE_ROOT, ".tscn");
+        paths.AddRange(ScanDirectory(BULLET_ROOT, ".tscn"));
+        return paths;
+    }
+
+    /// <summary>图片总表：三个根目录下的全部 png / jpg（`.gif` 不参与导入，跳过）</summary>
+    private static List<string> ImagePaths()
+    {
+        var paths = new List<string>();
+        foreach (var root in ImageRoots)
+        {
+            paths.AddRange(ScanDirectory(root, ".png", ".jpg", ".jpeg", ".webp"));
+        }
+        return paths;
+    }
+
+    /// <summary>
+    /// 递归扫一个目录，收扩展名命中的资源路径（排序后返回，保证每次启动的加载顺序一致）
+    ///
+    /// 只扫 `res://` 下的资源本身：`.import` / `.uid` 这类边车文件跳过。
+    /// 目录打不开（导出包里被裁掉 / 路径不存在）只告警不抛——预热是尽力而为，
+    /// 漏掉的资源照旧走原来的懒加载，不会因此起不来。
+    /// </summary>
+    private static List<string> ScanDirectory(string dir, params string[] extensions)
+    {
+        var result = new List<string>();
+        _scan_into(dir, extensions, result);
+        result.Sort(StringComparer.Ordinal);
+        return result;
+    }
+
+    private static void _scan_into(string dir, string[] extensions, List<string> out_paths)
+    {
+        var access = DirAccess.Open(dir);
+        if (access == null)
+        {
+            Log.Warn($"AssetPreloader：目录打不开，跳过预热（{dir}，err={(int)DirAccess.GetOpenError()}）");
+            return;
+        }
+        access.ListDirBegin();
+        var base_path = dir.TrimEnd('/');
+        while (true)
+        {
+            var name = access.GetNext();
+            if (string.IsNullOrEmpty(name))
+            {
+                break;
+            }
+            if (name == "." || name == "..")
+            {
+                continue;
+            }
+            var path = base_path + "/" + name;
+            if (access.CurrentIsDir())
+            {
+                _scan_into(path, extensions, out_paths);
+                continue;
+            }
+            if (name.EndsWith(".import", StringComparison.Ordinal) || name.EndsWith(".uid", StringComparison.Ordinal))
+            {
+                continue;
+            }
+            foreach (var ext in extensions)
+            {
+                if (name.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
+                {
+                    out_paths.Add(path);
+                    break;
+                }
+            }
+        }
+        access.ListDirEnd();
+    }
+
+    /// <summary>
+    /// 全部植物动画场景（`assets/reanim/plants`，50 份，二进制 `.scn`）
+    ///
+    /// 这批不进加载条，但也不该等用到才读：卡槽卡面、选卡界面、图鉴、种植用的都是同一份场景，
+    /// 首次读一份要 200~700 ms（解析动画轨道；2026-12-10 重烘成二进制后降到 ~15 ms），
+    /// 一次性开几十张卡就是几秒硬卡。标题画面「点击开始」那拍交给 [AssetWarmup] 后台排队，
+    /// 玩家逛菜单的时间就把它读完了。
+    /// </summary>
+    public static List<string> plant_scene_paths()
+    {
+        // 二进制产物是 `.scn`；老文本场景 `.tscn` 还兼容（有人重跑 R2Ga 会重新吐文本版）
+        var paths = ScanDirectory(PLANT_ROOT, ".scn");
+        paths.AddRange(ScanDirectory(PLANT_ROOT, ".tscn"));
+        return paths;
     }
 
     /// <summary>把一条路径灌进 AssetRegistry 缓存（取不到时 AssetRegistry 自己会 Log.Error）</summary>
