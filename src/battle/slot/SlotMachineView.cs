@@ -15,7 +15,8 @@ namespace Pvz;
 ///   · 拉杆挂件 `SlotMachine.reanim` 的 base / shaft / ball 三轨，挂件原点
 ///     `(106, -20)` = `handleRect(mX 483) - 377, mY - 20`；点热区 `(483, 0, 55, 80)`；
 ///   · 跑马灯字幕 `MESSAGE_STYLE_SLOT_MACHINE`：黄色 16 号、居中在 `x = 340`、基线 `y = 93`，
-///     透明度按 0.75 秒一周期在 64..255 之间脉动。
+///     透明度按 0.75 秒一周期在 64..255 之间脉动；每次上屏只停 7.5 秒（`mDuration = 750` tick），
+///     到点自己消失，什么时候再上是 `Challenge::UpdateSlotMachine()` 的事。
 ///
 /// 拉杆动画照 `SlotMachine.reanim`：
 ///   `anim_pull` 帧 0→5（36fps，约 0.14s），`anim_return` 帧 4→9（24fps；9 环绕回 0 = 帧 4），
@@ -68,13 +69,27 @@ public partial class SlotMachineView : Control
 	public static readonly Rect2 LEVER_RECT = new Rect2(483.0f, 0.0f, 55.0f, 80.0f);
 
 	/// <summary>
-	/// 跑马灯字幕：机身条中心 / 基线 / 宽度（原版 `MessageWidget::Draw()` 的拉霸分支）
+	/// 跑马灯字幕：机身条中心 / 基线 / 宽度（原版 `MessageWidget::Draw()` 的拉霸分支：
+	/// 画在 `Rect(aPosX - mX - BOARD_WIDTH / 2, aPosY - ascent, BOARD_WIDTH, BOARD_HEIGHT)` 里居中）
 	/// </summary>
 	public const float MESSAGE_CENTER_X = 340.0f;
 
 	public const float MESSAGE_BASELINE_Y = 93.0f;
 
-	public const float MESSAGE_WIDTH = 400.0f;
+	public const float MESSAGE_WIDTH = 800.0f;
+
+	/// <summary>
+	/// 字幕字号（原版 `FONT_HOUSEOFTERROR16`；本工程没有位图字，按全工程口径用方正少儿 16）
+	/// </summary>
+	public const int MESSAGE_FONT_SIZE = 16;
+
+	/// <summary>
+	/// 字幕停留时长：原版 `MessageWidget::SetLabel()` 的 SLOT_MACHINE 档 `mDuration = 750` tick = 7.5 秒，
+	/// 到点 `mDuration == 0` 就不再画（`MessageWidget::Update()`），下一次由 `UpdateSlotMachine()` 重新上屏
+	/// </summary>
+	public const float MESSAGE_SECONDS = 7.5f;
+
+	public const string MESSAGE_FONT = "res://assets/fonts/方正少儿_GBK.ttf";
 
 	/// <summary>
 	/// 字幕 alpha：原版 64..255、周期 75 tick = 0.75 秒
@@ -164,6 +179,11 @@ public partial class SlotMachineView : Control
 
 	private float _message_clock = 0.0f;
 
+	/// <summary>
+	/// 字幕还剩几秒（原版 `MessageWidget::mDuration`，750 tick 到点自己消失）
+	/// </summary>
+	private float _message_left = 0.0f;
+
 	private Node2D _lever_root = null;
 
 	private TextureRect _shaft = null;
@@ -241,7 +261,7 @@ public partial class SlotMachineView : Control
 	}
 
 	/// <summary>
-	/// 跑马灯字幕（空串 = 清空）
+	/// 跑马灯字幕（空串 = 清空；非空 = 上屏并重新计 7.5 秒，原版 `MessageWidget::SetLabel()`）
 	/// </summary>
 	public void set_message(string text)
 	{
@@ -249,16 +269,49 @@ public partial class SlotMachineView : Control
 		{
 			return;
 		}
+		if (string.IsNullOrEmpty(text))
+		{
+			_message.Text = "";
+			_message.Hide();
+			_message_left = 0.0f;
+			return;
+		}
 		_message.Text = text;
+		_message.Show();
 		_message_clock = 0.0f;
+		_message_left = MESSAGE_SECONDS;
 	}
 
 	/// <summary>
-	/// 跑马灯字幕当前文本（空串 = 没有提示）
+	/// 跑马灯字幕当前文本（空串 = 没有提示 / 已经到点收起）
 	/// </summary>
 	public string get_message()
 	{
-		return _message != null ? _message.Text : "";
+		return _message != null && _message_left > 0.0f ? _message.Text : "";
+	}
+
+	/// <summary>
+	/// 字幕现在还在屏上吗（原版 `MessageWidget::IsBeingDisplayed()`：`mDuration > 0`）
+	/// </summary>
+	public bool is_message_displayed()
+	{
+		return _message != null && _message_left > 0.0f;
+	}
+
+	/// <summary>
+	/// 鼠标是不是停在拉杆点击区里（原版 `Challenge::UpdateToolTip()` 的命中框）
+	/// </summary>
+	public bool is_lever_hovered()
+	{
+		return LEVER_RECT.HasPoint(GetLocalMousePosition());
+	}
+
+	/// <summary>
+	/// 拉杆提示的锚点：原版 `SetPosition(handleRect.mX + 15, handleRect.mY + 65)`（屏幕坐标）
+	/// </summary>
+	public Vector2 get_tooltip_anchor()
+	{
+		return GlobalPosition + LEVER_RECT.Position + new Vector2(15.0f, 65.0f);
 	}
 
 	/// <summary>
@@ -305,6 +358,16 @@ public partial class SlotMachineView : Control
 		_message_clock += step;
 		if (_message != null)
 		{
+			// 原版 `MessageWidget::Update()`：mDuration 每 tick 减 1，到 0 就不再画
+			if (_message_left > 0.0f)
+			{
+				_message_left = Mathf.Max(_message_left - step, 0.0f);
+				if (_message_left <= 0.0f)
+				{
+					_message.Text = "";
+					_message.Hide();
+				}
+			}
 			var bounce = 1.0f - Mathf.Abs(Mathf.PosMod(_message_clock, MESSAGE_PULSE_SECONDS)
 				/ MESSAGE_PULSE_SECONDS * 2.0f - 1.0f);
 			var warped = 2.0f * bounce - bounce * bounce;
@@ -435,16 +498,24 @@ public partial class SlotMachineView : Control
 
 	public void _build_message()
 	{
+		var font = AssetRegistry.get_font(MESSAGE_FONT);
+		// 原版按「基线 = aPosY」摆：矩形顶 = aPosY - ascent，所以这里也用字体的 ascent 反推 Label 顶
+		var ascent = font != null ? (float)font.GetAscent(MESSAGE_FONT_SIZE) : 12.0f;
 		_message = new Label();
 		_message.Name = "Marquee";
 		_message.Position = new Vector2(MESSAGE_CENTER_X - MESSAGE_WIDTH * 0.5f,
-			MESSAGE_BASELINE_Y - 15.0f);
+			MESSAGE_BASELINE_Y - ascent);
 		_message.Size = new Vector2(MESSAGE_WIDTH, 24.0f);
 		_message.HorizontalAlignment = HorizontalAlignment.Center;
-		_message.VerticalAlignment = VerticalAlignment.Center;
+		_message.VerticalAlignment = VerticalAlignment.Top;
+		_message.AutowrapMode = TextServer.AutowrapMode.Off;
 		_message.MouseFilter = MouseFilterEnum.Ignore;
-		_message.AddThemeFontOverride("font", AssetRegistry.get_font("res://assets/fonts/方正少儿_GBK.ttf"));
-		_message.AddThemeFontSizeOverride("font_size", 16);
+		_message.Hide();
+		if (font != null)
+		{
+			_message.AddThemeFontOverride("font", font);
+		}
+		_message.AddThemeFontSizeOverride("font_size", MESSAGE_FONT_SIZE);
 		_message.AddThemeColorOverride("font_color", new Color(250.0f / 255.0f, 250.0f / 255.0f, 0.0f));
 		AddChild(_message);
 	}

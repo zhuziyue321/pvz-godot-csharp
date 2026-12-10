@@ -125,25 +125,45 @@ public partial class SlotMachineMode : BattleMode
 	public static readonly Vector2 HAND_PREVIEW_OFFSET = new Vector2(-35.0f, -60.0f);
 
 	/// <summary>
-	/// 字幕文案（原版 `lawn_strings.txt` 同 key 的中文口径）
+	/// 字幕文案（一律取 `LawnStrings.txt` 的同名 key，别在本文件里另写中文）
 	/// </summary>
-	public const string ADVICE_PULL = "拉动手柄就有新的种子！";
+	public static readonly string ADVICE_PULL = LawnStrings.get("ADVICE_SLOT_MACHINE_PULL", "拉动手柄就有新的种子！");
 
-	public const string ADVICE_SPIN_AGAIN = "再拉一次！";
+	public static readonly string ADVICE_SPIN_AGAIN = LawnStrings.get("ADVICE_SLOT_MACHINE_SPIN_AGAIN", "再拉一次！");
 
-	public const string ADVICE_ALMOST_THERE = "就要成功了！";
+	/// <summary>
+	/// 底部大字（原版 `MESSAGE_STYLE_HINT_FAST`，不是机身字幕）
+	/// </summary>
+	public static readonly string ADVICE_ALMOST_THERE = LawnStrings.get("ADVICE_ALMOST_THERE", "就要成功了！");
 
-	public const string ADVICE_TWO_DIAMONDS = "两个图案相同！钻石！";
+	public static readonly string ADVICE_TWO_DIAMONDS = LawnStrings.get("ADVICE_SLOT_MACHINE_2_DIAMONDS", "两个图案相同！钻石！");
 
-	public const string ADVICE_TWO_SUNS = "两个图案相同！奖励阳光！";
+	public static readonly string ADVICE_TWO_SUNS = LawnStrings.get("ADVICE_SLOT_MACHINE_2_SUNS", "两个图案相同！奖励阳光！");
 
-	public const string ADVICE_TWO_OF_A_KIND = "两个图案相同！一株免费植物！";
+	public static readonly string ADVICE_TWO_OF_A_KIND = LawnStrings.get("ADVICE_SLOT_MACHINE_2_OF_A_KIND", "两个图案相同！一株免费植物！");
 
-	public const string ADVICE_DIAMOND_JACKPOT = "钻石大奖！";
+	public static readonly string ADVICE_DIAMOND_JACKPOT = LawnStrings.get("ADVICE_SLOT_MACHINE_DIAMOND_JACKPOT", "钻石大奖！");
 
-	public const string ADVICE_SUN_JACKPOT = "阳光大奖！";
+	public static readonly string ADVICE_SUN_JACKPOT = LawnStrings.get("ADVICE_SLOT_MACHINE_SUN_JACKPOT", "阳光大奖！");
 
-	public const string ADVICE_THREE_OF_A_KIND = "三个图案相同！三株免费植物！";
+	public static readonly string ADVICE_THREE_OF_A_KIND = LawnStrings.get("ADVICE_SLOT_MACHINE_3_OF_A_KIND", "三个图案相同！三株免费植物！");
+
+	/// <summary>
+	/// 「收集 {SCORE} 点阳光即可过关」：原版 `UpdateSlotMachine()` 在没有字幕时补这一条（只补一次）
+	/// </summary>
+	public const string ADVICE_COLLECT_SUN_KEY = "ADVICE_SLOT_MACHINE_COLLECT_SUN";
+
+	/// <summary>
+	/// 拉杆悬停提示 + 阳光不够的红字（原版 `Challenge::UpdateToolTip()`）
+	/// </summary>
+	public const string PULL_TOOLTIP_KEY = "SLOT_MACHINE_PULL_TOOLTIP";
+
+	public const string NOT_ENOUGH_SUN_KEY = "NOT_ENOUGH_SUN";
+
+	/// <summary>
+	/// 底部大字停多久（原版 `MessageWidget::SetLabel()` 的 HINT_FAST 档 `mDuration = 500` tick）
+	/// </summary>
+	public const float HINT_SECONDS = 5.0f;
 
 	/// <summary>
 	/// 音效（`Challenge::MouseDown` 的 `SOUND_SLOTMACHINE` / `SOUND_DIAMOND` / `SOUND_BUZZER`）
@@ -189,6 +209,26 @@ public partial class SlotMachineMode : BattleMode
 	/// 已拉杆次数（前三次之前手柄闪）
 	/// </summary>
 	private int _roll_count = 0;
+
+	/// <summary>
+	/// 「收集 N 点阳光即可过关」只补一次（原版 `mHelpDisplayed[ADVICE_SLOT_MACHINE_COLLECT_SUN]` 的锁）
+	/// </summary>
+	private bool _collect_sun_shown = false;
+
+	/// <summary>
+	/// 「就要成功了！」只弹一次（原版 `mHelpDisplayed[ADVICE_ALMOST_THERE]` 的锁）
+	/// </summary>
+	private bool _almost_shown = false;
+
+	/// <summary>
+	/// 底部大字还剩几秒（在放的时候机身字幕让位，原版是同一个 MessageWidget）
+	/// </summary>
+	private float _hint_left = 0.0f;
+
+	/// <summary>
+	/// 拉杆提示现在是不是我们弹的（收的时候别误伤别人的提示）
+	/// </summary>
+	private bool _tooltip_shown = false;
 
 	/// <summary>
 	/// 第一次拉杆时才恢复天降阳光（原版 `TUTORIAL_SLOT_MACHINE_PULL` 期间 `UpdateSunSpawning` 直接 return）
@@ -283,10 +323,8 @@ public partial class SlotMachineMode : BattleMode
 		_advance_tick_clock(step);
 		_render_reels();
 		_check_win();
-		if (!_spinning && !_win_reported)
-		{
-			_refresh_idle_advice();
-		}
+		_update_advice(step);
+		_update_tooltip();
 	}
 
 	public void clear_packets()
@@ -449,12 +487,9 @@ public partial class SlotMachineMode : BattleMode
 		_render_reels();
 		_play_sfx(WIN_SOUND);
 		_view.play_return();
+		// 停稳这一幕先报奖面（原版 `UpdateSlotMachine()` 里 DisplayAdvice 的三连 / 成对文案），
+		// 7.5 秒后由 `_update_advice()` 接回「再拉一次！」；别再在这里无条件盖掉奖品文案
 		_award();
-		if (_win_reported)
-		{
-			return;
-		}
-		_view.set_message(ADVICE_SPIN_AGAIN);
 	}
 
 	#endregion
@@ -763,30 +798,126 @@ public partial class SlotMachineMode : BattleMode
 			_win_reported = true;
 			level.slot_award_ready = true;
 			_view.set_message("");
+			_hint_left = 0.0f;
+			_show_fast_hint("");
 			_view.set_lever_flash(false);
 		}
-		else if (sun >= level.slot_win_sun - 100)
+		else if (sun >= level.slot_win_sun - 100 && !_almost_shown)
 		{
-			if (_view != null && _view.get_message() == "")
-			{
-				_view.set_message(ADVICE_ALMOST_THERE);
-			}
+			// 原版：`DisplayAdvice("[ADVICE_ALMOST_THERE]", MESSAGE_STYLE_HINT_FAST, ...)` —— 底部大字，不是机身字幕
+			_almost_shown = true;
+			_view.set_message("");
+			_hint_left = HINT_SECONDS;
+			_show_fast_hint(ADVICE_ALMOST_THERE);
 		}
 	}
 
 	/// <summary>
-	/// 没转、没赢的时候：机器上循环显示「再拉一次！」；从没拉过就提示怎么玩
+	/// 底部大字（`MESSAGE_STYLE_HINT_FAST`，空串 = 收起）
 	/// </summary>
-	public void _refresh_idle_advice()
+	public void _show_fast_hint(string text)
 	{
-		if (_view == null || _spinning)
+		if (host != null && host.HasMethod("show_tutorial_hint_fast"))
+		{
+			host.Call("show_tutorial_hint_fast", text);
+		}
+	}
+
+	/// <summary>
+	/// 「就要成功了！」的大字现在在放吗（探针用）
+	/// </summary>
+	public bool is_almost_hint_active()
+	{
+		return _hint_left > 0.0f;
+	}
+
+	/// <summary>
+	/// 拉杆悬停提示现在弹着吗（探针用）
+	/// </summary>
+	public bool is_tooltip_shown()
+	{
+		return _tooltip_shown;
+	}
+
+	/// <summary>
+	/// 机身字幕的流水账，照 `Challenge::UpdateSlotMachine()` 逐条搬：
+	///   1. 没有字幕在放 → 先补一次「收集 {SCORE} 点阳光即可过关」（原版 `ADVICE_SLOT_MACHINE_COLLECT_SUN`，
+	///      `DisplayAdvice` + 帮助位锁，只补一次）；这条在转卷轴时也会补，和原版一样；
+	///   2. 卷轴没在转、仍没有字幕在放 → 上「再拉一次！」（原版 `DisplayAdviceAgain`：
+	///      先解锁再上屏，所以它每 7.5 秒消失后又能立刻补回来，看上去常驻）；
+	///   3. 底部大字「就要成功了！」在放的 5 秒里，机身字幕让位（原版是同一个 MessageWidget）。
+	/// </summary>
+	public void _update_advice(float delta)
+	{
+		if (_view == null || _win_reported)
 		{
 			return;
 		}
-		if (_view.get_message() == "")
+		if (_hint_left > 0.0f)
 		{
-			_view.set_message(_roll_count == 0 ? ADVICE_PULL : ADVICE_SPIN_AGAIN);
+			_hint_left = Mathf.Max(_hint_left - delta, 0.0f);
+			if (_hint_left > 0.0f)
+			{
+				return;
+			}
 		}
+		if (!_view.is_message_displayed() && !_collect_sun_shown)
+		{
+			_collect_sun_shown = true;
+			_view.set_message(_collect_sun_text());
+			return;
+		}
+		if (!_spinning && !_view.is_message_displayed())
+		{
+			_view.set_message(ADVICE_SPIN_AGAIN);
+		}
+	}
+
+	/// <summary>
+	/// 「收集 {SCORE} 点阳光即可过关」，`{SCORE}` = 本关过关线（拉霸 2000）
+	/// </summary>
+	public string _collect_sun_text()
+	{
+		var target = level != null && level.slot_win_sun > 0 ? level.slot_win_sun : 2000;
+		return LawnStrings.format(ADVICE_COLLECT_SUN_KEY, ("{SCORE}", target.ToString()));
+	}
+
+	/// <summary>
+	/// 拉杆悬停提示，照 `Challenge::UpdateToolTip()`：光标停在拉杆上、没在转、手上没端着东西时，
+	/// 在 `handleRect + (15, 65)` 居中弹「花费 25 点阳光拉动手柄」；阳光不够再加一行红字。
+	/// </summary>
+	public void _update_tooltip()
+	{
+		if (_view == null || manager == null)
+		{
+			return;
+		}
+		var tip = ToolTipPanel.For(_view);
+		if (tip == null)
+		{
+			return;
+		}
+		var hold_item = false;
+		if (host != null && host.HasMethod("get_hand_system"))
+		{
+			var hand = host.Call("get_hand_system").As<HandSystem>();
+			hold_item = hand != null && hand.has_item();
+		}
+		var ready = !_spinning && !_win_reported && !hold_item && _view.is_lever_ready() && _view.is_lever_hovered();
+		if (!ready)
+		{
+			if (_tooltip_shown)
+			{
+				tip.hide_tip();
+				_tooltip_shown = false;
+			}
+			return;
+		}
+		var warning = _bank != null && _bank.get_available_sun() < PULL_COST
+			? LawnStrings.get(NOT_ENOUGH_SUN_KEY)
+			: "";
+		tip.show_tip("", LawnStrings.get(PULL_TOOLTIP_KEY), _view.get_tooltip_anchor(), warning);
+		_tooltip_shown = true;
 	}
 
 	#endregion

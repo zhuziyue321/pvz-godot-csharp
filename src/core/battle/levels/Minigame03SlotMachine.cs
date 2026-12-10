@@ -101,7 +101,8 @@ public partial class Minigame03SlotMachine : BattleLevel
 			_seed_bank = _screen.get_seed_bank();
 		await init_lawn_mover();
 		await ready_set_plant();
-		fast_hint("拉下拉杆，试试手气！");
+		// 原版这里没有额外的大字：开局那 7.5 秒的机身字幕「拉动手柄就有新的种子！」就是
+		// `TUTORIAL_SLOT_MACHINE_PULL` 给的 `ADVICE_SLOT_MACHINE_PULL`，由 `SlotMachineView` 自己上屏
 		begin_slot_machine();
 		await start_battle();
 		await gain();
