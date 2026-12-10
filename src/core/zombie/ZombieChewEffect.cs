@@ -13,11 +13,14 @@ namespace Pvz;
 /// 音效 / 碎屑跟着**动画**走，伤害（每 4 tick 一口 4 点）是另一套时钟。挂错地方会让
 /// 100 点/秒变成每秒 25 声。
 ///
-/// | 啃什么 | 音效 | 音量 | 粒子 |
+/// | 啃什么 | 音效 | 变调（`mPitchRange`） | 粒子 |
 /// | ------ | ---- | ---- | ---- |
-/// | 普通植物 | `chomp.ogg` / `chomp2.ogg` 随机（原版 `FOLEY_CHOMP` 两个样本） | 0 dB | — |
-/// | 坚果 / 高坚果 / 南瓜壳 / 爆炸坚果 / 巨型坚果 | `chompsoft.ogg`（`FOLEY_CHOMP_SOFT`） | +4 dB | `WallnutEatSmall.xml` 坚果碎屑 |
-/// | 咬死植物的最后一口（`Zombie::EatPlant()` 末尾） | `gulp.ogg`（`SOUND_GULP`） | 0 dB | — |
+/// | 普通植物 | `chomp.ogg` / `chomp2.ogg` 随机（原版 `FOLEY_CHOMP` 两个样本） | 0 | — |
+/// | 坚果 / 高坚果 / 南瓜壳 / 爆炸坚果 / 巨型坚果 | `chompsoft.ogg`（`FOLEY_CHOMP_SOFT`） | 0~4 半音 | `WallnutEatSmall.xml` 坚果碎屑 |
+/// | 咬死植物的最后一口（`Zombie::EatPlant()` 末尾） | `gulp.ogg`（`SOUND_GULP`） | 0 | — |
+///
+/// 原版 Foley 表第二列是 `mPitchRange`（随机变调半音），**不是音量**；`FOLEY_CHOMP_SOFT` 那个
+/// 4 就是变调范围，音量取样本本身。
 ///
 /// 被啃的植物每口都会 additive 闪一下白、并定住待机动画 0.5 秒（原版 `AnimateChewEffect()` 的
 /// `mEatenFlashCountdown` 与 `EatPlant()` 的 `mRecentlyEatenCountdown`），落到 `Plant.note_eaten()`
@@ -37,11 +40,10 @@ public partial class ZombieChewEffect : RefCounted
 	public static readonly Godot.Collections.Array<string> CHOMP_FOLEY = new Godot.Collections.Array<string> { "res://pak/sounds/chomp.ogg", "res://pak/sounds/chomp2.ogg" };
 
 	/// <summary>
-	/// 原版 `FOLEY_CHOMP_SOFT`（`TodFoley.cpp` 记的 +4 dB）
+	/// 原版 `FOLEY_CHOMP_SOFT`（`TodFoley.cpp` 该行第二列 4 是 `mPitchRange`，变调范围 0~4 半音，
+	/// 由 `SoundManager.FoleyPitchRanges` 按样本路径套用；不是 +4 dB 音量）
 	/// </summary>
 	public const string CHOMP_SOFT_FOLEY = "res://pak/sounds/chompsoft.ogg";
-
-	public const float CHOMP_SOFT_VOLUME_DB = 4.0f;
 
 	/// <summary>
 	/// 咬死植物那一口（原版 `Zombie::EatPlant()` 的 `PlaySample(SOUND_GULP)`）
@@ -143,8 +145,10 @@ public partial class ZombieChewEffect : RefCounted
 		bool chewable = plant != null && GodotObject.IsInstanceValid(plant);
 		if (chewable && SOFT_PLANTS.Contains(plant.id))
 		{
+			// 原版 `FOLEY_CHOMP_SOFT` 表里那 4 是 `mPitchRange`（随机升 0~4 个半音），不是音量；
+			// 走 `SoundManager.play_foley()` 的表查（`FoleyPitchRanges`）即可，别当 dB 传
 			SoundManager.Instance.play_foley(AssetRegistry.get_audio(CHOMP_SOFT_FOLEY),
-				CHOMP_SOFT_VOLUME_DB, CHOMP_SOFT_GATE_KEY);
+				0.0f, CHOMP_SOFT_GATE_KEY);
 		}
 		else
 		{

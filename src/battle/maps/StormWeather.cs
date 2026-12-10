@@ -421,7 +421,8 @@ public partial class StormWeather : Control
 	/// <summary>
 	/// 雷声：原版 `FOLEY_THUNDER`（同时至多一条 / 走音乐音量）。
 	///
-	/// 原版表里给的音量是 +10 dB，这里按音源原音量播（`volume_db = 0`），免得外放炸耳朵。
+	/// 原版表里那一列 10 是 `mPitchRange`（每次随机升 0~10 个半音），不是音量；
+	/// 变调由 `SoundManager.FoleyPitchRanges` 按样本自动套用，这里只管播。
 	/// </summary>
 	public void _play_thunder()
 	{

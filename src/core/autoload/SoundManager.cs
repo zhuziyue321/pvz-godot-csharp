@@ -20,6 +20,91 @@ public partial class SoundManager : Node
     /// <summary>同一个 FoleyType 在 0.1 秒内不重复播放（非循环音效不许叠）</summary>
     public const float FOLEY_MIN_INTERVAL = 0.1f;
 
+    /// <summary>
+    /// 原版 `TodFoley.cpp` 的 `gLawnFoleyParamArray` 第二列 `mPitchRange`：每个 **FoleyType**
+    /// 每次播放随机升 / 降 `[0, mPitchRange)` 个半音（`PlayFoley()` → `Sexy::Rand(mPitchRange)`）。
+    /// 注意这一列**不是音量** —— 原版 Foley 表里没有音量字段，音量只来自样本本身。
+    ///
+    /// 项目按样本路径查这张表（`FoleyType` 在播放点已经散成资源常量，路径是唯一稳定的键）：
+    /// 调用方显式传了 `pitchRange` 就以调用方为准，否则用表里的值。
+    ///
+    /// 四个样本被两个 FoleyType 共用、音高范围不同的，取主导那个（括号里是另一支）：
+    /// `explosion` 0（`FOLEY_BOSS_EXPLOSION_SMALL` 2）、`throw2` 10（`FOLEY_UMBRELLA` 2）、
+    /// `plant_water` 0（`FOLEY_ZOMBIESPLASH` 10）、`zombie_entering_water` 0（同前）。
+    /// </summary>
+    private static readonly System.Collections.Generic.Dictionary<string, float> FoleyPitchRanges = new()
+    {
+        ["res://pak/sounds/ballooninflate.ogg"] = 10.0f,
+        ["res://pak/sounds/basketball.ogg"] = 10.0f,
+        ["res://pak/sounds/bigchomp.ogg"] = -2.0f,
+        ["res://pak/sounds/bonk.ogg"] = 2.0f,
+        ["res://pak/sounds/bowlingimpact.ogg"] = -3.0f,
+        ["res://pak/sounds/bungee_scream.ogg"] = 2.0f,
+        ["res://pak/sounds/bungee_scream2.ogg"] = 2.0f,
+        ["res://pak/sounds/bungee_scream3.ogg"] = 2.0f,
+        ["res://pak/sounds/butter.ogg"] = 2.0f,
+        ["res://pak/sounds/chompsoft.ogg"] = 4.0f,
+        ["res://pak/sounds/coblaunch.ogg"] = 10.0f,
+        ["res://pak/sounds/coin.ogg"] = 10.0f,
+        ["res://pak/sounds/dirt_rise.ogg"] = 5.0f,
+        ["res://pak/sounds/firepea.ogg"] = 10.0f,
+        ["res://pak/sounds/fume.ogg"] = 10.0f,
+        ["res://pak/sounds/gargantuar_thump.ogg"] = 2.0f,
+        ["res://pak/sounds/gargantudeath.ogg"] = 3.0f,
+        ["res://pak/sounds/grassstep.ogg"] = 2.0f,
+        ["res://pak/sounds/gravestone_rumble.ogg"] = 10.0f,
+        ["res://pak/sounds/hydraulic_short.ogg"] = 3.0f,
+        ["res://pak/sounds/ignite.ogg"] = 5.0f,
+        ["res://pak/sounds/ignite2.ogg"] = 5.0f,
+        ["res://pak/sounds/imp.ogg"] = 5.0f,
+        ["res://pak/sounds/imp2.ogg"] = 5.0f,
+        ["res://pak/sounds/jack_surprise.ogg"] = 1.0f,
+        ["res://pak/sounds/jack_surprise2.ogg"] = 1.0f,
+        ["res://pak/sounds/juicy.ogg"] = 2.0f,
+        ["res://pak/sounds/kernelpult.ogg"] = 10.0f,
+        ["res://pak/sounds/kernelpult2.ogg"] = 10.0f,
+        ["res://pak/sounds/lawnmower.ogg"] = 10.0f,
+        ["res://pak/sounds/limbs_pop.ogg"] = 10.0f,
+        ["res://pak/sounds/lowgroan.ogg"] = 2.0f,
+        ["res://pak/sounds/lowgroan2.ogg"] = 2.0f,
+        ["res://pak/sounds/magnetshroom.ogg"] = 2.0f,
+        ["res://pak/sounds/melonimpact.ogg"] = -5.0f,
+        ["res://pak/sounds/melonimpact2.ogg"] = -5.0f,
+        ["res://pak/sounds/newspaper_rarrgh.ogg"] = -2.0f,
+        ["res://pak/sounds/newspaper_rarrgh2.ogg"] = -2.0f,
+        ["res://pak/sounds/newspaper_rip.ogg"] = -2.0f,
+        ["res://pak/sounds/plantgrow.ogg"] = -2.0f,
+        ["res://pak/sounds/plastichit.ogg"] = 5.0f,
+        ["res://pak/sounds/plastichit2.ogg"] = 5.0f,
+        ["res://pak/sounds/pogo_zombie.ogg"] = 4.0f,
+        ["res://pak/sounds/points.ogg"] = 10.0f,
+        ["res://pak/sounds/polevault.ogg"] = 5.0f,
+        ["res://pak/sounds/pool_cleaner.ogg"] = 2.0f,
+        ["res://pak/sounds/puff.ogg"] = 10.0f,
+        ["res://pak/sounds/shieldhit.ogg"] = 10.0f,
+        ["res://pak/sounds/shieldhit2.ogg"] = 10.0f,
+        ["res://pak/sounds/shoop.ogg"] = -5.0f,
+        ["res://pak/sounds/shovel.ogg"] = 5.0f,
+        ["res://pak/sounds/slurp.ogg"] = 2.0f,
+        ["res://pak/sounds/snow_pea_sparkles.ogg"] = 10.0f,
+        ["res://pak/sounds/splat.ogg"] = 10.0f,
+        ["res://pak/sounds/splat2.ogg"] = 10.0f,
+        ["res://pak/sounds/splat3.ogg"] = 10.0f,
+        ["res://pak/sounds/squash_hmm.ogg"] = 2.0f,
+        ["res://pak/sounds/squash_hmm2.ogg"] = 2.0f,
+        ["res://pak/sounds/swing.ogg"] = 2.0f,
+        ["res://pak/sounds/throw.ogg"] = 10.0f,
+        ["res://pak/sounds/throw2.ogg"] = 10.0f,
+        ["res://pak/sounds/thunder.ogg"] = 10.0f,
+        ["res://pak/sounds/vase_breaking.ogg"] = -5.0f,
+        ["res://pak/sounds/watering.ogg"] = 10.0f,
+        ["res://pak/sounds/yuck.ogg"] = 1.0f,
+        ["res://pak/sounds/yuck2.ogg"] = 1.0f,
+        ["res://pak/sounds/zamboni.ogg"] = 5.0f,
+        ["res://pak/sounds/zombie_falling_1.ogg"] = 10.0f,
+        ["res://pak/sounds/zombie_falling_2.ogg"] = 10.0f,
+    };
+
     public static SoundManager Instance { get; private set; }
 
     /// <summary>音乐音量（0~1 线性）</summary>
@@ -158,11 +243,18 @@ public partial class SoundManager : Node
             return;
         }
         _foleyLastPlayed[key] = now;
+        // 调用方没指定就按原版 Foley 表查（`FoleyPitchRanges`：路径 → mPitchRange）
+        if (pitchRange == 0.0f && FoleyPitchRanges.TryGetValue(stream.ResourcePath ?? "", out float tableRange))
+        {
+            pitchRange = tableRange;
+        }
         // 原版 `AdjustPitch(theNumSteps)`：频率 × 2^(半音 / 12)，这里折成 play_sfx_with_pool 的百分比口径
         var pitch = 0.0f;
-        if (pitchRange > 0.0f)
+        if (pitchRange != 0.0f)
         {
-            var steps = (float)GD.RandRange(0.0, (double)pitchRange);
+            double low = Mathf.Min(0.0f, pitchRange);
+            double high = Mathf.Max(0.0f, pitchRange);
+            var steps = (float)GD.RandRange(low, high);
             pitch = (Mathf.Pow(2.0f, steps / 12.0f) - 1.0f) * 100.0f;
         }
         play_sfx_with_pool(stream, volumeDb, pitch);
