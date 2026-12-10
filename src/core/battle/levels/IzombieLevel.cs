@@ -75,7 +75,8 @@ public partial class IzombieLevel : BattleLevel
 	{
 				display_name = "";
 		adventure_level = 0;
-		scene_id = BattleScenes.FRONT_DAY;
+		// 原版 `Board::InitLevel()` 的 `GAMEMODE_PUZZLE_I_ZOMBIE_*` 分支给 `BACKGROUND_2_NIGHT`
+		scene_id = BattleScenes.FRONT_NIGHT;
 		wave_count = 20;
 		camera_init_x = BattleCamera.CAM_POS_ORI;
 		can_choose_cards = false;
