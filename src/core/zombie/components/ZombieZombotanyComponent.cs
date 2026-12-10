@@ -173,22 +173,19 @@ public partial class ZombieZombotanyComponent : Node
 	/// 六种头的挂载参数：scene/anim/label + 挂点 track + 原版 `TodScaleRotateTransformMatrix` 的
 	/// 平移 / 镜像缩放。`offset` 是 track 基准姿势下的平移，`scale.x` 负值 = 头朝左（原版镜像）。
 	///
-	/// `pivot` 是**本作素材与原版的坐标系差额**，不是新造的表现参数：原版 `offset` 是相对
-	/// 植物 reanim 原点（茎根）写的，而 `assets/reanim/plants/*` 的场景原点落在脑袋中心，
-	/// 两者差半颗头；这里把差额补回去（数值由实机截图对着原版立绘量：头底压在领口、
-	/// 领带在脑袋下方露出来），`offset` 保持原版原值。换基准（如第 0 帧）后头不再乘骨的
-	/// 0.8 静止缩放，位移绝对值变大，这三个数必须重标——2026-12-10 就因为沿用旧值
-	/// 把豌豆头推到左肩外、领口露空。
-	/// head 挂在 `Anim_head1` 上的三种（豌豆 / 机枪 / 窝瓜）需要补，挂 `Zombie_body` 的三种不用。
+	/// 这里**只有原版数字**，一个补偿项都没有：`offset` / `0.2 rad` / 镜像缩放照抄
+	/// `Lawn\Zombie.cpp:765-914` 的 `TodScaleRotateTransformMatrix`。唯一要换算的是原点——
+	/// 原版 `mOffset` 相对骨**贴图中心**，本作挂点相对骨 `position`，差额由
+	/// `_bone_centre_offset()` 按原版公式（半个骨贴图）补，不是手调的补偿量。
 	/// </summary>
 	public static readonly GodotDictionary HEADS = new GodotDictionary
 	{
-		{ (Variant)"pea", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/peashooter/PeaShooterSingle.scn" }, { (Variant)"label", (Variant)"PeaShooterSingle" }, { (Variant)"anim", (Variant)"PeaShooterSingle_head_idle" }, { (Variant)"track", (Variant)"Anim_head1" }, { (Variant)"offset", (Variant)new Vector2(65.0f, -5.0f) }, { (Variant)"pivot", (Variant)new Vector2(-22.0f, 29.0f) }, { (Variant)"scale", (Variant)new Vector2(-1.0f, 1.0f) } } },
-		{ (Variant)"gatling", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/gatling_pea/GatlingPea.scn" }, { (Variant)"label", (Variant)"GatlingPea" }, { (Variant)"anim", (Variant)"GatlingPea_head_idle" }, { (Variant)"track", (Variant)"Anim_head1" }, { (Variant)"offset", (Variant)new Vector2(65.0f, -5.0f) }, { (Variant)"pivot", (Variant)new Vector2(-17.0f, 20.0f) }, { (Variant)"scale", (Variant)new Vector2(-1.0f, 1.0f) } } },
-		{ (Variant)"wallnut", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/wall_nut/Wallnut.scn" }, { (Variant)"label", (Variant)"Wallnut" }, { (Variant)"anim", (Variant)"Wallnut_idle" }, { (Variant)"track", (Variant)"Zombie_body" }, { (Variant)"offset", (Variant)new Vector2(50.0f, 0.0f) }, { (Variant)"pivot", (Variant)Vector2.Zero }, { (Variant)"scale", (Variant)new Vector2(-0.8f, 0.8f) } } },
-		{ (Variant)"tallnut", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/tall_nut/Tallnut.scn" }, { (Variant)"label", (Variant)"Tallnut" }, { (Variant)"anim", (Variant)"Tallnut_idle" }, { (Variant)"track", (Variant)"Zombie_body" }, { (Variant)"offset", (Variant)new Vector2(37.0f, 0.0f) }, { (Variant)"pivot", (Variant)Vector2.Zero }, { (Variant)"scale", (Variant)new Vector2(-0.8f, 0.8f) } } },
-		{ (Variant)"jalapeno", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/jalapeno/Jalapeno.scn" }, { (Variant)"label", (Variant)"Jalapeno" }, { (Variant)"anim", (Variant)"Jalapeno_idle" }, { (Variant)"track", (Variant)"Zombie_body" }, { (Variant)"offset", (Variant)new Vector2(55.0f, -5.0f) }, { (Variant)"pivot", (Variant)Vector2.Zero }, { (Variant)"scale", (Variant)new Vector2(-1.0f, 1.0f) } } },
-		{ (Variant)"squash", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/squash/Squash.scn" }, { (Variant)"label", (Variant)"Squash" }, { (Variant)"anim", (Variant)"Squash_idle" }, { (Variant)"track", (Variant)"Anim_head1" }, { (Variant)"offset", (Variant)new Vector2(55.0f, -15.0f) }, { (Variant)"pivot", (Variant)new Vector2(-18.0f, 39.0f) }, { (Variant)"scale", (Variant)new Vector2(-0.75f, 0.75f) } } },
+		{ (Variant)"pea", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/peashooter/PeaShooterSingle.scn" }, { (Variant)"label", (Variant)"PeaShooterSingle" }, { (Variant)"anim", (Variant)"PeaShooterSingle_head_idle" }, { (Variant)"track", (Variant)"Anim_head1" }, { (Variant)"offset", (Variant)new Vector2(65.0f, -5.0f) }, { (Variant)"scale", (Variant)new Vector2(-1.0f, 1.0f) } } },
+		{ (Variant)"gatling", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/gatling_pea/GatlingPea.scn" }, { (Variant)"label", (Variant)"GatlingPea" }, { (Variant)"anim", (Variant)"GatlingPea_head_idle" }, { (Variant)"track", (Variant)"Anim_head1" }, { (Variant)"offset", (Variant)new Vector2(65.0f, -5.0f) }, { (Variant)"scale", (Variant)new Vector2(-1.0f, 1.0f) } } },
+		{ (Variant)"wallnut", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/wall_nut/Wallnut.scn" }, { (Variant)"label", (Variant)"Wallnut" }, { (Variant)"anim", (Variant)"Wallnut_idle" }, { (Variant)"track", (Variant)"Zombie_body" }, { (Variant)"offset", (Variant)new Vector2(50.0f, 0.0f) }, { (Variant)"scale", (Variant)new Vector2(-0.8f, 0.8f) } } },
+		{ (Variant)"tallnut", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/tall_nut/Tallnut.scn" }, { (Variant)"label", (Variant)"Tallnut" }, { (Variant)"anim", (Variant)"Tallnut_idle" }, { (Variant)"track", (Variant)"Zombie_body" }, { (Variant)"offset", (Variant)new Vector2(37.0f, 0.0f) }, { (Variant)"scale", (Variant)new Vector2(-0.8f, 0.8f) } } },
+		{ (Variant)"jalapeno", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/jalapeno/Jalapeno.scn" }, { (Variant)"label", (Variant)"Jalapeno" }, { (Variant)"anim", (Variant)"Jalapeno_idle" }, { (Variant)"track", (Variant)"Zombie_body" }, { (Variant)"offset", (Variant)new Vector2(55.0f, -5.0f) }, { (Variant)"scale", (Variant)new Vector2(-1.0f, 1.0f) } } },
+		{ (Variant)"squash", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/squash/Squash.scn" }, { (Variant)"label", (Variant)"Squash" }, { (Variant)"anim", (Variant)"Squash_idle" }, { (Variant)"track", (Variant)"Anim_head1" }, { (Variant)"offset", (Variant)new Vector2(55.0f, -15.0f) }, { (Variant)"scale", (Variant)new Vector2(-0.75f, 0.75f) } } },
 	};
 
 	/// <summary>
@@ -237,6 +234,15 @@ public partial class ZombieZombotanyComponent : Node
 	/// 坚果裂纹贴图用的 sprite（`Anim_idle`）
 	/// </summary>
 	private Sprite2D _nut_sprite = null;
+
+	/// <summary>
+	/// 挂点骨（`anim_head1`）的贴图节点：出膛点要它的**绝对**位置（原版 `mPos + 骨当前平移`），
+	/// 而不是挂点相对第 0 帧的变化量
+	/// </summary>
+	private Sprite2D _neck_sprite = null;
+
+	/// <summary>头的可见包围盒中心（`_head`/`_pose` 坐标系，= 原版 reanim 坐标），砸击矩形用</summary>
+	private Vector2 _head_centre = Vector2.Zero;
 
 	private int _cracked_index = 0;
 
@@ -371,9 +377,9 @@ public partial class ZombieZombotanyComponent : Node
 		_head.Name = "Head";
 		_pose.AddChild(_head);
 		_attach.AddChild(_pose);
-		// 原版的平移写在 `mOffset` 里（`T·R·S`，平移在旋转外侧）；这里同理塞进 `_pose.Position`
-		// （见 `_align_head`），挂点本身**不再带 offset**。坐标按骨骼本地系写：
-		// 原版那套 offset / 0.2 rad / 镜像全是相对 `anim_head1` 这根骨量的。
+		// 原版的平移写在 `mOffset` 里（`T·R·S`，平移在旋转外侧）；这里同理塞进 `_pose.Position`，
+		// 挂点本身**不带 offset**。坐标按骨骼本地系写：原版那套 offset / 0.2 rad / 镜像
+		// 全是相对 `anim_head1` 这根骨量的。
 		// 基准姿势取「当前动画第 0 帧」（`mFrameBasePose = 0`）：跟变化量，不跟骨的绝对姿势。
 		zombie_animator.attach_to_track_frame0(_attach, _config["track"].AsStringName());
 		if (!_head.setup_scene(_config["scene"].AsString(), _config["label"].AsString(), false))
@@ -381,7 +387,7 @@ public partial class ZombieZombotanyComponent : Node
 			Log.Warn($"植物僵尸：{_config["label"].AsString()} 的植物头建不起来");
 			return;
 		}
-		// `_ground` 是植物脚下的土台：动画会把它切回 visible，改压 alpha 才不会被盖回来
+		// 场景坐标保持在 R2Ga 口径（与僵尸本体一致），锚点差额由 `_bone_centre_offset()` 精确补
 		_hide_ground();
 		_head.play(_config["anim"].AsStringName(), true, 15.0f / REANIM_FPS);
 		_need_align = true;
@@ -394,19 +400,36 @@ public partial class ZombieZombotanyComponent : Node
 	}
 
 	/// <summary>
+	/// 把原版「骨中心」换算成本作 `_attach` 的原点。这一步是本作与反编译之间唯一的差：
+	/// R2Ga 把 reanim 的轨道 `x/y` 当左上角画（`Centered = false`），而原版 `DrawTrack` 里它是**贴图中心**
+	/// （`Reanimator.cpp:634 / 750`）。所以原版 `TodScaleRotateTransformMatrix(mOffset, …)` 量的是
+	/// 「离骨贴图中心多远」，本作 `_attach` 原点却在骨 `position`（= 骨贴图左上角）上，差的正是
+	/// 半个头贴图（`Zombie_head.png` 53×48×0.8 → 21.2,19.2 px）。补上这半张，`offset` 就能照原版用。
+	///
+	/// 只对头骨 `Anim_head1` 补：`Zombie_body` 是整身大图，本作把它当躯干原点用（坚果 / 辣椒挂它，
+	/// 实测落位与原版一致），补了反而把整颗头推出去 21 px。
+	/// </summary>
+	private static Vector2 _bone_centre_offset(StringName track, Sprite2D bone)
+	{
+		if (track != new StringName("Anim_head1") || bone == null || bone.Texture == null)
+		{
+			return Vector2.Zero;
+		}
+		return bone.Texture.GetSize() * bone.Scale.Abs() * 0.5f;
+	}
+
+	/// <summary>
 	/// 植物头的落位：按原版口径摆一次 `T·R·S`，不做「按包围盒贴脖子」的二次修位置。
 	///
 	/// 原版 `AddReanimation` 之后只做一件事：
-	/// `TodScaleRotateTransformMatrix(mOverlayMatrix, offsetX, offsetY, 0.2f, sx, sy)`，
-	/// 即 `p_parent = offset + R·S·p_head`，而这份矩阵是相对 `anim_head1` 那根骨写的。
+	/// `TodScaleRotateTransformMatrix(mOffset, offsetX, offsetY, 0.2f, sx, sy)`，
+	/// 而 `Attachment::SetMatrix` 把它乘在挂点矩阵**内侧**（`aPosition = theMatrix * mOffset`，
+	/// `Attachment.cpp:323`），即 `p_body = 骨overlay · (offset + R·S·p_植物)`。
 	/// 挂点走 `attach_to_track_frame0`（原版 `mFrameBasePose = 0`）：`overlay = 当前骨位 · 第0帧骨位⁻¹`，
 	/// 头跟着「相对第 0 帧的变化量」走，所以这份 `T·R·S` 是**骨头第 0 帧坐标系**里的数——
 	/// 骨的静止平移 / 0.797 缩放不再乘进来（照「相对变化量」写才对得上原版的头尺寸）。
 	///
-	/// 工程里的植物场景原点在茎根（头在原点上方），直接照搬会让头吊在脖子下面甩，
-	/// 所以把 `_head` 的贴图中心挪到 `_pose` 原点（以脑袋为轴），并把 `R·S·c`（c = 贴图中心）
-	/// 补回 `_pose.Position`——两步合起来与「绕植物原点转」完全等价，
-	/// 出膛点 / 砸击点直接用 `_pose` 的原点（= 头的中心）即可。
+	/// 场景坐标保持 R2Ga 口径（与僵尸本体一致），所以 `_pose` 的原点换算 = 骨中心偏移 + 原版 `offset`。
 	/// </summary>
 	public bool _align_head(ZombieAnimator zombie_animator)
 	{
@@ -424,23 +447,20 @@ public partial class ZombieZombotanyComponent : Node
 		{
 			return false;
 		}
-		// 场景里的贴图是动画第一帧才写进来的：这一帧还没贴图就不量，等下一帧再来
+		// 场景里的贴图是动画第一帧才写进来的：这一帧还没贴图就等一下，别拿空包围盒体检
 		if (!_visible_bounds(_head, _head.GetGlobalTransform().AffineInverse(), out Rect2 local_box))
 		{
 			return false;
 		}
 		if (!_pivot_set)
 		{
-			Vector2 centre = local_box.GetCenter();
-			_head.Position -= centre;
-			// `R·S·c`：枢轴挪走后补偿回来，整体仍等价于原版「绕植物原点转」；
-			// `pivot` 补的是本作场景原点与原版 reanim 原点的差额（见 `HEADS`）
-			var basis = new Transform2D(HEAD_TILT, Vector2.Zero, 0.0f, _config["scale"].AsVector2());
-			Vector2 pivot = _config.ContainsKey("pivot") ? _config["pivot"].AsVector2() : Vector2.Zero;
-			_pose.Position = _config["offset"].AsVector2() + pivot + basis.BasisXform(centre);
+			_pose.Position = _bone_centre_offset(_config["track"].AsStringName(), track) + _config["offset"].AsVector2();
 			_pose_base = _pose.Position;
 			_pivot_set = true;
 		}
+		_neck_sprite = track;
+		// 荚果中心（原版 reanim 坐标）：砸击矩形 / 落点用它，别用 `_pose` 原点
+		_head_centre = local_box.GetCenter();
 		// 只做体检，不再改位置：落点按原版 offset 走，头离脖子差太多说明参数/资源不对。
 		// 只有挂在 `Anim_head1` 上的三种（豌豆 / 机枪 / 窝瓜）跟脖子线有可比性：
 		// 坚果 / 高坚果 / 辣椒照原版挂 `Zombie_body`，本来就盖住整个胸口。
@@ -689,8 +709,12 @@ public partial class ZombieZombotanyComponent : Node
 			return;
 		}
 		_play(THROW_SOUND);
-		// 原版出膛点 = 头 track 当前位置 + (-9, +6)；`_pose` 的原点已经是头的中心，直接叠就是原版口径
-		Vector2 from = _pose.GlobalPosition + new Vector2(-9.0f, 6.0f);
+		// 原版 `mPos + 骨当前平移 + (-9, +6)`：取挂点骨的**绝对**位置（`Anim_head1` 的 position
+		// 就是动画写进去的骨平移），不能用 `_pose`（它是植物原点，还叠了 offset）
+		Vector2 muzzle_origin = _neck_sprite != null && GodotObject.IsInstanceValid(_neck_sprite)
+			? _neck_sprite.GlobalPosition
+			: _pose.GlobalPosition;
+		Vector2 from = muzzle_origin + new Vector2(-9.0f, 6.0f);
 		// 僵尸没列，影子按自己这一行的行顶算（原版 `GridToPixelY(gridX, row) + 67`）
 		BattleMap map = _zombie.find_battle_map();
 		float shadow = float.NaN;
@@ -1097,7 +1121,7 @@ public partial class ZombieZombotanyComponent : Node
 		{
 			return;
 		}
-		Vector2 head = _pose.GlobalPosition;
+		Vector2 head = _pose.GetGlobalTransform() * _head_centre;
 		var rect = new Rect2(new Vector2(head.X - SQUASH_CRUSH_WIDTH / 2.0f, head.Y - SQUASH_CRUSH_HEIGHT / 2.0f),
 			new Vector2(SQUASH_CRUSH_WIDTH, SQUASH_CRUSH_HEIGHT));
 		foreach (Node child in parent.GetChildren())
