@@ -290,6 +290,40 @@ public partial class ZombieAnimator : ReanimAnimator
 	}
 
 	/// <summary>
+	/// 挂件的本地坐标按「骨骼自己的坐标系」写：原版 `AddReanimation` 之后那个 `mOverlayMatrix`
+	/// （x/y 偏移、0.2 rad 倾角、镜像缩放）全是相对 `anim_head1` 这根骨写的，
+	/// 所以这里 `overlay = track.Transform`，基准姿势取单位阵即可（不需要 `mFrameBasePose`）。
+	/// `attach_to_track` 是给「坐标写在僵尸原点里」的旧挂件（旗杆）用的，别混。
+	/// </summary>
+	public void attach_to_track_local(Node2D node, StringName track, bool behind = false)
+	{
+		Node2D body = _body_node();
+		if (node == null || body == null)
+		{
+			return;
+		}
+		if (node.GetParent() != body)
+		{
+			body.AddChild(node);
+		}
+		var track_sprite = _cached_sprite(track.ToString());
+		if (track_sprite != null)
+		{
+			int index = track_sprite.GetIndex();
+			body.MoveChild(node, behind ? index : index + 1);
+		}
+		_attachments.Add(new GodotDictionary
+		{
+			{ "node", (Variant)node },
+			{ "track", (Variant)track.ToString() },
+			{ "offset", (Variant)Vector2.Zero },
+			{ "scale", (Variant)1.0f },
+			{ "base", (Variant)Transform2D.Identity },
+		});
+		_sync_attachments();
+	}
+
+	/// <summary>
 	/// 整只倒地后旗杆不再画（原版 `mHasObject` 清掉、旗杆随尸体不再显示）
 	/// </summary>
 	public void set_attachments_visible(bool visible)

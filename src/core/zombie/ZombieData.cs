@@ -652,7 +652,7 @@ public partial class ZombieData : RefCounted
 			{ (Variant)"attack_rect", (Variant)new GodotArray { (Variant)20, (Variant)0, (Variant)50, (Variant)115 } },
 			{ (Variant)"zombotany", (Variant)"wallnut" },
 			{ (Variant)"flags", (Variant)new GodotDictionary {  } },
-			{ (Variant)"hidden", (Variant)new GodotArray { (Variant)"Anim_cone", (Variant)"Anim_bucket", (Variant)"Anim_screendoor", (Variant)"Zombie_flaghand", (Variant)"Zombie_duckytube", (Variant)"Anim_tongue", (Variant)"Zombie_mustache", (Variant)"Zombie_innerarm_screendoor", (Variant)"Zombie_outerarm_screendoor", (Variant)"Anim_head1", (Variant)"Anim_head2", (Variant)"Anim_hair", (Variant)"Zombie_tie" } },
+			{ (Variant)"hidden", (Variant)new GodotArray { (Variant)"Anim_cone", (Variant)"Anim_bucket", (Variant)"Anim_screendoor", (Variant)"Zombie_flaghand", (Variant)"Zombie_duckytube", (Variant)"Anim_tongue", (Variant)"Zombie_mustache", (Variant)"Zombie_innerarm_screendoor", (Variant)"Zombie_outerarm_screendoor", (Variant)"Anim_head1", (Variant)"Anim_head2", (Variant)"Anim_hair" } },
 			{ (Variant)"shown", (Variant)new GodotArray {  } },
 		},
 		new GodotDictionary
@@ -670,7 +670,7 @@ public partial class ZombieData : RefCounted
 			{ (Variant)"attack_rect", (Variant)new GodotArray { (Variant)20, (Variant)0, (Variant)50, (Variant)115 } },
 			{ (Variant)"zombotany", (Variant)"jalapeno" },
 			{ (Variant)"flags", (Variant)new GodotDictionary {  } },
-			{ (Variant)"hidden", (Variant)new GodotArray { (Variant)"Anim_cone", (Variant)"Anim_bucket", (Variant)"Anim_screendoor", (Variant)"Zombie_flaghand", (Variant)"Zombie_duckytube", (Variant)"Anim_tongue", (Variant)"Zombie_mustache", (Variant)"Zombie_innerarm_screendoor", (Variant)"Zombie_outerarm_screendoor", (Variant)"Anim_head1", (Variant)"Anim_head2", (Variant)"Anim_hair", (Variant)"Zombie_tie" } },
+			{ (Variant)"hidden", (Variant)new GodotArray { (Variant)"Anim_cone", (Variant)"Anim_bucket", (Variant)"Anim_screendoor", (Variant)"Zombie_flaghand", (Variant)"Zombie_duckytube", (Variant)"Anim_tongue", (Variant)"Zombie_mustache", (Variant)"Zombie_innerarm_screendoor", (Variant)"Zombie_outerarm_screendoor", (Variant)"Anim_head1", (Variant)"Anim_head2", (Variant)"Anim_hair" } },
 			{ (Variant)"shown", (Variant)new GodotArray {  } },
 		},
 		new GodotDictionary
@@ -708,7 +708,7 @@ public partial class ZombieData : RefCounted
 			{ (Variant)"attack_rect", (Variant)new GodotArray { (Variant)20, (Variant)0, (Variant)50, (Variant)115 } },
 			{ (Variant)"zombotany", (Variant)"squash" },
 			{ (Variant)"flags", (Variant)new GodotDictionary {  } },
-			{ (Variant)"hidden", (Variant)new GodotArray { (Variant)"Anim_cone", (Variant)"Anim_bucket", (Variant)"Anim_screendoor", (Variant)"Zombie_flaghand", (Variant)"Zombie_duckytube", (Variant)"Anim_tongue", (Variant)"Zombie_mustache", (Variant)"Zombie_innerarm_screendoor", (Variant)"Zombie_outerarm_screendoor", (Variant)"Anim_head1", (Variant)"Anim_head2", (Variant)"Anim_hair", (Variant)"Zombie_tie" } },
+			{ (Variant)"hidden", (Variant)new GodotArray { (Variant)"Anim_cone", (Variant)"Anim_bucket", (Variant)"Anim_screendoor", (Variant)"Zombie_flaghand", (Variant)"Zombie_duckytube", (Variant)"Anim_tongue", (Variant)"Zombie_mustache", (Variant)"Zombie_innerarm_screendoor", (Variant)"Zombie_outerarm_screendoor", (Variant)"Anim_head1", (Variant)"Anim_head2", (Variant)"Anim_hair" } },
 			{ (Variant)"shown", (Variant)new GodotArray {  } },
 		},
 		new GodotDictionary
@@ -728,7 +728,7 @@ public partial class ZombieData : RefCounted
 			{ (Variant)"attack_rect", (Variant)new GodotArray { (Variant)20, (Variant)0, (Variant)50, (Variant)115 } },
 			{ (Variant)"zombotany", (Variant)"tallnut" },
 			{ (Variant)"flags", (Variant)new GodotDictionary {  } },
-			{ (Variant)"hidden", (Variant)new GodotArray { (Variant)"Anim_cone", (Variant)"Anim_bucket", (Variant)"Anim_screendoor", (Variant)"Zombie_flaghand", (Variant)"Zombie_duckytube", (Variant)"Anim_tongue", (Variant)"Zombie_mustache", (Variant)"Zombie_innerarm_screendoor", (Variant)"Zombie_outerarm_screendoor", (Variant)"Anim_head1", (Variant)"Anim_head2", (Variant)"Anim_hair", (Variant)"Zombie_tie" } },
+			{ (Variant)"hidden", (Variant)new GodotArray { (Variant)"Anim_cone", (Variant)"Anim_bucket", (Variant)"Anim_screendoor", (Variant)"Zombie_flaghand", (Variant)"Zombie_duckytube", (Variant)"Anim_tongue", (Variant)"Zombie_mustache", (Variant)"Zombie_innerarm_screendoor", (Variant)"Zombie_outerarm_screendoor", (Variant)"Anim_head1", (Variant)"Anim_head2", (Variant)"Anim_hair" } },
 			{ (Variant)"shown", (Variant)new GodotArray {  } },
 		},
 		new GodotDictionary
