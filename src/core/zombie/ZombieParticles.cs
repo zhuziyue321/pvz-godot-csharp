@@ -1302,6 +1302,114 @@ public partial class ZombieParticles : RefCounted
 	public static readonly Vector2 VEHICLE_EXPLOSION_OFFSET = new Vector2(80.0f, 60.0f);
 
 	/// <summary>
+	/// 爆胎（原版 `PARTICLE_ZAMBONI_TIRE`）的出生点 `(mPosX + 29, mPosY + 114)`：
+	/// `ZamboniDeath()` / `CatapultDeath()` 的 spike 分支共用这一处
+	/// </summary>
+	public static readonly Vector2 VEHICLE_TIRE_OFFSET = new Vector2(29.0f, 114.0f);
+
+	/// <summary>
+	/// 冰车爆胎冒烟的挂点：原版 `AttachParticleToTrack("zombie_zamboni_1", …, 35, 85)`
+	/// </summary>
+	public static readonly Vector2 ZAMBONI_SMOKE_OFFSET = new Vector2(35.0f, 85.0f);
+
+	/// <summary>
+	/// 投石车爆胎冒烟的挂点：原版 `AddAttachedParticle(47, 77, PARTICLE_ZAMBONI_SMOKE)`
+	/// </summary>
+	public static readonly Vector2 CATAPULT_SMOKE_OFFSET = new Vector2(47.0f, 77.0f);
+
+	/// <summary>
+	/// 原版 `FOLEY_TIRE_POP`：`TodFoley.cpp` 那条 `{ SOUND_BALLOON_POP }`，变调 0
+	/// </summary>
+	public const string TIRE_POP_FOLEY = "res://pak/sounds/balloon_pop.ogg";
+
+	/// <summary>
+	/// `ZamboniTire.xml` 第一支「Rocks」：爆胎甩出来的泥块（`IMAGE_DIRTSMALL` 第 1 行 8 帧）
+	///
+	/// 原版 `SpawnMinActive 10,0 0,5`（开头发 10 颗、5% 之后降回 0）+ `LaunchSpeed 50~200` +
+	/// `LaunchAngle 140~220` + `ParticleSpinSpeed ±720` + `Field Acceleration Y 5` +
+	/// `ParticleDuration 30~40` + `ParticleAlpha 1,70% 0` + `SystemDuration 500`。
+	/// 发射器改「开场一次性 10 颗」（本作 `count`），其余照抄。
+	/// </summary>
+	public static readonly GodotDictionary VEHICLE_TIRE_DIRT = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/images/dirtsmall.png" },
+		{ (Variant)"cols", (Variant)8 },
+		{ (Variant)"rows", (Variant)2 },
+		{ (Variant)"frames", (Variant)8 },
+		{ (Variant)"animated", (Variant)true },
+		{ (Variant)"animation_rate", (Variant)12.0f },
+		{ (Variant)"count", (Variant)10 },
+		{ (Variant)"alpha", (Variant)1.0f },
+		{ (Variant)"particle_alpha_fade_from", (Variant)0.7f },
+		{ (Variant)"scale_min", (Variant)0.5f },
+		{ (Variant)"scale_max", (Variant)0.6f },
+		{ (Variant)"radius_min", (Variant)0.0f },
+		{ (Variant)"radius_max", (Variant)10.0f },
+		{ (Variant)"speed_min", (Variant)50.0f },
+		{ (Variant)"speed_max", (Variant)200.0f },
+		{ (Variant)"angle_min", (Variant)140.0f },
+		{ (Variant)"angle_max", (Variant)220.0f },
+		{ (Variant)"duration_min", (Variant)30.0f },
+		{ (Variant)"duration_max", (Variant)40.0f },
+		{ (Variant)"system_duration", (Variant)500 },
+		{ (Variant)"accel_y", (Variant)5.0f },
+		{ (Variant)"random_launch_spin", (Variant)true },
+		{ (Variant)"spin_min", (Variant)(-720.0f) },
+		{ (Variant)"spin_max", (Variant)720.0f },
+	};
+
+	/// <summary>
+	/// 爆胎（原版 `ZamboniDeath()` / `CatapultDeath()` 的 spike 分支）：
+	/// `FOLEY_TIRE_POP` + `PARTICLE_ZAMBONI_TIRE`（泥块 + 烟两支一起放，同点 `(mPosX+29, mPosY+114)`）
+	/// </summary>
+	public static void vehicle_tire(Zombie zombie)
+	{
+		if (zombie == null || !zombie.IsInsideTree())
+		{
+			return;
+		}
+		Node parent = zombie.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		AudioStream stream = AssetRegistry.get_audio(TIRE_POP_FOLEY);
+		if (stream != null)
+		{
+			SoundManager.Instance.play_foley(stream, 0.0f);
+		}
+		Vector2 at = zombie.Position + VEHICLE_TIRE_OFFSET;
+		int z = zombie.ZIndex + 1;
+		GodotDictionary dirt = (GodotDictionary)VEHICLE_TIRE_DIRT.Duplicate();
+		dirt["z_index"] = z;
+		TodParticle.spawn(parent, at, dirt);
+		// `ZamboniTire.xml` 第二支：同点再起一股轮胎烟（`IMAGE_ZAMBONISMOKE` 3 帧）
+		vehicle_smoke(zombie, VEHICLE_TIRE_OFFSET);
+	}
+
+	/// <summary>
+	/// `PARTICLE_ZAMBONI_SMOKE`（`ZamboniSmoke.xml`）：冰车 / 投石车爆胎后车身持续冒烟
+	///
+	/// 原版是挂到 reanim 轨道上的（`AttachParticleToTrack` / `AddAttachedParticle`），本作没有
+	/// 对应轨道，改为按轨道的固定偏移出生一次；`ParticlesDontFollow` 让烟留在原地飘。
+	/// </summary>
+	public static void vehicle_smoke(Zombie zombie, Vector2 offset)
+	{
+		if (zombie == null || !zombie.IsInsideTree())
+		{
+			return;
+		}
+		Node parent = zombie.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		GodotDictionary smoke = (GodotDictionary)BossParticles.ZAMBONI_SMOKE.Duplicate();
+		smoke["z_index"] = zombie.ZIndex + 1;
+		TodParticle.spawn(parent, zombie.Position + offset, smoke);
+	}
+
+	/// <summary>
 	/// 投石车爆炸的两团云（`CatapultExplosion.xml` 的 `ZamboniSmallClouds` / `ZamboniBigClouds`）
 	/// </summary>
 	public static readonly GodotDictionary VEHICLE_CLOUD_SMALL = new GodotDictionary

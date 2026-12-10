@@ -213,11 +213,6 @@ public partial class Zombie : Entity
 	public const string WATER_EXIT_SOUND = "res://pak/sounds/plant_water.ogg";
 
 	/// <summary>
-	/// 车炸那一声（原版 `MowDown()` 的 `FOLEY_EXPLOSION`，投石车 / 冰车被小推车碾到时响）
-	/// </summary>
-	public const string VEHICLE_EXPLOSION_SOUND = "res://pak/sounds/explosion.ogg";
-
-	/// <summary>
 	/// 原版 `Zombie::DragUnder()`：`mZombieHeight = HEIGHT_DRAGGED_UNDER`，绘制时整体往下沉
 	/// </summary>
 	public const float DRAG_UNDER_SINK = 22.0f;
@@ -3613,9 +3608,9 @@ public partial class Zombie : Entity
 		_mowed = true;
 		state = State.MOWERED;
 		_stop_actions_for_mow();
+		// 原版 `MowDown()` 那两支都是「粒子 + `FOLEY_EXPLOSION`」成对出现（10326 / 10334），
+		// 爆炸声由 `vehicle_explosion()` 里一起播（别在这里再补一次，会叠成两声）
 		ZombieParticles.vehicle_explosion(this, zamboni);
-		// 原版 `MowDown()` 那两支都是「粒子 + `FOLEY_EXPLOSION`」成对出现（10326 / 10334）
-		SoundManager.Instance.play_foley(AssetRegistry.get_audio(VEHICLE_EXPLOSION_SOUND), 0.0f);
 		request_loot();
 		die(DeathMethods.CRUSH);
 		return true;
@@ -4911,13 +4906,17 @@ public partial class Zombie : Entity
 
 	/// <summary>
 	/// 本行还活着、还没被吃的脑子；没有返回 null
-	/// 被地刺扎到（原版 `Plant::CheckSpikeRock` 的载具分支）：目前只有冰车有「爆胎」反应
+	/// 被地刺扎到（原版 `Plant::CheckSpikeRock` 的载具分支）：冰车 / 投石车都会爆胎
 	/// </summary>
 	public void notify_spike_hit()
 	{
 		if (zamboni != null)
 		{
 			zamboni.on_spike_hit();
+		}
+		if (catapult != null)
+		{
+			catapult.on_spike_hit();
 		}
 	}
 
@@ -5908,12 +5907,42 @@ public partial class Zombie : Entity
 		}
 	}
 
+	/// <summary>
+	/// 爆胎收场（原版 `ZamboniDeath()` / `CatapultDeath()` 的非 spike 分支 + `UpdateDeath()` 里
+	/// 冰车 `mPhaseCounter` 归零那一发，`Zombie.cpp` 7682~7685 / 7704~7707 / 11174~11202）：
+	/// `PARTICLE_ZAMBONI_EXPLOSION` / `PARTICLE_CATAPULT_EXPLOSION` at `(mPosX+80, mPosY+60)`、
+	/// `FOLEY_EXPLOSION`、`DieWithLoot()` —— **不留尸体**，当场摘掉。
+	///
+	/// 两条路会走进来：① 本体血量打空（普通伤害致死，原版 `TakeBodyDamage()` 直接 `*Death()`）；
+	/// ② 地刺扎破轮胎后 2.8 秒（组件数完 `mPhaseCounter` 再 `die(DeathMethods.BURST)`）。
+	/// 原版 `anim_wheelie2` 那支换的是 `PARTICLE_ZAMBONI_EXPLOSION2`，本作没有 wheelie 轨道，
+	/// 一律用 `EXPLOSION`（见 `docs/模块/僵尸.md`「载具爆车」）。
+	/// </summary>
+	public override void _play_burst_death()
+	{
+		state = State.DIE;
+		_stop_actions_for_mow();
+		bool zamboni = definition != null && definition.is_zamboni();
+		// 爆炸声由 `vehicle_explosion()` 一起播（`EXPLOSION_FOLEY`），别重复
+		ZombieParticles.vehicle_explosion(this, zamboni);
+		request_loot("death");
+		_dispose();
+	}
+
 	public override void _play_default_death()
 	{
 		state = State.DIE;
 		if (_mowed || _burned)
 		{
 			_dispose();
+			return;
+		}
+		// 冰车 / 投石车：原版 `TakeBodyDamage()` 的 `mBodyHealth <= 0` 两支直接走
+		// `ZamboniDeath()` / `CatapultDeath()`（爆车 + `DieWithLoot()`，不播倒地），
+		// 所以这里不能落进下面的倒地动画
+		if (definition != null && (definition.is_zamboni() || definition.is_catapult()))
+		{
+			_play_burst_death();
 			return;
 		}
 		// 原版 `PlayDeathAnim()` 只有 `TakeBodyDamage()` 一支会调，而它前面必过

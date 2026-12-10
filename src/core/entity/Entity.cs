@@ -942,9 +942,9 @@ public partial class Entity : Node2D
 	}
 
 	/// <summary>
-	/// 爆胎：载具轮胎爆掉（演出未接，先退回默认收场）
+	/// 爆胎：载具轮胎爆掉（原版 `ZamboniDeath()` / `CatapultDeath()`）；僵尸覆盖成爆车消失
 	/// </summary>
-	public void _play_burst_death()
+	public virtual void _play_burst_death()
 	{
 		_play_default_death();
 	}

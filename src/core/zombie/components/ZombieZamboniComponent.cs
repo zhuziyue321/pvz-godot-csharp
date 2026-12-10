@@ -16,8 +16,9 @@ namespace Pvz;
 ///     就当场碾死（原版 `SquishAllInSquare()`）继续开，不减速、不停车；
 ///   · **冰道**：车头 `x + 118`（下限 25）写进本行的 `mIceMinX`，冰计时器顶回 3000 tick。
 ///
-/// 不在这里做：地刺扎破轮胎（`mFlatTires` + `anim_wheelie*`）、死亡爆炸的烟雾 / 轮胎粒子
-/// （原版 `ZamboniDeath()`），差异见 `docs/模块/关卡3-6~3-9.md` §4。
+/// 不在这里做：原版爆胎后的 `anim_wheelie1/2` 专用动画 —— 本作冰车 reanim 没这两条轨道，
+/// 爆胎改用「车停死 + 藏车轮 + 车身冒烟 + 2.8 秒后爆车」近似（见 `on_spike_hit()`），
+/// 差异记在 `docs/模块/关卡3-6~3-9.md` §4。
 ///
 /// 移植自 `src/core/zombie/components/zombie_zamboni_component.gd`（`extends Node`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>
@@ -63,7 +64,8 @@ public partial class ZombieZamboniComponent : Node
 	public const float ICE_MIN_X_ROOF = 500.0f;
 
 	/// <summary>
-	/// 原版 `ZamboniDeath()`：爆胎后 `mPhaseCounter = 280` tick（2.8 秒）再进 `ZOMBIE_DYING`
+	/// 原版 `ZamboniDeath()`：爆胎后 `mPhaseCounter = 280` tick（2.8 秒）再进 `ZOMBIE_DYING`，
+	/// 到点由 `UpdateDeath()` 补 `PARTICLE_ZAMBONI_EXPLOSION` + `DieWithLoot()`
 	/// </summary>
 	public const float FLAT_DEATH_SECONDS = 2.8f;
 
@@ -101,7 +103,7 @@ public partial class ZombieZamboniComponent : Node
 			_flat_left = Mathf.Max(_flat_left - (float)delta, 0.0f);
 			if (_flat_left <= 0.0f)
 			{
-				_zombie.die();
+				_zombie.die(DeathMethods.BURST);
 			}
 			return;
 		}
@@ -116,11 +118,13 @@ public partial class ZombieZamboniComponent : Node
 	}
 
 	/// <summary>
-	/// 地刺扎破轮胎（原版 `ZamboniDeath()`：`mVelX = 0`、`mFlatTires = true`、
-	/// 播 `anim_wheelie`、`mPhaseCounter = 280` tick 后倒地；之后再挨地刺也只会原地哼）
+	/// 地刺扎破轮胎（原版 `ZamboniDeath()` 的 spike 分支，`Zombie.cpp` 7646~7678）：
+	/// `mVelX = 0`、`mFlatTires = true`、`FOLEY_TIRE_POP`、`PARTICLE_ZAMBONI_TIRE` at
+	/// `(mPosX+29, mPosY+114)`、`mPhaseCounter = 280` tick 后 `DieWithLoot()`；
+	/// 之后再挨地刺只会重置 280 tick（原版 `PHASE_ZAMBONI_FLAT` 那支），不再出声。
 	///
-	/// 近似：本作冰车 reanim 没有 `wheelie` 轨道，这里只把车停死 + 藏车轮贴图，
-	/// 2.8 秒后走普通倒地（轮胎粒子也省）。
+	/// 近似：本作冰车 reanim 没有 `wheelie` 轨道，这里把车停死 + 藏车轮贴图 + 车身冒烟
+	/// （原版 `zombie_zamboni_1` 轨 `(35,85)` 那支），2.8 秒后走 `_play_burst_death()` 爆车消失。
 	/// </summary>
 	public void on_spike_hit()
 	{
@@ -135,6 +139,16 @@ public partial class ZombieZamboniComponent : Node
 			_zombie.walk.set_speed(0.0f);
 		}
 		_zombie.set_eat_blocked(true);
+		ZombieParticles.vehicle_tire(_zombie);
+		ZombieParticles.vehicle_smoke(_zombie, ZombieParticles.ZAMBONI_SMOKE_OFFSET);
+	}
+
+	/// <summary>
+	/// 轮胎是否已被扎破（原版 `mFlatTires`）
+	/// </summary>
+	public bool is_flat()
+	{
+		return _flat;
 	}
 
 	/// <summary>

@@ -60,6 +60,11 @@ public partial class ZombieCatapultComponent : Node
 
 	public const string SOUND_FIRE = "res://pak/sounds/basketball.ogg";
 
+	/// <summary>
+	/// 原版 `CatapultDeath()` 的 spike 分支：`mPhaseCounter = 280` tick（2.8 秒）后才 `DieWithLoot()`
+	/// </summary>
+	public const float FLAT_DEATH_SECONDS = 2.8f;
+
 	public enum Phase
 	{
 		NORMAL,
@@ -95,6 +100,14 @@ public partial class ZombieCatapultComponent : Node
 	/// </summary>
 	private float _reload_left = 0.0f;
 
+	/// <summary>
+	/// 轮胎已被地刺扎破（原版 `CatapultDeath()` 的 `DAMAGE_SPIKE` 分支）：车不再前进 / 不再投弹，
+	/// 2.8 秒后走 `_play_burst_death()` 爆车消失
+	/// </summary>
+	private bool _flat = false;
+
+	private float _flat_left = 0.0f;
+
 	public void setup(Zombie host)
 	{
 		_zombie = host;
@@ -104,6 +117,15 @@ public partial class ZombieCatapultComponent : Node
 	{
 		if (_zombie == null || !_zombie.is_alive() || _zombie.is_frozen())
 		{
+			return;
+		}
+		if (_flat)
+		{
+			_flat_left = Mathf.Max(_flat_left - (float)delta, 0.0f);
+			if (_flat_left <= 0.0f)
+			{
+				_zombie.die(DeathMethods.BURST);
+			}
 			return;
 		}
 		switch (_phase)
@@ -263,5 +285,36 @@ public partial class ZombieCatapultComponent : Node
 			return;
 		}
 		SoundManager.Instance.play_foley(stream);
+	}
+
+	/// <summary>
+	/// 地刺扎破轮胎（原版 `CatapultDeath()` 的 `DAMAGE_SPIKE` 分支，`Zombie.cpp` 7693~7700）：
+	/// `FOLEY_TIRE_POP` + `PARTICLE_ZAMBONI_TIRE` at `(mPosX+29, mPosY+114)` + `mVelX = 0` +
+	/// `AddAttachedParticle(47, 77, PARTICLE_ZAMBONI_SMOKE)` + `mPhaseCounter = 280` → 2.8 秒后
+	/// `DieWithLoot()`（`PARTICLE_CATAPULT_EXPLOSION` + `FOLEY_EXPLOSION`）。
+	///
+	/// 近似：本作投石车 reanim 没有 `anim_bounce` 轨道，爆胎后不播专用动画，只把车停死、
+	/// 车身冒烟，2.8 秒到点直接爆车消失（`_play_burst_death()`）。
+	/// </summary>
+	public void on_spike_hit()
+	{
+		if (_flat || _zombie == null || !_zombie.is_alive())
+		{
+			return;
+		}
+		_flat = true;
+		_flat_left = FLAT_DEATH_SECONDS;
+		_zombie.walk?.set_speed(0.0f);
+		_zombie.set_eat_blocked(true);
+		ZombieParticles.vehicle_tire(_zombie);
+		ZombieParticles.vehicle_smoke(_zombie, ZombieParticles.CATAPULT_SMOKE_OFFSET);
+	}
+
+	/// <summary>
+	/// 轮胎是否已被扎破（原版 `mFlatTires`）
+	/// </summary>
+	public bool is_flat()
+	{
+		return _flat;
 	}
 }

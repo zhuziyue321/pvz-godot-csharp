@@ -14,8 +14,8 @@ namespace Pvz;
 ///   zombie.die(DeathMethods.DEVOUR)                    ## 被大嘴花吞掉，整只立刻不见
 ///   var method := DeathMethods.find(ModLoader.registries, &amp;"pvz:default")
 ///
-/// 七个核心方法：默认 / 灰烬 / 吞噬 / 爆胎 / 砸击 / 碾压 / 消失。前四个与碾压有完整演出，
-/// 爆胎 / 砸击先把 id 与词汇定下来（`Entity` 的钩子退回默认收场），等载具 / 巨人接上再补；
+/// 七个核心方法：默认 / 灰烬 / 吞噬 / 爆胎 / 砸击 / 碾压 / 消失。默认 / 灰烬 / 吞噬 / 爆胎 / 碾压
+/// 与消失有完整演出；砸击先把 id 与词汇定下来（`Entity` 的钩子退回默认收场），等巨人接上再补；
 /// 消失对应原版 `DieNoLoot()` / `DieWithLoot()` 的当场摘除（锤子 / 换批清场 / 僵尸自爆）。
 ///
 /// 实体侧只认钩子名（见 `DeathMethod`）：`die()` 只负责挑方法，具体动画由各实体的
@@ -48,7 +48,7 @@ public partial class DeathMethods : RefCounted
 	public static readonly StringName DEVOUR = "pvz:devour";
 
 	/// <summary>
-	/// 爆胎：载具（冰车）轮胎爆掉（原版 `Zamboni` 的轮胎分支，演出未接）
+	/// 爆胎：载具（冰车 / 投石车）轮胎爆掉 → 爆车消失（原版 `ZamboniDeath()` / `CatapultDeath()`）
 	/// </summary>
 	public static readonly StringName BURST = "pvz:burst";
 
