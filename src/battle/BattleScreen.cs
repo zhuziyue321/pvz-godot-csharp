@@ -2404,6 +2404,14 @@ public partial class BattleScreen : Control
 		return _sun_spawner;
 	}
 
+	/// <summary>
+	/// 自动收集节点（`AutoCollector`）：模式方要强制阳光自动收时读它（对战见 `PvpDirector`）
+	/// </summary>
+	public AutoCollector get_auto_collector()
+	{
+		return _auto_collector;
+	}
+
 	public Control get_ui_overlay()
 	{
 		return _overlay;

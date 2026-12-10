@@ -35,6 +35,13 @@ public partial class AutoCollector : Node
 	public const float COIN_DELAY = 0.3f;
 
 	/// <summary>
+	/// 关卡强制开阳光自动收集：只盖阳光这一路，钱币仍看设置。
+	/// 给「鼠标不一定在植物方」的模式用（对战里 1P 选了僵尸时，种植物那家只有键盘），
+	/// 由模式方在装配后打开，见 `PvpDirector._force_auto_sun()`。
+	/// </summary>
+	public bool force_sun = false;
+
+	/// <summary>
 	/// 实例 id → 还剩多少秒（阳光 / 钱币各一份）
 	/// </summary>
 	private GodotDictionary _sun_left = new GodotDictionary {  };
@@ -43,7 +50,7 @@ public partial class AutoCollector : Node
 
 	public override void _Process(double delta)
 	{
-		bool sun_on = GameplaySettings.Instance.is_auto_collect_sun();
+		bool sun_on = force_sun || GameplaySettings.Instance.is_auto_collect_sun();
 		bool coin_on = GameplaySettings.Instance.is_auto_collect_coin();
 		if (sun_on)
 		{
