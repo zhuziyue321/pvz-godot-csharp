@@ -141,10 +141,12 @@ public partial class TitleScreen : Control
     /// 同时在途的线程加载请求上限
     ///
     /// 加载走 `ResourceLoader.load_threaded_request()`（后台线程），主线程只轮询状态 ——
-    /// 角色场景那批单条就要几十毫秒，同步灌会把加载条卡成幻灯片。
+    /// 二级界面 / 战斗界面那批场景单条就要几十到几百毫秒，同步灌会把加载条卡成幻灯片。
     /// 在途上限 &gt; 1 是为了让队列里始终有活干（个别资源类型不支持线程加载，会当场退回同步）。
+    /// 预热门类扩到「战斗界面 / 音效 / 图片全量」后清单八百多条，上限提到 8：绝大多数是小图小音效，
+    /// 单条耗时远小于线程调度开销，多开几条并发才吃得满盘。
     /// </summary>
-    public const int MAX_IN_FLIGHT = 4;
+    public const int MAX_IN_FLIGHT = 8;
 
     /// <summary>各阶段耗时的存档（**机器级**：同一台机的读盘速度，与登录哪个用户无关，所以不进 `user://&lt;用户名&gt;/`）</summary>
     public const string LOAD_PROFILE_PATH = "user://load_profile.ini";
@@ -438,6 +440,10 @@ public partial class TitleScreen : Control
         });
         _log_stage_timing();
         _save_stage_ms();
+        // 加载条到此为止；剩下最大的那块「植物动画场景」（50 份，线程读约 5 s）挪到后台：
+        // 玩家这会儿在按「点击开始」、逛主菜单 / 选关，时间够它读完。不读的话，
+        // 卡槽卡面与选卡界面每株植物第一次要花 200~700 ms 现读，一开几十张卡就是几秒硬卡。
+        AssetWarmup.warm(AssetPreloader.plant_scene_paths());
     }
 
     /// <summary>点「点击开始」：播按钮音效后进主菜单（原版 ButtonDepress → LoadingCompleted）</summary>

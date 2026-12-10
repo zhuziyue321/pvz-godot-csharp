@@ -26,7 +26,7 @@ namespace Pvz;
 ///   · 花园 / 图鉴 / 商店 未获得 → 整块隐藏
 ///
 /// 二级界面接线（全部对标 `GameSelector::ButtonDepress`）：
-///   · 冒险模式 → 僵尸手破土过场（`assets/reanim/Zombie_hand.tscn`，R2Ga 从原版 reanim 转出）
+///   · 冒险模式 → 僵尸手破土过场（`assets/reanim/Zombie_hand.scn`，R2Ga 从原版 reanim 转出）
 ///   · 三个模式 → 选关界面（`challenge_screen.tscn`，按页号进）
 ///   · 选项     → 场景内模态面板（`options_dialog.tscn`）
 ///   · 帮助     → 僵尸笔记页（`help_screen.tscn`）
@@ -81,6 +81,13 @@ public partial class StartMenu : Control
     public static readonly Vector2 LEVEL_FIRST_HOME = new(6.0f, 8.0f);
     public static readonly Vector2 LEVEL_SECOND_HOME = new(29.0f, 11.0f);
     public static readonly Vector2 LEVEL_SECOND_LOW_HOME = new(38.0f, 12.0f);
+
+    /// <summary>
+    /// 花园按钮上的水滴气泡（原版 `GameSelector.cpp:1078-1079`）：气泡图左上角在按钮 `+(106, 36)`，
+    /// 水滴左上角在 `+(123, 45)` —— 两者都是图像左上角，Sprite2D 用 `Centered = false` 直接照抄。
+    /// </summary>
+    public static readonly Vector2 GARDEN_HINT_BUBBLE_HOME = new(106.0f, 36.0f);
+    public static readonly Vector2 GARDEN_HINT_DROP_HOME = new(123.0f, 45.0f);
 
     /// <summary>
     /// 冒险模式木牌的两套贴图：没开打（Start Adventure）/ 已开打（Adventure + 关卡号）
@@ -139,7 +146,7 @@ public partial class StartMenu : Control
     };
 
     /// <summary>僵尸手破土过场（R2Ga 从 `pak/reanim/Zombie_hand.reanim` 转出的场景，动画名 `ALL_ANIMS`）</summary>
-    public const string ZOMBIE_HAND_SCENE = "res://assets/reanim/Zombie_hand.tscn";
+    public const string ZOMBIE_HAND_SCENE = "res://assets/reanim/Zombie_hand.scn";
     public const string ZOMBIE_HAND_ANIM = "ALL_ANIMS";
     /// <summary>
     /// 原版 `AddReanimation(-70, 10)` 是**屏幕坐标**；本项目把右墓碑板贴到屏幕右边缘
@@ -288,6 +295,14 @@ public partial class StartMenu : Control
             }
         }
         Log.Info("主菜单：已进入（用户系统 + 全部二级界面入口已接入）");
+        // 停在这里的几秒正好把「下一关会出场的僵尸」读进缓存：一份僵尸场景解析 2~5 s，
+        // 等进关再读，开场「展示僵尸」就得干等几秒才看得到僵尸（见 `BattleScreen.warm_adventure_level_zombies`）。
+        // headless（跑批 / 门禁）不预热：进程会被 `--quit-after` 掐断，那时线程还在解析 3.8 MB 的场景，
+        // 退出时引擎会刷一串假的 `Parse Error`（真机退出同理，但没人看日志）。
+        if (DisplayServer.GetName() != "headless")
+        {
+            BattleScreen.warm_adventure_level_zombies();
+        }
     }
 
     public override void _Process(double delta)
@@ -433,8 +448,13 @@ public partial class StartMenu : Control
 
     /// <summary>
     /// 花园入口上的水滴气泡（原版 `GameSelector::Draw`：`ZenGarden::PlantsNeedWater()` 为真时
-    /// 在花园按钮右上角画 `IMAGE_PLANTSPEECHBUBBLE` + `IMAGE_WATERDROP`）。
+    /// 在花园按钮上画 `IMAGE_PLANTSPEECHBUBBLE` + `IMAGE_WATERDROP`）。
     /// 贴图直接挂在按钮下面，解锁状态变了只切可见。
+    ///
+    /// 坐标照 `Lawn/Widget/GameSelector.cpp:1076-1080`：气泡 `(+106, +36)`、水滴 `(+123, +45)`，
+    /// 都是**图像左上角**（`Graphics::DrawImage` 的语义）。Sprite2D 默认以中心为原点，所以两枚都
+    /// 关掉居中、位置直接写原版数值；按钮的 offset 尺寸 = `SelectorScreen_ZenGarden.png` 191×163，
+    /// 原版按钮 widget 原点就在这张图的左上角（`Resize(0,0,130,130)` + `mClip=false` 也是从图左上画起）。
     /// </summary>
     private void _apply_garden_water_hint(PlayerProfile profile)
     {
@@ -449,12 +469,14 @@ public partial class StartMenu : Control
             var bubble = new Sprite2D
             {
                 Texture = AssetRegistry.get_texture("res://pak/images/plantspeechbubble.png"),
-                Position = new Vector2(58.0f, -30.0f),
+                Centered = false,
+                Position = GARDEN_HINT_BUBBLE_HOME,
             };
             var drop = new Sprite2D
             {
                 Texture = AssetRegistry.get_texture("res://pak/images/waterdrop.png"),
-                Position = new Vector2(66.0f, -26.0f),
+                Centered = false,
+                Position = GARDEN_HINT_DROP_HOME,
             };
             _garden_water_hint.AddChild(bubble);
             _garden_water_hint.AddChild(drop);
