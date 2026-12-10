@@ -87,6 +87,12 @@ public partial class BattleScreen : Control
 	public const float SURVIVAL_INTERLUDE_SECONDS = 5.0f;
 
 	/// <summary>
+	/// 坚不可摧每守完一面旗：把植物的状态倒计时压到这个上限（原版 `Challenge::LastStandCompletedStage()`
+	/// 的 `mStateCountdown = min(mStateCountdown, 200)`，200 tick = 2 秒）
+	/// </summary>
+	public const float LAST_STAND_STAGE_CLEAR_CAP_SECONDS = 2.0f;
+
+	/// <summary>
 	/// HUD 刷新间隔（秒）：波次倒计时每帧变，但没必要每帧重排 Label
 	/// </summary>
 	public const float HUD_REFRESH_INTERVAL = 0.1f;
@@ -100,6 +106,11 @@ public partial class BattleScreen : Control
 	/// 出错时停留多久再回主菜单（让玩家看到原因）
 	/// </summary>
 	public const float ABORT_HOLD_TIME = 2.0f;
+
+	/// <summary>
+	/// 等角色场景进缓存的兜底上限（毫秒）：超过就按同步读走，宁可卡一下也别把过场挂住
+	/// </summary>
+	public const ulong SCENE_WAIT_MS = 6000;
 
 	/// <summary>
 	/// 波次音效（原版 `SOUND_AWOOGA` / `SOUND_SIREN` / `SOUND_HUGE_WAVE` / `SOUND_FINALWAVE`）
@@ -127,7 +138,7 @@ public partial class BattleScreen : Control
 	/// pak 里是 `ZombiesWon.jpg` + 同名 `_` 灰度蒙版，运行时不拼：蒙版已烘进 alpha 放
 	/// `assets/reanim/effects/zombies_won/ZombiesWon.png`（与泳池水面同一套做法）。
 	/// </summary>
-	public const string ZOMBIES_WON_SCENE = "res://assets/reanim/effects/zombies_won/ZombiesWon.tscn";
+	public const string ZOMBIES_WON_SCENE = "res://assets/reanim/effects/zombies_won/ZombiesWon.scn";
 
 	public static readonly StringName ZOMBIES_WON_ANIMATION = "ALL_ANIMS";
 
@@ -213,7 +224,7 @@ public partial class BattleScreen : Control
 	/// 由 R2GA 烤成一条整轴动画，三张字卡的出现 / 弹跳 / 缩放全在轨道里
 	/// （转换口径见 `docs/模块/植物.md` §3，产物与其他一次性特效同放 `assets/reanim/effects/`）
 	/// </summary>
-	public const string READY_SET_SCENE = "res://assets/reanim/effects/ready_set_plant/StartReadySetPlant.tscn";
+	public const string READY_SET_SCENE = "res://assets/reanim/effects/ready_set_plant/StartReadySetPlant.scn";
 
 	/// <summary>
 	/// R2GA 产物里的动画名：这条 reanim 没有 `anim_*` 分段，整条时间轴就叫 `ALL_ANIMS`
@@ -288,8 +299,8 @@ public partial class BattleScreen : Control
 	public const float COIN_FAN_SPEED = 5.0f;
 
 	/// <summary>
-	/// 钱袋的落点：x 是**屏幕坐标**（钱库贴屏幕左沿，x = 79 就是屏幕 79），
-	/// y 仍按棋盘上沿算（原版 `UpdateCollected()` 里钱飞去的 `(49, 558)`，再补半个币的中心）
+	/// 钱袋的落点：**棋盘坐标**(79, 580) 再加上棋盘原点（钱库绑棋盘、跟着一起居中），
+	/// 原版 `UpdateCollected()` 里钱飞去的 `(49, 558)`，再补半个币的中心
 	/// </summary>
 	public static readonly Vector2 COIN_BANK_BOARD_POS = new Vector2(79.0f, 580.0f);
 
@@ -640,6 +651,21 @@ public partial class BattleScreen : Control
 	private BeghouledMode _beghouled = null;
 
 	/// <summary>
+	/// 僵尸水族馆玩法本体（只有 `is_zombiquarium` 的关会建）
+	/// </summary>
+	private ZombiquariumMode _zombiquarium = null;
+
+	/// <summary>
+	/// 坚不可摧的「开始进攻」木牌（只有 `is_last_stand` 的关会建）
+	/// </summary>
+	private LastStandMode _last_stand_mode = null;
+
+	/// <summary>
+	/// 坚不可摧：挂在 `Sun.linger_hold_gate` 上的那个委托（离场按同一个引用摘掉）
+	/// </summary>
+	private System.Func<bool> _sun_hold_gate = null;
+
+	/// <summary>
 	/// 砸罐子：罐子层 + 整关批次流程（挂在本场景下，不占战斗管理器）
 	/// </summary>
 	private ScaryPotDirector _pots = null;
@@ -659,6 +685,11 @@ public partial class BattleScreen : Control
 	/// 拉霸：卡槽三格卷轴 + 拉杆 + 配对奖励（原版 `IsSlotMachineLevel()` 那一支）
 	/// </summary>
 	private SlotMachineMode _slot_machine = null;
+
+	/// <summary>
+	/// 种子雨：天上掉免费种子包（原版 `GAMEMODE_CHALLENGE_RAINING_SEEDS`）
+	/// </summary>
+	private RainingSeedsMode _raining_seeds = null;
 
 	/// <summary>
 	/// 玩家是否已被允许操作草坪（教程排在开战之前，靠 `allow_operation()` 放开）
@@ -792,6 +823,10 @@ public partial class BattleScreen : Control
 		{
 			return;
 		}
+		// 本关会出场的僵尸动画场景现在就丢给后台线程解析（`AssetWarmup`）：
+		// 一份僵尸场景要解析 2~5 s，等第一波真正出怪时再同步读，那一帧就硬卡几秒
+		_warm_level_zombie_scenes();
+		_install_last_stand_sun_hold();
 		// 进关装配开始前：模组想换卡池 / 改出怪表 / 调参数，挂这里
 		CoreEvents.emit(CoreEvents.BATTLE_PREPARING, new GodotDictionary
 		{
@@ -800,6 +835,8 @@ public partial class BattleScreen : Control
 			{ "is_replay", _entry_bool("is_replay") },
 		});
 		_create_seed_bank();
+		// 选卡界面几秒后要一次开几十张卡，把本关候选植物的场景插到预热队首（见 `_prioritize_chooser_candidates`）
+		_prioritize_chooser_candidates();
 		if (!_create_hud())
 		{
 			return;
@@ -819,6 +856,7 @@ public partial class BattleScreen : Control
 		}
 		// 开局预置植物要在流程起播前就摆好（过场第一帧就得看得见）
 		_apply_initial_plants();
+		_apply_preset_ice();
 		_create_modes();
 		_create_spawner();
 		_create_sun_spawner();
@@ -1005,6 +1043,13 @@ public partial class BattleScreen : Control
 
 	private void _create_seed_bank()
 	{
+		// 原版 `LawnApp::IsChallengeWithoutSeedBank()`（种子雨）：整条卡槽都不存在，
+		// 连阳光数 / 铲子也没有，玩家只用天上掉下来的种子包
+		if (_level_def != null && !_level_def.has_seed_bank)
+		{
+			Log.Info("战斗场景：本关没有卡槽栏（挑战无卡槽），不建 SeedBank");
+			return;
+		}
 		var cards = _level_def.get_starting_cards(ModLoader.Instance.registries);
 		if (cards.Count == 0)
 		{
@@ -1015,11 +1060,16 @@ public partial class BattleScreen : Control
 		{
 			// 拉霸：三格卡面当卷轴，卡槽底板换 SunBank
 			is_slot_machine = _level_def.is_slot_machine,
+			// 坚不可摧：卡片不进冷却，只扣阳光（原版这一关种完立刻恢复可用）
+			no_cooldown = _level_def.is_last_stand,
 		};
 		if (_level_def.conveyor_mode)
 		{
 			var pool = _level_def.get_conveyor_cards(ModLoader.Instance.registries);
 			var initial = _level_def.get_conveyor_initial_cards(ModLoader.Instance.registries);
+			// 卡池 + 开局手牌的动画场景后台读起来（传送带第一张卡通常几秒内就掉下来）
+			_warm_card_scenes(pool);
+			_warm_card_scenes(initial);
 			if (!bank.setup_conveyor(pool, _level_def.conveyor_weights, initial,
 					_level_def.conveyor_initial_delay))
 			{
@@ -1039,8 +1089,203 @@ public partial class BattleScreen : Control
 			return;
 		}
 		_seed_bank = bank;
-		Log.Info($"战斗场景：卡槽就绪（{cards.Count} 张卡 / 初始阳光 {bank.sun}）");
+		// 卡槽里这几张卡进关后很快就要种（向日葵 / 豌豆），动画场景先在后台上车
+		_warm_card_scenes(cards);		Log.Info($"战斗场景：卡槽就绪（{cards.Count} 张卡 / 初始阳光 {bank.sun}）");
 	}
+
+	#region 角色场景后台预热
+
+	/// <summary>
+	/// 把本关**可能出场**的僵尸动画场景丢进后台预热队列
+	///
+	/// 点名来源是关卡自己的 `allowed_zombies`（原版 `gZombieAllowedLevels` 逐关一行）+ 僵王关的
+	/// `boss_zombie_pool`，不做「全量扫描」：114 份场景总共要解析一分多钟，没必要为了本关用不到的
+	/// 僵尸占 CPU。`allowed_zombies` 留空（按登记顺序兜底的老关卡）时这一关就不预热，
+	/// 行为与改动前一致，只是第一只僵尸仍旧当场读。
+	/// </summary>
+	private void _warm_level_zombie_scenes()
+	{
+		if (_level_def == null)
+		{
+			return;
+		}
+		var paths = new System.Collections.Generic.List<string>();
+		_collect_zombie_scene_paths(_level_def.allowed_zombies, paths);
+		_collect_zombie_scene_paths(_level_def.boss_zombie_pool, paths);
+		AssetWarmup.warm(paths);
+	}
+
+	/// <summary>
+	/// 把卡槽里这些卡的动画场景丢进后台预热队列（向日葵 / 豌豆这种进关几秒就要种的先读）
+	///
+	/// 传送带关卡给的是卡池 + 开局手牌，两条都要；僵尸卡（我是僵尸模式）走僵尸场景。
+	/// </summary>
+	private static void _warm_card_scenes(Godot.Collections.Array<CardDef> cards)
+	{
+		if (cards == null || cards.Count == 0)
+		{
+			return;
+		}
+		var paths = new System.Collections.Generic.List<string>();
+		foreach (var card in cards)
+		{
+			_collect_card_scene_path(card, paths);
+		}
+		AssetWarmup.warm(paths);
+	}
+
+	/// <summary>一张卡的动画场景路径（僵尸卡走僵尸场景、植物卡走植物场景；取不到就跳过）</summary>
+	private static void _collect_card_scene_path(CardDef card, System.Collections.Generic.List<string> out_paths)
+	{
+		if (card == null)
+		{
+			return;
+		}
+		if (card.is_zombie())
+		{
+			_collect_zombie_scene_paths(new Godot.Collections.Array<StringName> { card.zombie_id }, out_paths);
+			return;
+		}
+		var def = PlantRegistry.find(ModLoader.Instance.registries, card.plant_id);
+		if (def != null && !string.IsNullOrEmpty(def.scene_path))
+		{
+			out_paths.Add(def.scene_path);
+		}
+	}
+
+	/// <summary>
+	/// 把本关候选卡（选卡界面要画的那几十张）的动画场景插到后台预热队首
+	///
+	/// 选卡界面在进关后几秒就弹，`_build_grid` 一次开几十张卡、每张卡面都要一份角色场景
+	/// （首次读 200~700 ms）。不提前读，就在「弹出」那一帧串行读十几份 —— 这个界面的卡顿全在这儿。
+	/// 候选表与 `_run_seed_chooser()` 同源（`get_chooser_pages`，查表不读盘）；
+	/// `AssetWarmup.prioritize` 只是调整后台队列顺序，不阻塞进关。
+	/// </summary>
+	private void _prioritize_chooser_candidates()
+	{
+		if (_level_def == null || !_level_def.can_choose_cards)
+		{
+			return;
+		}
+		var paths = new System.Collections.Generic.List<string>();
+		foreach (var card in _chooser_candidates())
+		{
+			_collect_card_scene_path(card, paths);
+		}
+		AssetWarmup.prioritize(paths);
+	}
+
+	/// <summary>选卡界面的候选卡（把 `get_chooser_pages()` 的分页摊平）</summary>
+	private Godot.Collections.Array<CardDef> _chooser_candidates()
+	{
+		var candidates = new Godot.Collections.Array<CardDef>();
+		if (_level_def == null)
+		{
+			return candidates;
+		}
+		foreach (var entry in _level_def.get_chooser_pages(ModLoader.Instance.registries))
+		{
+			if (!entry.ContainsKey("cards"))
+			{
+				continue;
+			}
+			foreach (var card_variant in entry["cards"].AsGodotArray())
+			{
+				if (card_variant.Obj is CardDef card)
+				{
+					candidates.Add(card);
+				}
+			}
+		}
+		return candidates;
+	}
+
+	/// <summary>僵尸 id → 它的动画场景路径（取不到的 id 跳过，预热是尽力而为）</summary>
+	private static void _collect_zombie_scene_paths(Godot.Collections.Array<StringName> zombie_ids,
+		System.Collections.Generic.List<string> out_paths)
+	{
+		if (zombie_ids == null)
+		{
+			return;
+		}
+		foreach (var zombie_id in zombie_ids)
+		{
+			var def = ZombieRegistry.find(ModLoader.Instance.registries, zombie_id);
+			if (def != null && !string.IsNullOrEmpty(def.scene_path))
+			{
+				out_paths.Add(def.scene_path);
+			}
+		}
+	}
+
+	/// <summary>
+	/// 提前读「当前冒险关」会出场的僵尸场景（主菜单停着时调）
+	///
+	/// 一份僵尸场景要解析 2~5 s，进关后才开始读的话，开场「展示僵尸」只能干等几秒。
+	/// 主菜单到进关通常还有好几秒，正好把这批读完。没有用户 / 关卡取不到就安静跳过。
+	/// </summary>
+	public static void warm_adventure_level_zombies()
+	{
+		var profile = UserManager.Instance.get_current_profile();
+		if (profile == null || profile.level <= 0)
+		{
+			return;
+		}
+		var level_def = AdventureProgress.create_level(profile.level, AdventureProgress.get_round());
+		if (level_def == null)
+		{
+			return;
+		}
+		var paths = new System.Collections.Generic.List<string>();
+		_collect_zombie_scene_paths(level_def.allowed_zombies, paths);
+		_collect_zombie_scene_paths(level_def.boss_zombie_pool, paths);
+		if (paths.Count == 0)
+		{
+			return;
+		}
+		AssetWarmup.warm(paths);
+	}
+
+	/// <summary>等这批僵尸的场景进缓存：插到预热队首 → 每帧问一次，最多等 [constant SCENE_WAIT_MS]
+	///
+	/// 等到＝回来建动画只剩 `instantiate()`（几毫秒）；等不到就放行，调用方照旧同步读（行为不退化）。
+	/// 走 `ProcessFrame` 而不是 `_Process`，过场被暂停时也能推进。
+	/// </summary>
+	private async Task _wait_zombie_scenes(Godot.Collections.Array<StringName> zombie_ids)
+	{
+		var paths = new System.Collections.Generic.List<string>();
+		_collect_zombie_scene_paths(zombie_ids, paths);
+		if (paths.Count == 0)
+		{
+			return;
+		}
+		AssetWarmup.prioritize(paths);
+		var deadline = Time.GetTicksMsec() + SCENE_WAIT_MS;
+		while (Time.GetTicksMsec() < deadline)
+		{
+			var pending = false;
+			foreach (var path in paths)
+			{
+				if (!AssetRegistry.is_cached(path))
+				{
+					pending = true;
+					break;
+				}
+			}
+			if (!pending)
+			{
+				return;
+			}
+			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+			if (_leaving || !IsInsideTree())
+			{
+				return;
+			}
+		}
+		Log.Warn("战斗场景：僵尸场景等到超时仍未读完，展示僵尸按同步读兜底");
+	}
+
+	#endregion
 
 	private bool _create_hud()
 	{
@@ -1283,6 +1528,39 @@ public partial class BattleScreen : Control
 				_bowling = null;
 			}
 		}
+		if (_level_def != null && _level_def.is_zombiquarium)
+		{
+			_zombiquarium = new ZombiquariumMode
+			{
+				Name = "ZombiquariumMode",
+			};
+			AddChild(_zombiquarium);
+			if (!_zombiquarium.setup_mode(this, _level_def))
+			{
+				_zombiquarium.QueueFree();
+				_zombiquarium = null;
+			}
+		}
+		// 坚不可摧：摆阵阶段右下角的「开始进攻 / 继续进攻」木牌
+		if (_level_def != null && _level_def.is_last_stand)
+		{
+			_last_stand_mode = new LastStandMode
+			{
+				Name = "LastStandMode",
+			};
+			AddChild(_last_stand_mode);
+			_last_stand_mode.setup_mode(this, _level_def);
+		}
+	}
+
+	public LastStandMode get_last_stand()
+	{
+		return _last_stand_mode;
+	}
+
+	public ZombiquariumMode get_zombiquarium()
+	{
+		return _zombiquarium;
 	}
 
 	public void show_bowling_stripe(bool visible = true)
@@ -1458,8 +1736,31 @@ public partial class BattleScreen : Control
 
 	public override void _ExitTree()
 	{
+		// 倍速是全局的（`Engine.TimeScale`）：中途退出 / 重开这一关也要还原，别把下一关带快
+		_restore_game_speed();
+		// 坚不可摧的「摆阵态阳光不消失」闸门是静态的，离场要摘掉，别把下一关也罩住
+		if (_sun_hold_gate != null && Sun.linger_hold_gate == _sun_hold_gate)
+		{
+			Sun.linger_hold_gate = null;
+		}
+		_sun_hold_gate = null;
 		// 本场景注册的监听都挂了 owner = self，一条就能退干净
 		ModLoader.Instance.events.unsubscribe_owner(this);
+	}
+
+	/// <summary>
+	/// 坚不可摧：摆阵态（没按「开始进攻」）落地的阳光不计消失时间
+	/// （原版 `Coin.cpp:618`：`mChallengeState != ONSLAUGHT` 时不涨 `mDisappearCounter`）
+	/// </summary>
+	private void _install_last_stand_sun_hold()
+	{
+		if (_level_def == null || !_level_def.is_last_stand)
+		{
+			return;
+		}
+		_sun_hold_gate = () => IsInstanceValid(this) && _level_def != null && _level_def.is_last_stand
+			&& _flow is BattleFlowSurvival survival && survival.is_prep_phase();
+		Sun.linger_hold_gate = _sun_hold_gate;
 	}
 
 	private bool _create_hand()
@@ -1613,6 +1914,51 @@ public partial class BattleScreen : Control
 			_slot_machine.QueueFree();
 			_slot_machine = null;
 		}
+	}
+
+	/// <summary>
+	/// 起雨（种子雨：原版 `Challenge::StartLevel()` 的 `FOLEY_RAIN`，只下雨不黑屏）
+	/// </summary>
+	public void start_rain_weather()
+	{
+		if (_leaving || _map == null)
+		{
+			return;
+		}
+		_map.start_rain_weather();
+	}
+
+	/// <summary>
+	/// 装种子雨模式：天上开始掉免费种子包（原版 `Challenge::UpdateRainingSeeds()`）
+	/// </summary>
+	public void setup_raining_seeds()
+	{
+		if (_raining_seeds != null && IsInstanceValid(_raining_seeds))
+		{
+			return;
+		}
+		if (_level_def == null || !_level_def.is_raining_seeds)
+		{
+			return;
+		}
+		_raining_seeds = new RainingSeedsMode
+		{
+			Name = "RainingSeedsMode",
+		};
+		AddChild(_raining_seeds);
+		if (!_raining_seeds.setup_rain_seeds(this))
+		{
+			_raining_seeds.QueueFree();
+			_raining_seeds = null;
+		}
+	}
+
+	/// <summary>
+	/// 种子雨模式（不是种子雨 / 还没装好返回 null）
+	/// </summary>
+	public RainingSeedsMode get_raining_seeds()
+	{
+		return _raining_seeds;
 	}
 
 	#region 解谜模式转发
@@ -2117,8 +2463,13 @@ public partial class BattleScreen : Control
 
 	/// <summary>
 	/// 展示僵尸：把本关整关出怪表摆到街道上（原版 `CutScene::PlaceStreetZombies()`）
+	///
+	/// ★ **先等场景进缓存再摆**：预览要把出怪表里的每种僵尸都建一遍，每只都要读一份僵尸场景
+	/// （首读 2~5 s）。以前这里是同步读 —— 过场第一帧硬卡几秒，正是「进关很卡」的主因。
+	/// 现在只等后台线程（`AssetWarmup`，进关时已排队）把它们读进来，主线程照常出帧；
+	/// 等不到（读失败 / 模组塞了没登记的 id）就照旧同步读，最多卡一下，行为不退化。
 	/// </summary>
-	public void show_zombie_preview(Godot.Collections.Array<StringName> zombie_ids)
+	public async Task show_zombie_preview(Godot.Collections.Array<StringName> zombie_ids)
 	{
 		_clear_zombie_preview();
 		if (_manager == null || _manager.get_battlefield() == null)
@@ -2134,6 +2485,11 @@ public partial class BattleScreen : Control
 				ids = plan_ids;
 			}
 		}
+		await _wait_zombie_scenes(ids);
+		if (_leaving || !IsInsideTree() || _manager == null || _manager.get_battlefield() == null)
+		{
+			return;
+		}
 		var preview = new ZombiePreview
 		{
 			Name = "ZombiePreview",
@@ -2144,7 +2500,8 @@ public partial class BattleScreen : Control
 			return;
 		}
 		_manager.get_battlefield().AddChild(preview);
-		var count = preview.build(ids);
+		// 渐进摆放：每帧建一只（一只约 40 ms），不再一帧建九只硬卡
+		var count = preview.build_progressive(ids);
 		if (count <= 0)
 		{
 			preview.clear();
@@ -2447,8 +2804,8 @@ public partial class BattleScreen : Control
 			}
 			origin = _manager.get_map().get_battle_origin();
 		}
-		// 面板贴屏幕左沿（与左贴的卡槽栏对齐），菜单 / 图鉴贴屏幕右沿
-		_chooser.place_at(new Vector2(0.0f, origin.Y), GetViewport().GetVisibleRect().Size.X);
+		// 面板绑棋盘（与卡槽栏同一套 800x600 坐标），棋盘居中后它就在画面中间那块草坪上
+		_chooser.place_at(origin);
 	}
 
 	public bool is_level_failed()
@@ -2772,8 +3129,8 @@ public partial class BattleScreen : Control
 	private Vector2 _coin_bank_target()
 	{
 		var origin = _manager?.get_map()?.get_battle_origin() ?? Vector2.Zero;
-		// 钱库贴屏幕左沿：x 不跟棋盘原点走，只有 y 跟着棋盘上沿
-		return new Vector2(COIN_BANK_BOARD_POS.X, origin.Y + COIN_BANK_BOARD_POS.Y);
+		// 钱库绑棋盘：落点就是棋盘坐标 (79, 580)，跟着棋盘一起居中
+		return origin + COIN_BANK_BOARD_POS;
 	}
 
 	/// <summary>
@@ -3696,12 +4053,19 @@ public partial class BattleScreen : Control
 	/// </summary>
 	private void _on_battle_ended(GodotDictionary payload)
 	{
+		// 倍速关打完先把全局时间还原：后面接的是失败过场 / 颁奖屏 / 下一关
+		_restore_game_speed();
 		if (_leaving)
 		{
 			return;
 		}
 		if (!payload.ContainsKey("won") || !payload["won"].AsBool())
 		{
+			if (_level_def != null && !_level_def.uses_zombies_won_cutscene())
+			{
+				_play_simple_lose();
+				return;
+			}
 			_play_zombies_won_cutscene();
 			return;
 		}
@@ -3733,6 +4097,38 @@ public partial class BattleScreen : Control
 		Log.Info("战斗场景：玩家操作已放开（开战）");
 		// 原版 `CutScene` 走到开战那一拍才 `Music::StartGameMusic()`
 		_start_battle_music();
+		_apply_game_speed();
+	}
+
+	/// <summary>
+	/// 整关倍速（原版僵尸快跑：`Challenge::Update()` 每帧多跑一遍 `Board::UpdateGame()`）
+	///
+	/// 本作的僵尸 / 植物 / 阳光 / 波次倒计时各自在自己的 `_Process` 里按 delta 走，
+	/// 所以按同一口径把整棵树的 delta 乘上去（`Engine.TimeScale`）：一帧推进两倍时间。
+	/// 只在开战那一刻生效 —— 预览 / 选卡 / 结算仍是正常速度（原版 `Challenge::Update()`
+	/// 判 `SCENE_PLAYING` 才多跑那一遍）。
+	/// </summary>
+	private void _apply_game_speed()
+	{
+		if (_level_def == null || _level_def.game_speed_scale <= 1.0f)
+		{
+			return;
+		}
+		Engine.TimeScale = _level_def.game_speed_scale;
+		Log.Info(string.Format("战斗场景：本关按 {0:0.##} 倍速跑（原版同模式的额外 UpdateGame）",
+			_level_def.game_speed_scale));
+	}
+
+	/// <summary>
+	/// 倍速还原成 1（打完 / 离场都要调）：`Engine.TimeScale` 是全局的，留着会把下一关也带快
+	/// </summary>
+	private void _restore_game_speed()
+	{
+		if (Mathf.IsEqualApprox((float)Engine.TimeScale, 1.0f))
+		{
+			return;
+		}
+		Engine.TimeScale = 1.0;
 	}
 
 	/// <summary>
@@ -3751,13 +4147,17 @@ public partial class BattleScreen : Control
 			{
 				return MusicTracks.MUSIC_TUNE_FINAL_BOSS_BRAINIAC_MANIAC;
 			}
-			if (level.is_bowling || level.is_whack_a_zombie || level.is_little_trouble || level.is_bungee_blitz)
+			// 原版 `Music::StartGameMusic()` 把「僵尸快跑」和保龄球 / 打僵尸 / 小小大僵尸 / 蹦极
+			// 归到同一支 `MUSIC_TUNE_MINIGAME_LOONBOON`
+			if (level.is_bowling || level.is_whack_a_zombie || level.is_little_trouble || level.is_bungee_blitz
+				|| level.game_speed_scale > 1.0f)
 			{
 				return MusicTracks.MUSIC_TUNE_MINIGAME_LOONBOON;
 			}
 			var adventure_level = level.adventure_level > 0 ? level.adventure_level : _entry_int("level");
-			// 原版只在冒险模式的第 10 / 20 / 30 关（1-10 / 2-10 / 3-10）用传送带曲
-			if (adventure_level == 10 || adventure_level == 20 || adventure_level == 30)
+			// 原版只在冒险模式的第 10 / 20 / 30 关（1-10 / 2-10 / 3-10）用传送带曲；
+			// 挑战关里排山倒海（整列种植）也用这一支，靠关卡标记 `plays_conveyor_music`
+			if (adventure_level == 10 || adventure_level == 20 || adventure_level == 30 || level.plays_conveyor_music)
 			{
 				return MusicTracks.MUSIC_TUNE_CONVEYER;
 			}
@@ -3775,7 +4175,9 @@ public partial class BattleScreen : Control
 		{
 			return MusicTracks.MUSIC_TUNE_DAY_GRASSWALK;
 		}
-		if (scene.is_fog)
+		// 原版判的是 `StageHasFog()`：隐形战争用浓雾底图但 `StageHasFog()` 为假，
+		// 整片雾不画、曲子按夜晚走（`StageIsNight()` 仍为真）
+		if (scene.is_fog && !(level != null && level.suppress_fog))
 		{
 			return MusicTracks.MUSIC_TUNE_FOG_RIGORMORMIST;
 		}
@@ -3942,9 +4344,39 @@ public partial class BattleScreen : Control
 
 	private async Task _run_survival_interlude_flow()
 	{
+		var survival = _flow as BattleFlowSurvival;
+		var is_last_stand = _level_def != null && _level_def.is_last_stand;
+		var flags_completed = survival?.get_flags_completed() ?? 0;
+		// 坚不可摧（原版 `Challenge::LastStandCompletedStage()` + `Board::UpdateLevelEndSequence()`）：
+		// 不重选卡、不锁操作、不停音乐 —— 只播「成功防守 N 面旗帜」+ 大波音，
+		// 500 tick（5 秒）后 `mNextSurvivalStageCounter` 归零，「继续进攻」牌才亮出来。
+		if (is_last_stand)
+		{
+			show_tutorial_hint($"成功防守 {flags_completed} 面旗帜！");
+			_play_sfx(SFX_HUGE_WAVE);
+			// `mSeedBank->RefreshAllPackets()`：卡面全部回可用（本关本来就不进冷却，这里只是照原版刷一遍）
+			_seed_bank?.refresh_all_packets();
+			// 大嘴花消化 / 玉米炮装填 / 磁力菇吸铁与充能：倒计时压到 200 tick（2 秒），赶在下一阶前就绪
+			if (_manager != null)
+			{
+				foreach (var plant in _manager.get_plants())
+				{
+					plant.behavior?.cap_state_countdown(LAST_STAND_STAGE_CLEAR_CAP_SECONDS);
+				}
+			}
+			Log.Info($"战斗场景：坚不可摧守住第 {flags_completed} 面旗，{SURVIVAL_INTERLUDE_SECONDS} 秒后亮「继续进攻」");
+			await _wait(SURVIVAL_INTERLUDE_SECONDS);
+			if (!IsInstanceValid(this) || _leaving)
+			{
+				return;
+			}
+			show_tutorial_hint("");
+			return;
+		}
 		_hand?.clear();
 		_hud?.clear_shovel();
 		_operation_allowed = false;
+		// 生存的阶间断句是「更多僵尸即将到来」
 		show_tutorial_hint("更多僵尸即将到来！");
 		_play_sfx(SFX_HUGE_WAVE);
 		Log.Info($"战斗场景：生存守住一面旗，{SURVIVAL_INTERLUDE_SECONDS} 秒后换下一阶");
@@ -4006,6 +4438,14 @@ public partial class BattleScreen : Control
 		// 僵尸迷阵：五张卡都不是「拿着去种」的，点一下就是买东西
 		if (_beghouled != null && _beghouled.try_buy_packet(index))
 		{
+			_seed_bank?.clear_selection();
+			_clear_placement_preview();
+			return;
+		}
+		// 僵尸水族馆：两张卡是「买潜水僵尸 / 买奖杯」，同样点一下即结算
+		if (_zombiquarium != null)
+		{
+			_zombiquarium.try_buy_packet(index);
 			_seed_bank?.clear_selection();
 			_clear_placement_preview();
 			return;
@@ -4125,6 +4565,12 @@ public partial class BattleScreen : Control
 				animator.Modulate = Plant.IMITATER_LESS_WASHED_TINT;
 			}
 		}
+		else if (card.plant_id == Plant.EXPLODE_O_NUT_ID)
+		{
+			// 原版跟手画的是 `ReanimatorCache` 里烘好的卡面（爆炸坚果那张已乘过 `Color(255, 64, 64)`），
+			// 这里用活 reanim，得自己补这层红，否则跟手那株是白的
+			animator.Modulate = Plant.EXPLODE_O_NUT_TINT;
+		}
 		return animator;
 	}
 
@@ -4243,8 +4689,10 @@ public partial class BattleScreen : Control
 		if (!ok)
 		{
 			reject = "种不下去（位置或状态在执行时变了）";
+			return false;
 		}
-		return ok;
+		_stamp_last_stand_placement(lane, col);
+		return true;
 	}
 
 	/// <summary>
@@ -4286,6 +4734,7 @@ public partial class BattleScreen : Control
 			reject = "咬咬碑拔不掉（等它自己啃完）";
 			return false;
 		}
+		_refund_last_stand_shovel(plant);
 		_manager.remove_plant(plant);
 		return true;
 	}
@@ -4365,6 +4814,28 @@ public partial class BattleScreen : Control
 		{
 			return false;
 		}
+		return _place_card_at_cell(index, cell);
+	}
+
+	/// <summary>
+	/// 按格子下卡：**键盘 / 手柄种植的入口**（对战模组里「键盘种植物」就调这个）——
+	/// 与鼠标点草坪走同一条 <see cref="_place_card_at_cell"/>，价钱 / 冷却 / 限种 / 发坚果全都一样。
+	/// </summary>
+	public bool try_plant_card_at(int index, Vector2I cell)
+	{
+		if (_manager == null || !_operation_allowed || cell.X < 0 || cell.Y < 0)
+		{
+			return false;
+		}
+		return _place_card_at_cell(index, cell);
+	}
+
+	/// <summary>
+	/// 校验并种下第 [param index] 张卡到 [param cell]（鼠标 / 键盘共用的那一步，格子已经换算好）
+	/// </summary>
+	private bool _place_card_at_cell(int index, Vector2I cell)
+	{
+		var card = _seed_bank?.get_card(index);
 		// 联机客户端：不自己种，把「第几张卡 + 哪一格」交给房主校验执行（本体指令口，见 BattleCommands）
 		if (BattleCommands.try_upstream(this, BattleCommands.OP_PLANT,
 			BattleCommands.plant_args(index, card != null ? card.id : new StringName(""), cell.Y, cell.X)))
@@ -4398,7 +4869,59 @@ public partial class BattleScreen : Control
 		{
 			return _place_zombie_card(index, cell.Y, cell.X);
 		}
-		return _manager.place_plant(index, cell.Y, cell.X) != null;
+		if (_manager.place_plant(index, cell.Y, cell.X) == null)
+		{
+			return false;
+		}
+		_stamp_last_stand_placement(cell.Y, cell.X);
+		return true;
+	}
+
+	/// <summary>
+	/// 键盘 / 手柄种植：把落格幽灵摆到第 [param index] 张卡上（换卡时调；格子用
+	/// <see cref="set_plant_preview_cell"/> 单独给，免得每帧重建幽灵）
+	/// </summary>
+	public void show_plant_preview(int index)
+	{
+		if (_placement_preview == null || _seed_bank == null)
+		{
+			return;
+		}
+		var card = index >= 0 ? _seed_bank.get_card(index) : null;
+		if (card == null)
+		{
+			_placement_preview.clear();
+			_placement_preview.set_target_cell(null);
+			return;
+		}
+		_placement_preview.show_card(index, card);
+	}
+
+	/// <summary>
+	/// 键盘 / 手柄种植：幽灵钉在哪一格（`null` = 交回鼠标；鼠标玩家不用调）
+	/// </summary>
+	public void set_plant_preview_cell(Vector2I? cell)
+	{
+		_placement_preview?.set_target_cell(cell);
+	}
+
+	/// <summary>键盘 / 手柄种植：收掉幽灵（放下卡 / 没卡可用）</summary>
+	public void clear_plant_preview()
+	{
+		if (_placement_preview == null)
+		{
+			return;
+		}
+		_placement_preview.set_target_cell(null);
+		_placement_preview.clear();
+	}
+
+	/// <summary>
+	/// 植物卡槽收不接鼠标（对战里鼠标归僵尸方时用：不然鼠标能把植物卡抓到手上）
+	/// </summary>
+	public void set_seed_bank_clickable(bool value)
+	{
+		_hud?.set_seed_bank_clickable(value);
 	}
 
 	/// <summary>
@@ -4480,8 +5003,93 @@ public partial class BattleScreen : Control
 			_play_drop_sfx();
 			return true;
 		}
+		_refund_last_stand_shovel(plant);
 		_manager.remove_plant(plant);
 		return true;
+	}
+
+	/// <summary>
+	/// 坚不可摧摆阵：记下这株是第几阶种下的（原版 `mLastStandFlagPlaced`）
+	/// </summary>
+	private void _stamp_last_stand_placement(int lane, int col)
+	{
+		if (_level_def == null || !_level_def.is_last_stand || _manager == null)
+		{
+			return;
+		}
+		var plant = _manager.get_plant_at(lane, col);
+		if (plant != null && _flow is BattleFlowSurvival survival)
+		{
+			plant.last_stand_stage_placed = survival.survival_stage;
+		}
+	}
+
+	/// <summary>
+	/// 坚不可摧摆阵：铲掉**本阶**刚种的植物，把买价折成阳光撒回去
+	/// （原版 `Board::MouseDown` 铲子分支：`fullCoins = sunreback / 25` 枚 `COIN_SUN`）
+	///
+	/// 只在这一阶还没按「开始进攻 / 继续进攻」（摆阵态）时退；上一阶留下来的植物不退。
+	/// 退款额 = 卡面价 + 原版那截补贴（`Board.cpp:4815`：玉米炮 +200、香蒲 +25、双子向日葵 +50、
+	/// 机枪豌豆 +200、地刺王 +100、吸金磁 +100、忧郁菇 +75、冰西瓜 +300），再按 25 一颗化整。
+	/// </summary>
+	private void _refund_last_stand_shovel(Plant plant)
+	{
+		if (_level_def == null || !_level_def.is_last_stand || plant == null)
+		{
+			return;
+		}
+		if (_flow is not BattleFlowSurvival survival || !survival.is_prep_phase())
+		{
+			return;
+		}
+		if (plant.last_stand_stage_placed != survival.survival_stage)
+		{
+			return;
+		}
+		int refund = plant.get_sun_cost() + _last_stand_refund_bonus(plant.id);
+		int coins = refund / 25;
+		if (coins <= 0)
+		{
+			return;
+		}
+		Log.Info($"坚不可摧：摆阵铲回 {plant.id}，退 {coins * 25} 阳光");
+		for (int i = 0; i < coins; i++)
+		{
+			CoreEvents.emit(CoreEvents.BATTLE_SUN_SPAWN_REQUESTED, new GodotDictionary
+			{
+				{ (Variant)"position", (Variant)plant.Position },
+				{ (Variant)"value", (Variant)25 },
+				{ (Variant)"scale", (Variant)1.0f },
+			});
+		}
+	}
+
+	/// <summary>
+	/// 原版 `Board.cpp:4815` 铲回阳光时给特定植物加的那截补贴（植物 id → 额外阳光）
+	/// </summary>
+	private static int _last_stand_refund_bonus(StringName plant_id)
+	{
+		switch (plant_id.ToString())
+		{
+			case "pvz:cob_cannon":
+				return 200;
+			case "pvz:cattail":
+				return 25;
+			case "pvz:twin_sunflower":
+				return 50;
+			case "pvz:gatling_pea":
+				return 200;
+			case "pvz:spikerock":
+				return 100;
+			case "pvz:gold_magnet":
+				return 100;
+			case "pvz:gloom_shroom":
+				return 75;
+			case "pvz:winter_melon":
+				return 300;
+			default:
+				return 0;
+		}
 	}
 
 	private void _play_drop_sfx()
@@ -4597,8 +5205,18 @@ public partial class BattleScreen : Control
 		_hud.set_meter_ratio(ratio_override >= 0.0f ? ratio_override : _flow.get_meter_progress());
 		_hud.set_flags_enabled((_level_def == null || _level_def.progress_meter_shows_flags())
 			&& _flow.progress_meter_has_flags());
-		_hud.set_progress_visible(_flow.progress_meter_visible());
+		_hud.set_progress_visible(_flow.progress_meter_visible() || ratio_override >= 0.0f);
 		_hud.set_progress_forced(ratio_override >= 0.0f);
+		// 水族馆：进度条下方写「当前阳光/1000 阳光」（原版 `DrawProgressMeter()` 的水族馆分支）
+		if (_level_def != null && _level_def.is_zombiquarium)
+		{
+			var sun = _seed_bank != null ? _seed_bank.get_available_sun() : 0;
+			_hud.set_meter_text($"{Mathf.Clamp(sun, 0, ZombiquariumConst.WINNING_SCORE)}/{ZombiquariumConst.WINNING_SCORE} 阳光");
+		}
+		else
+		{
+			_hud.set_meter_text("");
+		}
 		// 僵王战：没有波次，进度条改画僵王血条
 		if (_level_def != null && _level_def.is_final_boss && _manager != null)
 		{
@@ -4635,6 +5253,19 @@ public partial class BattleScreen : Control
 	}
 
 	/// <summary>
+	/// 失败结算的正文（原版 `GameOverDialog(aMsg)`；普通关是「僵尸吃掉了你的脑子」，
+	/// 水族馆是 `[ZOMBIQUARIUM_DEATH_MESSAGE]`）
+	/// </summary>
+	private void _set_game_over_message(string text)
+	{
+		var label = _game_over_dialog != null ? _game_over_dialog.GetNodeOrNull<Label>("Title") : null;
+		if (label != null)
+		{
+			label.Text = text;
+		}
+	}
+
+	/// <summary>
 	/// 失败结算对话框（照原版 `GameOverDialog`）：页脚「再次尝试」+ 右上角「主菜单」
 	/// </summary>
 	private void _show_game_over()
@@ -4651,6 +5282,55 @@ public partial class BattleScreen : Control
 	#endregion
 
 	#region 失败过场（僵尸吃掉了你的脑子）
+
+	/// <summary>
+	/// 非「僵尸进屋」型关卡（僵尸水族馆）的失败结算：照原版 `Board::ZombiesWon()` 的
+	/// 水族馆分支 —— 停音乐 / 播失败音乐 → 铺 `REANIM_ZOMBIES_WON` 的 anim_screen + 压暗
+	/// → 直接弹 `GameOverDialog`（正文是「你的宠物僵尸已经全部死亡了！」），不走啃脑过场。
+	/// </summary>
+	private void _play_simple_lose()
+	{
+		if (_leaving || _zombies_won_started)
+		{
+			return;
+		}
+		_zombies_won_started = true;
+		SoundManager.Instance.stop_music();
+		_play_sfx(SFX_LOSE_MUSIC);
+		_hud?.clear_shovel();
+		_hand?.clear();
+		if (_tutorial != null)
+		{
+			show_tutorial_hint("");
+			point_tutorial_arrow(0, "");
+		}
+		_set_game_over_message(_simple_lose_message());
+		// 原版在弹框前就把 `REANIM_ZOMBIES_WON` 铺上（`anim_screen`）并把 fullscreen 轨道压黑
+		_spawn_zombies_won_splash();
+		_start_zombies_won_darken();
+		// 对话框要压在血字 / 压暗之上（原版是独立 Dialog）
+		if (_game_over_dialog != null)
+		{
+			// CanvasItem 的 z_index 上限 4096，血字是 4094
+			_game_over_dialog.ZIndex = Mathf.Min(ZOMBIES_WON_SPLASH_Z_INDEX + 10, 4096);
+		}
+		GetTree().Paused = true;
+		_show_game_over();
+	}
+
+	/// <summary>
+	/// 走「直接弹结算框」那条路的失败正文：
+	/// 坚不可摧是原版 `[LAST_STAND_DEATH_MESSAGE]`（带上守住的旗数），其余是水族馆那句
+	/// </summary>
+	private string _simple_lose_message()
+	{
+		if (_level_def != null && _level_def.is_last_stand)
+		{
+			var flags = (_flow as BattleFlowSurvival)?.get_flags_completed() ?? 0;
+			return $"僵尸吃掉了你的脑子……\n你守住了 {flags} 面旗帜。";
+		}
+		return ZombiquariumConst.ADVICE_DEATH;
+	}
 
 	/// <summary>
 	/// 整段照原版 `CutScene.cpp`：停音乐换 `losemusic` → 镜头右移拍房子 →
@@ -4897,6 +5577,36 @@ public partial class BattleScreen : Control
 			placed += cells.Count;
 		}
 		Log.Info($"战斗场景：开局预置植物 {placed} 株");
+	}
+
+	/// <summary>
+	/// 铺本关的「开局预铺冰道」（全面冻结：非泳池行最左端 400 的永久冰）
+	///
+	/// 与冰车开过留下的 30 秒冰是两套：这份不会自己化，只有火爆辣椒能把该行化掉。
+	/// </summary>
+	private void _apply_preset_ice()
+	{
+		if (_level_def == null || _level_def.preset_ice_min_x <= 0.0f)
+		{
+			return;
+		}
+		var map = _manager.get_map();
+		if (map == null)
+		{
+			return;
+		}
+		var rows = 0;
+		for (int row = 0; row < map.rows; row++)
+		{
+			// 原版 `if (mBoard->mPlantRow[i] != PLANTROW_POOL)`：冰只铺陆地行
+			if (map.is_pool_row(row))
+			{
+				continue;
+			}
+			map.hold_ice(row, _level_def.preset_ice_min_x);
+			rows += 1;
+		}
+		Log.Info($"战斗场景：开局预铺冰道 {rows} 行");
 	}
 
 	public void spawn_system_plants(StringName plant_id, Godot.Collections.Array<Vector2I> cells)

@@ -39,7 +39,10 @@ public partial class BattleEventShowZombie : BattleTimelineEvent
 	{
 		if (host is not BattleScreen screen)
 			return;
-		screen.show_zombie_preview(zombie_ids);
+		// 等僵尸场景进缓存再摆（不再在过场第一帧同步读场景，那会硬卡几秒）
+		await screen.show_zombie_preview(zombie_ids);
+		if (!_is_host_alive(host))
+			return;
 		await wait_seconds(host, preview_seconds);
 		if (!_is_host_alive(host))
 			return;

@@ -112,7 +112,7 @@ public partial class ZombiePreview : Node2D
 
 	public static readonly StringName ZOMBIE_BOBSLED = "pvz:bobsled";
 
-	public static readonly StringName ZOMBIE_ZAMBONI = "pvz:zamboni";
+	public static readonly StringName ZOMBIE_ZAMBONI = "pvz:zomboni";
 
 	public static readonly StringName ZOMBIE_BUNGEE = "pvz:bungee";
 
@@ -192,6 +192,11 @@ public partial class ZombiePreview : Node2D
 	private Godot.Collections.Array<Node2D> _roots = new Godot.Collections.Array<Node2D> {  };
 
 	/// <summary>
+	/// 渐进摆放的待建清单（格位已在 [method build_progressive] 里定好，只剩建节点）
+	/// </summary>
+	private readonly System.Collections.Generic.List<(Vector2I cell, StringName id)> _pending_spawns = new();
+
+	/// <summary>
 	/// 接管一场战斗；`view_size` 传画布尺寸（`BattleScreen.size`）
 	/// </summary>
 	/// <summary>
@@ -209,13 +214,40 @@ public partial class ZombiePreview : Node2D
 		_view_size = view_size;
 		_rng ??= new RandomNumberGenerator();
 		_rng.Randomize();
+		SetProcess(false);
 		return true;
 	}
 
 	/// <summary>
-	/// 按整关出怪表摆预览；返回实际摆出的只数（0 = 本关没有可预览的僵尸）
+	/// 按整关出怪表摆预览（**一次摆完**）；返回实际摆出的只数（0 = 本关没有可预览的僵尸）
+	///
+	/// 规划走 [method build_progressive]（同一份逻辑，别复制两遍），只是当场把待建清单清空。
+	/// 战斗里用渐进版（见 `BattleScreen.show_zombie_preview()`），这个同步版留给模组 / 探针。
 	/// </summary>
 	public int build(Godot.Collections.Array<StringName> all_ids)
+	{
+		if (build_progressive(all_ids) <= 0)
+		{
+			return 0;
+		}
+		while (_pending_spawns.Count > 0)
+		{
+			var next = _pending_spawns[0];
+			_pending_spawns.RemoveAt(0);
+			_place(next.id, next.cell.X, next.cell.Y);
+		}
+		SetProcess(false);
+		return _roots.Count;
+	}
+
+	/// <summary>
+	/// 渐进摆放：规划与 [method build] 完全一致（顺序、格位都不变），只是**建节点拆成每帧一只**
+	///
+	/// 建一只预览僵尸约 40 ms（动画场景已在缓存里也这样），九只一起建就是一帧 350 ms 的硬卡。
+	/// 开场镜头要 1.5 秒后才右移，那之前僵尸都在画面外，边出帧边建看不出来。
+	/// 返回**计划**只数（不是已建只数）；建完自己 `SetProcess(false)`。
+	/// </summary>
+	public int build_progressive(Godot.Collections.Array<StringName> all_ids)
 	{
 		clear();
 		if (_manager == null)
@@ -242,7 +274,7 @@ public partial class ZombiePreview : Node2D
 		{
 			if (_is_big(zombie_id) || zombie_id == ZOMBIE_ZAMBONI)
 			{
-				_find_and_place(zombie_id, grid);
+				_reserve(zombie_id, grid);
 			}
 		}
 		foreach (var zombie_id in ordered)
@@ -255,10 +287,55 @@ public partial class ZombiePreview : Node2D
 			var preview_count = Mathf.Clamp((int)((float)count * capacity / total), 1, count);
 			for (var i = 0; i < preview_count; i++)
 			{
-				_find_and_place(zombie_id, grid);
+				_reserve(zombie_id, grid);
 			}
 		}
-		return _roots.Count;
+		SetProcess(_pending_spawns.Count > 0);
+		return _pending_spawns.Count;
+	}
+
+	/// <summary>
+	/// 定格位、把「建这只」排进待建清单（格位搜索与 [method _find_and_place] 同序，所以布局不变）
+	/// </summary>
+	private void _reserve(StringName zombie_id, GodotArray grid)
+	{
+		var cell = _find_place(zombie_id, grid);
+		if (zombie_id != ZOMBIE_BUNGEE)
+		{
+			SetCell(grid, cell.X, cell.Y, true);
+		}
+		if (_is_big(zombie_id))
+		{
+			SetCell(grid, cell.X - 1, cell.Y, true);
+			SetCell(grid, cell.X, cell.Y - 1, true);
+			SetCell(grid, cell.X - 1, cell.Y - 1, true);
+		}
+		_pending_spawns.Add((cell, zombie_id));
+		// 蹦极狂欢：同一行再补两只（原版 `IsBungeeBlitzLevel()`）
+		if (zombie_id == ZOMBIE_BUNGEE && _manager.level != null && _manager.level.is_bungee_blitz)
+		{
+			_pending_spawns.Add((new Vector2I(1, cell.Y), ZOMBIE_BUNGEE));
+			_pending_spawns.Add((new Vector2I(2, cell.Y), ZOMBIE_BUNGEE));
+		}
+	}
+
+	public override void _Process(double delta)
+	{
+		if (_pending_spawns.Count == 0)
+		{
+			SetProcess(false);
+			return;
+		}
+		var next = _pending_spawns[0];
+		_pending_spawns.RemoveAt(0);
+		if (_manager != null && _manager.registries != null)
+		{
+			_place(next.id, next.cell.X, next.cell.Y);
+		}
+		if (_pending_spawns.Count == 0)
+		{
+			SetProcess(false);
+		}
 	}
 
 	/// <summary>
@@ -266,6 +343,8 @@ public partial class ZombiePreview : Node2D
 	/// </summary>
 	public void clear()
 	{
+		_pending_spawns.Clear();
+		SetProcess(false);
 		foreach (var root in _roots)
 		{
 			if (IsInstanceValid(root))
@@ -801,11 +880,11 @@ public partial class ZombiePreview : Node2D
 	}
 
 	/// <summary>
-	/// 原版 `GAMEMODE_CHALLENGE_BOBSLED_BONANZA`：本作还没接小游戏模式，冒险里一律 false
+	/// 原版 `GAMEMODE_CHALLENGE_BOBSLED_BONANZA`：关卡数据 `is_bobsled_bonanza`（迷你游戏「全面冻结」）
 	/// </summary>
 	public bool _is_bobsled_bonanza()
 	{
-		return false;
+		return _manager != null && _manager.level != null && _manager.level.is_bobsled_bonanza;
 	}
 
 	/// <summary>
