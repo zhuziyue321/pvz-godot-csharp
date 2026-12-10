@@ -406,7 +406,7 @@ public partial class LawnMower : Entity
 
 	public override void _Ready()
 	{
-		// 基类：领 `entity_id` + 按行刷 `z_index`（`_z_index_offset()` = 40，压在同排僵尸(30)之上、子弹(45)之下）
+		// 基类：领 `entity_id` + 按行刷 `z_index`（`_z_index_offset()` = 46，压在同排僵尸(30)与子弹(45)之上）
 		base._Ready();
 		// 兜底：模组直接摆 `lawn_mower.tscn` 没走 `setup()` 时也要有车样子（基类装配自己防重复）
 		_ensure_entity_setup();
@@ -414,11 +414,11 @@ public partial class LawnMower : Entity
 	}
 
 	/// <summary>
-	/// 同一行内的层级偏移：原版小推车 `RENDER_LAYER_LAWN_MOWER` 在僵尸之上、子弹之下
+	/// 同一行内的层级偏移：原版小推车 `RENDER_LAYER_LAWN_MOWER`(306000) 在子弹(`PROJECTILE` 305000) 之上
 	/// </summary>
 	public override int _z_index_offset()
 	{
-		return 40;
+		return 46;
 	}
 
 	/// <summary>

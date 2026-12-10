@@ -432,7 +432,7 @@ public partial class Bullet : Entity
 	#endregion
 
 	/// <summary>
-	/// 子弹压在同一行的僵尸(30) / 小推车(40)之上（Dream：`lane * 50 + 45`）
+	/// 子弹压在同一行的僵尸(30)之上、小推车(46)之下（原版 `PROJECTILE` 305000 < `LAWN_MOWER` 306000）
 	/// </summary>
 	public override int _z_index_offset()
 	{
