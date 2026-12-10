@@ -1192,10 +1192,22 @@ public partial class ZombieZombotanyComponent : Node
 	#region 收场
 
 	/// <summary>
-	/// 头被打掉（僵尸本体掉头）：原版只把 `mHasHead` 置 false，植物头还留着——什么都不做
+	/// 头被打掉（僵尸本体掉头）：照原版 `Zombie::DropHead()` 的 zombotany 分支处理
+	///
+	/// `Zombie.cpp:3895-3902`：`IsZombotany() && mSpecialHeadReanimID != NULL` 时，
+	/// 对植物头那颗 reanim 调 `ReanimationDie()` 然后直接 return —— 也就是
+	/// **植物头瞬间消失**（`Reanimator.cpp:1120` 的 `ReanimationDie` 只把 reanim 标记死亡、
+	/// 连同它的 attachment 一起不再绘制，没有死亡动画），并且**不生成飞头粒子**
+	/// （宿主 `Zombie._drop_head()` 的 zombotany 分支已 `return` 跳过 `ZombieParticles.drop_head()`）。
+	///
+	/// 后续行为也跟着停：原版每个 `UpdateZombie*Head()` 开头都有 `if (!mHasHead) return;`
+	/// （豌豆 `Zombie.cpp:2581-2582`），头没了就不再射击 / 引爆，本作由 `_finished` 挡住 `_Process`。
+	/// 窝瓜已经跳到空中的那颗头也一并不见 —— 原版 die 的就是同一个 `mSpecialHeadReanimID`。
 	/// </summary>
 	public void on_head_lost()
 	{
+		_finished = true;
+		_free_head();
 	}
 
 	/// <summary>

@@ -5774,6 +5774,8 @@ public partial class Zombie : Entity
 		_add_hidden_prefixes(LOST_HEAD_PREFIXES);
 		if (zombotany != null)
 		{
+			// 原版 `Zombie.cpp:3895-3902`：植物头那颗 reanim 直接 `ReanimationDie()`（瞬间消失、
+			// 无死亡动画），然后 return——不喷 `PARTICLE_ZOMBIE_HEAD`，也不换红眼伤口头。
 			zombotany.on_head_lost();
 			request_loot("head");
 			return;
