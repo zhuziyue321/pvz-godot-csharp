@@ -30,7 +30,12 @@ public partial class ZombieNewspaperComponent : Node
 	/// </summary>
 	public const string RIP_FOLEY = "res://pak/sounds/newspaper_rip.ogg";
 
-	public const string RARRGH_FOLEY = "res://pak/sounds/newspaper_rarrgh.ogg";
+	public static readonly Godot.Collections.Array<string> RARRGH_FOLEY = new Godot.Collections.Array<string>
+	{
+		"res://pak/sounds/newspaper_rarrgh.ogg",
+		"res://pak/sounds/newspaper_rarrgh2.ogg",
+		"res://pak/sounds/newspaper_rarrgh2.ogg",
+	};
 
 	/// <summary>
 	/// 原版 `PHASE_NEWSPAPER_MAD` 的 `PickRandomSpeed()`：0.89~0.91（普通僵尸的 3 倍）
@@ -117,7 +122,7 @@ public partial class ZombieNewspaperComponent : Node
 		_zombie.play_walk();
 		if (_zombie.has_head() && _count_zombies_on_screen() <= RARRGH_MAX_ZOMBIES)
 		{
-			SoundManager.Instance.play_foley(AssetRegistry.get_audio(RARRGH_FOLEY));
+			SoundManager.Instance.play_foley(AssetRegistry.get_audio(RARRGH_FOLEY[(int)(GD.Randi() % (uint)RARRGH_FOLEY.Count)]));
 		}
 	}
 

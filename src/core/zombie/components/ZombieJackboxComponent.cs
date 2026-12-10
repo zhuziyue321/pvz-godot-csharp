@@ -71,7 +71,12 @@ public partial class ZombieJackboxComponent : Node
 
 	public const string SOUND_BOX = "res://pak/sounds/jackinthebox.ogg";
 
-	public const string SOUND_SURPRISE = "res://pak/sounds/jack_surprise.ogg";
+	public static readonly Godot.Collections.Array<string> SURPRISE_SOUNDS = new Godot.Collections.Array<string>
+	{
+		"res://pak/sounds/jack_surprise.ogg",
+		"res://pak/sounds/jack_surprise.ogg",
+		"res://pak/sounds/jack_surprise2.ogg",
+	};
 
 	public const string SOUND_EXPLOSION = "res://pak/sounds/explosion.ogg";
 
@@ -147,7 +152,7 @@ public partial class ZombieJackboxComponent : Node
 		if (!_surprise_played && _pop_left <= SURPRISE_TICK)
 		{
 			_surprise_played = true;
-			_play(SOUND_SURPRISE);
+			_play(SURPRISE_SOUNDS[(int)(GD.Randi() % (uint)SURPRISE_SOUNDS.Count)]);
 		}
 		if (_pop_left <= 0.0f)
 		{

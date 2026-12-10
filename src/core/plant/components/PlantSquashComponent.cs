@@ -96,8 +96,10 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 
 	public const float REANIM_FPS = 12.0f;
 
+	/// 原版 `FOLEY_SQUASH_HMM` 的样本表是 `squash_hmm, squash_hmm, squash_hmm2`（重复项即权重）
 	public static readonly Godot.Collections.Array<string> HMM_SOUNDS = new Godot.Collections.Array<string>
 	{
+		"res://pak/sounds/squash_hmm.ogg",
 		"res://pak/sounds/squash_hmm.ogg",
 		"res://pak/sounds/squash_hmm2.ogg",
 	};

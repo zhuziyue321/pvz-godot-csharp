@@ -46,7 +46,10 @@ public partial class BulletImpactEffect : RefCounted
 
 	public static readonly GodotArray BUTTER_FOLEY = new GodotArray { (Variant)"res://pak/sounds/butter.ogg" };
 
-	public static readonly GodotArray IGNITE_FOLEY = new GodotArray { (Variant)"res://pak/sounds/ignite.ogg", (Variant)"res://pak/sounds/ignite2.ogg" };
+	/// <summary>
+	/// 原版 `FOLEY_IGNITE` 的样本表是 `ignite, ignite, ignite, ignite2`（75% / 25%），重复项就是权重
+	/// </summary>
+	public static readonly GodotArray IGNITE_FOLEY = new GodotArray { (Variant)"res://pak/sounds/ignite.ogg", (Variant)"res://pak/sounds/ignite.ogg", (Variant)"res://pak/sounds/ignite.ogg", (Variant)"res://pak/sounds/ignite2.ogg" };
 
 	public static readonly GodotArray MELON_FOLEY = new GodotArray
 	{
