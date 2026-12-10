@@ -1226,7 +1226,14 @@ public partial class StoreScreen : Control
     private static string[] _garden_item_message(StringName item_id)
     {
         if (item_id == ITEM_GARDEN_GOLD_CAN)
-            return new[] { "金水壶！", "现在选水壶点一盆植物，会把它周围一圈的植物一起浇到。" };
+        {
+            // 原版买金水壶弹的是戴夫那句 `CRAZY_DAVE_2019`（`aMessageIndex = 2019`），
+            // 不是店里另写的说明；`{NO_SOUND}{NO_CLICK}` 是原版台词表的排版标记，去掉
+            var text = LawnStrings.get("CRAZY_DAVE_2019")
+                .Replace("{NO_SOUND}", "")
+                .Replace("{NO_CLICK}", "");
+            return new[] { "金水壶！", text };
+        }
         if (item_id == ITEM_GARDEN_FERTILIZER)
             return new[] { "肥料 ×5", "植物想要肥料时，选肥料点它。一次买 5 包。" };
         if (item_id == ITEM_GARDEN_BUG_SPRAY)

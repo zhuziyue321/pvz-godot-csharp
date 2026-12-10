@@ -97,6 +97,13 @@ public partial class GardenPlant : Node2D
     private float _bubble_hide_left = 0.0f;
     private bool _sleeping = false;
     private Node2D _happy_glow = null;
+    /// <summary>
+    /// 原版 `Plant::mHighlighted`：持金水壶时范围内的盆整株叠白
+    /// （`Board::HighlightPlantsForMouse()` + `Plant::Draw()` 的 `Color(255, 255, 255, 196)`）。
+    /// 走受击白闪那条 `set_flash()`：196/255 ≈ 0.77，颜色口径一致。
+    /// </summary>
+    private bool _highlighted = false;
+    public const float HIGHLIGHT_FLASH = 196.0f / 255.0f;
 
     //region 装配
 
@@ -451,7 +458,18 @@ public partial class GardenPlant : Node2D
         var left = (float)gd_float(data.GetValueOrDefault("launch_counter", 0.0));
         var blinking = stage == (int)GardenDefs.Stage.FULL && is_need_fulfilled_today()
             && left > 0.0f && left <= 1.0f;
-        _plant.set_flash(blinking ? Mathf.Clamp(1.0f - left, 0.0f, 1.0f) : 0.0f);
+        var flash = blinking ? Mathf.Clamp(1.0f - left, 0.0f, 1.0f) : 0.0f;
+        // 金水壶的范围高亮压在白闪之上取大的那一个（原版两者都写 `mEatenFlashCountdown`）
+        _plant.set_flash(_highlighted ? Mathf.Max(flash, HIGHLIGHT_FLASH) : flash);
+    }
+
+    /// <summary>
+    /// 范围高亮（原版 `Plant::mHighlighted`）：持金水壶时每帧由
+    /// `ZenGardenScreen::_update_gold_water_highlight()` 按指针位置刷新。
+    /// </summary>
+    public void set_highlight(bool on)
+    {
+        _highlighted = on;
     }
 
     /// <summary>

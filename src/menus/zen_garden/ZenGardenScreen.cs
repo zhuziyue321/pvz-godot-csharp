@@ -71,6 +71,36 @@ public partial class ZenGardenScreen : Control
     public const string SFX_PLANT = "res://pak/sounds/plant.ogg";
     public const string SFX_CHIME = "res://pak/sounds/chime.ogg";
     public const string SFX_SHOVEL = "res://pak/sounds/shovel.ogg";
+    /// <summary>
+    /// 每浇到一盆的音效：原版 `ZenGarden::PlantWatered()` 里是 `FOLEY_SPAWN_SUN`，
+    /// 查 `TodFoley.cpp` 的映射表挂的是 `SOUND_THROW`（和向日葵产阳光同一个采样）
+    /// </summary>
+    public const string SFX_SPAWN_SUN = "res://pak/sounds/throw.ogg";
+
+    /// <summary>
+    /// 浇水壶整只（`REANIM_ZENGARDEN_WATERINGCAN`，R2Ga 烘焙：`water` = 普通壶 0.80 秒，
+    /// `water_area` = 金水壶范围浇水 0.85 秒——原版这两段是同一个 reanim 的前后两截帧）
+    /// </summary>
+    public const string WATER_CAN_SCENE = "res://assets/reanim/garden/watering_can/WateringCan.scn";
+    public const string WATER_CAN_ANIM = "water";
+    public const string WATER_CAN_ANIM_AREA = "water_area";
+    /// <summary>
+    /// 播放倍速：原版 `PlayReanim(..., theRate)` 的 `mAnimRate` 换成本项目 `play()` 的 speed，
+    /// 口径见 `docs/模块/禅境花园.md`（`speed = mAnimRate × (N − 1) / (12 × N)`，N = 37 帧）：
+    /// 普通壶走默认速率 12，金水壶原版给的是 8（倒水慢一点，正好铺满一片）。
+    /// </summary>
+    public const float WATER_CAN_SPEED = 0.97f;
+    public const float WATER_CAN_SPEED_AREA = 0.65f;
+    /// <summary>
+    /// 普通壶的水画在植物右侧：原版 `AddReanimation(aPlantToFeed->mX + 32, aPlantToFeed->mY, ...)`，
+    /// 与本作格宽无关（同一套「格子左上角」口径，直接照抄 32）
+    /// </summary>
+    public const float WATER_CAN_PLANT_OFFSET_X = 32.0f;
+    /// <summary>普通壶画在植物层上两档；金水壶原版是 `RENDER_LAYER_ABOVE_UI`（压在工具栏之上）</summary>
+    public const int WATER_CAN_Z = 12;
+    public const int WATER_CAN_GOLD_Z = 210;
+    /// <summary>金水壶一次最多浇几盆（`CRAZY_DAVE_2019`「一次最多浇灌四盆植物」）</summary>
+    public const int GOLD_WATER_MAX_PLANTS = 4;
 
     //region 原版布局常数（坐标一律 800x600 棋盘口径，逐条对着 stabledecompile-master）
 
@@ -202,6 +232,8 @@ public partial class ZenGardenScreen : Control
     private readonly Dictionary<int, GardenPlant> _plants = new();
     private readonly List<Rect2> _cell_rects = new();
     private readonly List<GardenCoin> _coins = new();
+    /// <summary>正在倒水的那几壶（原版 `GRIDITEM_STATE_ZEN_TOOL_GOLD_WATERING_CAN` 那格网格项）</summary>
+    private readonly List<WateringAction> _watering = new();
     private GardenStinky _stinky = null;
     private GardenTree _tree = null;
 
@@ -603,6 +635,7 @@ public partial class ZenGardenScreen : Control
     private void _rebuild_area()
     {
         _discard_ground_coins();
+        _clear_watering();
         _clear_area_nodes();
         _hide_tutorial_arrow();
         _cell_rects.Clear();
@@ -1063,6 +1096,8 @@ public partial class ZenGardenScreen : Control
                 && _tree.can_hit(_stage.GetLocalMousePosition());
             _tree.set_hover(over);
         }
+        // 原版 `Board::HighlightPlantsForMouse()`：持金水壶时范围内所有盆叠白
+        _update_gold_water_highlight();
     }
 
     private void _handle_left_click(Vector2 point)
@@ -1100,6 +1135,7 @@ public partial class ZenGardenScreen : Control
                 _stinky.feed_chocolate();
                 _play_sfx(SFX_CHIME);
                 _refresh_toolbar();
+                _drop_feeding_tool();
                 return;
             }
             _stinky.wake_up();
@@ -1113,10 +1149,14 @@ public partial class ZenGardenScreen : Control
             {
                 _save_advice("把植物放在花盆格子里面。");
             }
+            // 喂食类工具点到格位外照样放下（原版 `ZenGarden::MouseDownWithTool()` 走完
+            // `MouseDownWithFeedingTool()` 无条件 `ClearCursor()`）；点钱 / 点戴夫不经过这里，工具不放下
+            _drop_feeding_tool();
             return;
         }
         if (_carried.Count == 0 && !_plants.ContainsKey(cell) && !_save.has_plant(_area, cell))
         {
+            _drop_feeding_tool();
             return;
         }
         if (_plants.TryGetValue(cell, out var plant) && IsInstanceValid(plant))
@@ -1144,21 +1184,28 @@ public partial class ZenGardenScreen : Control
                 {
                     _save_advice("只有成熟又开心的植物才吃巧克力。");
                 }
+                _drop_feeding_tool();
                 return;
             }
             if (_tool == (int)GardenDefs.Tool.WATERING_CAN || _tool == (int)GardenDefs.Tool.GOLD_WATERING_CAN)
             {
-                _water_plant(plant, _tool == (int)GardenDefs.Tool.GOLD_WATERING_CAN);
+                // 金水壶是「买没买」的事，不是工具格里多一格：原版 `DoFeedingTool()` 判的是
+                // `mPurchases[STORE_ITEM_GOLD_WATERINGCAN]`，手上永远是同一支水壶
+                _start_watering(plant, _save.is_tool_bought(GardenDefs.Tool.GOLD_WATERING_CAN),
+                    _world.GetGlobalMousePosition());
+                _drop_feeding_tool();
                 return;
             }
             if (_tool == (int)GardenDefs.Tool.FERTILIZER)
             {
                 _apply_consumable(plant, GardenDefs.Tool.FERTILIZER, SFX_FERTILIZER);
+                _drop_feeding_tool();
                 return;
             }
             if (_tool == (int)GardenDefs.Tool.BUG_SPRAY)
             {
                 _apply_consumable(plant, GardenDefs.Tool.BUG_SPRAY, SFX_BUG);
+                _drop_feeding_tool();
                 return;
             }
             if (_tool == (int)GardenDefs.Tool.PHONOGRAPH)
@@ -1173,6 +1220,7 @@ public partial class ZenGardenScreen : Control
                     plant.flash_bubble();
                     _save_advice("它现在不想听音乐。");
                 }
+                _drop_feeding_tool();
                 return;
             }
             plant.flash_bubble();
@@ -1544,59 +1592,187 @@ public partial class ZenGardenScreen : Control
     }
 
     /// <summary>
-    /// 浇水。普通水壶只能浇点中的那盆；金水壶照原版 `IsPlantInGoldWateringCanRange`
-    /// 以指针为中心画 160×160 的矩形（x −70/+90、y ±80），把范围内**缺水**的盆一起浇掉，
-    /// 跟点中的那盆缺不缺水无关。
+    /// 一次浇水动作的现场。原版点下去只是往棋盘上放一格
+    /// `GRIDITEM_ZEN_TOOL`（`ZenGarden::MouseDownWithFeedingTool`），
+    /// `GridItem::ZenToolUpdate()` 等 reanim 播满一个循环才 `DoFeedingTool()` 结算——
+    /// 所以「点下去」和「真浇到」之间隔着一整段倒水动画，这里照抄这个节奏。
     /// </summary>
-    private void _water_plant(GardenPlant target, bool gold)
+    private sealed class WateringAction
     {
-        if (!gold)
+        public ReanimAnimator node;
+        public bool gold;
+        public Vector2 point;
+        public GardenPlant target;
+    }
+
+    /// <summary>
+    /// 拿起水壶点一下：先在点击处（金水壶，原版 `aZenTool->mPosX = x`）或植物右侧
+    /// （普通壶 `AddReanimation(mX + 32, mY)`）播 `REANIM_ZENGARDEN_WATERINGCAN`，
+    /// 播完一个循环才结算，见 `_settle_watering()`。
+    /// 金水壶看的是**买没买**（`mPurchases[STORE_ITEM_GOLD_WATERINGCAN]`），与手上那格工具无关。
+    /// </summary>
+    private void _start_watering(GardenPlant target, bool gold, Vector2 point)
+    {
+        var animator = new ReanimAnimator
         {
-            if (!target.satisfy(GardenDefs.Tool.WATERING_CAN))
-            {
-                target.flash_bubble();
-                _save_advice("它现在不需要浇水。");
-                return;
-            }
-            _play_sfx(SFX_WATER);
-            _spawn_water_effect(target);
+            Name = "WateringCan",
+            // 金水壶原版 `mRenderOrder = RENDER_LAYER_ABOVE_UI`，倒水动画压在工具栏之上；
+            // 普通壶是植物层再往上两档
+            ZIndex = gold ? WATER_CAN_GOLD_Z : WATER_CAN_Z,
+            Position = gold
+                ? point
+                : target.GlobalPosition + new Vector2(WATER_CAN_PLANT_OFFSET_X, 0.0f),
+        };
+        _world.AddChild(animator);
+        if (!animator.setup_scene(WATER_CAN_SCENE, "花园浇水壶"))
+        {
+            animator.QueueFree();
+            return;
+        }
+        var action = new WateringAction { node = animator, gold = gold, point = point, target = target };
+        animator.animation_finished += _ => _settle_watering(action);
+        _watering.Add(action);
+        animator.play(gold ? WATER_CAN_ANIM_AREA : WATER_CAN_ANIM, false,
+            gold ? WATER_CAN_SPEED_AREA : WATER_CAN_SPEED);
+        _play_sfx(SFX_WATER);
+    }
+
+    /// <summary>
+    /// 原版 `Board::IsPlantInGoldWateringCanRange()`：以指针为基准，
+    /// x ∈ [指针 − 70, 指针 + 90)、y ∈ ±80 的 160×160 矩形，判的是植物中心（`mX + 40` / `mY + 40`）
+    /// </summary>
+    public static bool in_gold_water_range(Vector2 point, Vector2 center)
+    {
+        return center.X >= point.X - 70.0f && center.X < point.X + 90.0f
+            && center.Y >= point.Y - 80.0f && center.Y < point.Y + 80.0f;
+    }
+
+    /// <summary>
+    /// 倒水动画播完 → 结算。普通壶只浇点中的那盆；金水壶把范围内**缺水**的盆一起浇掉，
+    /// 跟点中的那盆缺不缺水无关（原来喷的那套「不需要浇水 / 这里没有需要浇水的盆」原版没有，
+    /// 原版点空也照播动画，所以这里不再给提示）。
+    /// </summary>
+    private void _settle_watering(WateringAction action)
+    {
+        _watering.Remove(action);
+        if (action.node != null && IsInstanceValid(action.node))
+        {
+            action.node.QueueFree();
+        }
+        var watered = 0;
+        if (action.gold)
+        {
+            watered = _water_gold_area(action.point);
+        }
+        else if (action.target != null && IsInstanceValid(action.target)
+            && action.target.satisfy(GardenDefs.Tool.WATERING_CAN))
+        {
+            watered = 1;
+        }
+        if (watered > 0)
+        {
             _save_now();
             _tutorial_on_water();
-            return;
         }
-        var mouse = _world.GetGlobalMousePosition();
+    }
+
+    /// <summary>
+    /// 金水壶：把范围里缺水的盆一起浇掉，每浇到一盆播一次 `FOLEY_SPAWN_SUN`
+    /// （原版 `ZenGarden::PlantWatered()`；位置在 `DoFeedingTool` 的循环里）。
+    ///
+    /// 本作格宽 75（原版 80），同一个 160×160 窗口按行距能罩到三行，原版按 2×2 只能到四盆，
+    /// 所以这里按「离指针近的」截前 [constant GOLD_WATER_MAX_PLANTS] 盆，对齐
+    /// `CRAZY_DAVE_2019` 的「一次最多浇灌四盆植物」。
+    /// </summary>
+    private int _water_gold_area(Vector2 point)
+    {
+        var hits = new List<GardenPlant>();
+        foreach (GardenPlant plant in _plants.Values)
+        {
+            if (plant == null || !IsInstanceValid(plant) || plant.get_need() != GardenDefs.Need.WATER)
+            {
+                continue;
+            }
+            if (in_gold_water_range(point, plant.GlobalPosition + GardenDefs.CELL_SIZE * 0.5f))
+            {
+                hits.Add(plant);
+            }
+        }
+        if (hits.Count > GOLD_WATER_MAX_PLANTS)
+        {
+            hits.Sort((a, b) => _cell_center(a).DistanceSquaredTo(point)
+                .CompareTo(_cell_center(b).DistanceSquaredTo(point)));
+            hits.RemoveRange(GOLD_WATER_MAX_PLANTS, hits.Count - GOLD_WATER_MAX_PLANTS);
+        }
         var watered = 0;
-        foreach (var other in _plants.Values)
+        foreach (GardenPlant plant in hits)
         {
-            if (other == null || !IsInstanceValid(other) || other.get_need() != GardenDefs.Need.WATER)
+            if (!plant.satisfy(GardenDefs.Tool.WATERING_CAN))
             {
                 continue;
             }
-            var center = other.GlobalPosition + GardenDefs.CELL_SIZE * 0.5f;
-            if (center.X < mouse.X - 70.0f || center.X >= mouse.X + 90.0f)
+            watered += 1;
+            SoundManager.Instance.play_foley(AssetRegistry.get_audio(SFX_SPAWN_SUN), 0.0f, "foley_spawn_sun");
+        }
+        return watered;
+    }
+
+    private static Vector2 _cell_center(GardenPlant plant)
+    {
+        return plant.GlobalPosition + GardenDefs.CELL_SIZE * 0.5f;
+    }
+
+    /// <summary>
+    /// 换页 / 重开页时收掉还在倒的那几壶：原版换页也不留那格 `GRIDITEM_ZEN_TOOL`，
+    /// 留着会让结算落到新一页的盆上（或已经 `QueueFree` 的旧盆上）
+    /// </summary>
+    private void _clear_watering()
+    {
+        foreach (WateringAction action in _watering)
+        {
+            if (action.node != null && IsInstanceValid(action.node))
             {
-                continue;
-            }
-            if (center.Y < mouse.Y - 80.0f || center.Y >= mouse.Y + 80.0f)
-            {
-                continue;
-            }
-            if (other.satisfy(GardenDefs.Tool.WATERING_CAN))
-            {
-                watered += 1;
+                action.node.QueueFree();
             }
         }
-        if (watered == 0)
+        _watering.Clear();
+    }
+
+    /// <summary>
+    /// 持金水壶时把范围内的植物叠白（原版 `Board::HighlightPlantsForMouse()` 每帧给
+    /// `mHighlighted` 置位，`Plant::Draw()` 走 `Color(255, 255, 255, 196)` 的 additive）。
+    /// 不看需求：范围内**所有**盆都亮，真浇的时候才筛「缺水」。
+    /// </summary>
+    private void _update_gold_water_highlight()
+    {
+        var active = _tool == (int)GardenDefs.Tool.WATERING_CAN
+            && _save != null && _save.is_tool_bought(GardenDefs.Tool.GOLD_WATERING_CAN);
+        var point = _world.GetGlobalMousePosition();
+        foreach (GardenPlant plant in _plants.Values)
         {
-            _play_sfx(SFX_TAP);
-            target.flash_bubble();
-            _save_advice("这里没有需要浇水的盆。");
-            return;
+            if (plant != null && IsInstanceValid(plant))
+            {
+                plant.set_highlight(active && in_gold_water_range(point, _cell_center(plant)));
+            }
         }
-        _play_sfx(SFX_WATER);
-        _spawn_water_effect(target);
-        _save_now();
-        _tutorial_on_water();
+    }
+
+    /// <summary>
+    /// 原版 `MouseDownWithFeedingTool()` 结尾无条件 `ClearCursor()`：喂食类工具点一下就用掉
+    /// （浇一次 / 施一次肥 / 喷一次 / 放一次曲子 / 喂一次巧克力），工具不会一直握在手上。
+    /// 点钱 / 点戴夫 / 点工具格不走这条路（原版 `Board::MouseDown()` 在这几条上提前 return），
+    /// 所以手上那件工具不会被顺手放下。
+    /// </summary>
+    private void _drop_feeding_tool()
+    {
+        if (_tool == (int)GardenDefs.Tool.WATERING_CAN
+            || _tool == (int)GardenDefs.Tool.FERTILIZER
+            || _tool == (int)GardenDefs.Tool.BUG_SPRAY
+            || _tool == (int)GardenDefs.Tool.PHONOGRAPH
+            || _tool == (int)GardenDefs.Tool.CHOCOLATE)
+        {
+            _set_tool(-1);
+        }
     }
 
     private void _apply_consumable(GardenPlant target, GardenDefs.Tool tool, string sfx)
@@ -2439,27 +2615,6 @@ public partial class ZenGardenScreen : Control
     private void _play_sfx(string path)
     {
         SoundManager.Instance.play_sfx_with_pool(AssetRegistry.get_audio(path));
-    }
-
-    private void _spawn_water_effect(GardenPlant target)
-    {
-        for (var i = 0; i < 5; i++)
-        {
-            var drop = new Sprite2D
-            {
-                Texture = AssetRegistry.get_texture("res://pak/images/waterdrop.png"),
-                Position = target.Position + new Vector2((float)GD.RandRange(18, 56), 14.0f + i * 3.0f),
-                Modulate = new Color(0.8f, 0.9f, 1.0f, 0.9f),
-                ZIndex = 70,
-            };
-            _world.AddChild(drop);
-            var tween = CreateTween();
-            tween.TweenProperty(drop, new NodePath("position:y"), drop.Position.Y - 26.0f, 0.35)
-                .SetTrans(Tween.TransitionType.Quad)
-                .SetEase(Tween.EaseType.Out);
-            tween.Parallel().TweenProperty(drop, new NodePath("modulate:a"), 0.0f, 0.45);
-            tween.TweenCallback(Callable.From(drop.QueueFree));
-        }
     }
 
     /// <summary>等价 GDScript `str(value)`：字符串 / StringName 原样，其余走 Variant 的文本形式</summary>
