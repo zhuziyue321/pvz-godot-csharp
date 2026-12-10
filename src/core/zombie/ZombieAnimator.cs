@@ -321,8 +321,10 @@ public partial class ZombieAnimator : ReanimAnimator
 		var track_sprite = _cached_sprite(track.ToString());
 		if (track_sprite != null)
 		{
-			int index = track_sprite.GetIndex();
-			body.MoveChild(node, behind ? index : index + 1);
+			// 原版 `AttachReanim` 把附件的 track 追加到 body 的 track 数组**末尾**（后画 = 盖在最上层），
+			// 不是紧跟挂点骨之后 —— `Anim_head1` 在节点列表中间，后面还有脖子 / 手臂，跟着它插会被盖住
+			int index = behind ? track_sprite.GetIndex() : body.GetChildCount() - 1;
+			body.MoveChild(node, index);
 		}
 		_attachments.Add(new GodotDictionary
 		{
