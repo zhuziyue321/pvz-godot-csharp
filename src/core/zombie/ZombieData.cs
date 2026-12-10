@@ -160,6 +160,8 @@ public partial class ZombieData : RefCounted
 			{ (Variant)"shield", (Variant)"newspaper" },
 			{ (Variant)"shield_health", (Variant)150 },
 			{ (Variant)"attack_rect", (Variant)new GodotArray { (Variant)20, (Variant)0, (Variant)50, (Variant)115 } },
+			// 原版 `Zombie::AnimateChewSound()`：这一型僵尸两个咬合音相位 0.42 / 0.42
+			{ (Variant)"chew_phases", (Variant)new GodotArray { (Variant)0.42f, (Variant)0.42f } },
 			{ (Variant)"flags", (Variant)new GodotDictionary {  } },
 			{ (Variant)"hidden", (Variant)new GodotArray { (Variant)"Anim_cone", (Variant)"Anim_bucket", (Variant)"Anim_screendoor", (Variant)"Zombie_flaghand", (Variant)"Zombie_duckytube", (Variant)"Anim_tongue", (Variant)"Zombie_mustache", (Variant)"Zombie_innerarm_screendoor", (Variant)"Zombie_outerarm_screendoor", (Variant)"Zombie_paper_paper", (Variant)"Zombie_paper_leftarm_lower" } },
 			{ (Variant)"shown", (Variant)new GodotArray { (Variant)"Zombie_paper_paper", (Variant)"Zombie_paper_hands" } },
@@ -321,6 +323,8 @@ public partial class ZombieData : RefCounted
 			{ (Variant)"speed_min", (Variant)0.6f },
 			{ (Variant)"speed_max", (Variant)0.6f },
 			{ (Variant)"attack_rect", (Variant)new GodotArray { (Variant)(-50), (Variant)0, (Variant)275, (Variant)115 } },
+			// 原版 `Zombie::AnimateChewSound()`：这一型僵尸两个咬合音相位 0.33 / 0.83
+			{ (Variant)"chew_phases", (Variant)new GodotArray { (Variant)0.33f, (Variant)0.83f } },
 			{ (Variant)"zombie_rect", (Variant)new GodotArray { (Variant)(-50), (Variant)0, (Variant)275, (Variant)115 } },
 			{ (Variant)"flags", (Variant)new GodotDictionary { { (Variant)"is_bobsled", (Variant)true } } },
 			{ (Variant)"hidden", (Variant)new GodotArray { (Variant)"Anim_cone", (Variant)"Anim_bucket", (Variant)"Anim_screendoor", (Variant)"Zombie_flaghand", (Variant)"Zombie_duckytube", (Variant)"Anim_tongue", (Variant)"Zombie_mustache", (Variant)"Zombie_innerarm_screendoor", (Variant)"Zombie_outerarm_screendoor" } },
@@ -363,6 +367,8 @@ public partial class ZombieData : RefCounted
 			{ (Variant)"speed_max", (Variant)0.68f },
 			{ (Variant)"ticks_per_frame", (Variant)6 },
 			{ (Variant)"eat_rate", (Variant)20.0f },
+			// 原版 `Zombie::AnimateChewSound()`：这一型僵尸两个咬合音相位 0.53 / 0.53
+			{ (Variant)"chew_phases", (Variant)new GodotArray { (Variant)0.53f, (Variant)0.53f } },
 			{ (Variant)"attack_rect", (Variant)new GodotArray { (Variant)20, (Variant)0, (Variant)50, (Variant)115 } },
 			{ (Variant)"flags", (Variant)new GodotDictionary {  } },
 			{ (Variant)"hidden", (Variant)new GodotArray { (Variant)"Anim_cone", (Variant)"Anim_bucket", (Variant)"Anim_screendoor", (Variant)"Zombie_flaghand", (Variant)"Zombie_duckytube", (Variant)"Anim_tongue", (Variant)"Zombie_mustache", (Variant)"Zombie_innerarm_screendoor", (Variant)"Zombie_outerarm_screendoor" } },
@@ -490,6 +496,8 @@ public partial class ZombieData : RefCounted
 			{ (Variant)"shield", (Variant)"ladder" },
 			{ (Variant)"shield_health", (Variant)500 },
 			{ (Variant)"attack_rect", (Variant)new GodotArray { (Variant)10, (Variant)0, (Variant)50, (Variant)115 } },
+			// 原版 `Zombie::AnimateChewSound()`：这一型僵尸两个咬合音相位 0.42 / 0.42
+			{ (Variant)"chew_phases", (Variant)new GodotArray { (Variant)0.42f, (Variant)0.42f } },
 			{ (Variant)"speed_min", (Variant)0.79f },
 			{ (Variant)"speed_max", (Variant)0.81f },
 			{ (Variant)"flags", (Variant)new GodotDictionary {  } },
@@ -547,6 +555,8 @@ public partial class ZombieData : RefCounted
 			{ (Variant)"weight", (Variant)0 },
 			{ (Variant)"health", (Variant)270 },
 			{ (Variant)"eat_rate", (Variant)20.0f },
+			// 原版 `Zombie::AnimateChewSound()`：这一型僵尸两个咬合音相位 0.33 / 0.79
+			{ (Variant)"chew_phases", (Variant)new GodotArray { (Variant)0.33f, (Variant)0.79f } },
 			{ (Variant)"flags", (Variant)new GodotDictionary {  } },
 			{ (Variant)"hidden", (Variant)new GodotArray { (Variant)"Anim_cone", (Variant)"Anim_bucket", (Variant)"Anim_screendoor", (Variant)"Zombie_flaghand", (Variant)"Zombie_duckytube", (Variant)"Anim_tongue", (Variant)"Zombie_mustache", (Variant)"Zombie_innerarm_screendoor", (Variant)"Zombie_outerarm_screendoor" } },
 			{ (Variant)"shown", (Variant)new GodotArray {  } },

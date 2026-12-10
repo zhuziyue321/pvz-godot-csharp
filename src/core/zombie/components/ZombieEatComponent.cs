@@ -323,8 +323,16 @@ public partial class ZombieEatComponent : Node
 		{
 			return;
 		}
+		// 同一型僵尸两个咬合相位相等时（读报 / 铁梯 / 小丑都是 0.42 / 0.42 这种），
+		// 原版 `A || B` 只响一声；不滤重会在同一帧连播两次
+		float last_threshold = -1.0f;
 		foreach (float threshold in _zombie.get_chew_phases())
 		{
+			if (Mathf.IsEqualApprox(threshold, last_threshold))
+			{
+				continue;
+			}
+			last_threshold = threshold;
 			float distance = threshold - previous;
 			if (distance < 0.0f)
 			{
