@@ -175,17 +175,20 @@ public partial class ZombieZombotanyComponent : Node
 	///
 	/// `pivot` 是**本作素材与原版的坐标系差额**，不是新造的表现参数：原版 `offset` 是相对
 	/// 植物 reanim 原点（茎根）写的，而 `assets/reanim/plants/*` 的场景原点落在脑袋中心，
-	/// 两者差半颗头；这里把差额补回去（数值由实机截图对着原版立绘量），`offset` 保持原版原值。
+	/// 两者差半颗头；这里把差额补回去（数值由实机截图对着原版立绘量：头底压在领口、
+	/// 领带在脑袋下方露出来），`offset` 保持原版原值。换基准（如第 0 帧）后头不再乘骨的
+	/// 0.8 静止缩放，位移绝对值变大，这三个数必须重标——2026-12-10 就因为沿用旧值
+	/// 把豌豆头推到左肩外、领口露空。
 	/// head 挂在 `Anim_head1` 上的三种（豌豆 / 机枪 / 窝瓜）需要补，挂 `Zombie_body` 的三种不用。
 	/// </summary>
 	public static readonly GodotDictionary HEADS = new GodotDictionary
 	{
-		{ (Variant)"pea", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/peashooter/PeaShooterSingle.scn" }, { (Variant)"label", (Variant)"PeaShooterSingle" }, { (Variant)"anim", (Variant)"PeaShooterSingle_head_idle" }, { (Variant)"track", (Variant)"Anim_head1" }, { (Variant)"offset", (Variant)new Vector2(65.0f, -5.0f) }, { (Variant)"pivot", (Variant)new Vector2(-40.0f, 29.0f) }, { (Variant)"scale", (Variant)new Vector2(-1.0f, 1.0f) } } },
-		{ (Variant)"gatling", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/gatling_pea/GatlingPea.scn" }, { (Variant)"label", (Variant)"GatlingPea" }, { (Variant)"anim", (Variant)"GatlingPea_head_idle" }, { (Variant)"track", (Variant)"Anim_head1" }, { (Variant)"offset", (Variant)new Vector2(65.0f, -5.0f) }, { (Variant)"pivot", (Variant)new Vector2(-40.0f, 29.0f) }, { (Variant)"scale", (Variant)new Vector2(-1.0f, 1.0f) } } },
+		{ (Variant)"pea", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/peashooter/PeaShooterSingle.scn" }, { (Variant)"label", (Variant)"PeaShooterSingle" }, { (Variant)"anim", (Variant)"PeaShooterSingle_head_idle" }, { (Variant)"track", (Variant)"Anim_head1" }, { (Variant)"offset", (Variant)new Vector2(65.0f, -5.0f) }, { (Variant)"pivot", (Variant)new Vector2(-22.0f, 29.0f) }, { (Variant)"scale", (Variant)new Vector2(-1.0f, 1.0f) } } },
+		{ (Variant)"gatling", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/gatling_pea/GatlingPea.scn" }, { (Variant)"label", (Variant)"GatlingPea" }, { (Variant)"anim", (Variant)"GatlingPea_head_idle" }, { (Variant)"track", (Variant)"Anim_head1" }, { (Variant)"offset", (Variant)new Vector2(65.0f, -5.0f) }, { (Variant)"pivot", (Variant)new Vector2(-17.0f, 20.0f) }, { (Variant)"scale", (Variant)new Vector2(-1.0f, 1.0f) } } },
 		{ (Variant)"wallnut", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/wall_nut/Wallnut.scn" }, { (Variant)"label", (Variant)"Wallnut" }, { (Variant)"anim", (Variant)"Wallnut_idle" }, { (Variant)"track", (Variant)"Zombie_body" }, { (Variant)"offset", (Variant)new Vector2(50.0f, 0.0f) }, { (Variant)"pivot", (Variant)Vector2.Zero }, { (Variant)"scale", (Variant)new Vector2(-0.8f, 0.8f) } } },
 		{ (Variant)"tallnut", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/tall_nut/Tallnut.scn" }, { (Variant)"label", (Variant)"Tallnut" }, { (Variant)"anim", (Variant)"Tallnut_idle" }, { (Variant)"track", (Variant)"Zombie_body" }, { (Variant)"offset", (Variant)new Vector2(37.0f, 0.0f) }, { (Variant)"pivot", (Variant)Vector2.Zero }, { (Variant)"scale", (Variant)new Vector2(-0.8f, 0.8f) } } },
 		{ (Variant)"jalapeno", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/jalapeno/Jalapeno.scn" }, { (Variant)"label", (Variant)"Jalapeno" }, { (Variant)"anim", (Variant)"Jalapeno_idle" }, { (Variant)"track", (Variant)"Zombie_body" }, { (Variant)"offset", (Variant)new Vector2(55.0f, -5.0f) }, { (Variant)"pivot", (Variant)Vector2.Zero }, { (Variant)"scale", (Variant)new Vector2(-1.0f, 1.0f) } } },
-		{ (Variant)"squash", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/squash/Squash.scn" }, { (Variant)"label", (Variant)"Squash" }, { (Variant)"anim", (Variant)"Squash_idle" }, { (Variant)"track", (Variant)"Anim_head1" }, { (Variant)"offset", (Variant)new Vector2(55.0f, -15.0f) }, { (Variant)"pivot", (Variant)new Vector2(-30.0f, 39.0f) }, { (Variant)"scale", (Variant)new Vector2(-0.75f, 0.75f) } } },
+		{ (Variant)"squash", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/squash/Squash.scn" }, { (Variant)"label", (Variant)"Squash" }, { (Variant)"anim", (Variant)"Squash_idle" }, { (Variant)"track", (Variant)"Anim_head1" }, { (Variant)"offset", (Variant)new Vector2(55.0f, -15.0f) }, { (Variant)"pivot", (Variant)new Vector2(-18.0f, 39.0f) }, { (Variant)"scale", (Variant)new Vector2(-0.75f, 0.75f) } } },
 	};
 
 	/// <summary>
