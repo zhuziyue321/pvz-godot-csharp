@@ -928,8 +928,20 @@ public partial class Plant : Entity
 	/// </summary>
 	public void note_eaten()
 	{
-		_eaten_flash_ticks = EATEN_FLASH_TICKS;
+		flash_eaten();
 		keep_eaten_freeze();
+	}
+
+	/// <summary>
+	/// 只闪白、不定身（原版 `mEatenFlashCountdown = max(mEatenFlashCountdown, 25)`）
+	///
+	/// 两个调用方：僵尸豌豆 / 投石车篮球打中植物（`Projectile::CheckForCollision()`，
+	/// 原版**只**顶闪白计数，不动 `mRecentlyEatenCountdown`——植物照样晃）；
+	/// 被啃那一路走 `note_eaten()` 再叠定身。
+	/// </summary>
+	public void flash_eaten()
+	{
+		_eaten_flash_ticks = EATEN_FLASH_TICKS;
 		_apply_flash();
 	}
 
@@ -1570,6 +1582,44 @@ public partial class Plant : Entity
 			return false;
 		}
 		return is_nut_family() || definition.id == "pvz:pumpkin";
+	}
+
+	/// <summary>
+	/// 矮植物：僵尸豌豆**打不到**（原版 `Projectile::FindCollisionTargetPlant()` 里
+	/// `if (mProjectileType == PROJECTILE_ZOMBIE_PEA)` 那张排除表）
+	///
+	/// 原版逐条：小喷菇 / 海蘑菇 / 没长大的阳光菇 / 土豆雷 / 地刺 / 钢地刺 / 莲叶 /
+	/// 趴下的胆小菇 / 缠绕水草 / 花盆（外加未发布的洋伞，本作没有）。
+	/// 僵尸豌豆从僵尸头的离地高度平飞，矮到这层的植物连碰撞框都够不到，所以**整格跳过**：
+	/// 花盆 / 莲叶上压着植物时打上面那株（见 `BulletCollision._resolve_plants`）。
+	/// </summary>
+	public bool is_low_profile()
+	{
+		if (definition == null)
+		{
+			return false;
+		}
+		if (definition.id == "pvz:puff_shroom" || definition.id == "pvz:sea_shroom"
+			|| definition.id == "pvz:potato_mine" || definition.id == FLOWER_POT_ID
+			|| definition.id == "pvz:lily_pad" || definition.id == "pvz:tangle_kelp")
+		{
+			return true;
+		}
+		if (is_spiky())
+		{
+			return true;
+		}
+		if (definition.id == "pvz:sun_shroom")
+		{
+			var sun = behavior as PlantSunComponent;
+			return sun == null || !sun.is_big();
+		}
+		if (definition.id == "pvz:scaredy_shroom")
+		{
+			var shooter = behavior as PlantShooterComponent;
+			return shooter != null && shooter.is_scared_down();
+		}
+		return false;
 	}
 
 	/// <summary>

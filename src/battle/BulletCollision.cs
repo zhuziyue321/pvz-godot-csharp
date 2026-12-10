@@ -35,6 +35,18 @@ public partial class BulletCollision : Node
 	public const float BULLET_WIDTH = 40.0f;
 
 	/// <summary>
+	/// 打植物要求的最小横轴重叠量（原版 `FindCollisionTargetPlant()`：`GetRectOverlap(...) &gt; 8`）
+	///
+	/// 豌豆框 55 宽、植物框 60 宽，擦边 1~8 px 原版算「没打中」——别把阈值放宽成 0。
+	/// </summary>
+	public const float PLANT_OVERLAP_MIN = 8.0f;
+
+	/// <summary>
+	/// 僵尸豌豆（唯一「平飞 + 打植物」的弹种：`hits_plants` 且不是投手抛物线）
+	/// </summary>
+	public static readonly StringName ZOMBIE_PEA_ID = "pvz:zombie_pea";
+
+	/// <summary>
 	/// 这一场的管理器（取子弹 / 僵尸清单与战场层）
 	/// </summary>
 	private BattleManager _manager = null;
@@ -238,9 +250,16 @@ public partial class BulletCollision : Node
 	}
 
 	/// <summary>
-	/// 打植物的子弹（投石车篮球）：同行 + 敌对 + 矩形重叠 → 打最靠右（最靠前）的那株
+	/// 打植物的子弹（僵尸豌豆 / 投石车篮球）：同行 + 敌对 + 矩形重叠 → 打最靠右（最靠前）的那一株
 	///
 	/// 抛物线按 2D 框判（`is_lob_aimed()` 的子弹只在下落段可打），所以从植物头顶掠过不会误伤。
+	///
+	/// 僵尸豌豆比篮球多三条原版规则（`FindCollisionTargetPlant()` 里 `PROJECTILE_ZOMBIE_PEA` 那几支）：
+	///   · **矮植物整格跳过**（小喷菇 / 莲叶 / 花盆 / 地刺…见 `Plant.is_low_profile()`）：
+	///     豌豆从僵尸头的离地高度平飞，够不到这一层；花盆 / 莲叶上压着植物时打上面那株；
+	///   · 命中判定取「这一格最上层」`GetTopPlantAt(TOPPLANT_EATING_ORDER)`：
+	///     本作一格一栈（`stack_level` 越大越靠上，南瓜头永远压在最上面），所以取同格 `stack_level` 最大的；
+	///   · 最上层仍是矮植物 → 这一格整个没有靶子，继续往左找（原版 `continue`）。
 	/// </summary>
 	public void _resolve_plants(Bullet bullet)
 	{
@@ -250,6 +269,7 @@ public partial class BulletCollision : Node
 			return;
 		}
 		var rect = bullet.get_collision_rect();
+		bool zombie_pea = bullet.definition.id == ZOMBIE_PEA_ID;
 		Plant best = null;
 		foreach (var plant in plants)
 		{
@@ -265,6 +285,10 @@ public partial class BulletCollision : Node
 			{
 				continue;
 			}
+			if (zombie_pea && plant.is_low_profile())
+			{
+				continue;
+			}
 			var plant_rect = plant.get_collision_rect();
 			if (bullet.is_lob_aimed())
 			{
@@ -273,21 +297,57 @@ public partial class BulletCollision : Node
 					continue;
 				}
 			}
-			else if (_rect_overlap(rect, plant_rect) <= 0.0f)
+			else if (_rect_overlap(rect, plant_rect) <= PLANT_OVERLAP_MIN)
 			{
 				continue;
 			}
 			// 同一格叠种（花盆 / 莲叶在下）只打最上面那株；不同格取最靠右（最靠前）的一列
-			if (best == null || plant.col > best.col
-				|| (plant.col == best.col && plant.stack_level > best.stack_level))
+			Plant target = zombie_pea ? _top_plant_at(plants, plant.lane, plant.col) : plant;
+			if (target == null || !target.is_alive() || !bullet.can_hit(target))
 			{
-				best = plant;
+				continue;
+			}
+			if (zombie_pea && target.is_low_profile())
+			{
+				continue;
+			}
+			if (best == null || target.col > best.col
+				|| (target.col == best.col && target.stack_level > best.stack_level))
+			{
+				best = target;
 			}
 		}
 		if (best != null)
 		{
 			bullet.hit(best);
 		}
+	}
+
+	/// <summary>
+	/// 这一格最上层的植物（原版 `Board::GetTopPlantAt(col, row, TOPPLANT_EATING_ORDER)`：南瓜壳 → 上面的植物 → 底座）
+	///
+	/// 本作一格一栈、`stack_level` 按「种下的先后」递增，且南瓜头只能套在已有植物上 / 套不上第二层，
+	/// 所以 `stack_level` 最大的那株就是原版「吃的那一株」。
+	/// </summary>
+	public static Plant _top_plant_at(Godot.Collections.Array<Plant> plants, int lane, int col)
+	{
+		Plant top = null;
+		foreach (var plant in plants)
+		{
+			if (plant == null || !IsInstanceValid(plant) || !plant.is_alive())
+			{
+				continue;
+			}
+			if (plant.lane != lane || plant.col != col)
+			{
+				continue;
+			}
+			if (top == null || plant.stack_level > top.stack_level)
+			{
+				top = plant;
+			}
+		}
+		return top;
 	}
 
 	/// <summary>

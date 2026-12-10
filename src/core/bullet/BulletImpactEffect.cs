@@ -47,6 +47,11 @@ public partial class BulletImpactEffect : RefCounted
 	public static readonly GodotArray BUTTER_FOLEY = new GodotArray { (Variant)"res://pak/sounds/butter.ogg" };
 
 	/// <summary>
+	/// 僵尸豌豆打植物时 `PARTICLE_PEA_SPLAT` 的落点（原版 `AddTodParticle(mPosX - 3, mPosY + 17, ...)`）
+	/// </summary>
+	public static readonly Vector2 PLANT_SPLAT_OFFSET = new Vector2(-3.0f, 17.0f);
+
+	/// <summary>
 	/// 原版 `FOLEY_IGNITE` 的样本表是 `ignite, ignite, ignite, ignite2`（75% / 25%），重复项就是权重
 	/// </summary>
 	public static readonly GodotArray IGNITE_FOLEY = new GodotArray { (Variant)"res://pak/sounds/ignite.ogg", (Variant)"res://pak/sounds/ignite.ogg", (Variant)"res://pak/sounds/ignite.ogg", (Variant)"res://pak/sounds/ignite2.ogg" };
@@ -331,6 +336,36 @@ public partial class BulletImpactEffect : RefCounted
 	}
 
 	#region 音效
+
+	/// <summary>
+	/// 子弹打中植物（原版 `Projectile::CheckForCollision()` 的 `aPlant` 分支 / 投石车篮球那一支）：
+	/// 播 `FOLEY_SPLAT`（植物没有头盔音）；僵尸豌豆再在弹体 `(-3, +17)` 处补一发 `PARTICLE_PEA_SPLAT`。
+	///
+	/// 原版这里**不**走 `DoImpact()`：粒子是世界坐标（`AddTodParticle`，不挂植物），
+	/// 而且只有僵尸豌豆有这一步 —— 篮球打植物只有音效。
+	/// </summary>
+	public static void play_plant(Bullet bullet)
+	{
+		if (bullet == null || !GodotObject.IsInstanceValid(bullet) || bullet.definition == null)
+		{
+			return;
+		}
+		_play_one(SPLAT_FOLEY);
+		if (bullet.definition.id != "pvz:zombie_pea")
+		{
+			return;
+		}
+		Node parent = bullet.GetParent();
+		if (parent == null || !GodotObject.IsInstanceValid(parent))
+		{
+			return;
+		}
+		Vector2 at = bullet.Position + PLANT_SPLAT_OFFSET;
+		foreach (GodotDictionary emitter in _emitters("pea"))
+		{
+			_spawn_system(parent, at, emitter);
+		}
+	}
 
 	/// <summary>
 	/// 原版 `PlayImpactSound()`：主音效按弹种选，头盔再叠一层金属 / 塑料

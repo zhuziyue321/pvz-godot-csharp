@@ -419,6 +419,16 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 		RAISING,
 	}
 
+	/// <summary>
+	/// 现在是不是「趴下的胆小菇」（原版 `mState == STATE_SCAREDYSHROOM_SCARED`）。
+	///
+	/// 只有趴稳那一档算矮植物（僵尸豌豆打不到），趴下 / 起身的半途照原版不算。
+	/// </summary>
+	public bool is_scared_down()
+	{
+		return _scare_state == ScareState.SCARED;
+	}
+
 	public override void setup(Plant host, PlantDef def)
 	{
 		base.setup(host, def);

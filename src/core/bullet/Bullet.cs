@@ -1252,6 +1252,8 @@ public partial class Bullet : Entity
 	/// 命中后的表现层效果（溅射 / 撞击音 / 火焰）；伤害本身已经在 `take_damage()` 里结算完
 	///
 	/// 命中演出照原版 `Projectile::DoImpact()`；受击闪白与冰冻由僵尸的 `_on_damaged()` 负责。
+	/// 打植物的弹（僵尸豌豆 / 投石车篮球）走另一支：原版只顶植物的 `mEatenFlashCountdown`（闪白、不定身），
+	/// 再播 `FOLEY_SPLAT`，僵尸豌豆另补一发 `PARTICLE_PEA_SPLAT`（见 `BulletImpactEffect.play_plant`）。
 	/// </summary>
 	public void _after_hit(Entity target)
 	{
@@ -1259,6 +1261,11 @@ public partial class Bullet : Entity
 		if (zombie != null)
 		{
 			ZombieParticles.hit(zombie, this);
+		}
+		else if (target is Plant plant)
+		{
+			plant.flash_eaten();
+			BulletImpactEffect.play_plant(this);
 		}
 		if (definition != null && definition.is_splash())
 		{

@@ -153,6 +153,17 @@ public partial class PlantSunComponent : PlantBehaviorComponent
 		_rng.Randomize();
 	}
 
+	/// <summary>
+	/// 是否已经长成（原版 `mState == STATE_SUNSHROOM_BIG`）。
+	///
+	/// 僵尸豌豆打不到「小的阳光菇」（`Projectile::FindCollisionTargetPlant()` 的矮植物表），
+	/// 生长动画期间还按小的算。
+	/// </summary>
+	public bool is_big()
+	{
+		return _grown;
+	}
+
 	public override void _Ready()
 	{
 		if (_rng == null)
