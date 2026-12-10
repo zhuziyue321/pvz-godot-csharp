@@ -293,7 +293,7 @@ public partial class TitleScreen : Control
     /// <summary>
     /// 本次启动是否需要跳过启动动画
     ///
-    /// 三种场合跳过：无头跑批 / 命令行 --scenario= / 编辑器注入探针（开关文件在场）。
+    /// 两种场合跳过：无头跑批 / 命令行 --scenario=（C# 版没有编辑器注入的 .gd 探针，原来那条已删）。
     /// 判定必须与 `DebugChannel` 注入 autopilot 的条件一致，否则探针会卡在标题画面。
     /// </summary>
     private bool _should_skip_animation()
@@ -316,7 +316,7 @@ public partial class TitleScreen : Control
                 return true;
             }
         }
-        return ResourceLoader.Exists("res://test/inject/scenario.gd");
+        return false;
     }
 
     public override void _Process(double delta)
