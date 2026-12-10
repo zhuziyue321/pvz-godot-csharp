@@ -957,6 +957,13 @@ public partial class ZenGardenScreen : Control
 
     public override void _UnhandledInput(InputEvent @event)
     {
+        // 退出键：原版 `Board::KeyDown(KEYCODE_ESCAPE)` 的花园 / 智慧树分支
+        if (@event is InputEventKey key && key.Pressed && !key.Echo && key.Keycode == Key.Escape)
+        {
+            GetViewport().SetInputAsHandled();
+            _on_escape_pressed();
+            return;
+        }
         if (_dialog != null && _dialog.Visible)
         {
             return;
@@ -980,11 +987,25 @@ public partial class ZenGardenScreen : Control
                 return;
             }
         }
-        if (@event is InputEventKey key && key.Pressed && !key.Echo && key.Keycode == Key.Escape)
+    }
+
+    /// <summary>
+    /// 退出键（`Esc`）：原版 `Board::KeyDown()` 里 `GAMEMODE_CHALLENGE_ZEN_GARDEN` / `GAMEMODE_TREE_OF_WISDOM`
+    /// 那两支 —— `TryToSaveGame(); mApp->DoBackToMain();`，落盘后直接回主菜单（`ShowGameSelector()`）。
+    /// 原版这条**不看**手上有没有工具、不弹确认、也不放音效（`SOUND_GRAVEBUTTON` 是
+    /// `Board::MouseDown` 里点 `mMenuButton` 那一下的事，`MouseUp` 才 `BOARDRESULT_QUIT` → `DoBackToMain`），
+    /// 所以这里不经过 `_on_back_pressed()`。
+    /// 原版花园里没有弹窗；首访 / 卖盆弹窗是本作自拟的，开着时 `Esc` 先当「取消」用。
+    /// </summary>
+    private void _on_escape_pressed()
+    {
+        if (_dialog != null && _dialog.Visible)
         {
-            _cancel_tool();
-            GetViewport().SetInputAsHandled();
+            _close_dialog();
+            return;
         }
+        Log.Info("花园：Esc 退出（存档后回主菜单）");
+        _leave_garden();
     }
 
     public override void _Process(double delta)
