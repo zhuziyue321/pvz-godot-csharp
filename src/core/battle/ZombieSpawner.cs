@@ -215,8 +215,8 @@ public partial class ZombieSpawner : Node
 		_wave_plan.Clear();
 		if (manager == null || manager.level == null)
 			return;
-		// 生存：整关计划按「一阶一份」算，第 1 阶由这里建，后面每阶由 `rebuild_survival_stage()`
-		if (manager.level.is_survival)
+		// 生存 / 坚不可摧：整关计划按「一阶一份」算，第 1 阶由这里建，后面每阶由 `rebuild_survival_stage()`
+		if (manager.level.is_survival || manager.level.is_last_stand)
 		{
 			_build_survival_plan(0);
 			return;
@@ -259,7 +259,8 @@ public partial class ZombieSpawner : Node
 	/// </summary>
 	public void rebuild_survival_stage(int stage)
 	{
-		if (manager == null || manager.level == null || !manager.level.is_survival)
+		if (manager == null || manager.level == null
+			|| (!manager.level.is_survival && !manager.level.is_last_stand))
 			return;
 		_build_survival_plan(stage);
 		Log.Info(string.Format("出怪系统：生存第 {0} 阶计划就绪（允许 {1} 种 / {2} 波）",
@@ -279,6 +280,10 @@ public partial class ZombieSpawner : Node
 		_allowed = manager.level.get_survival_allowed_zombies(_registries, stage);
 		var flow = manager.get_flow();
 		var endless = flow is BattleFlowSurvival survival_flow && survival_flow.endless;
+		// 原版 `Board.cpp:770`：坚不可摧前几阶一律不算「最后一波」，
+		// 所以 `PutInMissingZombies()`（补没出过的类型）只在最后一阶的最后一波走
+		var fill_missing = !endless
+			&& (!manager.level.is_last_stand || stage >= Math.Max(manager.level.survival_flags - 1, 0));
 		for (int wave = 1; wave <= total; wave++)
 		{
 			var is_flag = flow != null && flow.is_flag_wave(wave);
@@ -291,7 +296,8 @@ public partial class ZombieSpawner : Node
 				{
 					{ "absolute_wave_index", stage * total + wave },
 					{ "survival_points", true },
-					{ "allow_missing_fill", !endless },
+					{ "wave_point_offset", manager.level.wave_point_offset },
+					{ "allow_missing_fill", fill_missing },
 					{ "mini_boss", manager.level.is_mini_boss },
 					{ "final_boss", manager.level.is_final_boss },
 					{ "flag_wave_plain", manager.level.flag_wave_spawns_plain_zombies },
@@ -432,6 +438,10 @@ public partial class ZombieSpawner : Node
 	/// </summary>
 	public bool _row_allows(StringName zombie_id, int row, int wave_index, BattleMap map, int rows)
 	{
+		// 关卡自己挡行（原版 `Board::PickRowForNewZombie()` 排在最前：隐形战争前几波第 6 行不出怪）
+		if (manager != null && manager.level != null
+			&& manager.level.is_spawn_lane_blocked(row, wave_index + 1))
+			return false;
 		var in_pool = map != null && map.is_pool_row(row);
 		if (in_pool)
 		{

@@ -121,9 +121,9 @@ public static class GardenDefs
     public const float POT_X_NUDGE = -8.0f;
 
     /// <summary>花盆里水生植物用 `Pot_waterplants`（水面），其余 `Pot_zengarden`</summary>
-    public const string POT_SCENE = "res://assets/reanim/plants/flower_pot/Pot.tscn";
+    public const string POT_SCENE = "res://assets/reanim/plants/flower_pot/Pot.scn";
 
-    public const string SPROUT_SCENE = "res://assets/reanim/plants/sprout/ZenGarden_sprout.tscn";
+    public const string SPROUT_SCENE = "res://assets/reanim/plants/sprout/ZenGarden_sprout.scn";
 
     /// <summary>
     /// 花园钱币的币面场景：直接复用战斗钱币那三套 R2GA 场景（`Coin_silver` / `Coin_gold` / `Diamond`），
@@ -132,9 +132,9 @@ public static class GardenDefs
     /// </summary>
     public static readonly string[] COIN_SCENES =
     {
-        "res://assets/reanim/coins/silver/CoinSilver.tscn",
-        "res://assets/reanim/coins/gold/CoinGold.tscn",
-        "res://assets/reanim/coins/diamond/Diamond.tscn",
+        "res://assets/reanim/coins/silver/CoinSilver.scn",
+        "res://assets/reanim/coins/gold/CoinGold.scn",
+        "res://assets/reanim/coins/diamond/Diamond.scn",
     };
 
     public static readonly int[] COIN_VALUES = { 1, 5, 100 };
@@ -380,9 +380,13 @@ public static class GardenDefs
         [(int)Tool.SNAIL] = "res://pak/reanim/Stinky_turn3.png",
     };
 
-    /// <summary>需求图标在 `zen_need_icons.png` 里的列号（水单独用 `waterdrop.png`）</summary>
+    /// <summary>
+    /// 需求图标在 `zen_need_icons.png` 里的列号（原版 `DrawImageCel` 的 cel：肥料袋 0 / 杀虫 1 / 音符 2）；
+    /// 水单独用 `waterdrop.png`，不在这张图里。
+    /// </summary>
     public static readonly Dictionary<int, int> NEED_ICONS = new()
     {
+        [(int)Need.FERTILIZER] = 0,
         [(int)Need.BUG_SPRAY] = 1,
         [(int)Need.PHONOGRAPH] = 2,
     };

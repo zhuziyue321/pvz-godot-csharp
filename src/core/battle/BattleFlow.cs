@@ -223,6 +223,14 @@ public partial class BattleFlow : RefCounted
 	public int wave = 0;
 
 	/// <summary>
+	/// 开战从第几波开始发（1 起；1 = 从头开始）
+	///
+	/// 只有排山倒海用：原版 `Challenge::StartLevel()` 直接把 `mCurrentWave` 推到 9，
+	/// 前面的波次视为已经打完（`wave` 预置成 `start_wave - 1`，首波倒计时照 `first_wave_delay`）。
+	/// </summary>
+	public int start_wave = 1;
+
+	/// <summary>
 	/// 首波延迟（秒）
 	/// </summary>
 	public float first_wave_delay = FIRST_WAVE_DELAY_SECONDS;
@@ -419,6 +427,8 @@ public partial class BattleFlow : RefCounted
 			Log.Warn(string.Format("BattleFlow：流程已在 {0} 阶段，重复 start_battle 被忽略", (int)phase));
 			return;
 		}
+		// 排山倒海：前面的波次视为已经打完（原版开局 `mCurrentWave = 9`）
+		wave = Mathf.Clamp(start_wave - 1, 0, Mathf.Max(wave_count - 1, 0));
 		_countdown = Mathf.Max(first_wave_delay, 0.0f);
 		_countdown_start = _countdown;
 		_set_phase(Phase.BATTLE);

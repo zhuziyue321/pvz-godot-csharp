@@ -52,6 +52,11 @@ public partial class BattleScenes : RefCounted
 	/// </summary>
 	public static readonly StringName BOSS = "pvz:boss";
 
+	/// <summary>
+	/// 僵尸水族馆：不是草坪，整屏就是原版 `IMAGE_AQUARIUM1` 那口鱼缸
+	/// </summary>
+	public static readonly StringName ZOMBIQUARIUM = "pvz:zombiquarium";
+
 	public static readonly Godot.Collections.Array<StringName> ALL_IDS = new Godot.Collections.Array<StringName>
 	{
 		FRONT_DAY,
@@ -61,6 +66,7 @@ public partial class BattleScenes : RefCounted
 		ROOF,
 		MOON_ROOF,
 		BOSS,
+		ZOMBIQUARIUM,
 	};
 
 	#endregion
@@ -82,6 +88,11 @@ public partial class BattleScenes : RefCounted
 	/// </summary>
 	public const string BG_BOSS = "res://pak/images/background6boss.jpg";
 
+	/// <summary>
+	/// 僵尸水族馆（原版 `IMAGE_AQUARIUM1`）
+	/// </summary>
+	public const string BG_ZOMBIQUARIUM = "res://pak/images/aquarium1.jpg";
+
 	#endregion
 
 	#region 地图场景（一图一个；场景只有四层容器 + 底图，逻辑在 `BattleMap`）
@@ -102,6 +113,11 @@ public partial class BattleScenes : RefCounted
 	/// 僵王关：同一套屋顶几何，只把底图换成 `background6boss`
 	/// </summary>
 	public const string MAP_BOSS = "res://src/battle/maps/boss.tscn";
+
+	/// <summary>
+	/// 僵尸水族馆：单屏鱼缸底图（800x600），无草坪 / 泳池层
+	/// </summary>
+	public const string MAP_ZOMBIQUARIUM = "res://src/battle/maps/zombiquarium.tscn";
 
 	#endregion
 
@@ -196,6 +212,8 @@ public partial class BattleScenes : RefCounted
 				MOON_ROOF_TINT),
 			_make(BOSS, "屋顶·僵王", BattleSceneSetting.Stage.ROOF,
 				ROOF_ROW_TERRAIN, false, false, false, true, BG_BOSS, MAP_BOSS),
+			_make(ZOMBIQUARIUM, "僵尸水族馆", BattleSceneSetting.Stage.FRONT,
+				FRONT_ROW_TERRAIN, true, false, false, false, BG_ZOMBIQUARIUM, MAP_ZOMBIQUARIUM),
 		};
 	}
 

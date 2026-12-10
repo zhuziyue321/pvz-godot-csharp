@@ -13,7 +13,7 @@ namespace Pvz;
 ///
 /// 资源口径：
 ///   · 角色 = R2GA 从 `pak/reanim/CrazyDave.reanim` 转出的
-///     `assets/reanim/dave/CrazyDave.tscn`（每个动作一个 AnimationPlayer，由 `ReanimAnimator` 播）；
+///     `assets/reanim/dave/CrazyDave.scn`（每个动作一个 AnimationPlayer，由 `ReanimAnimator` 播）；
 ///   · 气泡 = 原版 `Store_SpeechBubble2.png`（280x183，按原尺寸画，不拉伸）；
 ///   · 版面照原版 `LawnApp::DrawCrazyDave()`：图钉在棋盘 (285, 20)，
 ///     文字框 = 图 +(25, 6)、233x144、框内水平 + 垂直居中（`FONT_BRIANNETOD16` → 16 号）；
@@ -70,7 +70,7 @@ public partial class BattleCrazyDave : Node2D
 	[Signal]
 	public delegate void hold_reachedEventHandler(int index);
 
-	public const string REANIM_SCENE = "res://assets/reanim/dave/CrazyDave.tscn";
+	public const string REANIM_SCENE = "res://assets/reanim/dave/CrazyDave.scn";
 
 	public const string BUBBLE_TEXTURE = "res://pak/images/Store_SpeechBubble2.png";
 
@@ -79,7 +79,7 @@ public partial class BattleCrazyDave : Node2D
 	/// <summary>
 	/// 原版 `{SHOW_WALLNUT}` 举在手里的坚果：`AttachReanim(手部轨道, 坚果, 100, 393)`，缩放 1.2
 	/// </summary>
-	public const string WALLNUT_SCENE = "res://assets/reanim/plants/wall_nut/Wallnut.tscn";
+	public const string WALLNUT_SCENE = "res://assets/reanim/plants/wall_nut/Wallnut.scn";
 
 	public static readonly StringName WALLNUT_ANIM = "Wallnut_idle";
 
@@ -92,7 +92,7 @@ public partial class BattleCrazyDave : Node2D
 	/// `PlayReanim("anim_whack_zombie", PLAY_ONCE_AND_HOLD, 0, 24)` 后把 `mAnimTime` 定在 1.0
 	/// （举锤定格，和打僵尸锤子光标同一段动画，见 `HammerCursor`）
 	/// </summary>
-	public const string HAMMER_SCENE = "res://assets/reanim/battle/hammer/Hammer.tscn";
+	public const string HAMMER_SCENE = "res://assets/reanim/battle/hammer/Hammer.scn";
 
 	public static readonly StringName HAMMER_ANIM = "Hammer_whack_zombie";
 
@@ -110,9 +110,9 @@ public partial class BattleCrazyDave : Node2D
 	/// `REANIM_TREEOFWISDOM_TREEFOOD` 的 `anim_bag`，`mAnimRate` 立刻压成 0（定格在包装那一帧），
 	/// 都挂在手部轨道 `(102, 412)`
 	/// </summary>
-	public const string FERTILIZER_SCENE = "res://assets/reanim/garden/fertilizer/Fertilizer.tscn";
+	public const string FERTILIZER_SCENE = "res://assets/reanim/garden/fertilizer/Fertilizer.scn";
 
-	public const string TREE_FOOD_SCENE = "res://assets/reanim/garden/tree_food/TreeFood.tscn";
+	public const string TREE_FOOD_SCENE = "res://assets/reanim/garden/tree_food/TreeFood.scn";
 
 	/// <summary>
 	/// 这两只 reanim 只有一段连播，R2GA 烘出来就叫 `ALL_ANIMS`（见 `docs/架构.md` §5.2）

@@ -157,6 +157,30 @@ public partial class GraveStone : Node2D
 	public static readonly StringName GRAVESTONE_GROUP = "pvz:gravestone";
 
 	/// <summary>
+	/// 动画墓碑的待机动作（电视版 `REANIM_VS_GRAVESTONE` 的 `anim_idle`；R2Ga 的库键带前缀）
+	/// </summary>
+	public static readonly StringName ANIM_BODY_IDLE = new StringName("VS_Gravestone_idle");
+
+	/// <summary>
+	/// 动画墓碑第 [param stage] 档破碑（原版 `anim_break1..5`：血量每掉 1/6 换一档，`PLAY_ONCE_AND_HOLD`）
+	/// </summary>
+	public static StringName anim_body_break(int stage)
+	{
+		return new StringName($"VS_Gravestone_break{Mathf.Clamp(stage, 1, 5)}");
+	}
+
+	/// <summary>
+	/// 原版 `IMAGE_VS_STONE_DIRT` 的尺寸（85×92；比墓碑格 86×91 高 1 px）
+	/// </summary>
+	public static readonly Vector2 VS_DIRT_SIZE = new Vector2(85.0f, 92.0f);
+
+	/// <summary>
+	/// 产脑那一下的余亮衰减时长：原版 `mGraveJustGotShotCounter` 顶到 255 后每 tick −3，
+	/// 255/3 = 85 tick ≈ 0.85 秒（100 tick/秒）
+	/// </summary>
+	public const float FLASH_LINGER_SECONDS = 0.85f;
+
+	/// <summary>
 	/// 所在行 / 列（-1 = 还没摆）
 	/// </summary>
 	public int lane = -1;
@@ -176,6 +200,41 @@ public partial class GraveStone : Node2D
 	private Sprite2D _tombstone = null;
 
 	private Sprite2D _mound = null;
+
+	/// <summary>
+	/// 可选的身体动画（电视版对战的 `REANIM_VS_GRAVESTONE`）：装上之后静态两层贴图退场，
+	/// 改成「reanim 本体 + 一根随升起高度变短的裁剪框 + 一块独立泥土底座」。
+	/// </summary>
+	private ReanimAnimator _anim_body = null;
+
+	/// <summary>
+	/// 承载 [member _anim_body] 的裁剪框：原版 `DrawGraveStone()` 的 VS 分支
+	/// `SetClipRect(x, y - visibleHeight + topClip, 86, visibleHeight - bottomClip)` 等价物
+	/// </summary>
+	private Control _anim_clip = null;
+
+	/// <summary>
+	/// 动画墓碑的泥土底座（原版 `IMAGE_VS_STONE_DIRT`，画在碑之后、压住碑脚）
+	/// </summary>
+	private Sprite2D _anim_dirt = null;
+
+	/// <summary>当前破碑档（0 = 完好；1~5 = 已播到 `anim_break1..5`）</summary>
+	private int _break_stage = 0;
+
+	/// <summary>
+	/// 破碑之后不再裁框：原版 `chunk` / `Layer` / `bit` 是 render group 1，`ClearClipRect()` 之后才画；
+	/// 碑身本体仍在 86×91 格子里，所以只在第一次 `play_break()` 时把裁剪关掉
+	/// </summary>
+	private bool _anim_unclipped = false;
+
+	/// <summary>动画体装配失败过一次就别再试（缺素材时退回静态贴图）</summary>
+	private bool _anim_body_failed = false;
+
+	/// <summary>外界每帧写进来的闪白量（导演取「挨打」和「产脑前脉冲」的较大值）</summary>
+	private float _flash_hold = 0.0f;
+
+	/// <summary>一次性余亮（产脑那一下），自己随时间衰减</summary>
+	private float _flash_pulse = 0.0f;
 
 	/// <summary>
 	/// 原版 `mGridItemCounter`（tick，负段 = 还没开始升）
@@ -270,6 +329,144 @@ public partial class GraveStone : Node2D
 		return sprite;
 	}
 
+	/// <summary>
+	/// 换上「身体动画」：电视版对战墓碑是一只 reanim（`REANIM_VS_GRAVESTONE`），
+	/// 不是 4 行静态贴图。装上之后：
+	///   · 静态碑 / 土包隐藏，改由 [param scene_path] 的 reanim 播 `anim_idle`；
+	///   · 升起时用 [member _anim_clip] 做原版那条 `SetClipRect`——框底贴着地面、框高 = 当前可见高度，
+	///     碑从土里往上「长」；第一次破碑时关掉裁剪，碎块才能飞出格子（原版 group 1 在 `ClearClipRect()` 之后画）；
+	///   · 底部另画 [param dirt_texture_path]（原版 `IMAGE_VS_STONE_DIRT`），高度同样随升起步进。
+	///
+	/// 核心不认识「对战」：这里只提供「要不要用一只 reanim 当碑身」的开关，由模式侧调用。
+	/// 装配失败返回 false（静态贴图照旧，不会变成空气）。
+	/// </summary>
+	public bool attach_anim_body(string scene_path, string dirt_texture_path)
+	{
+		if (_anim_body != null)
+		{
+			return true;
+		}
+		if (_anim_body_failed || string.IsNullOrEmpty(scene_path))
+		{
+			return false;
+		}
+		var clip = new Control
+		{
+			Name = "AnimClip",
+			MouseFilter = Control.MouseFilterEnum.Ignore,
+			ClipContents = true,
+			Position = Vector2.Zero,
+			Size = new Vector2(CEL_SIZE.X, 0.0f),
+		};
+		AddChild(clip);
+		var body = new ReanimAnimator { Name = "AnimBody" };
+		if (!body.setup_scene(scene_path, "VsGraveStone"))
+		{
+			body.Free();
+			clip.QueueFree();
+			_anim_body_failed = true;
+			Log.Error($"墓碑：动画体装配失败（{scene_path}），退回静态贴图");
+			return false;
+		}
+		clip.AddChild(body);
+		// 原版 `AssignRenderGroupToTrack("Stone dirt", RENDER_GROUP_HIDDEN)`：reanim 自带的那块土
+		// 永远不画，碑脚由下面的 `IMAGE_VS_STONE_DIRT` 单独盖。动画会每帧写 `visible` / `self_modulate`，
+		// 只有 `modulate` 不归它管 —— 把 alpha 压成 0，才能真的一直藏着。
+		if (body.FindChild("Stone dirt", true, false) is Sprite2D stone_dirt)
+		{
+			stone_dirt.Modulate = new Color(1.0f, 1.0f, 1.0f, 0.0f);
+		}
+		// 原版 `PlayReanim("anim_idle", REANIM_PLAY_ONCE_AND_HOLD, 0, 12.0)`
+		body.play(ANIM_BODY_IDLE, false, 1.0f);
+		_anim_clip = clip;
+		_anim_body = body;
+		// 静态两层退场（`_layout` 之后不会再把它们放出来）
+		if (_tombstone != null)
+		{
+			_tombstone.Visible = false;
+		}
+		if (_mound != null)
+		{
+			_mound.Visible = false;
+		}
+		var dirt_texture = AssetRegistry.get_texture(dirt_texture_path);
+		if (dirt_texture != null)
+		{
+			_anim_dirt = new Sprite2D
+			{
+				Name = "AnimMound",
+				Texture = dirt_texture,
+				Centered = false,
+				RegionEnabled = true,
+				Visible = false,
+			};
+			AddChild(_anim_dirt);
+		}
+		_refresh();
+		return true;
+	}
+
+	/// <summary>是不是已经换成了 reanim 碑身（静态贴图那一套此时不再画）</summary>
+	public bool has_anim_body()
+	{
+		return _anim_body != null;
+	}
+
+	/// <summary>
+	/// 播第 [param stage] 档破碑（原版 `GridItem::TakeDamage()` 的
+	/// `PlayReanim("anim_breakN", PLAY_ONCE_AND_HOLD, 4, 10.0)`）：
+	/// 同一档不重播；播完停在末帧（石碑裂得更碎，不会自己回待机）。
+	/// </summary>
+	public void play_break(int stage)
+	{
+		if (_anim_body == null)
+		{
+			return;
+		}
+		var clamped = Mathf.Clamp(stage, 1, 5);
+		if (clamped == _break_stage)
+		{
+			return;
+		}
+		_break_stage = clamped;
+		if (!_anim_unclipped)
+		{
+			_anim_unclipped = true;
+			if (_anim_clip != null)
+			{
+				_anim_clip.ClipContents = false;
+			}
+		}
+		// 原版 rate 10（12fps 素材 ≈ 0.83×）、blend 4 tick = 0.04 秒
+		_anim_body.play(anim_body_break(clamped), false, 10.0f / 12.0f, 0.0f, 0.04f);
+	}
+
+	/// <summary>白闪强度（0~1；原版 `mExtraAdditiveColor` 那一遍 additive 提亮），每帧由外界写</summary>
+	public void set_body_flash(float amount)
+	{
+		_flash_hold = Mathf.Clamp(amount, 0.0f, 1.0f);
+		_apply_flash();
+	}
+
+	/// <summary>
+	/// 一次性闪一下再自己衰减（原版产脑后 `mGraveJustGotShotCounter` 到 255、每 tick −3）：
+	/// 和 [method set_body_flash] 的常驻值取较大值，衰减到 0 自动清掉。
+	/// </summary>
+	public void pulse_body_flash(float amount)
+	{
+		_flash_pulse = Mathf.Clamp(Mathf.Max(_flash_pulse, amount), 0.0f, 1.0f);
+		_apply_flash();
+	}
+
+	/// <summary>把「常驻 + 余亮」里大的那个写给动画体</summary>
+	private void _apply_flash()
+	{
+		if (_anim_body != null)
+		{
+			_anim_body.set_flash(Mathf.Max(_flash_hold, _flash_pulse));
+		}
+	}
+
 	#endregion
 
 	#region 每帧
@@ -277,7 +474,16 @@ public partial class GraveStone : Node2D
 	public override void _Process(double delta)
 	{
 		var step = (float)delta;
-		if (_dying || _risen || step <= 0.0f)
+		if (step <= 0.0f)
+			return;
+		// 产脑那一下的余亮（原版 `mGraveJustGotShotCounter` 到 255 后每 tick −3 ≈ 0.85 秒衰减完）；
+		// 立起来 / 正在拆都会走到这里，闪白不随升起逻辑停
+		if (_flash_pulse > 0.0f)
+		{
+			_flash_pulse = Mathf.Max(_flash_pulse - step / FLASH_LINGER_SECONDS, 0.0f);
+			_apply_flash();
+		}
+		if (_dying || _risen)
 			return;
 		_counter = Mathf.Min(_counter + step * TICKS_PER_SECOND, 100.0f);
 		if (_counter <= 0.0f)
@@ -326,7 +532,9 @@ public partial class GraveStone : Node2D
 	{
 		var visible = Mathf.RoundToInt(CEL_SIZE.Y * (1.0f - _smoothstep(Mathf.Clamp(_height_pos / 1000.0f, 0.0f, 1.0f))));
 		var bottom_clip = Mathf.RoundToInt(BOTTOM_CLIP_MAX * _smoothstep(Mathf.Clamp(_height_pos / 50.0f, 0.0f, 1.0f)));
-		var dirt = Mathf.RoundToInt(CEL_SIZE.Y * (1.0f - _smoothstep(Mathf.Clamp((_height_pos - 500.0f) / 500.0f, 0.0f, 1.0f))));
+		// 动画碑的泥土底座是 85×92（原版 `IMAGE_VS_STONE_DIRT`），比静态土包（91 高）高 1 px
+		var dirt_reference = _anim_body != null ? VS_DIRT_SIZE.Y : CEL_SIZE.Y;
+		var dirt = Mathf.RoundToInt(dirt_reference * (1.0f - _smoothstep(Mathf.Clamp((_height_pos - 500.0f) / 500.0f, 0.0f, 1.0f))));
 		_visible = visible;
 		_layout(visible, bottom_clip, dirt, _eat_top_clip);
 	}
@@ -342,6 +550,11 @@ public partial class GraveStone : Node2D
 
 	private void _layout(int visible, int bottom_clip, int dirt, int top_clip)
 	{
+		if (_anim_body != null)
+		{
+			_layout_anim(visible, bottom_clip, dirt);
+			return;
+		}
 		var cel = _cel_origin();
 		if (_tombstone != null)
 		{
@@ -367,12 +580,47 @@ public partial class GraveStone : Node2D
 		}
 	}
 
+	/// <summary>
+	/// 动画碑的升起裁切（原版 VS 分支）：
+	///   · reanim 原点画在 `CEL_SIZE.Y - visible`，裁剪框顶边同一点、高 `visible - bottomClip`；
+	///   · 泥土底座同样底边贴地、高度 0→92。
+	/// 立起来（`visible == 91 && bottomClip == 0`）就关掉 `ClipContents`，
+	/// 让破碑时飞出去的碎块不被 86×91 的框切掉（原版 render group 1 是 `ClearClipRect()` 之后画的）。
+	/// </summary>
+	private void _layout_anim(int visible, int bottom_clip, int dirt)
+	{
+		if (_anim_clip != null)
+		{
+			var height = Mathf.Max(visible - bottom_clip, 0);
+			_anim_clip.Visible = height > 0;
+			if (height > 0)
+			{
+				_anim_clip.Position = new Vector2(0.0f, CEL_SIZE.Y - visible);
+				_anim_clip.Size = new Vector2(CEL_SIZE.X, height);
+				_anim_clip.ClipContents = !_anim_unclipped;
+			}
+		}
+		if (_anim_dirt != null)
+		{
+			_anim_dirt.Visible = dirt > 0;
+			if (_anim_dirt.Visible)
+			{
+				_anim_dirt.RegionRect = new Rect2(Vector2.Zero, new Vector2(VS_DIRT_SIZE.X, dirt));
+				_anim_dirt.Position = new Vector2(0.0f, CEL_SIZE.Y - dirt);
+			}
+		}
+	}
+
 	private void _hide()
 	{
 		if (_tombstone != null)
 			_tombstone.Visible = false;
 		if (_mound != null)
 			_mound.Visible = false;
+		if (_anim_clip != null)
+			_anim_clip.Visible = false;
+		if (_anim_dirt != null)
+			_anim_dirt.Visible = false;
 	}
 
 	/// <summary>
@@ -448,6 +696,11 @@ public partial class GraveStone : Node2D
 	/// </summary>
 	public void make_special()
 	{
+		if (_anim_body != null)
+		{
+			// 电视版对战只有一种石碑 reanim，没有「特殊墓碑」那一行贴图
+			return;
+		}
 		look = look % LOOK_COLUMNS;
 		_refresh();
 	}
@@ -455,9 +708,14 @@ public partial class GraveStone : Node2D
 	/// <summary>
 	/// 咬咬碑啃食进度（0~1）：原版 `aExtraTopClip = TodAnimateCurve(400, 0, countdown, 10, 40, LINEAR)`，
 	/// 碑顶从 10 px 一路裁到 40 px，看着就是被啃矮。
+	/// 动画碑不走这条（对战里受击是 `anim_break1..5`，见 [method play_break]）。
 	/// </summary>
 	public void set_eat_progress(float progress)
 	{
+		if (_anim_body != null)
+		{
+			return;
+		}
 		_eat_top_clip = Mathf.FloorToInt(Mathf.Lerp(EAT_TOP_CLIP_MIN, EAT_TOP_CLIP_MAX, Mathf.Clamp(progress, 0.0f, 1.0f)));
 		_refresh();
 	}
@@ -468,6 +726,10 @@ public partial class GraveStone : Node2D
 	/// </summary>
 	public void clear_eat_progress()
 	{
+		if (_anim_body != null)
+		{
+			return;
+		}
 		_eat_top_clip = 0;
 		_refresh();
 	}

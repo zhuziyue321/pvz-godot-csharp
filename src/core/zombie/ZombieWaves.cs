@@ -110,6 +110,7 @@ public partial class ZombieWaves : RefCounted
 	///   · `absolute_wave_index`：生存模式跨阶的 0 起波号（点数按它算，原版
 	///     `mSurvivalStage * 每阶波数 + aWave`）；
 	///   · `survival_points`：按生存的 `wave * 2 / 5 + 1` 算点数；
+	///   · `wave_point_offset`：点数再往后顺延几波（坚不可摧 10，原版点数公式里的 `+ 10`）；
 	///   · `allow_missing_fill`：最后一波是否补齐没出过的类型（生存无限关不补）；
 	///   · `mini_boss`：迷你 boss 关的点数 ×3（关卡数据 `BattleLevel.is_mini_boss`）；
 	///   · `final_boss`：最后一波固定补一只巨人（关卡数据 `BattleLevel.is_final_boss`）。
@@ -126,6 +127,8 @@ public partial class ZombieWaves : RefCounted
 		int wave_index = Math.Max(wave_number - 1, 0);
 		int absolute_index = _opt_int(options, "absolute_wave_index", -1);
 		int points_index = absolute_index >= 0 ? absolute_index : wave_index;
+		/* 坚不可摧：原版点数按 `mSurvivalStage * 10 + aWave + 10` 算，比生存多顺延 10 波 */
+		points_index += Math.Max(_opt_int(options, "wave_point_offset", 0), 0);
 		int points = base_wave_points(points_index, round_index, adventure_level,
 			_opt_bool(options, "survival_points", false));
 		var ids = new Godot.Collections.Array<StringName>();

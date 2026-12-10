@@ -10,7 +10,7 @@ namespace Pvz;
 ///
 /// | 来源 | 资源 | 用在哪 |
 /// | ---- | ---- | ------ |
-/// | 溅起的水环 | `assets/reanim/effects/splash/splash.tscn`（`pak/reanim/splash.reanim`） | 进出水 / 潜水僵尸跳水 |
+/// | 溅起的水环 | `assets/reanim/effects/splash/splash.scn`（`pak/reanim/splash.reanim`） | 进出水 / 潜水僵尸跳水 |
 /// | 水滴 | `pak/particles/PlantingPool.xml`（16 颗，`PlantingEffect.WATER`） | 原版 `PARTICLE_PLANTING_POOL`，两种水花都有 |
 /// | 水面碎花 | `pak/particles/PoolSplash.xml`（`waterparticle.png`） | 原版 `PARTICLE_POOL_SPLASH`，只有 `PoolSplash()` 有 |
 ///
@@ -31,7 +31,7 @@ public partial class ZombiePoolSplash : Node2D
 	/// <summary>
 	/// 原版 `REANIM_SPLASH`
 	/// </summary>
-	public const string SPLASH_SCENE = "res://assets/reanim/effects/splash/splash.tscn";
+	public const string SPLASH_SCENE = "res://assets/reanim/effects/splash/splash.scn";
 
 	/// <summary>
 	/// 水环播完后还留一点余量再删（动画 0.722 秒，保险 1.2 秒）

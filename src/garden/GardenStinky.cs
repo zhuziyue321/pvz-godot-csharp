@@ -7,7 +7,7 @@ namespace Pvz;
 /// <summary>
 /// 蜗牛「臭臭」：在阳光房里捡钱、被点醒、吃巧克力后加速。
 ///
-/// 外观是 R2Ga 烘焙的整只 `Stinky.reanim`（`assets/reanim/garden/stinky/Stinky.tscn`），
+/// 外观是 R2Ga 烘焙的整只 `Stinky.reanim`（`assets/reanim/garden/stinky/Stinky.scn`），
 /// 不再手拼部件图。原版口径：
 ///   · `AddStinky()` 里 `OverrideScale(0.8, 0.8)`，所以整只按 0.8 画；
 ///   · 朝右 = `OverrideScale(-0.8, 0.8)` + `SetPosition(mPosX + 69, mPosY)`（reanim 原画朝左），
@@ -38,12 +38,12 @@ public partial class GardenStinky : Node2D
     /// <summary>
     /// 整只 reanim（`pak/reanim/Stinky.reanim`，R2Ga 烘焙）
     /// </summary>
-    public const string SCENE = "res://assets/reanim/garden/stinky/Stinky.tscn";
+    public const string SCENE = "res://assets/reanim/garden/stinky/Stinky.scn";
 
     /// <summary>
     /// 睡着时挂在壳上的 Zzz（`pak/reanim/Z.reanim` = 原版 `REANIM_SLEEPING`）
     /// </summary>
-    public const string SLEEP_SCENE = "res://assets/reanim/garden/sleeping_z/Z.tscn";
+    public const string SLEEP_SCENE = "res://assets/reanim/garden/sleeping_z/Z.scn";
 
     public static readonly StringName ANIM_CRAWL = "Stinky_crawl";
 

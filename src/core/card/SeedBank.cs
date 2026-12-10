@@ -93,6 +93,22 @@ public partial class SeedBank : RefCounted
 	public bool is_slot_machine = false;
 
 	/// <summary>
+	/// 卡片不进冷却（坚不可摧：原版 `SeedPacket::MouseDown()` 在这一关
+	/// 「种下之后立刻 `mActive = true`，冷却照走的只有阳光」）
+	///
+	/// 只对摆阵阶段的**常规卡槽**生效：传送带本来就没有冷却，拉霸不能点。
+	/// </summary>
+	public bool no_cooldown = false;
+
+	/// <summary>
+	/// 卡冷却倍率选择器（默认 null = 原样）：返回 3 表示这张卡放下后冷却缩到 1/3。
+	///
+	/// 给对战死斗模式 1 用（原版 `Plant::GetRefreshTime()` 的 VS 死斗段：
+	/// 防守卡不缩、灰烬 /2、其余 /3）。普通关卡不挂，行为与原版一致。
+	/// </summary>
+	public System.Func<CardDef, float> cooldown_scale_selector = null;
+
+	/// <summary>
 	/// 传送带卡池（`CardDef`）；点卡 / 抽卡都从这里取
 	/// </summary>
 	public Godot.Collections.Array<CardDef> conveyor_pool = new Godot.Collections.Array<CardDef> {  };
@@ -200,7 +216,10 @@ public partial class SeedBank : RefCounted
 			{
 				continue;
 			}
-			packet.start_initial_cooldown();
+			if (!no_cooldown)
+			{
+				packet.start_initial_cooldown();
+			}
 			packets.Add(packet);
 		}
 		if (packets.Count == 0)
@@ -209,6 +228,21 @@ public partial class SeedBank : RefCounted
 			return false;
 		}
 		return true;
+	}
+
+	/// <summary>
+	/// 全部卡面刷回可用（原版 `SeedBank::RefreshAllPackets()`）
+	///
+	/// 只有坚不可摧用它：每守住一面旗刷一遍，上一阶用掉的卡重新亮起来。本关本来就不记冷却
+	/// （`no_cooldown`），这里顺带把任何残留冷却清零，免得别处塞进来的冷却卡卡住。
+	/// </summary>
+	public void refresh_all_packets()
+	{
+		foreach (SeedPacketState packet in packets)
+		{
+			packet.set_cooldown_left(0.0f);
+		}
+		_use_check_cache.Clear();
 	}
 
 	/// <summary>
@@ -878,7 +912,20 @@ public partial class SeedBank : RefCounted
 		/* 照原版 `TakeSunMoney()`：只看可支配够不够，直接扣 `sun`（可能短暂透支成负数，
 		   那颗在途阳光到账时补回来） */
 		set_sun(sun - cost);
-		packet.start_cooldown(packet.card.refresh_seconds);
+		/* 坚不可摧：同一张卡可以连着种（原版这一关不记冷却，只有阳光在扣） */
+		if (!no_cooldown)
+		{
+			var refresh = packet.card.refresh_seconds;
+			if (cooldown_scale_selector != null)
+			{
+				var scale = cooldown_scale_selector(packet.card);
+				if (scale > 1.0f)
+				{
+					refresh /= scale;
+				}
+			}
+			packet.start_cooldown(refresh);
+		}
 		_use_check_cache.Remove(index);
 		if (selected_index == index)
 		{

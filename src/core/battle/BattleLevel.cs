@@ -171,6 +171,20 @@ public partial class BattleLevel : RefCounted
 	public bool is_survival = false;
 
 	/// <summary>
+	/// 坚不可摧（原版 `GAMEMODE_CHALLENGE_LAST_STAND`）：多阶生存流程 + 「开始进攻」按钮。
+	///
+	/// 与 `is_survival` 分开记：生存页要写 `SurvivalProgress` 的分数，这关是挑战表里的迷你游戏，
+	/// 通关走 `ChallengeProgress.complete()`，只是战斗段复用 `BattleFlowSurvival`。
+	/// </summary>
+	public bool is_last_stand = false;
+
+	/// <summary>
+	/// 出怪点数往下顺延几波（原版 `Challenge::InitZombieWaves()` 的 `mSurvivalStage * 10 + aWave + 10`）：
+	/// 坚不可摧多算 10 波，所以第 1 阶第 1 波按第 11 波的点数出怪
+	/// </summary>
+	public int wave_point_offset = 0;
+
+	/// <summary>
 	/// 生存场地（`SurvivalProgress.Area`：1 白天 / 2 黑夜 / 3 泳池 / 4 浓雾 / 5 屋顶）
 	/// </summary>
 	public int survival_area = 0;
@@ -242,6 +256,15 @@ public partial class BattleLevel : RefCounted
 	/// 开场墓碑（原版 `Board::AddGraveStones()`）：每项 = `{col: int, count: int}`
 	/// </summary>
 	public Godot.Collections.Array<GodotDictionary> grave_stones = new Godot.Collections.Array<GodotDictionary> {  };
+
+	/// <summary>
+	/// 开局预铺的冰道最左端 x（原版 `Challenge::StartLevel()` 的全面冻结分支：非泳池行写
+	/// `mIceMinX = 400`、`mIceTimer = INT_MAX`）；0 = 不铺。
+	///
+	/// 宿主在装配完管理器、流程起播前按行铺一次（同 `initial_plants` 的口径），泳池行跳过 ——
+	/// 与「冰车开过留下的 30 秒冰」是两套：这份冰不会自己化，只有火爆辣椒能化掉。
+	/// </summary>
+	public float preset_ice_min_x = 0.0f;
 
 	#region 特殊模式开关（迷你游戏 / 传送带 / 保龄球）
 
@@ -325,6 +348,31 @@ public partial class BattleLevel : RefCounted
 	public bool flag_wave_spawns_plain_zombies = true;
 
 	/// <summary>
+	/// 整列种植（排山倒海，原版 `GAMEMODE_CHALLENGE_COLUMN`）：种一张卡时同一列的其它行也各补一株
+	///
+	/// 对应 `Board::MouseDownWithPlant()` 末尾那段 COLUMN 分支：卡与阳光只扣一次，逐行各判一次
+	/// `CanPlantAt()`；同类坚果 / 南瓜头先把旧的拆掉再补满血的。实现在
+	/// [method BattleManager.place_plant] 之后的 `_plant_column_extra()`。
+	/// </summary>
+	public bool plants_whole_column = false;
+
+	/// <summary>
+	/// 开战从第几波开始发（1 起；默认 1 = 从头开始）
+	///
+	/// 原版 `Challenge::StartLevel()` 对排山倒海直接把 `mCurrentWave` 推到 9（0 起），
+	/// 也就是一开打就是第 10 波（旗帜波），前面的波次视为已经打完。进度条同样从这一波起算。
+	/// </summary>
+	public int start_wave = 1;
+
+	/// <summary>
+	/// 本关播传送带曲（`MUSIC_TUNE_CONVEYER`）
+	///
+	/// 原版 `Music::StartGameMusic()` 把排山倒海和冒险 1-10 / 2-10 / 3-10 放在同一支，
+	/// 冒险那三关按关号判，挑战关只能靠这个标记。
+	/// </summary>
+	public bool plays_conveyor_music = false;
+
+	/// <summary>
 	/// 天空是否掉阳光（原版挑战 / 传送带关不掉）
 	/// </summary>
 	public bool drop_sky_sun = true;
@@ -363,6 +411,46 @@ public partial class BattleLevel : RefCounted
 	/// 斗转星移（原版 `GAMEMODE_CHALLENGE_PORTAL_COMBAT`）：四扇传送门 + 隔门瞄准 + 门按出怪权重
 	/// </summary>
 	public bool is_portal_combat = false;
+
+	/// <summary>
+	/// 全面冻结（原版 `GAMEMODE_CHALLENGE_BOBSLED_BONANZA`）：后院泳池 + 四行预铺的永久冰，
+	/// 只出冰车与雪橇车；预览里雪橇车不再跳过（原版 `CutScene` 只在这一关摆雪橇）
+	/// </summary>
+	public bool is_bobsled_bonanza = false;
+
+	/// <summary>
+	/// 雪橇车散架 / 下车时下来的跟随队员数（原版 `NUM_BOBSLED_FOLLOWERS = 3`）；0 = 不下人。
+	///
+	/// 本作没有拆队 / 合队系统，一辆车平时就是一只僵尸；只有这一关把它当真（一车 = 1 名看路的
+	/// 加 3 名队员，滑到冰头散架后四张嘴一起啃）。3-6~3-9 保持 0：那里的口径是「一辆车 = 一只」，
+	/// 差异见 `docs/模块/关卡3-6~3-9.md` §4。
+	/// </summary>
+	public int bobsled_rider_count = 0;
+
+	/// <summary>
+	/// 整关僵尸不画本体（原版 `Zombie::Draw()` 第一段就 `if (IsInvisiGhoulLevel()) return;`）
+	///
+	/// 隐形战争专用：连影子一起不画，只剩冰封 / 黄油 / 梯子这些附件（本作附件挂在动画节点里，
+	/// 一起藏，差异见 `docs/模块/迷你游戏-隐形战争.md`）。植物照常索敌，子弹照常命中。
+	/// </summary>
+	public bool zombies_invisible = false;
+
+	/// <summary>
+	/// 有雾场景也不铺雾（原版 `Board::StageHasFog()` 对隐形战争的例外）：
+	/// 底图仍是浓雾的 `background4`、昼夜按夜晚算，但整片雾层不画，BGM 也因此走夜晚曲
+	/// （`Music::StartGameMusic()` 判 `StageHasFog()` 而不是背景图）。
+	/// </summary>
+	public bool suppress_fog = false;
+
+	/// <summary>
+	/// 整关战斗段的倍速（1 = 正常）。原版僵尸快跑（`GAMEMODE_CHALLENGE_SPEED`）在
+	/// `Challenge::Update()` 末尾**额外再调一次** `Board::UpdateGame()`，等于草坪逻辑每帧跑两遍，
+	/// 僵尸 / 植物 / 阳光 / 波次倒计时一起变快；本作按同一口径把整棵树的时间乘上这个倍数。
+	///
+	/// 效果范围与还原方式见 `docs/模块/僵尸快跑.md`：`BattleScreen` 在开战那一拍写
+	/// `Engine.TimeScale`，打完 / 离场还原，不留给下一关。别拿它当调试快进用。
+	/// </summary>
+	public float game_speed_scale = 1.0f;
 
 	/// <summary>
 	/// 僵尸迷阵（原版 `GAMEMODE_CHALLENGE_BEGHOULED`）
@@ -448,6 +536,29 @@ public partial class BattleLevel : RefCounted
 	/// 拉霸的奖杯已经可以掉（`SlotMachineMode` 在卷轴停稳、阳光达标那一刻置真）
 	/// </summary>
 	public bool slot_award_ready = false;
+
+	/// <summary>
+	/// 僵尸水族馆（原版 `GAMEMODE_CHALLENGE_ZOMBIQUARIUM`）：没有波次、没有植物，
+	/// 整关就是一口鱼缸 + 几只宠物潜水僵尸
+	/// </summary>
+	public bool is_zombiquarium = false;
+
+	/// <summary>
+	/// 水族馆的奖杯已买下（原版 `SpawnLevelAward` 那一刻）
+	/// </summary>
+	public bool zombiquarium_award_ready = false;
+
+	/// <summary>
+	/// 种子雨（原版 `GAMEMODE_CHALLENGE_RAINING_SEEDS`）：没有卡槽 / 没有阳光，
+	/// 种子包从天慢慢飘下来，点一张端着种一株
+	/// </summary>
+	public bool is_raining_seeds = false;
+
+	/// <summary>
+	/// 本关有没有卡槽栏（原版 `LawnApp::IsChallengeWithoutSeedBank()`）：
+	/// 为 false 时宿主不建 `SeedBank`，HUD 的卡槽 / 阳光数 / 铲子都不会出现
+	/// </summary>
+	public bool has_seed_bank = true;
 
 	#endregion
 
@@ -684,7 +795,7 @@ public partial class BattleLevel : RefCounted
 	/// <summary>
 	/// 选卡候选分页：每页 `{title: String, cards: Array[CardDef]}`，第一页 = `get_chooser_cards()`
 	/// </summary>
-	public Godot.Collections.Array<GodotDictionary> get_chooser_pages(ModRegistries registries)
+	public virtual Godot.Collections.Array<GodotDictionary> get_chooser_pages(ModRegistries registries)
 	{
 		var cards = get_chooser_cards(registries);
 		if (cards.Count == 0)
@@ -757,7 +868,7 @@ public partial class BattleLevel : RefCounted
 	{
 		if (card == null || card.plant_def == null)
 			return false;
-		if (card.is_zombie() || card.is_upgrade() || card.bowling_only)
+		if (card.is_zombie() || card.is_upgrade() || card.bowling_only || card.garden_only)
 			return false;
 		var def = card.plant_def;
 		var night = scene != null && scene.is_night();
@@ -825,6 +936,17 @@ public partial class BattleLevel : RefCounted
 	public virtual Godot.Collections.Array<StringName> get_survival_allowed_zombies(ModRegistries registries, int _stage)
 	{
 		return get_allowed_zombies(registries);
+	}
+
+	/// <summary>
+	/// 这一波这一行能不能出怪（原版 `Board::PickRowForNewZombie()` 的关卡分支）
+	///
+	/// 目前只有隐形战争用：`theWave <= 3`（0 起前四波）第 6 行不出怪。
+	/// 默认不限制；`ZombieSpawner._row_allows()` 也拿它挡钉耙拉客。
+	/// </summary>
+	public virtual bool is_spawn_lane_blocked(int _lane, int _wave)
+	{
+		return false;
 	}
 
 	/// <summary>
@@ -1081,7 +1203,7 @@ public partial class BattleLevel : RefCounted
 	/// <summary>
 	/// 本关播不播「准备…安放…植物」（原版 `CutScene::StartLevelIntro()` 的 `mReadySetPlantTime &gt; 0`）
 	/// </summary>
-	public bool can_play_ready_set_plant()
+	public virtual bool can_play_ready_set_plant()
 	{
 		return can_choose_cards;
 	}
@@ -1533,6 +1655,15 @@ public partial class BattleLevel : RefCounted
 	}
 
 	/// <summary>
+	/// 输了以后播不播原版「僵尸吃掉了你的脑子」过场。
+	/// 水族馆这类「不是僵尸进屋」的关返回 false，宿主只弹失败结算框。
+	/// </summary>
+	public virtual bool uses_zombies_won_cutscene()
+	{
+		return true;
+	}
+
+	/// <summary>
 	/// 自定义进度条（0~1；只有接了 `meter_progress_provider` 的模式会问）
 	/// </summary>
 	public float get_beghouled_progress()
@@ -1625,10 +1756,21 @@ public partial class BattleLevel : RefCounted
 		var base_waves = base_wave_override > 0 ? base_wave_override : wave_count;
 		flow.setup(scene, adventure_level, round_index, convert_wave_count(base_waves, round_index), get_first_wave_delay(round_index));
 		flow.use_flag_wave_gap = flag_wave_gap;
+		// 排山倒海：原版开局就把 `mCurrentWave` 推到 9，流程这边从第 10 波起发
+		flow.start_wave = Mathf.Max(start_wave, 1);
 		// 生存：每阶 10 / 20 波、旗间不结算（流程换成 `BattleFlowSurvival`）
 		// C# 没有鸭子类型：源版 `flow.has_method("configure_survival")` 在这里等价于「流程本身是不是生存流程」
-		if (is_survival && flow is BattleFlowSurvival survival_flow)
+		if ((is_survival || is_last_stand) && flow is BattleFlowSurvival survival_flow)
 			survival_flow.configure_survival(this);
+		// 坚不可摧：波间隔固定 7.5 秒、旗后 45 秒（原版 `Board::UpdateZombieSpawning()` 的这一支），
+		// 而且要等玩家按「开始进攻」才开波
+		if (is_last_stand && flow is BattleFlowSurvival last_stand_flow)
+		{
+			flow.wave_interval_seconds = 7.5f;
+			flow.wave_interval_range_seconds = 0.0f;
+			flow.use_flag_wave_gap = true;
+			last_stand_flow.set_onslaught_gate(true);
+		}
 		// 砸罐子关没有波次：僵尸全从罐子里出来，胜负由罐子层按「罐空 + 无活僵尸」判
 		if (is_pot_mode)
 		{
@@ -1669,6 +1811,14 @@ public partial class BattleLevel : RefCounted
 			flow.use_final_wave_banner = false;
 			flow.meter_flags_enabled = false;
 			flow.meter_progress_provider = Callable.From(get_beghouled_progress);
+		}
+		// 僵尸水族馆：没有波次（僵尸是养在缸里的宠物），胜负由水族馆自己判
+		if (is_zombiquarium)
+		{
+			flow.spawn_waves = false;
+			flow.use_flag_waves = false;
+			flow.use_final_wave_banner = false;
+			flow.meter_flags_enabled = false;
 		}
 		// 关卡自定义判胜（观星：轮廓点种满就赢，不等最后一波）：接上就每帧问一次
 		if (has_custom_victory())

@@ -300,6 +300,14 @@ public partial class Sun : DropItem
 
 	#endregion
 
+	/// <summary>
+	/// 落地后的消失计时要不要先停住（原版 `Coin.cpp:618`：坚不可摧摆阵态不涨
+	/// `mDisappearCounter`，按「开始进攻」之后才接着走）
+	///
+	/// 由宿主挂：单机 / 房主在坚不可摧里挂，其余关卡与联机客户端不挂（null）。
+	/// </summary>
+	public static System.Func<bool> linger_hold_gate = null;
+
 	public override void _Process(double delta)
 	{
 		var d = (float)delta;
@@ -317,8 +325,9 @@ public partial class Sun : DropItem
 				_drive_pop(d);
 				break;
 			case State.LANDED:
-				// `_linger <= 0`（教程阳光）= 不淡出，等玩家自己点
-				if (_linger > 0.0f)
+				// `_linger <= 0`（教程阳光）= 不淡出，等玩家自己点；
+				// 坚不可摧摆阵态由 `linger_hold_gate()` 把计时停住（原版那颗也一直留着）
+				if (_linger > 0.0f && (linger_hold_gate == null || !linger_hold_gate()))
 				{
 					_linger_left -= d;
 					if (_linger_left <= 0.0f)

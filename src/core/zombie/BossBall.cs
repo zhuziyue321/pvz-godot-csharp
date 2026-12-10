@@ -72,9 +72,9 @@ public partial class BossBall : Node2D
 	/// <summary>
 	/// 两种球的动画场景
 	/// </summary>
-	public const string FIRE_SCENE = "res://assets/reanim/zombies/zombie_boss_fireball/Zombie_boss_fireball.tscn";
+	public const string FIRE_SCENE = "res://assets/reanim/zombies/zombie_boss_fireball/Zombie_boss_fireball.scn";
 
-	public const string ICE_SCENE = "res://assets/reanim/zombies/zombie_boss_iceball/Zombie_boss_iceball.tscn";
+	public const string ICE_SCENE = "res://assets/reanim/zombies/zombie_boss_iceball/Zombie_boss_iceball.scn";
 
 	/// <summary>
 	/// 吐出那一下（原版 `anim_form`，rate 16；火 / 冰各一套动画名）

@@ -67,6 +67,20 @@ public partial class PlantPlacementPreview : Node2D
 	private bool _is_zombie = false;
 
 	/// <summary>
+	/// 键盘 / 手柄种植：把落点钉在某一格（`null` = 还在跟鼠标）。
+	/// 鼠标玩家全程不给，走的就是下面 <see cref="_sync_target"/> 的鼠标分支。
+	/// </summary>
+	private Vector2I? _target_cell = null;
+
+	/// <summary>
+	/// 整列种植关（排山倒海）的「同一列其它行」幽灵：原版 `CursorPreview::Draw()` 在
+	/// `GAMEMODE_CHALLENGE_COLUMN` 下从光标那一行往上 / 往下各画一份，位置按
+	/// `85 * (row - mGridY) + PlantDrawHeightOffset()` 叠；本作直接摆到各行的植物锚点上，
+	/// 与真正补种下来的那一列重合。
+	/// </summary>
+	private readonly Godot.Collections.Array<PlantAnimator> _column_animators = new Godot.Collections.Array<PlantAnimator>();
+
+	/// <summary>
 	/// 当前预览的植物 id（空 = 僵尸卡 / 没有预览）：咬咬碑要按原版 `OffsetYForPlanting()`
 	/// 把判定点下移 15 px，跟真正种下去的格子对齐
 	/// </summary>
@@ -137,18 +151,59 @@ public partial class PlantPlacementPreview : Node2D
 		_card_index = index;
 		_plant_id = card.plant_id;
 		animator.play_static(card.thumbnail_animation);
+		_build_column_ghosts(card);
 		SetProcess(true);
 		_sync_target();
+	}
+
+	/// <summary>
+	/// 整列种植关：给同一列的其它行各造一份同样的幽灵（原版 `CursorPreview::Draw()` 的
+	/// `GAMEMODE_CHALLENGE_COLUMN` 分支）。非整列关什么都不做。
+	/// </summary>
+	private void _build_column_ghosts(CardDef card)
+	{
+		if (_manager == null || _manager.level == null || !_manager.level.plants_whole_column)
+		{
+			return;
+		}
+		int rows = _manager.get_row_count();
+		for (int row = 0; row < rows; row += 1)
+		{
+			PlantAnimator ghost = PlantRegistry.create_animator(ModLoader.Instance.registries, card.plant_id);
+			if (ghost == null)
+			{
+				return;
+			}
+			ghost.Name = $"ColumnGhost{row}";
+			ghost.Modulate = _ghost_tint(card);
+			ghost.Visible = false;
+			AddChild(ghost);
+			ghost.play_static(card.thumbnail_animation);
+			_column_animators.Add(ghost);
+		}
 	}
 
 	/// <summary>
 	/// 幽灵染色：默认白 ×100/255；模仿者复制卡的卡面是**洗淡的被模仿植物**（原版
 	/// `DrawSeedType(SEED_IMITATER, mImitaterType, ...)` 挂 `FILTERVARIATION_WASHED_OUT`），
 	/// 所以底色取同款灰，只保留幽灵的 alpha。
+	///
+	/// 爆炸坚果例外：原版 `DrawSeedType()` 画的是 `ReanimatorCache` 的缓存图，而那张图在烘的时候
+	/// 已经乘过 `Color(255, 64, 64)`（`ReanimatorCache::DrawCachedPlant()` 的
+	/// `SEED_EXPLODE_O_NUT` 分支），再套 `(255,255,255,100)` 就是「红 × 半透明」。
 	/// </summary>
 	public Color _ghost_tint(CardDef card)
 	{
-		if (card == null || !card.is_imitater_copy)
+		if (card == null)
+		{
+			return GHOST_TINT;
+		}
+		if (card.plant_id == Plant.EXPLODE_O_NUT_ID && !card.is_imitater_copy)
+		{
+			Color red = Plant.EXPLODE_O_NUT_TINT;
+			return new Color(red.R, red.G, red.B, GHOST_TINT.A);
+		}
+		if (!card.is_imitater_copy)
 		{
 			return GHOST_TINT;
 		}
@@ -180,6 +235,14 @@ public partial class PlantPlacementPreview : Node2D
 			_zombie_animator.QueueFree();
 		}
 		_zombie_animator = null;
+		foreach (PlantAnimator ghost in _column_animators)
+		{
+			if (ghost != null && GodotObject.IsInstanceValid(ghost))
+			{
+				ghost.QueueFree();
+			}
+		}
+		_column_animators.Clear();
 	}
 
 	/// <summary>
@@ -196,29 +259,48 @@ public partial class PlantPlacementPreview : Node2D
 	}
 
 	/// <summary>
-	/// 每帧：鼠标所在格子能种就摆到那一格并显示，否则隐藏
+	/// 键盘 / 手柄种植：幽灵钉到某一格（`null` 交回鼠标）。位置在下一帧 `_sync_target()` 里生效。
+	/// </summary>
+	public void set_target_cell(Vector2I? cell)
+	{
+		_target_cell = cell;
+	}
+
+	/// <summary>
+	/// 每帧：鼠标所在格子能种就摆到那一格并显示，否则隐藏；
+	/// 键盘 / 手柄给了 `_target_cell` 就改用那一格（不再读鼠标）
 	/// </summary>
 	public void _sync_target()
 	{
+		// 先按「这一帧不画整列」处理，往下任何一条提前返回都不会留下上一帧的整列幽灵
+		_hide_column();
 		if (_manager == null || _map == null)
 		{
 			Visible = false;
 			return;
 		}
-		Vector2 mouse = GetGlobalMousePosition();
-		// 原版 `Board::OffsetYForPlanting()`：咬咬碑把判定点下移 15 px，与 `_on_hand_place_plant()` 同口径
-		if (_plant_id == BattleManager.GRAVE_BUSTER_ID)
+		Vector2I cell;
+		if (_target_cell.HasValue)
 		{
-			mouse += new Vector2(0.0f, BattleScreen.GRAVE_BUSTER_PLANTING_OFFSET_Y);
+			cell = _target_cell.Value;
 		}
-		Vector2I cell = _map.get_cell_at(mouse);
+		else
+		{
+			Vector2 mouse = GetGlobalMousePosition();
+			// 原版 `Board::OffsetYForPlanting()`：咬咬碑把判定点下移 15 px，与 `_on_hand_place_plant()` 同口径
+			if (_plant_id == BattleManager.GRAVE_BUSTER_ID)
+			{
+				mouse += new Vector2(0.0f, BattleScreen.GRAVE_BUSTER_PLANTING_OFFSET_Y);
+			}
+			cell = _map.get_cell_at(mouse);
+		}
 		if (cell.X < 0 || cell.Y < 0)
 		{
 			Visible = false;
 			return;
 		}
 		string reason = "";
-		if (!_callable_valid(_reason_provider))
+		if (_callable_valid(_reason_provider))
 		{
 			reason = _reason_provider.Call(_card_index, cell.Y, cell.X).AsString();
 		}
@@ -247,6 +329,52 @@ public partial class PlantPlacementPreview : Node2D
 				: anchor;
 		}
 		Visible = true;
+		_sync_column(cell, anchor);
+	}
+
+	/// <summary>
+	/// 整列幽灵：每一行按「这一行能不能种」单独显隐，位置取该行的植物锚点
+	/// （相对本节点 = 行锚点 − 光标格锚点）
+	/// </summary>
+	private void _sync_column(Vector2I cell, Vector2 anchor)
+	{
+		for (int row = 0; row < _column_animators.Count; row += 1)
+		{
+			PlantAnimator ghost = _column_animators[row];
+			if (ghost == null || !GodotObject.IsInstanceValid(ghost))
+			{
+				continue;
+			}
+			if (row == cell.Y)
+			{
+				ghost.Visible = false;
+				continue;
+			}
+			string reason = _callable_valid(_reason_provider)
+				? _reason_provider.Call(_card_index, row, cell.X).AsString()
+				: _manager.get_place_reject_reason(_card_index, row, cell.X);
+			if (!string.IsNullOrEmpty(reason))
+			{
+				ghost.Visible = false;
+				continue;
+			}
+			ghost.Position = _map.get_plant_anchor(cell.X, row) - anchor;
+			ghost.Visible = true;
+		}
+	}
+
+	/// <summary>
+	/// 把整列幽灵全收起来（换格 / 放下卡 / 这一帧不能种）
+	/// </summary>
+	private void _hide_column()
+	{
+		foreach (PlantAnimator ghost in _column_animators)
+		{
+			if (ghost != null && GodotObject.IsInstanceValid(ghost))
+			{
+				ghost.Visible = false;
+			}
+		}
 	}
 
 	/// <summary>

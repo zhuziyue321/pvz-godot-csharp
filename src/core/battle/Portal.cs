@@ -28,9 +28,9 @@ public partial class Portal : Node2D
 	/// </summary>
 	public const float COL_WIDTH = 80.0f;
 
-	public const string CIRCLE_SCENE = "res://assets/reanim/effects/portal_circle/Portal_Circle.tscn";
+	public const string CIRCLE_SCENE = "res://assets/reanim/effects/portal_circle/Portal_Circle.scn";
 
-	public const string SQUARE_SCENE = "res://assets/reanim/effects/portal_square/Portal_Square.tscn";
+	public const string SQUARE_SCENE = "res://assets/reanim/effects/portal_square/Portal_Square.scn";
 
 	public const string CIRCLE_ANIM = "Portal_Circle";
 

@@ -124,6 +124,20 @@ public partial class Plant : Entity
 	public static readonly Color IMITATER_LESS_WASHED_TINT = new Color(0.75f, 0.75f, 0.75f, 1.0f);
 
 	/// <summary>
+	/// 爆炸坚果（保龄球专用的红坚果）
+	/// </summary>
+	public static readonly StringName EXPLODE_O_NUT_ID = "pvz:explode_o_nut";
+
+	/// <summary>
+	/// 爆炸坚果的「红」：原版 `Plant::UpdateReanimColor()` 的 `mColorOverride = Color(255, 64, 64)`
+	/// （`ReanimatorCache` 烘卡面时用的也是这一支，碎屑 `OverrideColor` 同样）
+	///
+	/// 是**乘算**：红通道不动，绿 / 蓝压到 64/255 ≈ 0.251 —— 不是「往白里调一点粉」。
+	/// 本体 / 卡面 / 跟手预览 / 落格幽灵全走这一个值，别再各处手写。
+	/// </summary>
+	public static readonly Color EXPLODE_O_NUT_TINT = new Color(1.0f, 64.0f / 255.0f, 64.0f / 255.0f);
+
+	/// <summary>
 	/// 原版 `Plant::DrawSeedType()` 里用「轻洗淡」的五张：迷糊菇 / 窝瓜 / 土豆雷 / 大蒜 / 莲叶
 	/// </summary>
 	public static readonly Godot.Collections.Array<StringName> IMITATER_LESS_WASHED_IDS = new Godot.Collections.Array<StringName>
@@ -246,6 +260,15 @@ public partial class Plant : Entity
 	/// `mImitaterType` 两个字段），所以被吃 / 被铲 / 图鉴都按「模仿者本体」算。
 	/// </summary>
 	public StringName imitater_target = "";
+
+	/// <summary>
+	/// 这株是在坚不可摧第几阶的摆阵里种下的（原版 `Plant::mLastStandFlagPlaced`；-1 = 非坚不可摧 / 未记）
+	///
+	/// 只有一个用处：摆阵阶段铲掉**本阶**种的植物，原版把买价折成阳光币退回来
+	/// （`Board::MouseDown` 铲子分支，`Board.cpp:4815`）。上一阶留下来的一铲就没了，不退。
+	/// 由 `BattleScreen` 在种下成功后写，别的关卡不读。
+	/// </summary>
+	public int last_stand_stage_placed = -1;
 
 	/// <summary>
 	/// 待机用的动作名（阳光菇长大后切成 `bigidle`；默认 `idle`）
@@ -586,6 +609,11 @@ public partial class Plant : Entity
 		if (definition != null)
 		{
 			play_idle();
+			if (definition.id == EXPLODE_O_NUT_ID && animator != null)
+			{
+				// 原版 `Plant::UpdateReanimColor()`：爆炸坚果的本体常驻红滤镜（保龄球那颗走 `BowlingNut`）
+				animator.Modulate = EXPLODE_O_NUT_TINT;
+			}
 		}
 		_blink_countdown = _roll_blink_delay();
 		var layers_cb = Callable.From<StringName>(_on_blink_finished);
@@ -1528,6 +1556,20 @@ public partial class Plant : Entity
 			return false;
 		}
 		return definition.id == "pvz:wall_nut" || definition.id == "pvz:tall_nut" || definition.id == "pvz:giant_wall_nut";
+	}
+
+	/// <summary>
+	/// 原版 `Plant::IsDefender()`：坚果 / 高坚果 / 南瓜（原版还含甜薯 / 花生 / 铁榴莲，本作没有）
+	///
+	/// 对战「新平衡」下这类植物被啃时一口顶两口，见 `Zombie.defender_bite_bonus`。
+	/// </summary>
+	public bool is_defender()
+	{
+		if (definition == null)
+		{
+			return false;
+		}
+		return is_nut_family() || definition.id == "pvz:pumpkin";
 	}
 
 	/// <summary>

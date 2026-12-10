@@ -19,7 +19,9 @@ namespace Pvz;
 ///   · 有铁网门（且已经在换行）→ 直接 1800（穿过门打死本体）；
 ///   · 有头盔 → 只扣头盔 900（铁桶要撞两次掉桶、第三次才死）；
 ///   · 都没有 → 本体 1800。
-/// 爆炸坚果（红坚果）第一次碰到僵尸就原地爆，3 行内 90 半径的僵尸各吃 1800。
+/// 爆炸坚果（红坚果）第一次碰到僵尸就原地爆：±1 行 / 90 半径内的僵尸走 `ApplyBurn()`
+/// （1800 烧穿，同樱桃），演出是 `PARTICLE_POWIE` 三个发射器 + `ShakeBoard(3, -4)`。
+/// 本体染色 `Plant.EXPLODE_O_NUT_TINT`（`(255,64,64)` 乘算），和卡面 / 跟手 / 落格幽灵同一个值。
 /// 巨型坚果（坚果保龄球2）2 倍体型 2 倍速、撞谁都是 1800 一次碾过去（`take_bowling_crush()`），
 /// 而且**不换行**，一直沿本行滚到右沿。
 ///
@@ -106,18 +108,34 @@ public partial class BowlingNut : Node2D
 	public static readonly Rect2 ATTACK_RECT = new Rect2(5.0f, 20.0f, 70.0f, 80.0f);
 
 	/// <summary>
-	/// 爆炸半径 / 行范围 / 伤害（原版 `KillAllZombiesInRadius(..., 90, 1, ...)`）
+	/// 爆炸半径 / 行范围 / 伤害（原版 `KillAllZombiesInRadius(..., 90, 1, true, ...)`）
+	///
+	/// 第三参数 `theBurn = true`：和樱桃一样走 `Zombie::ApplyBurn()`（总血 ≥1800 吃 1800，
+	/// 否则连护盾一起烧成炭），不是普通平伤。
 	/// </summary>
 	public const float EXPLOSION_RADIUS = 90.0f;
 
 	public const int EXPLOSION_ROW_RANGE = 1;
 
+	/// <summary>
+	/// 原版 `ApplyBurn()` 的 1800（真正由 `Zombie.apply_burn()` 自己带，这里只留作口径备注）
+	/// </summary>
 	public const int EXPLOSION_DAMAGE = 1800;
 
 	/// <summary>
-	/// 爆炸贴图与音效
+	/// 爆炸中心 = `(mX + mWidth / 2, mY + mHeight / 2)`；坚果 `mWidth = mHeight = 80`
 	/// </summary>
-	public const string EXPLOSION_TEXTURE = "res://pak/images/ExplosionPowie.png";
+	public static readonly Vector2 EXPLOSION_CENTER_OFFSET = new Vector2(40.0f, 40.0f);
+
+	/// <summary>
+	/// 原版 `Board::ShakeBoard(3, -4)`
+	/// </summary>
+	public static readonly Vector2 SHAKE_AMOUNT = new Vector2(3.0f, -4.0f);
+
+	/// <summary>
+	/// 爆炸音效：`UpdateBowling()` 的 `SOUND_BOWLINGIMPACT2` + `DoSpecial()` 的 `FOLEY_CHERRYBOMB`
+	/// </summary>
+	public const string IMPACT2_SOUND = "res://pak/sounds/bowlingimpact2.ogg";
 
 	public const string EXPLOSION_SOUND = "res://pak/sounds/cherrybomb.ogg";
 
@@ -248,7 +266,7 @@ public partial class BowlingNut : Node2D
 		_manager = manager;
 		_max_lane = Mathf.Max(manager.Call("get_row_count").AsInt32() - 1, 0);
 		lane = Mathf.Clamp(start_lane, 0, _max_lane);
-		explosive = plant_id == new StringName("pvz:explode_o_nut");
+		explosive = plant_id == Plant.EXPLODE_O_NUT_ID;
 		giant = plant_id == GIANT_PLANT;
 		_drop_coin = drop_coin;
 		_coin_rewards = coin_rewards;
@@ -268,8 +286,9 @@ public partial class BowlingNut : Node2D
 		}
 		if (explosive)
 		{
-			// 原版爆炸坚果是 Wallnut 叠一层红色滤镜
-			_animator.Modulate = new Color(1.0f, 0.42f, 0.42f);
+			// 原版 `Plant::UpdateReanimColor()`：爆炸坚果是 Wallnut 本体乘 `Color(255, 64, 64)`
+			// （红不动、绿蓝压到 64/255）；卡面 / 跟手预览 / 落格幽灵同一个值
+			_animator.Modulate = Plant.EXPLODE_O_NUT_TINT;
 		}
 		_setup_shadow();
 		_resolve_roll();
@@ -585,7 +604,8 @@ public partial class BowlingNut : Node2D
 			return;
 		}
 		_hit_count += 1;
-		var center = Position + new Vector2(40.0f, 50.0f);
+		// 原版 `aPosX = mX + mWidth / 2, aPosY = mY + mHeight / 2`（坚果 80x80）
+		var center = Position + EXPLOSION_CENTER_OFFSET;
 		if (_hit_count == 2)
 		{
 			_drop_coin_at(COIN_SILVER, center);
@@ -670,11 +690,13 @@ public partial class BowlingNut : Node2D
 	}
 
 	/// <summary>
-	/// 爆炸：当前行 ±1 行、90 半径内所有僵尸吃 1800，播贴图 + 音效后消失
+	/// 爆炸（原版 `UpdateBowling()` 命中 → `DoSpecial()` 的爆炸坚果分支）：
+	/// `SOUND_BOWLINGIMPACT2` + `FOLEY_CHERRYBOMB` + `PARTICLE_POWIE` 三发射器 + `ShakeBoard(3, -4)`，
+	/// 圆心 ±1 行 / 90 半径内的僵尸全部 `ApplyBurn()`（同樱桃，不是平伤），然后消失。
 	/// </summary>
 	public void _explode()
 	{
-		var center = Position + new Vector2(40.0f, 50.0f);
+		var center = Position + EXPLOSION_CENTER_OFFSET;
 		if (_manager != null)
 		{
 			foreach (Zombie zombie in _manager.Call("get_zombies").AsGodotArray<Zombie>())
@@ -691,16 +713,23 @@ public partial class BowlingNut : Node2D
 				{
 					continue;
 				}
-				zombie.take_damage(DamageKeys.create(EXPLOSION_DAMAGE, this, 0,
-						DamageKeys.TYPE_EXPLOSION));
+				// 原版 `KillAllZombiesInRadius(..., theBurn: true)` → `Zombie::ApplyBurn()`
+				zombie.apply_burn(this);
 			}
 		}
-		_spawn_explosion_flash(center);
+		_play_sound(IMPACT2_SOUND);
+		_spawn_explosion(center);
 		_play_sound(EXPLOSION_SOUND);
 		_finish();
 	}
 
-	public void _spawn_explosion_flash(Vector2 center)
+	/// <summary>
+	/// `PARTICLE_POWIE`：`Powie.xml` 里三个发射器（大云 / 小云 / 「嘭!!」），
+	/// 原版是 `AddTodParticle(aPosX, aPosY, RENDER_LAYER_TOP, PARTICLE_POWIE)` 一次起三条，
+	/// 再 `ShakeBoard(3, -4)`。先前用一张 `ExplosionPowie.png` 缩放淡出，只有「嘭」字、没有云，
+	/// 也没震屏 —— 那是错的。
+	/// </summary>
+	public void _spawn_explosion(Vector2 center)
 	{
 		if (_manager == null || !_manager.HasMethod("get_battlefield"))
 		{
@@ -711,26 +740,25 @@ public partial class BowlingNut : Node2D
 		{
 			return;
 		}
-		var texture = AssetRegistry.get_texture(EXPLOSION_TEXTURE);
-		if (texture == null)
+		TodParticle.spawn(battlefield, center, PlantBombComponent.POWIE_BIG_CLOUDS);
+		TodParticle.spawn(battlefield, center, PlantBombComponent.POWIE_SMALL_CLOUDS);
+		TodParticle.spawn(battlefield, center, PlantBombComponent.POWIE_WORD);
+		_shake_board();
+	}
+
+	/// <summary>
+	/// 原版 `Board::ShakeBoard(3, -4)`：整块棋盘抖 0.12 秒（HUD 在 CanvasLayer 上，不跟着抖）
+	/// </summary>
+	public void _shake_board()
+	{
+		if (!IsInsideTree())
 		{
 			return;
 		}
-		var flash = new Sprite2D
+		if (GetViewport().GetCamera2D() is BattleCamera camera)
 		{
-			Name = "BowlingExplosion",
-			Texture = texture,
-			Position = center,
-			ZIndex = 1800,
-			Scale = new Vector2(0.9f, 0.9f),
-		};
-		battlefield.AddChild(flash);
-		var tween = flash.CreateTween();
-		tween.SetParallel(true);
-		tween.TweenProperty(flash, "scale", new Vector2(1.25f, 1.25f), 0.35);
-		tween.TweenProperty(flash, "modulate:a", 0.0f, 0.35);
-		tween.SetParallel(false);
-		tween.TweenCallback(Callable.From(flash.QueueFree));
+			camera.shake(SHAKE_AMOUNT);
+		}
 	}
 
 	public void _finish()

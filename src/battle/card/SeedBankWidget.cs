@@ -10,7 +10,7 @@ namespace Pvz;
 ///
 /// 布局逐项照原版：
 ///   · 底图 `pak/images/SeedBank.png` 446x87，位置 (0,0)（挂在本控件里，由 `BattleHud`
-///     贴屏幕左沿 —— 4:3 下屏幕左沿就是棋盘左沿 0；16:9 起贴到屏幕边，见 `模块/战斗.md`）；
+///     绑在棋盘坐标左上角 —— 4:3 下正好是屏幕左上角，16:9 起跟着居中的草坪走，见 `模块/战斗.md`）；
 ///   · 卡片 y = 8，x 按 `Board::GetSeedPacketPositionX()`；
 ///   · 卡槽 &gt; 6 时底图右端延长（`Board::GetSeedBankExtraWidth()`），右端 12px 复制一段；
 ///   · 阳光数字画在底图左侧那叠白纸的中央（原版 (34,78) 居中）。
@@ -153,6 +153,11 @@ public partial class SeedBankWidget : Control
 	/// 本栏显示的逻辑状态
 	/// </summary>
 	public SeedBank bank = null;
+
+	/// <summary>
+	/// 点卡接不接：对战里鼠标归僵尸方时关掉（键盘种植自己管选中态，别让鼠标把卡抓到手上）
+	/// </summary>
+	private bool _clickable = true;
 
 	/// <summary>
 	/// 已建好的卡片控件（下标 = 卡槽下标）
@@ -512,6 +517,22 @@ public partial class SeedBankWidget : Control
 	}
 
 	/// <summary>
+	/// 在卡面中央叠一张静态图（僵尸水族馆的「购买奖杯」）
+	/// </summary>
+	public void set_packet_center_icon(int index, string texture_path, Vector2 max_size)
+	{
+		if (index < 0 || index >= _packets.Count)
+		{
+			return;
+		}
+		var widget = _packets[index];
+		if (widget != null)
+		{
+			widget.set_center_icon(texture_path, max_size);
+		}
+	}
+
+	/// <summary>
 	/// 把某一张卡整张换成自定义卡面（僵尸迷阵的「刷新盘面 / 填补弹坑」）
 	/// </summary>
 	public void set_packet_face(int index, string texture_path)
@@ -721,6 +742,14 @@ public partial class SeedBankWidget : Control
 	}
 
 	/// <summary>
+	/// 点卡接不接（键盘种植时关掉鼠标抓卡；选中态由种植方自己写 `bank.selected_index`）
+	/// </summary>
+	public void set_clickable(bool value)
+	{
+		_clickable = value;
+	}
+
+	/// <summary>
 	/// 点卡：能够就拿起（`SOUND_SEEDLIFT`），点不动就蜂鸣（`SOUND_BUZZER`），
 	/// 阳光不足再让阳光数红闪；再点同一张 = 放下（`FOLEY_DROP`）。
 	///
@@ -729,7 +758,7 @@ public partial class SeedBankWidget : Control
 	/// </summary>
 	public void _on_packet_clicked(int index)
 	{
-		if (bank == null)
+		if (bank == null || !_clickable)
 		{
 			return;
 		}

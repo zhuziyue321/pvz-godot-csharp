@@ -136,7 +136,7 @@ public partial class BulletData : RefCounted
 			{ (Variant)"damage", (Variant)40 },
 			{ (Variant)"motion", (Variant)"straight" },
 			{ (Variant)"speed", (Variant)3.33f },
-			{ (Variant)"reanim", (Variant)"res://assets/reanim/projectiles/firepea/FirePea.tscn" },
+			{ (Variant)"reanim", (Variant)"res://assets/reanim/projectiles/firepea/FirePea.scn" },
 			{ (Variant)"animation", (Variant)"ALL_ANIMS" },
 			{ (Variant)"reanim_offset", (Variant)new GodotArray { (Variant)(-25.0f), (Variant)(-25.0f) } },
 			{ (Variant)"flags", (Variant)new GodotDictionary { { (Variant)"splash", (Variant)true }, { (Variant)"burns", (Variant)true } } },

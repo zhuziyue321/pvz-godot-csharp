@@ -450,16 +450,16 @@ public partial class Zombie : Entity
 	/// <summary>
 	/// 烧死后的炭黑尸体（原版 `Zombie::ApplyBurn()` 的 `REANIM_ZOMBIE_CHARRED*` 分支）
 	/// </summary>
-	public const string CHARRED_SCENE = "res://assets/reanim/zombies/zombie_charred/Zombie_charred.tscn";
+	public const string CHARRED_SCENE = "res://assets/reanim/zombies/zombie_charred/Zombie_charred.scn";
 
 	public static readonly GodotDictionary CHARRED_SCENES = new GodotDictionary
 	{
-		{ (Variant)"pvz:imp", (Variant)"res://assets/reanim/zombies/zombie_charred_imp/Zombie_charred_imp.tscn" },
-		{ (Variant)"pvz:digger", (Variant)"res://assets/reanim/zombies/zombie_charred_digger/Zombie_charred_digger.tscn" },
-		{ (Variant)"pvz:zamboni", (Variant)"res://assets/reanim/zombies/zombie_charred_zamboni/Zombie_charred_zamboni.tscn" },
-		{ (Variant)"pvz:catapult", (Variant)"res://assets/reanim/zombies/zombie_charred_catapult/Zombie_charred_catapult.tscn" },
-		{ (Variant)"pvz:gargantuar", (Variant)"res://assets/reanim/zombies/zombie_charred_gargantuar/Zombie_charred_gargantuar.tscn" },
-		{ (Variant)"pvz:redeye_gargantuar", (Variant)"res://assets/reanim/zombies/zombie_charred_gargantuar/Zombie_charred_gargantuar.tscn" },
+		{ (Variant)"pvz:imp", (Variant)"res://assets/reanim/zombies/zombie_charred_imp/Zombie_charred_imp.scn" },
+		{ (Variant)"pvz:digger", (Variant)"res://assets/reanim/zombies/zombie_charred_digger/Zombie_charred_digger.scn" },
+		{ (Variant)"pvz:zamboni", (Variant)"res://assets/reanim/zombies/zombie_charred_zamboni/Zombie_charred_zamboni.scn" },
+		{ (Variant)"pvz:catapult", (Variant)"res://assets/reanim/zombies/zombie_charred_catapult/Zombie_charred_catapult.scn" },
+		{ (Variant)"pvz:gargantuar", (Variant)"res://assets/reanim/zombies/zombie_charred_gargantuar/Zombie_charred_gargantuar.scn" },
+		{ (Variant)"pvz:redeye_gargantuar", (Variant)"res://assets/reanim/zombies/zombie_charred_gargantuar/Zombie_charred_gargantuar.scn" },
 	};
 
 	/// <summary>
@@ -905,6 +905,23 @@ public partial class Zombie : Entity
 	/// </summary>
 	public const float DEFENDER_BITE_BONUS_SHOT_SECONDS = 5.0f;
 
+	/// <summary>
+	/// 这只僵尸能不能享受「啃防守卡一口顶两口」。模式方开了 [field defender_bite_bonus] 也不一定轮得到它：
+	/// 原作 `Zombie::EatPlant()` 的 `absorbedEating()`（TV `Zombie.cpp` 6393-6396）在
+	/// `IsVSMode() && !msVSLegacyMode` 下把 `ZOMBIE_NORMAL` / `ZOMBIE_BOBSLED` / `ZOMBIE_PEA_HEAD` /
+	/// `ZOMBIE_DOG` / `ZOMBIE_PIGEON` 剔掉（普通僵尸连防守卡都不该有这待遇）。
+	/// 本作没有狗 / 鸽子这两种，只按 id 认前三条。
+	/// </summary>
+	public bool gets_defender_bite_bonus()
+	{
+		if (!defender_bite_bonus)
+		{
+			return false;
+		}
+		StringName id = definition != null ? definition.id : "";
+		return id != "pvz:normal" && id != "pvz:bobsled" && id != "pvz:pea_head";
+	}
+
 	/// <summary>距离上一次挨伤害过了多少秒（0 = 刚挨打）</summary>
 	public float get_seconds_since_damage()
 	{
@@ -1265,6 +1282,12 @@ public partial class Zombie : Entity
 			set_faction(Faction.ZOMBIE);
 			_setup_behavior();
 			_apply_head_override(false);
+			// 垃圾桶僵尸：原版出生就 `SetImageOverride("anim_screendoor", TRASHCAN1)`，
+			// 把铁网门槽位的默认图换成垃圾桶第一档（换图档位后续由 `_take_shield_damage()` 轮换）
+			if (def.shield_kind == "trashcan")
+			{
+				_apply_gear_texture("Anim_screendoor", ZombieParticles.get_gear_texture("trashcan", 0));
+			}
 			// 原版 `mGroanCounter = RandRangeInt(300, 400)`（3~4 秒），之后每次播完再抽 500~1500
 			_groan_left = (float)GD.RandRange(300.0, 400.0) / LOGIC_TICKS_PER_SECOND;
 			// 原版初始化末尾：`if (mVariant) ReanimShowPrefix("anim_tongue", RENDER_GROUP_NORMAL)`
@@ -2818,7 +2841,7 @@ public partial class Zombie : Entity
 		{
 			return true;
 		}
-		if (shield_health > 0 && definition.shield_kind == "door")
+		if (shield_health > 0 && _is_screen_shield_kind(definition.shield_kind))
 		{
 			return true;
 		}
@@ -2852,9 +2875,9 @@ public partial class Zombie : Entity
 			at = _gear_global_position(track);
 			_strip_helm_visual(track);
 		}
-		else if (shield_health > 0 && definition.shield_kind == "door")
+		else if (shield_health > 0 && _is_screen_shield_kind(definition.shield_kind))
 		{
-			kind = "door";
+			kind = definition.shield_kind;
 			index = _damage_index(shield_health, shield_max_health);
 			track = "Anim_screendoor";
 			at = _gear_global_position(track);
@@ -2895,6 +2918,15 @@ public partial class Zombie : Entity
 	public bool _is_metal_kind(StringName kind)
 	{
 		return kind == "bucket" || kind == "football";
+	}
+
+	/// <summary>
+	/// 挂在 `anim_screendoor` 槽位上的整块护盾：铁网门 / 垃圾桶（原版 `SHIELDTYPE_DOOR` /
+	/// `SHIELDTYPE_TRASHCAN` 共用一根轨道和同一套门手臂）
+	/// </summary>
+	public bool _is_screen_shield_kind(StringName kind)
+	{
+		return kind == "door" || kind == "trashcan";
 	}
 
 	/// <summary>
@@ -4434,7 +4466,7 @@ public partial class Zombie : Entity
 			{
 				animator.SetFrozen(true);
 			}
-			SoundManager.Instance.play_foley(AssetRegistry.get_audio(YUCK_FOLEY));
+			SoundManager.Instance.play_foley(AssetRegistry.get_audio(YUCK_FOLEY[(int)(GD.Randi() % (uint)YUCK_FOLEY.Count)]));
 		}
 		if (!_yuck_switched && elapsed >= GARLIC_SWITCH_SECONDS)
 		{
@@ -5556,7 +5588,7 @@ public partial class Zombie : Entity
 				}
 				zombie_animator.set_texture_override("Zombie_paper_paper", null);
 			}
-			else if (kind == "door")
+			else if (kind == "door" || kind == "trashcan")
 			{
 				zombie_animator.remove_shown_prefix("Anim_screendoor");
 				zombie_animator.add_hidden_prefixes(DOOR_HIDDEN);
@@ -5628,7 +5660,7 @@ public partial class Zombie : Entity
 		{
 			return false;
 		}
-		if (definition.shield_kind == "door" || definition.shield_kind == "newspaper")
+		if (_is_screen_shield_kind(definition.shield_kind) || definition.shield_kind == "newspaper")
 		{
 			return false;
 		}

@@ -181,6 +181,59 @@ public partial class BulletCollision : Node
 		if (best != null)
 		{
 			bullet.hit(best);
+			return;
+		}
+		/* 僵尸没挡住的子弹才轮到「格子里的靶子」这类额外目标（见 `IBulletTarget`） */
+		_resolve_extra_targets(bullet, rect);
+	}
+
+	/// <summary>
+	/// 额外目标（对战模式的靶子僵尸）：僵尸判定没命中后才扫 `IBulletTarget.GROUP`。
+	///
+	/// 组为空直接返回（普通关卡每帧几百发子弹也不碰这层）；同行 + 敌对 + 矩形重叠，
+	/// 命中里最靠前（x 最小）的那个 —— 与原版 `FindCollisionGridItem()` 取最靠前的口径一致。
+	/// </summary>
+	public void _resolve_extra_targets(Bullet bullet, Rect2 rect)
+	{
+		var tree = GetTree();
+		if (tree == null || tree.GetNodeCountInGroup(IBulletTarget.GROUP) == 0)
+		{
+			return;
+		}
+		Entity best = null;
+		var best_x = 0.0f;
+		foreach (Node node in tree.GetNodesInGroup(IBulletTarget.GROUP))
+		{
+			if (node is not Entity target || node is not IBulletTarget hittable)
+			{
+				continue;
+			}
+			if (!IsInstanceValid(target) || !target.is_alive())
+			{
+				continue;
+			}
+			if (bullet.lane >= 0 && target.lane != bullet.lane)
+			{
+				continue;
+			}
+			if (!bullet.can_hit(target))
+			{
+				continue;
+			}
+			var target_rect = hittable.get_bullet_rect();
+			if (_rect_overlap(rect, target_rect) <= 0.0f)
+			{
+				continue;
+			}
+			if (best == null || target_rect.Position.X < best_x)
+			{
+				best = target;
+				best_x = target_rect.Position.X;
+			}
+		}
+		if (best != null)
+		{
+			bullet.hit(best);
 		}
 	}
 

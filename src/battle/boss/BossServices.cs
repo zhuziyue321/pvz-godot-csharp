@@ -32,6 +32,14 @@ public partial class BossServices : BattleMode
 	public const float BALL_Y_OFFSET = -90.0f;
 
 	/// <summary>
+	/// 僵王本体血量：冒险 5-10 是 40000，挑战 / 迷你游戏（「僵尸博士的复仇」）是 60000
+	/// （原版 `Zombie::ZombieInitialize()`：`mBodyHealth = mApp-&gt;IsAdventureMode() ? 40000 : 60000`）
+	/// </summary>
+	public const int ADVENTURE_BOSS_HEALTH = 40000;
+
+	public const int CHALLENGE_BOSS_HEALTH = 60000;
+
+	/// <summary>
 	/// 开死亡演出那发爆炸（原版 `BossStartDeath()`：`AddTodParticle(700, 150, 400000, ...)`）
 	/// </summary>
 	public const string EXPLOSION_SOUND = "res://pak/sounds/bossexplosion.ogg";
@@ -61,6 +69,17 @@ public partial class BossServices : BattleMode
 	private BossBall _ball = null;
 
 	/// <summary>
+	/// 本关僵王的本体血量上限（原版 `IsAdventureMode() ? 40000 : 60000`）
+	///
+	/// 冒险 5-10 是 40000；迷你游戏「僵尸博士的复仇」这种非冒险的僵王关是 60000
+	/// （`adventure_level` = 0 即非冒险，见 `BattleLevel.adventure_level`）。
+	/// </summary>
+	public static int boss_health_for(BattleLevel level)
+	{
+		return level != null && level.adventure_level > 0 ? ADVENTURE_BOSS_HEALTH : CHALLENGE_BOSS_HEALTH;
+	}
+
+	/// <summary>
 	/// 登场：位置 / 层级 / 服务注入都在这里定
 	/// </summary>
 	public Zombie spawn()
@@ -79,6 +98,8 @@ public partial class BossServices : BattleMode
 			Log.Error("僵王：建不出来（`pvz:boss` 缺失）");
 			return null;
 		}
+		// 原版按游戏模式给血：冒险 40000、挑战 60000（`pvz:boss` 的数据表按冒险记 40000）
+		zombie.override_body_health(boss_health_for(level));
 		zombie.set_shadow_night(manager.is_night_stage());
 		zombie.set_cell(0);
 		zombie.Position = POSITION;
@@ -130,6 +151,7 @@ public partial class BossServices : BattleMode
 	{
 		return new GodotDictionary
 		{
+			{ "is_adventure_mode", Callable.From(() => level != null && level.adventure_level > 0) },
 			{ "has_plants", Callable.From((int a, int b, int c, int d) => has_plants(a, b, c, d)) },
 			{ "squish_plants", Callable.From((int a, int b, int c, int d) => squish_plants(a, b, c, d)) },
 			{ "spawn_zombie", Callable.From((StringName id, int lane, float x) => spawn_zombie(id, lane, x)) },

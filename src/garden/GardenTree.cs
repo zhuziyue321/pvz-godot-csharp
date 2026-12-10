@@ -28,7 +28,7 @@ public partial class GardenTree : Node2D
     public const string BG = "res://pak/reanim/tree_bg.jpg";
 
     /// <summary>树身：`treeofWisdom.reanim` 全 52 段烘成一个场景（`anim_grow1..51` + `anim_start`）</summary>
-    public const string TREE_SCENE = "res://assets/reanim/garden/tree_of_wisdom/TreeOfWisdom.tscn";
+    public const string TREE_SCENE = "res://assets/reanim/garden/tree_of_wisdom/TreeOfWisdom.scn";
 
     /// <summary>
     /// 生长动画按段落在单独 `.tres` 里（`grow1.tres`…`grow51.tres`）：52 段全塞进场景一次要
@@ -40,7 +40,7 @@ public partial class GardenTree : Node2D
     /// 树顶云（`REANIM_TREEOFWISDOM_CLOUDS`，R2Ga 把 6 朵云烘成一条 52 秒的
     /// `ALL_ANIMS`；原版是 6 个独立 reanim 按 −60~20 秒的随机计数错开播）
     /// </summary>
-    public const string CLOUDS_SCENE = "res://assets/reanim/garden/tree_of_wisdom/TreeOfWisdomClouds.tscn";
+    public const string CLOUDS_SCENE = "res://assets/reanim/garden/tree_of_wisdom/TreeOfWisdomClouds.scn";
     public static readonly StringName CLOUD_ANIM = "ALL_ANIMS";
     public const string BUBBLE = "res://pak/images/Store_SpeechBubble2.png";
     /// <summary>`[TREE_OF_WISDOM_HIEGHT]` 取不到时的兜底（原版 key 拼错成 HIEGHT）</summary>

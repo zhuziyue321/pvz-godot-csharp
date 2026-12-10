@@ -10,7 +10,7 @@ namespace Pvz;
 ///
 /// 外观是原版的挂件动画 `REANIM_COIN_SILVER`（`Coin_silver.reanim`）：柔光 + 背光 + 银面 +
 /// 阴影四条轨一起转，立面靠逐帧改横向 `sx` 模拟绕竖轴翻 —— 不是贴图旋转。
-/// 转面场景由 R2GA 转到 `assets/reanim/coins/silver/CoinSilver.tscn`。
+/// 转面场景由 R2GA 转到 `assets/reanim/coins/silver/CoinSilver.scn`。
 /// 原版落地闷响只给金币，银币不播。
 ///
 /// 移植自 `src/battle/coin/silver_coin.gd`（`extends CoinBase`）；签名由 C0 契约波次冻结，实现层只改函数体。
@@ -19,7 +19,7 @@ public partial class SilverCoin : CoinBase
 {
 	public const int VALUE = 1;
 
-	public const string FACE_SCENE = "res://assets/reanim/coins/silver/CoinSilver.tscn";
+	public const string FACE_SCENE = "res://assets/reanim/coins/silver/CoinSilver.scn";
 
 	public override int coin_value()
 	{

@@ -33,7 +33,7 @@ public partial class MinigameZombotany : BattleLevel
 
 	public MinigameZombotany()
 	{
-				adventure_level = 0;
+		adventure_level = 0;
 		display_name = "植物僵尸";
 		scene_id = BattleScenes.FRONT_DAY;
 		wave_count = WAVE_COUNT;
@@ -48,19 +48,18 @@ public partial class MinigameZombotany : BattleLevel
 
 	/// <summary>
 	/// 流程：预览僵尸 → 选卡 → 小推车 → 准备安放 → 开战 → 结算
+	///
+	/// 白天前院、正常选卡（`ChooseSeedsOnCurrentLevel()` 不排除 WAR_AND_PEAS），
+	/// 与普通挑战关同一条流程；僵尸头顶的植物不参与流程编排。
 	/// </summary>
 	public override async Task run_flow(Node host)
 	{
-				adventure_level = 0;
-		display_name = "植物僵尸";
-		scene_id = BattleScenes.FRONT_DAY;
-		wave_count = WAVE_COUNT;
-		zombie_points_multiplier = 1.0f;
-		allowed_zombies = new Godot.Collections.Array<StringName>
-		{
-			"pvz:pea_head", "pvz:wallnut_head",
-		};
-		respect_zombie_first_wave = false;
-		flag_wave_spawns_plain_zombies = false;
+		bind_host(host);
+		await preview_zombie();
+		await choose_card();
+		await init_lawn_mover();
+		await ready_set_plant();
+		await start_battle();
+		await gain();
 	}
 }

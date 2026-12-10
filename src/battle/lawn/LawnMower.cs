@@ -172,7 +172,7 @@ public partial class LawnMower : Entity
 	/// <summary>
 	/// R2GA 烘焙的 reanim 场景（`pak/reanim/LawnMower.reanim` → `-om auto`）
 	/// </summary>
-	public const string ANIM_SCENE = "res://assets/reanim/mowers/lawn_mower/LawnMower.tscn";
+	public const string ANIM_SCENE = "res://assets/reanim/mowers/lawn_mower/LawnMower.scn";
 
 	/// <summary>
 	/// 正常车动作（原版 `SetFramesForLayer("anim_normal")`）
@@ -182,7 +182,7 @@ public partial class LawnMower : Entity
 	/// <summary>
 	/// 泳池清洁车（`pak/reanim/PoolCleaner.reanim` → `-om auto`）
 	/// </summary>
-	public const string POOL_ANIM_SCENE = "res://assets/reanim/mowers/pool_cleaner/PoolCleaner.tscn";
+	public const string POOL_ANIM_SCENE = "res://assets/reanim/mowers/pool_cleaner/PoolCleaner.scn";
 
 	public static readonly StringName POOL_ANIM_LAND = "PoolCleaner_land";
 
@@ -240,7 +240,7 @@ public partial class LawnMower : Entity
 	/// 屋顶清洁车（`pak/reanim/RoofCleaner.reanim` → `-om auto`）。这份 reanim 没有命名动作，
 	/// 只有一条 9 帧的整轴循环，R2GA 把它装进 `AnimLib` 的 `ALL_ANIMS`。
 	/// </summary>
-	public const string ROOF_ANIM_SCENE = "res://assets/reanim/mowers/roof_cleaner/RoofCleaner.tscn";
+	public const string ROOF_ANIM_SCENE = "res://assets/reanim/mowers/roof_cleaner/RoofCleaner.scn";
 
 	public static readonly StringName ROOF_ANIM_ALL = "ALL_ANIMS";
 

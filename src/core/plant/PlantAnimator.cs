@@ -230,6 +230,22 @@ public partial class PlantAnimator : ReanimAnimator
 	private RandomNumberGenerator _rng;
 
 	/// <summary>
+	/// 静态姿势（卡面 / 图鉴 / 放置幽灵）补出来的头层实例。
+	///
+	/// 原版 `ReanimatorCache::MakeCachedPlantFrame()` 在身体 `anim_idle` 之外还会再叠画几趟头；
+	/// 本工程的 R2GA 产物里，`PeaShooterSingle` / `SnowPea` / `PeaShooter` 带一条把整株画全的
+	/// `full_idle`，单场景播就够；`GatlingPea` / `SplitPea` / `ThreePeater` 的 reanim 没有
+	/// `anim_full_idle`，只播 `idle` 会缺头，这里一个头补一个单场景实例（见
+	/// [method get_static_face_suffixes]）。
+	/// </summary>
+	private Godot.Collections.Array<PlantAnimator> _static_layers = new Godot.Collections.Array<PlantAnimator> {  };
+
+	/// <summary>
+	/// 已经补过层的那条静态动画名（同一条重复 `play_static()` 不重建）
+	/// </summary>
+	private StringName _static_face_anim = "";
+
+	/// <summary>
 	/// 实例化并挂上动画场景；失败返回 false（已打日志，调用方不必判空后再打）
 	/// </summary>
 	public bool setup(PlantDef def)
@@ -670,6 +686,8 @@ public partial class PlantAnimator : ReanimAnimator
 	{
 		if (!_layered)
 		{
+			// 真播动画时把卡面补出来的头层收掉，别让它们留在身上
+			_clear_static_face_layers();
 			return base.play(anim_name, loop, speed, start_time, blend_seconds);
 		}
 		if (anim_name == _shoot_anim || (_multi && _shoot_anims.Contains(anim_name)))
@@ -697,16 +715,129 @@ public partial class PlantAnimator : ReanimAnimator
 	}
 
 	/// <summary>
-	/// 卡面这类静态姿势只走单场景（`setup()`）；分层实例不提供
+	/// 卡面这类静态姿势：单场景定格到 [param anim_name] 首帧；分层实例不提供。
+	///
+	/// 只播 `idle`（茎叶那条）而植物又没有 `full_idle` 时，按原版
+	/// `ReanimatorCache::MakeCachedPlantFrame()` 再把头叠上来（见 [method get_static_face_suffixes]）。
 	/// </summary>
 	public override bool play_static(StringName anim_name)
 	{
-		if (!_layered)
+		if (_layered)
 		{
-			return base.play_static(anim_name);
+			Log.Warn("PlantAnimator：分层实例不支持静态卡面，请用 setup() 建预览用播放器");
+			return false;
 		}
-		Log.Warn("PlantAnimator：分层实例不支持静态卡面，请用 setup() 建预览用播放器");
-		return false;
+		if (!base.play_static(anim_name))
+		{
+			return false;
+		}
+		_build_static_face_layers(anim_name);
+		return true;
+	}
+
+	/// <summary>
+	/// 静态姿势要叠的头层后缀（画序 = 原版 `MakeCachedPlantFrame()` 的先后）
+	///
+	/// · 双向射手：`anim_head_idle` → `anim_splitpea_idle`（前脑、后脑）；
+	/// · 三线射手：`anim_head_idle1` → `anim_head_idle3` → `anim_head_idle2`（原版就这个顺序）；
+	/// · 机枪射手：`anim_head_idle`；
+	/// · 带 `full_idle` 的（豌豆 / 寒冰 / 双发）整株在一条动画里，不补。
+	///
+	/// 表里没点名的植物返回空 —— 它们的 `idle` 本来就是整株。
+	/// </summary>
+	public static Godot.Collections.Array<StringName> get_static_face_suffixes(PlantDef def)
+	{
+		var suffixes = new Godot.Collections.Array<StringName>();
+		if (def == null || def.animations.Contains("full_idle"))
+		{
+			return suffixes;
+		}
+		if (def.animations.Contains("splitpea_idle"))
+		{
+			suffixes.Add("head_idle");
+			suffixes.Add("splitpea_idle");
+		}
+		else if (def.animations.Contains("head_idle1")
+				&& def.animations.Contains("head_idle2")
+				&& def.animations.Contains("head_idle3"))
+		{
+			suffixes.Add("head_idle1");
+			suffixes.Add("head_idle3");
+			suffixes.Add("head_idle2");
+		}
+		else if (def.animations.Contains("head_idle"))
+		{
+			suffixes.Add("head_idle");
+		}
+		return suffixes;
+	}
+
+	/// <summary>
+	/// 按需补头层：只在「播的是植物自己的待机」时才补，重复同一条不重建
+	///
+	/// 补出来的层都是独立的单场景实例（场景里每条动画都会写全部部件的可见性，一层只能一个实例），
+	/// 都挂在同一原点、同一 `draw_scale`，叠起来就是原版离屏画的那张静态图。
+	/// </summary>
+	public void _build_static_face_layers(StringName anim_name)
+	{
+		if (definition == null || anim_name == "")
+		{
+			return;
+		}
+		if (_static_face_anim == anim_name && _static_layers.Count > 0)
+		{
+			return;
+		}
+		_clear_static_face_layers();
+		_static_face_anim = anim_name;
+		// `full_idle` 那条本身就是整株，`ROLE_IDLE` 解析出来也不会是 `idle`
+		if (anim_name != definition.get_animation_name(PlantDef.ROLE_IDLE))
+		{
+			return;
+		}
+		foreach (StringName suffix in get_static_face_suffixes(definition))
+		{
+			StringName layer_anim = definition.get_animation_name(suffix);
+			if (layer_anim == "")
+			{
+				continue;
+			}
+			var layer = new PlantAnimator();
+			layer.Name = $"StaticFace_{suffix}";
+			if (!layer.setup(definition))
+			{
+				layer.Free();
+				continue;
+			}
+			AddChild(layer);
+			if (!layer.play_static(layer_anim))
+			{
+				layer.QueueFree();
+				continue;
+			}
+			_static_layers.Add(layer);
+		}
+	}
+
+	/// <summary>
+	/// 拆掉补出来的头层（换姿势 / 真播动画 / 节点释放前）
+	/// </summary>
+	public void _clear_static_face_layers()
+	{
+		if (_static_layers.Count == 0)
+		{
+			_static_face_anim = "";
+			return;
+		}
+		foreach (PlantAnimator layer in _static_layers)
+		{
+			if (layer != null && IsInstanceValid(layer))
+			{
+				layer.QueueFree();
+			}
+		}
+		_static_layers.Clear();
+		_static_face_anim = "";
 	}
 
 	public override void stop()

@@ -631,12 +631,15 @@ public partial class SlotMachineMode : BattleMode
 		{
 			return;
 		}
-		var spawner = host.Call("get_sun_spawner").As<Node>();
-		if (spawner == null || !spawner.HasMethod("spawn_from_plant"))
+		// 必须走强类型调用：C# 的默认参数在 `Call("spawn_from_plant", 位置, 面值)` 这种动态调用里
+		// 不会被补上（Godot 按实参个数找方法），少传第三个参数会报
+		// 「Nonexistent function 'spawn_from_plant'」，整个阳光奖励都掉不出来。
+		var spawner = host.Call("get_sun_spawner").As<SkySunSpawner>();
+		if (spawner == null)
 		{
 			return;
 		}
-		spawner.Call("spawn_from_plant", new Vector2(screen_x, REWARD_Y) + Sun.CENTER_OFFSET, SUN_VALUE);
+		spawner.spawn_from_plant(new Vector2(screen_x, REWARD_Y) + Sun.CENTER_OFFSET, SUN_VALUE);
 	}
 
 	/// <summary>
@@ -706,44 +709,15 @@ public partial class SlotMachineMode : BattleMode
 		{
 			return;
 		}
-		if (host == null || !host.HasMethod("get_hand_system"))
-		{
-			return;
-		}
-		var hand = host.Call("get_hand_system").As<HandSystem>();
-		if (hand == null || hand.has_item())
-		{
-			return;
-		}
 		var card = packet.card;
 		if (card == null)
 		{
 			return;
 		}
-		var item = new HeldItem();
-		item.setup(card.id, $"{card.display_name}（免费）",
-			Callable.From((HeldItem held, Vector2 at) => _on_hand_place(held, at)));
-		item.payload = new GodotDictionary
+		// 统一走 `FreePlantHand`（种子雨 / 拉霸共用同一套「端着免费植物」协议）
+		if (!FreePlantHand.take(host, manager, card, HAND_PREVIEW_OFFSET))
 		{
-			{ "plant_id", card.plant_id },
-			{ "slot_packet", true },
-		};
-		item.preview_node = host.HasMethod("make_plant_preview")
-			? host.Call("make_plant_preview", card).As<Node2D>()
-			: null;
-		item.cursor_offset = HAND_PREVIEW_OFFSET;
-		item.hint_filter = Callable.From((Vector2I cell) => _can_plant_hint(cell));
-		if (!hand.take(item))
-		{
-			if (item.preview_node != null && IsInstanceValid(item.preview_node))
-			{
-				item.preview_node.Free();
-			}
 			return;
-		}
-		if (item.preview_node is PlantAnimator animator)
-		{
-			animator.play_static(card.thumbnail_animation);
 		}
 		_packets.Remove(packet);
 		packet.QueueFree();
@@ -754,35 +728,7 @@ public partial class SlotMachineMode : BattleMode
 	/// </summary>
 	public bool _on_hand_place(HeldItem item, Vector2 at)
 	{
-		if (manager == null || item == null || item.payload.VariantType != Variant.Type.Dictionary)
-		{
-			return false;
-		}
-		if (!_is_operation_allowed())
-		{
-			return false;
-		}
-		var payload = item.payload.AsGodotDictionary();
-		var plant_id = payload.ContainsKey("plant_id")
-			? new StringName(payload["plant_id"].AsString())
-			: new StringName("");
-		var map = manager.get_map();
-		if (map == null)
-		{
-			return false;
-		}
-		var cell = map.get_cell_at(at);
-		if (cell.X < 0)
-		{
-			return false;
-		}
-		var plant = manager.place_free_plant(plant_id, cell.Y, cell.X);
-		if (plant == null)
-		{
-			return false;
-		}
-		_play_sfx(PLANT_SOUND);
-		return true;
+		return FreePlantHand.place(host, manager, item, at);
 	}
 
 	/// <summary>
@@ -790,27 +736,7 @@ public partial class SlotMachineMode : BattleMode
 	/// </summary>
 	public bool _can_plant_hint(Vector2I cell)
 	{
-		if (manager == null || cell.X < 0 || !_is_operation_allowed())
-		{
-			return false;
-		}
-		var hand = host != null && host.HasMethod("get_hand_system")
-			? host.Call("get_hand_system").As<HandSystem>()
-			: null;
-		if (hand == null || !hand.has_item())
-		{
-			return false;
-		}
-		var item = hand.get_item();
-		if (item == null || item.payload.VariantType != Variant.Type.Dictionary)
-		{
-			return false;
-		}
-		var payload = item.payload.AsGodotDictionary();
-		var plant_id = payload.ContainsKey("plant_id")
-			? new StringName(payload["plant_id"].AsString())
-			: new StringName("");
-		return manager.get_plant_place_reject_reason(plant_id, cell.Y, cell.X) == "";
+		return FreePlantHand.can_place(host, manager, cell);
 	}
 
 	public bool _is_operation_allowed()

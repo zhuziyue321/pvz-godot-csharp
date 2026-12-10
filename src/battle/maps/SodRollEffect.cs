@@ -14,7 +14,7 @@ namespace Pvz;
 /// 1-1 只加一卷（偏移 0 / 泥点 35,348）；1-2 加两卷（0,-102 / 0,111）配泥点 (35,246)/(35,459)，
 /// 1-4 也是两卷（-3,-198 / -3,203）配 (32,150)/(32,511)。偏移与泥点由关卡参数给。
 ///
-/// 形体动画走 `assets/reanim/effects/sod_roll/SodRoll.tscn`（R2Ga 烘好的整段 `ALL_ANIMS`，
+/// 形体动画走 `assets/reanim/effects/sod_roll/SodRoll.scn`（R2Ga 烘好的整段 `ALL_ANIMS`，
 /// 1.958s = 原版 24fps × 47 帧），不再在脚本里存逐帧数组；草的揭示时长由关卡给，
 /// 所以用 `speed = 动画长度 / seconds` 把整段压 / 拉到同一条时间轴上。
 ///
@@ -26,7 +26,7 @@ namespace Pvz;
 public partial class SodRollEffect : Node2D
 {
 	/// <summary>烘好的整段动画（原版 `SodRoll.reanim`）</summary>
-	public const string SCENE = "res://assets/reanim/effects/sod_roll/SodRoll.tscn";
+	public const string SCENE = "res://assets/reanim/effects/sod_roll/SodRoll.scn";
 
 	/// <summary>场景里唯一那条动画的名字（R2Ga 的约定）</summary>
 	public const string ANIMATION = "ALL_ANIMS";

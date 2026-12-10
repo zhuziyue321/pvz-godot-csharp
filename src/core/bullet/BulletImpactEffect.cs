@@ -306,7 +306,7 @@ public partial class BulletImpactEffect : RefCounted
 	/// <summary>
 	/// 火豌豆命中：`reanim/fire.reanim` 转出来的场景；原版从 t=0.25s 起播、倍率 24/12
 	/// </summary>
-	public const string FIRE_SCENE = "res://assets/reanim/effects/fire/fire.tscn";
+	public const string FIRE_SCENE = "res://assets/reanim/effects/fire/fire.scn";
 
 	public static readonly StringName FIRE_ANIMATION = "fire_done";
 

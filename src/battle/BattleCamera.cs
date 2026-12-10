@@ -23,8 +23,9 @@ namespace Pvz;
 /// `mBoard-&gt;Move(0, 0)` 完全一致；16:9 下是 -87 / 247 / 0（多出的宽度两侧均分）。
 ///
 /// 归位为什么选「居中」而不是「棋盘贴屏幕左沿」：HUD（卡槽栏 / 选卡面板 / 教程箭头 / 手持物）
-/// 全是屏幕坐标（CanvasLayer，不跟着相机），只有棋盘居中时「屏幕中心 == 棋盘中心」才能让一次
-/// `place_at(origin)` 在任意比例下都对得上；贴左会在宽屏下把卡槽栏甩到草坪中央，还得让 HUD 跟着相机。
+/// 在独立 CanvasLayer（不跟着相机），坐标一律按棋盘算；只有棋盘居中，一次 `place_at(origin)`
+/// 才能在任意比例下把 HUD 摆到草坪的左上 / 右上角。贴左会让宽屏下的草坪偏到右边、HUD 却仍在
+/// 画面中间那块空地上，还得让 HUD 跟着相机。
 ///
 /// Tween 走 `global_position`，SINE + EASE_IN_OUT，互斥 kill 上一个 Tween（与 Dream
 /// `src/world/camera/main_game_camera.gd` 同口径）；底图 1400x600 画在棋盘左沿再往左

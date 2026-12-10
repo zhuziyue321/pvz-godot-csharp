@@ -698,7 +698,10 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	///   · 普通僵尸把攻击框左边扩 40（`Rect(mX - 40, mY, 95, 80)`）——
 	///     原版经典「僵尸脚还没进格就引爆」的判定；撑杆跳（及其它倒退走的僵尸）反而右缩 40；
 	///   · 正在啃植物的僵尸左右多容 30 px；
-	///   · 撑杆跳未落地不踩雷（原版跳过 `PRE_VAULT` / `IN_VAULT`）。
+	///   · 撑杆跳未落地不踩雷（原版跳过 `PRE_VAULT` / `IN_VAULT`）；
+	///   · 飞行的（气球）不踩雷：原版 `FindTargetZombie()` 里
+	///     `POTATOMINE || CHOMPER || IsSpiky()` 见到 `IsFlying()` 直接跳
+	///     （对战模式气球贴地飞也照样跳，所以这里按 `is_flying()` 判，不看高度）。
 	/// </summary>
 	public Zombie find_mine_target()
 	{
@@ -707,6 +710,10 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 		foreach (Zombie zombie in get_zombies())
 		{
 			if (!zombie.has_head())
+			{
+				continue;
+			}
+			if (zombie.is_flying())
 			{
 				continue;
 			}

@@ -80,6 +80,17 @@ public partial class CardDef : RefCounted
 	public StringName zombie_id = "";
 
 	/// <summary>
+	/// 卡面底板帧号覆盖（0 = 按 [method get_packet_style] 的默认规则）。
+	/// 僵尸水族馆两张卡用 `seeds.png` 第 7/8 帧的蓝色底板（原版 `SEED_ZOMBIQUARIUM_SNORKLE/TROPHY`）。
+	/// </summary>
+	public int packet_style_override = 0;
+
+	/// <summary>
+	/// 不画卡面动画：底板自带图案（水族馆的蓝色卡：潜水僵尸脸 / 奖杯）
+	/// </summary>
+	public bool hide_thumbnail = false;
+
+	/// <summary>
 	/// 界面显示名
 	/// </summary>
 	public string display_name = "";
@@ -121,15 +132,42 @@ public partial class CardDef : RefCounted
 
 	/// <summary>
 	/// 僵尸卡的卡面缩放 / 落点（原版 `DrawSeedPacket()` 的僵尸分支；植物卡不用）
+	///
+	/// `zombie_thumbnail_offset` = 原版 switch 表里的 `offsetX / offsetY` 原值，单位是**卡面像素**
+	/// （原版乘的是种子包缩放，不是模型缩放）；`zombie_thumbnail_scale` = 表里的 `theDrawScale`。
 	/// </summary>
 	public float zombie_thumbnail_scale = 0.35f;
 
 	public Vector2 zombie_thumbnail_offset = new Vector2(-3.0f, -7.0f);
 
 	/// <summary>
+	/// 原版 `ReanimatorCache::MakeCachedZombieFrame()` 把这只僵尸的 reanim 画在缓存画布的哪个点：
+	/// 默认 `(40,40)`（画布 200x210），巨人系 `aPosY = 60`，冰车 `aPosX = 140`。
+	/// 卡面动画器的原点 = reanim 原点，所以这一层偏移要按**模型缩放**折算进落点。
+	/// </summary>
+	public Vector2 zombie_thumbnail_canvas = new Vector2(40.0f, 40.0f);
+
+	/// <summary>
+	/// 卡面是一张单图（而不是动画）：原版 `DrawSeedType()` 里 `SEED_ZOMBIE_GRAVESTONE` 走
+	/// `TodDrawImageCelScaledF(IMAGE_MP_TOMBSTONE, ...)`，路径为空就照旧走动画
+	/// </summary>
+	public string seed_body_texture = "";
+
+	/// <summary>单图卡面的缩放（原版 `theDrawScale`）</summary>
+	public float seed_body_scale = 0.5f;
+
+	/// <summary>单图卡面左上角在 50x70 卡面里的像素落点（原版 `offsetX*s` / `(offsetY+1)*s` 算好的结果）</summary>
+	public Vector2 seed_body_offset = Vector2.Zero;
+
+	/// <summary>
 	/// 只在坚果保龄球的传送带上出现的卡（坚果 / 爆炸坚果 / 巨型坚果）：不进选卡池 / 卡槽
 	/// </summary>
 	public bool bowling_only = false;
+
+	/// <summary>
+	/// 只在禅境花园出现的植物（幼苗）：原版不在选卡列表里，也不进选卡池 / 卡槽
+	/// </summary>
+	public bool garden_only = false;
 
 	/// <summary>
 	/// 是不是僵尸卡（我是僵尸的卡槽：点草坪放僵尸，不种植物）
@@ -145,7 +183,8 @@ public partial class CardDef : RefCounted
 	/// [param sun_cost] 原版 `Plant::GetSeedCost()` 的僵尸分支；[param scale] / [param offset]
 	/// 是卡面缓存图（`ReanimatorCache::MakeCachedZombieFrame()`）套进 50x70 后的缩放与落点。
 	/// </summary>
-	public static CardDef from_zombie_def(ZombieDef def, int sun_cost, float scale = 0.35f, Vector2 offset = default)
+	public static CardDef from_zombie_def(ZombieDef def, int sun_cost, float scale = 0.35f, Vector2 offset = default,
+		Vector2 canvas = default, StringName pose = default)
 	{
 		var card = new CardDef();
 		if (def == null)
@@ -159,7 +198,15 @@ public partial class CardDef : RefCounted
 		card.sun_cost = sun_cost;
 		card.refresh_seconds = 0.0f;
 		card.source_scene = def.scene_path;
-		card.thumbnail_animation = def.get_animation_name(ZombieDef.ROLE_IDLE);
+		// 原版 `MakeCachedZombieFrame()` 的 `aTrackName`：默认 `anim_idle`，撑杆跳用 `anim_walk`
+		//
+		// 注意 `pose = default` 是**空壳 StringName**（句柄 0），和 `new StringName("")` 不是一个值：
+		// 只写 `pose != ""` 会把它判成「指定了动作」，于是 `get_animation_name(空)` 返回 ""、
+		// 再掉到下面 walk 的兜底 —— 结果整池僵尸卡面全变成走路首帧（气球卡看着像没打气）。
+		var has_pose = pose != default && pose != new StringName("");
+		card.thumbnail_animation = has_pose
+			? def.get_animation_name(pose)
+			: def.get_animation_name(ZombieDef.ROLE_IDLE);
 		if (card.thumbnail_animation == "")
 		{
 			card.thumbnail_animation = def.get_animation_name(ZombieDef.ROLE_WALK);
@@ -168,6 +215,7 @@ public partial class CardDef : RefCounted
 		   调用方没给落点时按源版补齐，显式传值不受影响。 */
 		card.zombie_thumbnail_scale = scale;
 		card.zombie_thumbnail_offset = offset == Vector2.Zero ? new Vector2(-3.0f, -7.0f) : offset;
+		card.zombie_thumbnail_canvas = canvas == Vector2.Zero ? new Vector2(40.0f, 40.0f) : canvas;
 		return card;
 	}
 
@@ -190,6 +238,7 @@ public partial class CardDef : RefCounted
 		card.thumbnail_animation = _resolve_thumbnail_animation(def);
 		card.plant_def = def;
 		card.bowling_only = def.is_bowling_only();
+		card.garden_only = def.is_garden_only();
 		return card;
 	}
 
@@ -280,6 +329,10 @@ public partial class CardDef : RefCounted
 	/// </summary>
 	public int get_packet_style()
 	{
+		if (packet_style_override > 0)
+		{
+			return packet_style_override;
+		}
 		return is_upgrade() ? 1 : 2;
 	}
 

@@ -73,6 +73,39 @@ public partial class BattleFlowSurvival : BattleFlow
 	private bool _waiting_next_stage = false;
 
 	/// <summary>
+	/// 坚不可摧：玩家按「开始进攻」之前不开波（原版 `mChallengeState` 在
+	/// `STATECHALLENGE_LAST_STAND_NORMAL` 时不走首波倒计时）
+	/// </summary>
+	private bool _onslaught_gate = false;
+
+	/// <summary>
+	/// 按钮按下后到第一波到来的间隔（原版点击那一拍 `mZombieCountDown = 10` tick = 0.1 秒）
+	/// </summary>
+	public const float ONSLAUGHT_FIRST_WAVE_DELAY = 0.1f;
+
+	/// <summary>
+	/// 还卡在「摆阵」阶段（坚不可摧按下按钮前）
+	/// </summary>
+	private bool _waiting_onslaught = false;
+
+	/// <summary>
+	/// 开不开「开始进攻」闸门；`BattleLevel.configure_flow()` 在 `setup()` 之后调
+	/// </summary>
+	public void set_onslaught_gate(bool enabled)
+	{
+		_onslaught_gate = enabled;
+		_waiting_onslaught = enabled;
+	}
+
+	/// <summary>
+	/// 这一关是不是要玩家自己按按钮开波
+	/// </summary>
+	public bool uses_onslaught_gate()
+	{
+		return _onslaught_gate;
+	}
+
+	/// <summary>
 	/// 关卡参数灌进来（`BattleLevel.configure_flow()` 在 `setup()` 之后调）
 	/// </summary>
 	public void configure_survival(BattleLevel level_def)
@@ -84,10 +117,47 @@ public partial class BattleFlowSurvival : BattleFlow
 		endless = flags_required <= 0;
 		survival_stage = 0;
 		_waiting_next_stage = false;
+		/* 开局就进摆阵；`onslaught_gate` 在 `configure_flow()` 里随后置位，
+		   真正生效看 `phase == BATTLE`（`start_battle()` 之后） */
+		_waiting_onslaught = false;
 		// 原版生存每面旗都只是「大波」，不出 `REANIM_FINAL_WAVE` 大字
 		use_final_wave_banner = false;
 		Log.Info(string.Format("生存流程：{0} 阶 × {1} 波（每阶 {2} 面旗，共需 {3} 面）",
 			endless ? "无限" : "有限", waves_per_stage, flags_per_stage, flags_required));
+	}
+
+	/// <summary>
+	/// 是不是卡在「等玩家按开始进攻」：按钮显隐与波次推进都读它
+	/// </summary>
+	public bool is_waiting_onslaught()
+	{
+		return _onslaught_gate && _waiting_onslaught && phase == Phase.BATTLE && !_waiting_next_stage;
+	}
+
+	/// <summary>
+	/// 是不是「摆阵」态的整段（原版 `mChallengeState == STATECHALLENGE_LAST_STAND_NORMAL`）：
+	/// 既包括等玩家按按钮的那段，也包括刚清完一面旗、还在演 5 秒过场的那段 ——
+	/// 铲回阳光 / 阳光不掉时限都按这个口径，而不是只按「按钮可见」那一下
+	/// </summary>
+	public bool is_prep_phase()
+	{
+		return _onslaught_gate && phase == Phase.BATTLE && (_waiting_onslaught || _waiting_next_stage);
+	}
+
+	/// <summary>
+	/// 玩家按下「开始进攻 / 继续进攻」：解除闸门，0.1 秒后第一波进场（原版 `mZombieCountDown = 10`）
+	/// </summary>
+	public bool begin_onslaught()
+	{
+		if (!is_waiting_onslaught())
+		{
+			return false;
+		}
+		_waiting_onslaught = false;
+		_countdown = ONSLAUGHT_FIRST_WAVE_DELAY;
+		_countdown_start = _countdown;
+		Log.Info("坚不可摧：开始进攻");
+		return true;
 	}
 
 	/// <summary>
@@ -160,16 +230,18 @@ public partial class BattleFlowSurvival : BattleFlow
 		_wave_health_start = 0;
 		_countdown = FIRST_WAVE_DELAY_SECONDS;
 		_countdown_start = _countdown;
+		/* 坚不可摧：换阶后同样先摆阵，等玩家按「继续进攻」 */
+		_waiting_onslaught = _onslaught_gate;
 		Log.Info(string.Format("生存流程：进入第 {0} 阶（已守 {1} 面旗）", survival_stage + 1, get_flags_completed()));
 		EmitSignal(SignalName.next_stage_started, survival_stage, get_flags_completed());
 	}
 
 	/// <summary>
-	/// 阶间过场期间不数波（场上没有僵尸，等宿主演完再继续）
+	/// 阶间过场期间不数波（场上没有僵尸，等宿主演完再继续）；摆阵阶段同理
 	/// </summary>
 	public override void advance(float delta)
 	{
-		if (_waiting_next_stage)
+		if (_waiting_next_stage || is_waiting_onslaught())
 			return;
 		base.advance(delta);
 	}

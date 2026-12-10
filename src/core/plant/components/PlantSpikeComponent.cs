@@ -49,6 +49,26 @@ public partial class PlantSpikeComponent : PlantBehaviorComponent
 
 	private int _damage = 20;
 
+	/// <summary>
+	/// 穿透伤害表（原版对战「新平衡」下 `PROJECTILE_SPIKE` 的 `SPIKE_PIERCE_DAMAGE[3] = {30, 15, 10}`）：
+	/// 一次扎击按僵尸从左到右的顺序依次吃这些数值，表打空就停（原版弹道最多穿 3 只）。
+	/// **空 = 不穿透**，按老规矩攻击框里每只都吃 `_damage`。由模式方调，见 `PvpRules.apply_vs_plant_side()`。
+	/// </summary>
+	public Godot.Collections.Array<int> pierce_damages = new Godot.Collections.Array<int> {  };
+
+	public void set_pierce_damages(params int[] damages)
+	{
+		pierce_damages.Clear();
+		if (damages == null)
+		{
+			return;
+		}
+		foreach (int value in damages)
+		{
+			pierce_damages.Add(value);
+		}
+	}
+
 	private int _damage_flags = DamageRangeFlags.GROUND;
 
 	private float _attack_seconds = (ATTACK_TICKS / TICKS_PER_SECOND);
@@ -240,6 +260,9 @@ public partial class PlantSpikeComponent : PlantBehaviorComponent
 
 	/// <summary>
 	/// 同行攻击框里有没有可扎的僵尸（原版 `FindTargetZombie(mRow, WEAPON_PRIMARY)`）
+	///
+	/// 飞行的（气球）不扎：原版那一条 `IsSpiky() &amp;&amp; aZombie->IsFlying() → continue`
+	/// 就是为了修对战里地刺扎气球的问题；对战气球贴地飞也照样跳过。
 	/// </summary>
 	public Zombie _find_target()
 	{
@@ -247,6 +270,10 @@ public partial class PlantSpikeComponent : PlantBehaviorComponent
 		foreach (Zombie zombie in get_zombies())
 		{
 			if (zombie.lane != plant.lane && !zombie.is_boss())
+			{
+				continue;
+			}
+			if (zombie.is_flying())
 			{
 				continue;
 			}
@@ -268,13 +295,20 @@ public partial class PlantSpikeComponent : PlantBehaviorComponent
 	///
 	/// 钢地刺另有 `SpikeweedAttack()` 的载具分支：扎到冰车 / 投石车时，载具吃 1800、
 	/// 自己按 `SpikeRockTakeDamage()` 掉 50 血（三根钢刺 = 450 血），这一次结算到此为止。
+	///
+	/// 飞行的（气球）跳过 —— 与 `_find_target()` 同一条原版排除（`IsSpiky()` 不扎 `IsFlying()`）。
 	/// </summary>
 	public void _damage_row()
 	{
 		var rect = get_attack_rect();
+		var hits = new System.Collections.Generic.List<Zombie>();
 		foreach (Zombie zombie in get_zombies())
 		{
 			if (zombie.lane != plant.lane && !zombie.is_boss())
+			{
+				continue;
+			}
+			if (zombie.is_flying())
 			{
 				continue;
 			}
@@ -285,6 +319,30 @@ public partial class PlantSpikeComponent : PlantBehaviorComponent
 			if (rect_overlap(rect, zombie.get_zombie_rect()) < 0.0f)
 			{
 				continue;
+			}
+			hits.Add(zombie);
+		}
+		if (hits.Count == 0)
+		{
+			return;
+		}
+		// 穿透档（对战「新平衡」）：按从左到右的命中顺序吃 `pierce_damages`，表打空就不再往后传
+		bool piercing = pierce_damages.Count > 0;
+		if (piercing)
+		{
+			hits.Sort((a, b) => a.get_zombie_rect().Position.X.CompareTo(b.get_zombie_rect().Position.X));
+		}
+		for (int i = 0; i < hits.Count; ++i)
+		{
+			Zombie zombie = hits[i];
+			int damage = _damage;
+			if (piercing)
+			{
+				if (i >= pierce_damages.Count)
+				{
+					return;
+				}
+				damage = pierce_damages[i];
 			}
 			// 原版 `TakeDamage(..., DAMAGE_SPIKE)`：冰车第一次被地刺扎到就爆胎（普通地刺也能扎破）
 			if (zombie.definition != null && zombie.definition.is_zamboni())
@@ -298,7 +356,7 @@ public partial class PlantSpikeComponent : PlantBehaviorComponent
 				_hurt_self_by_vehicle(zombie);
 				return;
 			}
-			zombie.take_damage(DamageKeys.create(_damage, plant, 0, DamageKeys.TYPE_NORMAL));
+			zombie.take_damage(DamageKeys.create(damage, plant, 0, DamageKeys.TYPE_NORMAL));
 		}
 	}
 

@@ -251,7 +251,7 @@ public partial class SeedChooserScreen : Control
 	private TextureButton _almanac_button = null;
 
 	/// <summary>
-	/// 选卡界面在 `MenuButton` 之外还要贴屏幕右沿的按钮：图鉴（原版 560..671，屏幕宽 800 → 右沿间隔 129）
+	/// 选卡界面在 `MenuButton` 之外还要贴棋盘右沿的按钮：图鉴（原版 560..671，棋盘宽 800 → 右沿间隔 129）
 	/// </summary>
 	public const float ALMANAC_RIGHT_INSET = 129.0f;
 
@@ -379,18 +379,16 @@ public partial class SeedChooserScreen : Control
 	}
 
 	/// <summary>
-	/// 摆位：面板贴屏幕左沿（卡槽格与左贴的卡槽栏对齐），菜单 / 图鉴贴屏幕右沿
+	/// 摆位：整块面板与菜单 / 图鉴都按**棋盘坐标**摆（面板左上角 = 棋盘左上角）
 	///
-	/// 4:3（视口 800x600、origin 0）下与场景里的 681 / 560 逐像素一致；视口变宽只是把
-	/// 「右沿」推远。战斗 HUD 的角落件也走同一套口径（见 `BattleHud._layout_corners()`），
-	/// 否则选卡时卡片在左、确认后卡槽却跳到中间。
+	/// 卡槽格与 `SeedBankWidget` 用同一套 x，菜单 / 图鉴贴棋盘右沿（800 宽往回缩），
+	/// 棋盘本身在视口里居中，所以宽屏下整块面板跟着草坪走、不再贴屏幕边缘。
 	/// </summary>
-	/// <param name="origin">屏幕左沿 + 棋盘上沿（4:3~16:9 下棋盘上沿恒为 0）</param>
-	/// <param name="viewport_width">视口宽（画布坐标）</param>
-	public void place_at(Vector2 origin, float viewport_width)
+	/// <param name="origin">棋盘左上角在视口里的位置</param>
+	public void place_at(Vector2 origin)
 	{
 		Position = origin;
-		var right = viewport_width - origin.X;
+		var right = BattleHud.BOARD_SIZE.X;
 		if (_menu_button != null)
 		{
 			_menu_button.Position = new Vector2(

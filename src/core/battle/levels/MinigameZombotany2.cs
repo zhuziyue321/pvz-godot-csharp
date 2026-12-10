@@ -34,7 +34,7 @@ public partial class MinigameZombotany2 : BattleLevel
 
 	public MinigameZombotany2()
 	{
-				adventure_level = 0;
+		adventure_level = 0;
 		display_name = "植物僵尸 2";
 		scene_id = BattleScenes.BACKYARD;
 		wave_count = WAVE_COUNT;
@@ -50,20 +50,17 @@ public partial class MinigameZombotany2 : BattleLevel
 
 	/// <summary>
 	/// 流程：预览僵尸 → 选卡 → 小推车 → 准备安放 → 开战 → 结算
+	///
+	/// 后院泳池、正常选卡，与普通挑战关同一条流程（泳道由地图 / 出怪表自己处理）。
 	/// </summary>
 	public override async Task run_flow(Node host)
 	{
-				adventure_level = 0;
-		display_name = "植物僵尸 2";
-		scene_id = BattleScenes.BACKYARD;
-		wave_count = WAVE_COUNT;
-		zombie_points_multiplier = 1.0f;
-		allowed_zombies = new Godot.Collections.Array<StringName>
-		{
-			"pvz:pea_head", "pvz:wallnut_head", "pvz:jalapeno_head",
-			"pvz:gatling_head", "pvz:tallnut_head", "pvz:squash_head",
-		};
-		respect_zombie_first_wave = false;
-		flag_wave_spawns_plain_zombies = false;
+		bind_host(host);
+		await preview_zombie();
+		await choose_card();
+		await init_lawn_mover();
+		await ready_set_plant();
+		await start_battle();
+		await gain();
 	}
 }

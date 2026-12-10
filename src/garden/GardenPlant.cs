@@ -44,6 +44,18 @@ public partial class GardenPlant : Node2D
     public const string NEED_ICONS_TEXTURE = "res://pak/images/zen_need_icons.png";
     public const string WATER_DROP_TEXTURE = "res://pak/images/waterdrop.png";
 
+    /// <summary>气泡图边长（`plantspeechbubble.png` 50×50）；Sprite2D 默认以中心为原点，换算偏移时要用</summary>
+    private const float BUBBLE_SIZE = 50.0f;
+
+    /// <summary>
+    /// 需求图标在**气泡图内**的左上角偏移，数值直接取原版 `ZenGarden::DrawPlantOverlay`：
+    /// 气泡 `DrawImage(IMAGE_PLANTSPEECHBUBBLE, 50, 0)`，肥料 / 杀虫 / 音符
+    /// `DrawImageCel(IMAGE_ZEN_NEED_ICONS, 61, 7, cel)`，水滴 `DrawImage(IMAGE_WATERDROP, 67, 9)`。
+    /// 三者都在同一套屏幕坐标里，减气泡左上角 (50, 0) 就是 (11, 7) / (17, 9)。
+    /// </summary>
+    private static readonly Vector2 NEED_ICON_TOP_LEFT = new(11.0f, 7.0f);
+    private static readonly Vector2 WATER_DROP_TOP_LEFT = new(17.0f, 9.0f);
+
     /// <summary>花盆土面（`IMAGE_REANIM_POT_TOP` / `IMAGE_REANIM_POT_TOP_DARK`）</summary>
     public const string POT_TOP_TEXTURE = "res://pak/reanim/Pot_top.png";
     public const string POT_TOP_DARK_TEXTURE = "res://pak/reanim/Pot_top_dark.png";
@@ -51,6 +63,11 @@ public partial class GardenPlant : Node2D
     public GodotDictionary data = new();
     public GardenDefs.Area area = GardenDefs.Area.GREENHOUSE;
     public int cell = 0;
+    /// <summary>
+    /// 不画需求气泡：手持预览（原版光头光标只画盆栽）和工具栏里的独轮车小图都用它。
+    /// 得在 `setup()` 之前置位，否则首帧就会把气泡点亮。
+    /// </summary>
+    public bool suppress_bubble = false;
 
     private Node2D _visual = null;
     private Sprite2D _shadow = null;
@@ -132,18 +149,26 @@ public partial class GardenPlant : Node2D
             Texture = AssetRegistry.get_texture(NEED_ICONS_TEXTURE),
             RegionEnabled = true,
             RegionRect = new Rect2(0, 0, 30, 30),
-            Position = new Vector2(11, 6),
+            Centered = false,
+            Position = _bubble_local(NEED_ICON_TOP_LEFT),
         };
         _bubble.AddChild(_need_icon);
         _water_icon = new Sprite2D
         {
             Texture = AssetRegistry.get_texture(WATER_DROP_TEXTURE),
-            Position = new Vector2(17, 8),
+            Centered = false,
+            Position = _bubble_local(WATER_DROP_TOP_LEFT),
         };
         _bubble.AddChild(_water_icon);
         _bubble.Visible = false;
 
         await _build_body();
+    }
+
+    /// <summary>原版的图标偏移以气泡图左上角为基准；气泡节点原点在气泡中心，这里先减掉半个边长</summary>
+    private static Vector2 _bubble_local(Vector2 top_left)
+    {
+        return top_left - new Vector2(BUBBLE_SIZE, BUBBLE_SIZE) * 0.5f;
     }
 
     private Node2D _make_pot()
@@ -710,14 +735,16 @@ public partial class GardenPlant : Node2D
             return;
         }
         _need = need;
-        _bubble.Visible = need != GardenDefs.Need.NONE;
+        _bubble.Visible = !suppress_bubble && need != GardenDefs.Need.NONE;
         _apply_sleep_state();
         _paint_pot();
         if (!_bubble.Visible)
         {
             return;
         }
-        _need_icon.Visible = need == GardenDefs.Need.BUG_SPRAY || need == GardenDefs.Need.PHONOGRAPH;
+        // 原版四类需求里除水以外都走 `zen_need_icons`：肥料袋 cel 0、杀虫 cel 1、音符 cel 2
+        _need_icon.Visible = need == GardenDefs.Need.FERTILIZER || need == GardenDefs.Need.BUG_SPRAY
+            || need == GardenDefs.Need.PHONOGRAPH;
         _water_icon.Visible = need == GardenDefs.Need.WATER;
         if (_need_icon.Visible)
         {

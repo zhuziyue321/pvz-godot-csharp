@@ -50,6 +50,28 @@ public partial class StormWeather : Control
 	public const string THUNDER_FOLEY = "res://pak/sounds/thunder.ogg";
 
 	/// <summary>
+	/// 原版雨溅（`Rain_splash.reanim` 4 帧贴图 + `Rain_circle.reanim` 水圈）
+	///
+	/// `pak/reanim/` 里只有 PNG + `.reanim`，没有 R2GA 转出来的场景；这里直接按 12fps
+	/// 逐帧手画（帧表照 `Rain_splash.reanim` / `Rain_circle.reanim` 的 transform，
+	/// 位置偏移量级不到 1px，省略；圆圈原版 5 层同图，这里画 1 层近似）。
+	/// </summary>
+	public static readonly string[] RAIN_SPLASH_TEXTURES =
+	{
+		"res://pak/reanim/Rain_splash1.png",
+		"res://pak/reanim/Rain_splash2.png",
+		"res://pak/reanim/Rain_splash3.png",
+		"res://pak/reanim/Rain_splash4.png",
+	};
+
+	public const string RAIN_CIRCLE_TEXTURE = "res://pak/reanim/Rain_circle.png";
+
+	/// <summary>
+	/// 雨溅帧率（原版 reanim 的 `fps = 12`）
+	/// </summary>
+	public const float RAIN_EFFECT_FPS = 12.0f;
+
+	/// <summary>
 	/// 原版 tick 率
 	/// </summary>
 	public const float TICKS_PER_SECOND = 100.0f;
@@ -122,6 +144,43 @@ public partial class StormWeather : Control
 	private Callable _holes_provider = default;
 
 	/// <summary>
+	/// 只下雨、不黑屏（种子雨）：跳过雷电 / 暗度状态机，只画雨与雨溅
+	/// </summary>
+	private bool _rain_only = false;
+
+	/// <summary>
+	/// 棋盘原点（视口坐标）：雨溅按棋盘坐标落点，画到本层要加这个偏移
+	/// </summary>
+	private Vector2 _board_origin = Vector2.Zero;
+
+	/// <summary>
+	/// 雨溅贴图（`null` = 没读到，不画）
+	/// </summary>
+	private Texture2D[] _splash_textures = new Texture2D[0];
+
+	private Texture2D _circle_texture = null;
+
+	/// <summary>
+	/// 距下一次放雨溅还差多少 tick（原版 `mEffectCounter`）
+	/// </summary>
+	private float _splash_counter = 0.0f;
+
+	/// <summary>
+	/// 场上的雨溅 / 水圈（原版是 reanim 节点，这里用轻量数据逐帧手画）
+	/// </summary>
+	private sealed class RainSplash
+	{
+		public bool circle = false;
+		public Vector2 position = Vector2.Zero;
+		public float scale = 1.0f;
+		public float alpha = 1.0f;
+		public float age = 0.0f;
+		public float life = 0.0f;
+	}
+
+	private readonly System.Collections.Generic.List<RainSplash> _splashes = new System.Collections.Generic.List<RainSplash>();
+
+	/// <summary>
 	/// 绑定地图：取棋盘原点算雨的横偏移，起雨声，状态复位成开战那一段
 	///
 	/// [param holes_provider] 返回 `Array[Rect2]`（视口坐标）：黑幕在这些矩形上不画，
@@ -155,6 +214,47 @@ public partial class StormWeather : Control
 	}
 
 	/// <summary>
+	/// 只挂雨、不黑屏（种子雨：`Challenge::Draw()` 里这一关只走 `DrawRain()`，不画 `DrawStormNight()`）
+	///
+	/// 与 [method setup] 的区别：不进入雷雨三态、不放雷声、不盖黑幕；
+	/// 额外把 `Rain_splash*` / `Rain_circle` 贴图读进来，按原版 `UpdateRain()` 的节拍放水花。
+	/// </summary>
+	public void setup_rain_only(BattleMap map)
+	{
+		MouseFilter = MouseFilterEnum.Ignore;
+		ClipContents = true;
+		_rain_only = true;
+		_holes_provider = default;
+		_board_origin = map != null ? map.get_battle_origin() : Vector2.Zero;
+		_board_offset_x = _resolve_board_offset(_board_origin.X);
+		_state = (int)StormState.FLASH_1;
+		_counter = 0.0f;
+		_tick_clock = 0.0f;
+		_flicker_bucket = -1;
+		_splash_counter = 0.0f;
+		_splashes.Clear();
+		_rng ??= new RandomNumberGenerator();
+		_rng.Randomize();
+		_rain_texture = AssetRegistry.get_texture(RAIN_TEXTURE);
+		if (_rain_texture != null)
+		{
+			TextureRepeat = TextureRepeatEnum.Enabled;
+		}
+		else
+		{
+			Log.Error($"StormWeather：取不到雨贴图 {RAIN_TEXTURE}");
+		}
+		_splash_textures = new Texture2D[RAIN_SPLASH_TEXTURES.Length];
+		for (int index = 0; index < RAIN_SPLASH_TEXTURES.Length; index++)
+		{
+			_splash_textures[index] = AssetRegistry.get_texture(RAIN_SPLASH_TEXTURES[index]);
+		}
+		_circle_texture = AssetRegistry.get_texture(RAIN_CIRCLE_TEXTURE);
+		_start_rain_audio();
+		QueueRedraw();
+	}
+
+	/// <summary>
 	/// 离开场景树：雨声是循环播放的，得自己停
 	/// </summary>
 	public override void _ExitTree()
@@ -170,6 +270,12 @@ public partial class StormWeather : Control
 	{
 		float ticks = (float)delta * TICKS_PER_SECOND;
 		_tick_clock += ticks;
+		if (_rain_only)
+		{
+			_update_splash(ticks);
+			QueueRedraw();
+			return;
+		}
 		int bucket = (int)(_tick_clock / FLICKER_TICKS);
 		if (bucket != _flicker_bucket)
 		{
@@ -204,7 +310,117 @@ public partial class StormWeather : Control
 	public override void _Draw()
 	{
 		_draw_rain();
+		if (_rain_only)
+		{
+			_draw_splash();
+			return;
+		}
 		_draw_storm_night();
+	}
+
+	/// <summary>
+	/// 雨溅：原版 `Challenge::UpdateRain()` —— 每 10~20 tick 放三朵：
+	/// 上一朵水花（y 90~240）、中间一圈水纹（y 290~410）、下一朵水花（y 450~580）；
+	/// 水花 scale 0.7~1.2 / alpha 100~200，水纹 alpha 50~150
+	/// </summary>
+	public void _update_splash(float ticks)
+	{
+		_splash_counter -= ticks;
+		if (_splash_counter <= 0.0f)
+		{
+			_splash_counter = _rng.RandiRange(10, 20);
+			_spawn_rain_effects();
+		}
+		for (int index = _splashes.Count - 1; index >= 0; index--)
+		{
+			RainSplash splash = _splashes[index];
+			splash.age += ticks / TICKS_PER_SECOND;
+			if (splash.age >= splash.life)
+			{
+				_splashes.RemoveAt(index);
+			}
+		}
+	}
+
+	/// <summary>
+	/// 放一轮三朵（位置是棋盘坐标 → 加棋盘原点换到本层）
+	/// </summary>
+	public void _spawn_rain_effects()
+	{
+		_spawn_splash_at(_rng.RandfRange(40.0f, 760.0f), _rng.RandfRange(90.0f, 240.0f));
+		_spawn_circle_at(_rng.RandfRange(40.0f, 760.0f), _rng.RandfRange(290.0f, 410.0f));
+		_spawn_splash_at(_rng.RandfRange(40.0f, 760.0f), _rng.RandfRange(450.0f, 580.0f));
+	}
+
+	public void _spawn_splash_at(float board_x, float board_y)
+	{
+		_splashes.Add(new RainSplash
+		{
+			circle = false,
+			position = _board_origin + new Vector2(board_x, board_y),
+			scale = _rng.RandfRange(0.7f, 1.2f),
+			alpha = _rng.RandfRange(100.0f, 200.0f) / 255.0f,
+			// `Rain_splash.reanim` 7 帧 / 12fps
+			life = 7.0f / RAIN_EFFECT_FPS,
+		});
+	}
+
+	public void _spawn_circle_at(float board_x, float board_y)
+	{
+		_splashes.Add(new RainSplash
+		{
+			circle = true,
+			position = _board_origin + new Vector2(board_x, board_y),
+			scale = _rng.RandfRange(0.7f, 1.1f),
+			alpha = _rng.RandfRange(50.0f, 150.0f) / 255.0f,
+			// `Rain_circle.reanim` 16 帧 / 12fps
+			life = 16.0f / RAIN_EFFECT_FPS,
+		});
+	}
+
+	/// <summary>
+	/// 画雨溅：帧号 = age * 12，水花 4 张图 + 后 3 帧放大淡出，水纹 0.163→1.039 渐大淡出
+	/// </summary>
+	public void _draw_splash()
+	{
+		foreach (RainSplash splash in _splashes)
+		{
+			int frame = (int)(splash.age * RAIN_EFFECT_FPS);
+			Texture2D texture;
+			float scale;
+			float alpha;
+			if (splash.circle)
+			{
+				texture = _circle_texture;
+				float t = Mathf.Clamp(frame / 15.0f, 0.0f, 1.0f);
+				scale = Mathf.Lerp(0.163f, 1.039f, t);
+				alpha = 1.0f - t;
+			}
+			else
+			{
+				int image = Mathf.Min(frame, 3);
+				texture = image < _splash_textures.Length ? _splash_textures[image] : null;
+				if (frame < 4)
+				{
+					scale = 0.8f;
+					alpha = 1.0f;
+				}
+				else
+				{
+					int fade = Mathf.Min(frame - 4, 2);
+					scale = fade == 0 ? 0.936f : (fade == 1 ? 1.072f : 1.208f);
+					alpha = fade == 0 ? 0.67f : (fade == 1 ? 0.33f : 0.0f);
+				}
+			}
+			alpha *= splash.alpha;
+			if (texture == null || alpha <= 0.003f)
+			{
+				continue;
+			}
+			DrawSetTransform(splash.position, 0.0f, Vector2.One * (scale * splash.scale));
+			DrawTexture(texture, -texture.GetSize() * 0.5f, new Color(1.0f, 1.0f, 1.0f, Mathf.Clamp(alpha, 0.0f, 1.0f)));
+			DrawSetTransform(Vector2.Zero, 0.0f, Vector2.One);
+		}
 	}
 
 	/// <summary>

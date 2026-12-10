@@ -566,6 +566,10 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"cone", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_cone1.png", (Variant)"res://pak/reanim/Zombie_cone2.png", (Variant)"res://pak/reanim/Zombie_cone3.png" } },
 		{ (Variant)"bucket", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_bucket1.png", (Variant)"res://pak/reanim/Zombie_bucket2.png", (Variant)"res://pak/reanim/Zombie_bucket3.png" } },
 		{ (Variant)"door", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_screendoor1.png", (Variant)"res://pak/reanim/Zombie_screendoor2.png", (Variant)"res://pak/reanim/Zombie_screendoor3.png" } },
+		/* 垃圾桶：原版 `IMAGE_REANIM_ZOMBIE_TRASHCAN1/2/3` 三档，但本作的 PC 素材包里没有
+		   `Zombie_trashcan*.png`（参照工程也只引用了图号没带图），只能用巨人手里那只同名垃圾桶
+		   （`Zombie_gargantuar_trashcan1/2.png`）顶两档，中间档复用第 2 张。见 `docs/模块/僵尸.md` */
+		{ (Variant)"trashcan", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_gargantuar_trashcan1.png", (Variant)"res://pak/reanim/Zombie_gargantuar_trashcan2.png", (Variant)"res://pak/reanim/Zombie_gargantuar_trashcan2.png" } },
 		{ (Variant)"football", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_football_helmet.png", (Variant)"res://pak/reanim/Zombie_football_helmet2.png", (Variant)"res://pak/reanim/Zombie_football_helmet3.png" } },
 		{ (Variant)"newspaper", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_paper_paper1.png", (Variant)"res://pak/reanim/Zombie_paper_paper2.png", (Variant)"res://pak/reanim/Zombie_paper_paper3.png" } },
 		{ (Variant)"pole", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_polevaulter_pole.png" } },
@@ -583,6 +587,8 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"cone", (Variant)"Anim_cone" },
 		{ (Variant)"bucket", (Variant)"Anim_bucket" },
 		{ (Variant)"door", (Variant)"Anim_screendoor" },
+		/* 垃圾桶与原版一样挂在铁网门那根槽位上（`SetImageOverride("anim_screendoor", ...)`） */
+		{ (Variant)"trashcan", (Variant)"Anim_screendoor" },
 		{ (Variant)"football", (Variant)"Zombie_football_helmet" },
 		{ (Variant)"newspaper", (Variant)"Zombie_paper_paper" },
 		{ (Variant)"pole", (Variant)"Zombie_polevaulter_pole" },
@@ -1097,7 +1103,7 @@ public partial class ZombieParticles : RefCounted
 	/// 原版 `REANIM_PUFF`：不能翻滚的僵尸被碾时炸开的一团白烟
 	/// （`puff.reanim` 转出的场景里 `Puff_puff` 这条动画自带「半秒后才显形」的帧表）
 	/// </summary>
-	public const string PUFF_SCENE = "res://assets/reanim/projectiles/puff/Puff.tscn";
+	public const string PUFF_SCENE = "res://assets/reanim/projectiles/puff/Puff.scn";
 
 	public static readonly StringName PUFF_ANIM = "Puff_puff";
 

@@ -103,6 +103,11 @@ public partial class PlantNutComponent : PlantBehaviorComponent
 	/// </summary>
 	private bool _spawn_particles = true;
 
+	/// <summary>
+	/// 碎屑的染色；`null` = 原色（原版 `AnimateNuts()` 只给爆炸坚果挂 `Color(255, 64, 64)`）
+	/// </summary>
+	private Color? _particle_tint = null;
+
 	public override void _Ready()
 	{
 		// 排在 `PlantAnimator` 之后：每帧先让动画写自己的贴图，再顶掉这一帧的
@@ -128,6 +133,11 @@ public partial class PlantNutComponent : PlantBehaviorComponent
 			_particle_definition = particle.AsGodotDictionary();
 		}
 		_spawn_particles = param("crack_particles", true).AsBool();
+		if (plant.id == Plant.EXPLODE_O_NUT_ID)
+		{
+			// 原版：爆炸坚果换档撒的那把碎屑也要乘红色
+			_particle_tint = Plant.EXPLODE_O_NUT_TINT;
+		}
 		_face = plant.animator.get_sprite(_crack_track);
 		if (_face == null)
 		{
@@ -213,6 +223,10 @@ public partial class PlantNutComponent : PlantBehaviorComponent
 		}
 		var definition = (GodotDictionary)_particle_definition.Duplicate();
 		definition["z_index"] = plant.ZIndex + CRACK_PARTICLE_Z_OFFSET;
+		if (_particle_tint.HasValue)
+		{
+			definition["tint"] = _particle_tint.Value;
+		}
 		TodParticle.spawn(parent, plant.Position + _particle_offset, definition);
 	}
 }

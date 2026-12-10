@@ -16,7 +16,7 @@ namespace Pvz;
 ///   · 只在低头三相位（`HEAD_IDLE_BEFORE` / `HEAD_SPIT` / `HEAD_IDLE_AFTER`）吃伤害，
 ///     且血量封在 1，最后一下要等下一次低头才炸（`Zombie::EffectedByDamage()` / `mBodyHealth == 1`）；
 ///   · 机甲破损阈值 20000 / 10000（50% / 25%），换阶段立刻蹦极 / 砸车，**踩踏要等砸车落地才解锁**
-///     （`BossRVLanding()` 的 `mBossStompCounter = 4000`）；
+///     （`BossRVLanding()` 的 `mBossStompCounter = 4000`）；阈值按血量比例算，60000 血的挑战关同理；
 ///   · 四个节拍器全按原版 tick 折算（100 tick = 1 秒）：召唤 4.5~5.5 / 3.5~4.5 / 1.5~2.5 秒按阶段变，
 ///     低头 40~50 秒，蹦极 40~50 秒，踩踏 55~65 秒；冰封期间四个计数器都停（`UpdateBoss()` 的
 ///     `mIceTrapCounter == 0` 分支）；
@@ -170,7 +170,7 @@ public partial class ZombieBossComponent : Node
 	/// 驾驶员 reanim（原版 `REANIM_BOSS_DRIVER`）：挂在 `Boss_head2` 上，
 	/// `AttachReanim(..., 28, -84)` + `mOffset.m00/m11 = 1.2`，基准帧 = 第 0 帧
 	/// </summary>
-	public const string DRIVER_SCENE = "res://assets/reanim/zombies/zombie_boss_driver/Zombie_boss_driver.tscn";
+	public const string DRIVER_SCENE = "res://assets/reanim/zombies/zombie_boss_driver/Zombie_boss_driver.scn";
 
 	public static readonly StringName DRIVER_TRACK = "Boss_head2";
 
@@ -314,6 +314,12 @@ public partial class ZombieBossComponent : Node
 
 	private bool _done = false;
 
+	/// <summary>
+	/// 本关是不是冒险模式（原版 `mApp-&gt;IsAdventureMode()`）：决定待机挑招时砸车的概率
+	/// （冒险 1/4、挑战 / 迷你游戏 1/2，见 `rv_odds_denominator()`）
+	/// </summary>
+	private bool _adventure_mode = true;
+
 	private float _bungee_wait = 0.0f;
 
 	private RandomNumberGenerator _rng;
@@ -370,13 +376,16 @@ public partial class ZombieBossComponent : Node
 	/// <summary>
 	/// 注入战斗服务与僵王投放表（由 `BattleManager.spawn_boss()` 在入树前调）
 	///
-	/// 服务键：`has_plants(row_a,row_b,col_a,col_b) -&gt; bool`、`squish_plants(同理)`、
-	/// `spawn_zombie(id,row,x)`、`spawn_bungee(col)`、`spawn_ball(is_fire,row)`、
+	/// 服务键：`is_adventure_mode() -&gt; bool`、`has_plants(row_a,row_b,col_a,col_b) -&gt; bool`、
+	/// `squish_plants(同理)`、`spawn_zombie(id,row,x)`、`spawn_bungee(col)`、`spawn_ball(is_fire,row)`、
 	/// `kill_all()`、`boss_defeated()`。缺哪个就跳过那条，不抛错。
 	/// </summary>
 	public void configure(GodotDictionary services, Godot.Collections.Array<StringName> pool)
 	{
 		_services = (GodotDictionary)services.Duplicate();
+		// 没有这个服务时按冒险处理（1/4 砸车），与原版缺省模式一致
+		_adventure_mode = !_services.TryGetValue("is_adventure_mode", out var adventure_value)
+			|| adventure_value.AsCallable().Call().AsBool();
 		_pool = new Godot.Collections.Array<StringName>();
 		foreach (StringName item in pool)
 		{
@@ -766,8 +775,8 @@ public partial class ZombieBossComponent : Node
 		}
 		if (_bungee_left == 0.0f)
 		{
-			// 原版 `Rand(mApp->IsAdventureMode() ? 4 : 2)`：冒险模式 1/4 砸车
-			if (_rng.RandiRange(0, 3) == 0)
+			// 原版 `Rand(mApp->IsAdventureMode() ? 4 : 2)`：冒险模式 1/4 砸车，挑战 / 迷你游戏 1/2
+			if (_rng.RandiRange(0, rv_odds_denominator(_adventure_mode) - 1) == 0)
 			{
 				_start_rv();
 			}
@@ -783,6 +792,15 @@ public partial class ZombieBossComponent : Node
 			return;
 		}
 		_start_idle();
+	}
+
+	/// <summary>
+	/// 待机挑招时「砸车」那一支的概率分母（原版 `Rand(mApp-&gt;IsAdventureMode() ? 4 : 2)`：
+	/// 冒险 1/4、挑战 / 迷你游戏 1/2）；返回 4 / 2，调用方 `RandiRange(0, n - 1) == 0`
+	/// </summary>
+	public static int rv_odds_denominator(bool adventure_mode)
+	{
+		return adventure_mode ? 4 : 2;
 	}
 
 	public void _start_spawn()

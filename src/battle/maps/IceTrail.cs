@@ -71,6 +71,12 @@ public partial class IceTrail : Control
 	private float[] _timer = new float[] {  };
 
 	/// <summary>
+	/// 这一行是「永久的冰」（原版 `mIceTimer = INT_MAX`）：全面冻结开局铺的那四行，
+	/// 不随时间化、也不吃冰车重铺的 30 秒覆盖；只有火爆辣椒能把这一行化掉。
+	/// </summary>
+	private bool[] _forever = new bool[] {  };
+
+	/// <summary>
 	/// 地图（取行高 / 行底 y）
 	/// </summary>
 	private BattleMap _map = null;
@@ -91,10 +97,12 @@ public partial class IceTrail : Control
 		int rows = map != null ? map.rows : 0;
 		Array.Resize(ref _min_x, rows);
 		Array.Resize(ref _timer, rows);
+		Array.Resize(ref _forever, rows);
 		for (int row = 0; row < rows; row++)
 		{
 			_min_x[row] = NO_ICE_X;
 			_timer[row] = 0.0f;
+			_forever[row] = false;
 		}
 		_ice_texture = AssetRegistry.get_texture(ICE_TEXTURE);
 		_cap_texture = AssetRegistry.get_texture(CAP_TEXTURE);
@@ -103,6 +111,9 @@ public partial class IceTrail : Control
 
 	/// <summary>
 	/// 冰车铺冰：把这一行最左端推到 `min_x`（只往左长），计时器顶回 30 秒
+	///
+	/// 永久冰的行不吃这次 30 秒覆盖：原版冰车开进全面冻结的预铺冰里，写的是
+	/// `mIceTimer[row] = INT_MAX`（见 `Zombie::UpdateZamboni()`），冰照样不会化。
 	/// </summary>
 	public void lay(int row, float min_x)
 	{
@@ -111,11 +122,30 @@ public partial class IceTrail : Control
 			return;
 		}
 		_min_x[row] = Mathf.Min(_min_x[row], Mathf.Max(min_x, 0.0f));
-		_timer[row] = ICE_SECONDS;
+		if (!_forever[row])
+		{
+			_timer[row] = ICE_SECONDS;
+		}
 		if (!IsProcessing())
 		{
 			SetProcess(true);
 		}
+		QueueRedraw();
+	}
+
+	/// <summary>
+	/// 开局预铺不会化的冰（原版 `Challenge::StartLevel()` 的全面冻结分支：
+	/// 非泳池行 `mIceMinX = 400`、`mIceTimer = INT_MAX`）。只往左长，之后永远不淡出。
+	/// </summary>
+	public void hold(int row, float min_x)
+	{
+		if (row < 0 || row >= _timer.Length)
+		{
+			return;
+		}
+		_forever[row] = true;
+		_min_x[row] = Mathf.Min(_min_x[row], Mathf.Max(min_x, 0.0f));
+		_timer[row] = ICE_SECONDS;
 		QueueRedraw();
 	}
 
@@ -127,6 +157,10 @@ public partial class IceTrail : Control
 		if (row < 0 || row >= _min_x.Length)
 		{
 			return NO_ICE_X;
+		}
+		if (_forever[row])
+		{
+			return _min_x[row];
 		}
 		if (_timer[row] <= 0.0f)
 		{
@@ -148,10 +182,12 @@ public partial class IceTrail : Control
 	/// </summary>
 	public void melt(int row)
 	{
-		if (row < 0 || row >= _timer.Length || _timer[row] <= 0.0f)
+		if (row < 0 || row >= _timer.Length || (_timer[row] <= 0.0f && !_forever[row]))
 		{
 			return;
 		}
+		// 原版是 `mIceTimer[row] = min(mIceTimer[row], 20)`：连 INT_MAX 的预铺冰也一起化掉
+		_forever[row] = false;
 		_timer[row] = Mathf.Min(_timer[row], MELT_SECONDS);
 		if (!IsProcessing())
 		{
@@ -169,6 +205,7 @@ public partial class IceTrail : Control
 		{
 			_timer[row] = 0.0f;
 			_min_x[row] = NO_ICE_X;
+			_forever[row] = false;
 		}
 		QueueRedraw();
 	}
@@ -179,7 +216,8 @@ public partial class IceTrail : Control
 		bool active = false;
 		for (int row = 0; row < _timer.Length; row++)
 		{
-			if (_timer[row] <= 0.0f)
+			// 永久冰不倒数：画面上也一直是满 alpha，不需要每帧重画
+			if (_forever[row] || _timer[row] <= 0.0f)
 			{
 				continue;
 			}
@@ -210,12 +248,12 @@ public partial class IceTrail : Control
 		float tile_width = (float)_ice_texture.GetWidth();
 		for (int row = 0; row < _timer.Length; row++)
 		{
-			if (_timer[row] <= 0.0f)
+			if (!_forever[row] && _timer[row] <= 0.0f)
 			{
 				continue;
 			}
 			float top = _map.grid_to_pixel(BattleMap.COLUMNS - 1, row).Y + ICE_TOP_OFFSET;
-			float alpha = Mathf.Clamp(_timer[row] / FADE_SECONDS, 0.0f, 1.0f);
+			float alpha = _forever[row] ? 1.0f : Mathf.Clamp(_timer[row] / FADE_SECONDS, 0.0f, 1.0f);
 			Color color = new Color(1.0f, 1.0f, 1.0f, alpha);
 			float begin = _min_x[row] + ICE_START_OFFSET;
 			// 右沿对齐：第一块只画尾巴，之后每块整张铺（原版 `aRepeatSrcRect`）

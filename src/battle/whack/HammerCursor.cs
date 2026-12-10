@@ -27,7 +27,7 @@ public partial class HammerCursor : Node2D
 	/// <summary>
 	/// R2Ga 烘焙场景（`pak/reanim/Hammer.reanim`，三条轨道 Hammer_3 / Hammer_2 / hammer1）
 	/// </summary>
-	public const string ANIM_SCENE = "res://assets/reanim/battle/hammer/Hammer.tscn";
+	public const string ANIM_SCENE = "res://assets/reanim/battle/hammer/Hammer.scn";
 
 	/// <summary>
 	/// 挥击动作（原版 `PlayReanim("anim_whack_zombie", ...)`）

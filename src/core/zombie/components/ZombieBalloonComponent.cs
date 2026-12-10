@@ -32,6 +32,36 @@ public partial class ZombieBalloonComponent : Node
 	public const float FLY_HEIGHT = 25.0f;
 
 	/// <summary>
+	/// 原版 `Zombie.h` 的 `FLYER_ALTITUDE = 25`：低于这个高度算「低空」，地面伤害碰得到
+	/// </summary>
+	public const float FLYER_ALTITUDE = 25.0f;
+
+	/// <summary>
+	/// 对战「越植物」档的爬升上限（原版 `UpdateZombieFlyer()` 的 `aMaxAltitude = 50`）
+	/// </summary>
+	public const float VS_HOVER_HEIGHT = 50.0f;
+
+	/// <summary>
+	/// 爬到顶以后先悬停这么久再往前走（原版 `mPhaseCounter = 50` tick）
+	/// </summary>
+	public const float VS_HOVER_HOLD_SECONDS = 0.5f;
+
+	/// <summary>
+	/// 爬升 / 下降速度：原版每 tick 抬 1 px，即 100 px/s
+	/// </summary>
+	public const float VS_CLIMB_SPEED = 100.0f;
+
+	/// <summary>
+	/// 对战里气球重新起步的速度（原版 `PickRandomSpeed()` 的 VS 分支固定 0.3）
+	/// </summary>
+	public const float VS_SPEED = 0.3f;
+
+	/// <summary>高坚果会直接把气球扎爆（原版 `UpdateZombieFlyer()` 的 `SEED_TALLNUT` 分支）</summary>
+	public static readonly StringName TALL_NUT_ID = new StringName("pvz:tall_nut");
+
+	public const string SOUND_INFLATE = "res://pak/sounds/ballooninflate.ogg";
+
+	/// <summary>
 	/// 原版 `playAnim pop` 的时长（24 fps 的 12 帧）
 	/// </summary>
 	public const float POP_SECONDS = 0.5f;
@@ -89,6 +119,20 @@ public partial class ZombieBalloonComponent : Node
 	/// </summary>
 	private float _height = FLY_HEIGHT;
 
+	/// <summary>
+	/// 对战「越植物」档（原版 `UpdateZombieFlyer()` 的 `IsVSMode()` 分支）：贴地飞撞上植物就爬升
+	/// </summary>
+	private bool _vs_hover = false;
+
+	/// <summary>爬满之后的悬停倒计时（秒）</summary>
+	private float _hover_hold = 0.0f;
+
+	/// <summary>对战里本档的速度（爬升时置 0、落地段恢复它）</summary>
+	private float _vs_speed = VS_SPEED;
+
+	/// <summary>这次爆气球是从多高开始掉的（悬停在 50 被打爆时比正常 25 高）</summary>
+	private float _fall_from = FLY_HEIGHT;
+
 	private bool _started = false;
 
 	/// <summary>
@@ -137,10 +181,40 @@ public partial class ZombieBalloonComponent : Node
 		}
 	}
 
-	/// <summary>这一发能不能打中它：正常模式只有 `FLYING` 位能碰，贴地飞行时什么都行</summary>
+	/// <summary>这一发能不能打中它（原版 `Zombie::CanBeHit()`）
+	///
+	/// 顺序照原版：先认 `DAMAGES_FLYING`（对空弹道**任何高度**都打得到，投手在 VS 里带这一位），
+	/// 再看对战贴地档 `mAltitude &lt; FLYER_ALTITUDE`（低空时地面伤害也吃）。
+	/// 正常模式高度恒为 25，第二条恒假，行为与旧版一致。
+	/// </summary>
 	public bool accepts_hit(int damage_flags)
 	{
-		return _low_flight || (damage_flags & DamageRangeFlags.FLYING) != 0;
+		if ((damage_flags & DamageRangeFlags.FLYING) != 0)
+		{
+			return true;
+		}
+		return _low_flight && _height < FLYER_ALTITUDE;
+	}
+
+	/// <summary>当前离地高度（0 = 贴地，25 = 正常飞行，对战爬升最高 50）</summary>
+	public float get_altitude()
+	{
+		return _height;
+	}
+
+	/// <summary>
+	/// 对战「越植物」档（原版 `UpdateZombieFlyer()`）：贴地飞撞上植物就爬升到 50、停一下再走；
+	/// 撞上高坚果直接扎爆。一般跟 `set_low_flight(true)` 一起由模式方调。
+	/// </summary>
+	public void set_vs_hover(bool value, float speed = VS_SPEED)
+	{
+		_vs_hover = value;
+		_vs_speed = speed;
+	}
+
+	public bool is_vs_hover()
+	{
+		return _vs_hover;
 	}
 
 	/// <summary>
@@ -180,6 +254,8 @@ public partial class ZombieBalloonComponent : Node
 	private void _apply_flight_pose()
 	{
 		_height = _low_flight ? 0.0f : FLY_HEIGHT;
+		_fall_from = _height;
+		_hover_hold = 0.0f;
 		_zombie.set_airborne(!_low_flight);
 		_zombie.set_visual_offset(-_height);
 		if (_zombie.shadow != null)
@@ -249,6 +325,11 @@ public partial class ZombieBalloonComponent : Node
 				if (!float.IsNaN(izombie_pop_x) && _zombie.Position.X <= izombie_pop_x)
 				{
 					_begin_pop();
+					break;
+				}
+				if (_vs_hover)
+				{
+					_update_vs_hover(dt);
 				}
 				break;
 			case Phase.POPPING:
@@ -257,6 +338,7 @@ public partial class ZombieBalloonComponent : Node
 				{
 					_phase = Phase.GROUND;
 					_timer = FALL_SECONDS;
+					_fall_from = Mathf.Max(_height, 0.0f);
 					_zombie.set_airborne(false);
 					_zombie.play_walk(0.0f);
 				}
@@ -265,7 +347,7 @@ public partial class ZombieBalloonComponent : Node
 				if (_timer > 0.0f)
 				{
 					_timer = Mathf.Max(_timer - dt, 0.0f);
-					_height = FLY_HEIGHT * (_timer / FALL_SECONDS);
+					_height = _fall_from * (_timer / FALL_SECONDS);
 					_zombie.set_visual_offset(-_height);
 					if (_timer <= 0.0f)
 					{
@@ -285,6 +367,61 @@ public partial class ZombieBalloonComponent : Node
 				break;
 			default:
 				break;
+		}
+	}
+
+	/// <summary>
+	/// 对战「越植物」档每帧（原版 `Zombie::UpdateZombieFlyer()` 的 `IsVSMode()` 分支）：
+	///
+	///   · 靠到要在那一格啃的植物（`FindPlantTarget(ATTACKTYPE_CHEW)`）：
+	///     高坚果 → `LandFlyer()` 扎爆；别的 → 爬升到 50 px（每 tick 1 px）、爬的过程中速度 0，
+	///     爬满以后悬停 50 tick 再按 0.3 继续走；
+	///   · 前面没植物：悬停计时走完就往下落 1 px/tick，落到 0 恢复 0.3。
+	///
+	/// 爬升期间 `mAltitude` 跨过 25 之前地面伤害还打得中（见 `accepts_hit()`）。
+	/// </summary>
+	private void _update_vs_hover(float dt)
+	{
+		Plant prey = _zombie.eat != null ? _zombie.eat._find_prey() : null;
+		if (prey != null)
+		{
+			if (prey.definition != null && prey.definition.id == TALL_NUT_ID)
+			{
+				_begin_pop();
+				return;
+			}
+			if (_height < VS_HOVER_HEIGHT)
+			{
+				if (_height <= 0.0f)
+				{
+					_play(SOUND_INFLATE);
+				}
+				_height = Mathf.Min(_height + VS_CLIMB_SPEED * dt, VS_HOVER_HEIGHT);
+				_zombie.set_visual_offset(-_height);
+				_zombie.set_airborne(_height > 0.0f);
+				_zombie.set_walk_speed(0.0f);
+			}
+			_hover_hold = VS_HOVER_HOLD_SECONDS;
+			if (_height >= VS_HOVER_HEIGHT)
+			{
+				_zombie.set_walk_speed(_vs_speed);
+			}
+			return;
+		}
+		if (_hover_hold > 0.0f)
+		{
+			_hover_hold = Mathf.Max(_hover_hold - dt, 0.0f);
+			return;
+		}
+		if (_height > 0.0f)
+		{
+			_height = Mathf.Max(_height - VS_CLIMB_SPEED * dt, 0.0f);
+			_zombie.set_visual_offset(-_height);
+			if (_height <= 0.0f)
+			{
+				_zombie.set_airborne(false);
+				_zombie.set_walk_speed(_vs_speed);
+			}
 		}
 	}
 

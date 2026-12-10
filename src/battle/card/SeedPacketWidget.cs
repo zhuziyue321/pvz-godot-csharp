@@ -13,8 +13,11 @@ namespace Pvz;
 ///   · 底板：普通卡是 `IMAGE_SEEDPACKET_LARGER`（100x140 的 2 倍图，缩一半画），
 ///     升级卡是 `seeds.png` 第 1 帧（原版的 `IMAGE_SEEDPACKETUPGRADE_LARGER` 本 pak 没有）；
 ///   · 卡面：原版是 `ReanimatorCache` 的**静态缓存图**（轨道由 `MakeCachedPlantFrame()` 逐植物挑，
-///     默认 `anim_idle`、土豆地雷 `anim_armed`；豌豆系再叠一层 `anim_head_idle` 的首帧），
+///     默认 `anim_idle`、土豆地雷 `anim_armed`；豌豆系再叠一层 `anim_head_idle` 的首帧，
+///     双向射手还要叠后脑 `anim_splitpea_idle`、三线射手叠 `anim_head_idle1/3/2`），
 ///     这里把 R2GA 场景播到 `CardDef.thumbnail_animation` 第 0 帧后**定格**，不播动画；
+///     缺头的那几种（没有 `anim_full_idle` 的机枪 / 双向 / 三线）由
+///     `PlantAnimator.play_static()` 按同一份叠画表补层，见 `PlantAnimator.get_static_face_suffixes()`；
 ///   · 卡面缩放 / 落点：照原版 `DrawSeedPacket()` 的 switch 表（默认 0.5、偏移 (5,9)）；
 ///   · 价格数字：右沿 `x = 32`、基线 `y = 64`（原版 `aTextOffsetX = 32 - StringWidth`、
 ///     `aTextOffsetY = ascent + 54` 是**基线**，`Pico129.txt` 的 `LayerSetAscent Main 10` →
@@ -65,6 +68,14 @@ public partial class SeedPacketWidget : Control
 	public const string LARGER_TEXTURE = "res://pak/images/SeedPacket_Larger.png";
 
 	/// <summary>
+	/// 僵尸卡底板（原版 `IMAGE_ZOMBIE_SEEDPACKET` = `seedpacket_Zombie.png`，50x70 原尺寸）：
+	/// 紫框 + 墓地背景 + 右下角一颗脑子。原版 `DrawSeedPacket()` 里凡 `theIsZombieSeed` 一张卡
+	/// （对战僵尸方、我是僵尸）都用它替掉 `seeds.png` 的植物面。PC 的 `pak/` 里没有这张，
+	/// 用的是电视版解包的那份。
+	/// </summary>
+	public const string ZOMBIE_PACKET_TEXTURE = "res://assets/image/pvp/seedpacket_zombie.png";
+
+	/// <summary>
 	/// `CardDef.get_packet_style()` 的取值（= `seeds.png` 的帧号）
 	/// </summary>
 	public const int PACKET_STYLE_UPGRADE = 1;
@@ -108,6 +119,13 @@ public partial class SeedPacketWidget : Control
 	/// （轨道时间是百分比 ×0.01，40 即寿命的 40%）→ 25 × 0.4 = 10 tick = 0.1 秒
 	/// </summary>
 	public const float READY_FLASH_SECONDS = 0.1f;
+
+	/// <summary>
+	/// 僵尸卡面缓存画布里的锚点（原版 `ReanimatorCache::MakeCachedZombieFrame()` 把 reanim 画在
+	/// 256x256 画布的 `(40,40)`；巨人系 `aPosY = 60`、冰车 `aPosX = 140`，那一档记在
+	/// `CardDef.zombie_thumbnail_canvas` 里）
+	/// </summary>
+	public const float ZOMBIE_CANVAS_PAD = 40.0f;
 
 	/// <summary>
 	/// 卡面植物默认缩放 / 落点（原版 `aScale = 0.5`、`aOffsetX = 5`、`aOffsetY = 8 + 1`）
@@ -175,6 +193,12 @@ public partial class SeedPacketWidget : Control
 	public CardDef card = null;
 
 	/// <summary>
+	/// 悬停提示里额外那行红字警告（原版 `ToolTip` 的 `[CRAZY_DAVE_WANTS]` / `[NOT_ENOUGH_SUN]`）：
+	/// 空串 = 不显示。对战选卡用它标「开局固定卡」
+	/// </summary>
+	public string tooltip_warning = "";
+
+	/// <summary>
 	/// 教程是否正指着这张卡：原版 `SeedPacket::Draw()` 在 `TUTORIAL_LEVEL_1_PICK_UP_PEASHOOTER` /
 	/// `TUTORIAL_LEVEL_2_PICK_UP_SUNFLOWER` 状态下把整卡灰度刷成 `GetFlashingColor(mMainCounter, 75)`
 	/// （55..255 之间来回闪）；**状态本身要求 `CanPickUp()`**，冷却中 / 阳光不够时原版停在
@@ -200,6 +224,23 @@ public partial class SeedPacketWidget : Control
 	private int _slot_prize_style = 0;
 
 	private PlantAnimator _animator = null;
+
+	/// <summary>
+	/// 卡面在等动画场景读进来（见 [method ensure_thumbnail]）：挂起期间每帧问一次缓存
+	/// </summary>
+	private bool _thumbnail_pending = false;
+
+	/// <summary>挂起开始时刻（毫秒），超时后退回同步读</summary>
+	private ulong _thumbnail_pending_since = 0;
+
+	/// <summary>
+	/// 卡面最多挂起多久（毫秒）
+	///
+	/// 正常情况 `AssetWarmup` 一两秒内就把植物场景读进来（卡面要的那一刻会自己排进队列）；
+	/// 超过这个点还没到（读失败）才同步读 —— 宁可卡一下也不留一张没有植物的空卡。
+	/// 别调太小：读一份植物场景本身就要 200~700 ms，超时退同步读等于白挂起。
+	/// </summary>
+	private const ulong THUMBNAIL_PENDING_TIMEOUT_MS = 8000;
 
 	/// <summary>
 	/// 僵尸卡的卡面动画（我是僵尸）
@@ -272,30 +313,117 @@ public partial class SeedPacketWidget : Control
 			Log.Error("SeedPacketWidget：卡片定义为空，卡面无法装配");
 			return false;
 		}
-		_background.Texture = _make_packet_texture(def.get_packet_style());
+		_background.Texture = _make_packet_texture(def.get_packet_style(), def.is_zombie());
 		_cost_label.Text = def.sun_cost.ToString();
 		if (!defer_thumbnail)
 		{
-			_spawn_thumbnail(def);
+			ensure_thumbnail();
 		}
 		return true;
 	}
 
 	/// <summary>
 	/// 补建卡面植物（延迟装配用；已经建过就什么也不做）
+	///
+	/// ★ **不阻塞**：卡面要的是植物 / 僵尸动画场景，而首次读一份要 200~700 ms（解析动画轨道）。
+	/// 卡槽一开 3~10 张、选卡界面一次几十张，同步建就是成片的硬卡 —— 所以这里先看
+	/// `AssetRegistry` 里有没有：有就当场建（实例化只要几毫秒），没有就**排进预热队列并挂起**，
+	/// 每帧问一次，等 `AssetWarmup` 把它读进来再补上。等超过 [constant THUMBNAIL_PENDING_TIMEOUT_MS]
+	/// 还没到（读失败），退回同步读：宁可卡一下，也不留一张空卡。
 	/// </summary>
 	public void ensure_thumbnail()
 	{
+		if (card == null || _has_thumbnail())
+		{
+			return;
+		}
+		if (_thumbnail_ready_to_build())
+		{
+			_clear_thumbnail_pending();
+			_spawn_thumbnail(card);
+			return;
+		}
+		if (!_thumbnail_pending)
+		{
+			_thumbnail_pending = true;
+			_thumbnail_pending_since = Time.GetTicksMsec();
+			SetProcess(true);
+			// 过场会暂停整棵树，挂起的卡也得跟着出帧，否则等预热读完也补不上
+			ProcessMode = ProcessModeEnum.Always;
+		}
+		// 谁要就排谁（已在缓存 / 已在队列的会被跳过），保证这张卡迟早能补上
+		var path = _thumbnail_scene_path(card);
+		if (!string.IsNullOrEmpty(path))
+		{
+			AssetWarmup.warm(new[] { path });
+		}
+	}
+
+	public override void _Process(double delta)
+	{
+		if (!_thumbnail_pending)
+		{
+			SetProcess(false);
+			return;
+		}
 		if (card == null)
 		{
+			_clear_thumbnail_pending();
 			return;
 		}
-		if ((_animator != null && IsInstanceValid(_animator))
-			|| (_zombie_animator != null && IsInstanceValid(_zombie_animator)))
+		var waited = Time.GetTicksMsec() - _thumbnail_pending_since;
+		if (!_thumbnail_ready_to_build() && waited < THUMBNAIL_PENDING_TIMEOUT_MS)
 		{
 			return;
 		}
-		_spawn_thumbnail(card);
+		if (!_thumbnail_ready_to_build())
+		{
+			Log.Warn($"卡面 {card.plant_id} 等 {waited} ms 仍未读到场景，退回同步读");
+		}
+		_clear_thumbnail_pending();
+		if (!_has_thumbnail())
+		{
+			_spawn_thumbnail(card);
+		}
+	}
+
+	/// <summary>卡面上已经有植物 / 僵尸 / 单图了</summary>
+	private bool _has_thumbnail()
+	{
+		return (_animator != null && IsInstanceValid(_animator))
+			|| (_zombie_animator != null && IsInstanceValid(_zombie_animator))
+			|| _plant_layer.GetNodeOrNull<Control>("SeedBody") != null;
+	}
+
+	/// <summary>
+	/// 现在就能建卡面：不需要动画场景（单图 / 水族馆那种藏卡面的）或者场景已经在缓存里
+	/// </summary>
+	private bool _thumbnail_ready_to_build()
+	{
+		var path = _thumbnail_scene_path(card);
+		return string.IsNullOrEmpty(path) || AssetRegistry.is_cached(path);
+	}
+
+	private void _clear_thumbnail_pending()
+	{
+		_thumbnail_pending = false;
+		SetProcess(false);
+		ProcessMode = ProcessModeEnum.Inherit;
+	}
+
+	/// <summary>这张卡的卡面要读哪份场景（没有动画卡面时返回空串）</summary>
+	private static string _thumbnail_scene_path(CardDef def)
+	{
+		if (def == null || def.hide_thumbnail || !string.IsNullOrEmpty(def.seed_body_texture))
+		{
+			return "";
+		}
+		if (def.is_zombie())
+		{
+			var zombie_def = ZombieRegistry.find(ModLoader.Instance.registries, def.zombie_id);
+			return zombie_def != null ? zombie_def.scene_path : "";
+		}
+		return def.source_scene ?? "";
 	}
 
 	/// <summary>
@@ -321,9 +449,9 @@ public partial class SeedPacketWidget : Control
 		}
 		card = def;
 		_slot_prize_style = 0;
-		_background.Texture = _make_packet_texture(def.get_packet_style());
+		_background.Texture = _make_packet_texture(def.get_packet_style(), def.is_zombie());
 		_cost_label.Text = def.sun_cost.ToString();
-		_spawn_thumbnail(def);
+		ensure_thumbnail();
 		_hide_tooltip();
 		return true;
 	}
@@ -339,6 +467,51 @@ public partial class SeedPacketWidget : Control
 		Modulate = Colors.White;
 		_cost_label.Modulate = Colors.White;
 		SelfModulate = Colors.White;
+	}
+
+	/// <summary>
+	/// 在卡面中央叠一张静态图（僵尸水族馆的「购买奖杯」：底板仍是普通种子包，
+	/// 中间换成奖杯贴图，按比例缩进 [param max_size] 并居中）
+	/// </summary>
+	public void set_center_icon(string texture_path, Vector2 max_size)
+	{
+		var texture = AssetRegistry.get_texture(texture_path);
+		if (texture == null)
+		{
+			Log.Error($"SeedPacketWidget：居中图标缺失（{texture_path}）");
+			return;
+		}
+		if (_plant_layer.GetNodeOrNull<Control>("CenterIcon") != null)
+		{
+			return;
+		}
+		if (_animator != null && IsInstanceValid(_animator))
+		{
+			_animator.Visible = false;
+		}
+		if (_zombie_animator != null && IsInstanceValid(_zombie_animator))
+		{
+			_zombie_animator.Visible = false;
+		}
+		var body = _plant_layer.GetNodeOrNull<Control>("SeedBody");
+		if (body != null)
+		{
+			body.Visible = false;
+		}
+		var size = texture.GetSize();
+		var scale = Mathf.Min(max_size.X / Mathf.Max(size.X, 1.0f), max_size.Y / Mathf.Max(size.Y, 1.0f));
+		var icon_size = size * scale;
+		var icon = new TextureRect
+		{
+			Name = "CenterIcon",
+			Texture = texture,
+			Position = (CARD_SIZE - icon_size) * 0.5f,
+			Size = icon_size,
+			ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+			StretchMode = TextureRect.StretchModeEnum.Scale,
+			MouseFilter = MouseFilterEnum.Ignore,
+		};
+		_plant_layer.AddChild(icon);
 	}
 
 	/// <summary>
@@ -444,11 +617,20 @@ public partial class SeedPacketWidget : Control
 	}
 
 	/// <summary>
-	/// 底板贴图：普通卡返回 2 倍图（`TextureRect` 会把它拉到 50x70，等于原版 0.5 缩放）；
+	/// 底板贴图：僵尸卡返回 `IMAGE_ZOMBIE_SEEDPACKET`（紫框墓地卡，50x70 原尺寸）；
+	/// 普通卡返回 2 倍图（`TextureRect` 会把它拉到 50x70，等于原版 0.5 缩放）；
 	/// 升级卡的 2 倍图本 pak 没有，退回 `seeds.png` 第 1 帧（同样是 50x70）
 	/// </summary>
-	public Texture2D _make_packet_texture(int style)
+	public Texture2D _make_packet_texture(int style, bool zombie = false)
 	{
+		if (zombie)
+		{
+			var zombie_frame = AssetRegistry.get_texture(ZOMBIE_PACKET_TEXTURE);
+			if (zombie_frame != null)
+			{
+				return zombie_frame;
+			}
+		}
 		if (style == PACKET_STYLE_NORMAL)
 		{
 			var larger = AssetRegistry.get_texture(LARGER_TEXTURE);
@@ -558,6 +740,11 @@ public partial class SeedPacketWidget : Control
 	/// </summary>
 	public void _clear_thumbnail()
 	{
+		var body = _plant_layer.GetNodeOrNull<Control>("SeedBody");
+		if (body != null)
+		{
+			body.QueueFree();
+		}
 		if (_animator != null && IsInstanceValid(_animator))
 		{
 			_animator.QueueFree();
@@ -611,6 +798,35 @@ public partial class SeedPacketWidget : Control
 
 	public void _spawn_thumbnail(CardDef def)
 	{
+		if (def.hide_thumbnail)
+		{
+			// 水族馆的蓝色卡：底板里已经画好脸 / 奖杯，不再叠动画
+			return;
+		}
+		// 卡面是单张图（墓碑卡：原版 `DrawSeedType()` 里 `SEED_ZOMBIE_GRAVESTONE` 走
+		// `TodDrawImageCelScaledF(IMAGE_MP_TOMBSTONE, ...)`）：落点 / 缩放都由卡定义给全
+		if (!string.IsNullOrEmpty(def.seed_body_texture))
+		{
+			var body = AssetRegistry.get_texture(def.seed_body_texture);
+			if (body == null)
+			{
+				Log.Error($"SeedPacketWidget：卡面图缺失（{def.seed_body_texture}）");
+				return;
+			}
+			var body_rect = new TextureRect
+			{
+				Name = "SeedBody",
+				Texture = body,
+				Position = def.seed_body_offset,
+				Scale = new Vector2(def.seed_body_scale, def.seed_body_scale),
+				Size = body.GetSize(),
+				ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+				StretchMode = TextureRect.StretchModeEnum.Scale,
+				MouseFilter = MouseFilterEnum.Ignore,
+			};
+			_plant_layer.AddChild(body_rect);
+			return;
+		}
 		if (string.IsNullOrEmpty(def.source_scene))
 		{
 			return;
@@ -623,9 +839,19 @@ public partial class SeedPacketWidget : Control
 			{
 				return;
 			}
+			// 原版 `DrawSeedPacket()`：`v28 = offsetX * mScaleX`、`v29 = (offsetY + 1) * mScaleY`，
+			// 这两个数是**卡面像素**（乘的是种子包缩放 `g->mScaleX`，不是模型缩放），只有那张
+			// 200x210 的缓存画布按 `theDrawScale` 缩。卡面 50x70 是原尺寸（包缩放 = 1），于是：
+			//   Position = (offsetX + padX * s, (offsetY + 1) + padY * s)
+			// 画布里的 reanim 原点在 `(padX, padY)`（`CardDef.zombie_thumbnail_canvas`），
+			// 本工程的动画器原点就是 reanim 原点。
+			var zombie_scale = def.zombie_thumbnail_scale;
+			var canvas = def.zombie_thumbnail_canvas;
 			_zombie_animator.Name = "ZombieThumbnail";
-			_zombie_animator.Scale = new Vector2(def.zombie_thumbnail_scale, def.zombie_thumbnail_scale);
-			_zombie_animator.Position = def.zombie_thumbnail_offset;
+			_zombie_animator.Scale = new Vector2(zombie_scale, zombie_scale);
+			_zombie_animator.Position = new Vector2(
+				def.zombie_thumbnail_offset.X + canvas.X * zombie_scale,
+				def.zombie_thumbnail_offset.Y + 1.0f + canvas.Y * zombie_scale);
 			_plant_layer.AddChild(_zombie_animator);
 			_zombie_animator.play_static(def.thumbnail_animation);
 			return;
@@ -645,10 +871,10 @@ public partial class SeedPacketWidget : Control
 		_animator.Name = "Thumbnail";
 		_animator.Scale = new Vector2(thumbnail_scale, thumbnail_scale);
 		_animator.Position = thumbnail_offset;
-		// 坚果保龄球的爆炸坚果：原版是 Wallnut 叠一层红色滤镜，卡面同样要红
-		if (def.plant_id == "pvz:explode_o_nut")
+		// 坚果保龄球的爆炸坚果：原版卡面是烘缓存图时就乘了 `Color(255, 64, 64)`，卡面同样要红
+		if (def.plant_id == Plant.EXPLODE_O_NUT_ID)
 		{
-			_animator.Modulate = new Color(1.0f, 0.42f, 0.42f);
+			_animator.Modulate = Plant.EXPLODE_O_NUT_TINT;
 		}
 		// 模仿者的复制卡：原版卡面按 `FILTERVARIATION_WASHED_OUT` 洗淡
 		// （迷糊菇 / 窝瓜 / 土豆雷 / 大蒜 / 莲叶按 `LESS_WASHED_OUT` 轻一档）
@@ -662,7 +888,8 @@ public partial class SeedPacketWidget : Control
 		}
 		_plant_layer.AddChild(_animator);
 		// 原版卡面是静态缓存图：播到该动作首帧后定格（默认 `anim_idle`；
-		// 土豆地雷是 `anim_armed`；豌豆系要 head_idle 一起，`def.thumbnail_animation` 已经优先取 `full_idle`）
+		// 土豆地雷是 `anim_armed`；豌豆系要 head_idle 一起，`def.thumbnail_animation` 已经优先取 `full_idle`，
+		// 没有 `full_idle` 的机枪 / 双向 / 三线由 `PlantAnimator.play_static()` 补头层）
 		_animator.play_static(def.thumbnail_animation);
 	}
 
@@ -721,7 +948,7 @@ public partial class SeedPacketWidget : Control
 		Rect2 rect = GetGlobalRect();
 		var bottom_center = new Vector2(rect.Position.X + rect.Size.X * 0.5f,
 			rect.Position.Y + CARD_SIZE.Y);
-		tip.show_card(card, bottom_center);
+		tip.show_card(card, bottom_center, tooltip_warning);
 	}
 
 	public void _on_hover_exit()

@@ -153,6 +153,7 @@ public partial class PlantingEffect : Node2D
 	/// 本次播的音效路径
 	/// </summary>
 	private string _foley = "";
+	private bool _play_sound = true;
 
 	/// <summary>
 	/// 粒子贴图（整张图，按帧切区域画）
@@ -196,7 +197,7 @@ public partial class PlantingEffect : Node2D
 	/// [param on_roof] 是不是屋顶（屋顶种花盆原版只播陶瓷音效、不撒泥）
 	/// 返回建好的节点（已入树）；原版这一支不撒粒子时返回 null（音效仍然会播）
 	/// </summary>
-	public static PlantingEffect spawn(Node parent, Vector2 plant_anchor, StringName plant_id, bool in_pool, bool on_roof)
+	public static PlantingEffect spawn(Node parent, Vector2 plant_anchor, StringName plant_id, bool in_pool, bool on_roof, bool play_sound = true)
 	{
 		if (parent == null)
 		{
@@ -219,6 +220,7 @@ public partial class PlantingEffect : Node2D
 		effect.Name = "PlantingEffect";
 		effect._definition = definition;
 		effect._foley = foley;
+		effect._play_sound = play_sound;
 		effect.Position = plant_anchor + _offset_for(plant_id);
 		parent.AddChild(effect);
 		return effect;
@@ -229,7 +231,10 @@ public partial class PlantingEffect : Node2D
 	public override void _Ready()
 	{
 		ZIndex = Z_INDEX;
-		_play_foley(_foley);
+		if (_play_sound)
+		{
+			_play_foley(_foley);
+		}
 		if (!_setup_particles())
 		{
 			QueueFree();

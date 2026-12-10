@@ -23,14 +23,14 @@ public partial class OneShotEffect : Node2D
 	/// <summary>
 	/// 水花（原版 `REANIM_SPLASH`）：`Zombie::PoolSplash()` / 缠绕水草拖人下水都用它
 	/// </summary>
-	public const string SPLASH_SCENE = "res://assets/reanim/effects/splash/splash.tscn";
+	public const string SPLASH_SCENE = "res://assets/reanim/effects/splash/splash.scn";
 
 	public static readonly StringName SPLASH_ANIM = "ALL_ANIMS";
 
 	/// <summary>
 	/// 火爆辣椒的火墙（原版 `REANIM_JALAPENO_FIRE`）：先循环 `flame`，半秒后换 `done`
 	/// </summary>
-	public const string FIRE_SCENE = "res://assets/reanim/effects/fire/fire.tscn";
+	public const string FIRE_SCENE = "res://assets/reanim/effects/fire/fire.scn";
 
 	public static readonly StringName FIRE_FLAME_ANIM = "fire_flame";
 

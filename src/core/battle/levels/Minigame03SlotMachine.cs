@@ -81,9 +81,12 @@ public partial class Minigame03SlotMachine : BattleLevel
 	}
 
 	/// <summary>
-	/// 流程：预览僵尸 → 挂拉霸（机身 / 卷轴 / 拉杆）→ 小推车 → 准备安放 → 开战
+	/// 流程：预览僵尸 → 镜头归位 → 卡槽（机身）落下 → 小推车 → 准备安放 → 开战
 	///
-	/// 拉霸不需要选卡（`can_choose_cards = false`，`choose_card()` 会原样跳过）。
+	/// 拉霸**不弹选卡界面**（原版 `Board::ChooseSeedsOnCurrentLevel()` 对拉霸返回 false，
+	/// `Board::InitLevel()` 直接把三张固定卡塞进卡槽）：所以这里既不调 `choose_card()`，
+	/// 也不调 `set_seed_bank()` —— 进关时 `_create_seed_bank()` 已按 `starting_cards` 装好三格，
+	/// `show_seed_bank()` 只负责把卡槽落下来。
 	/// </summary>
 	public override async Task run_flow(Node host)
 	{
@@ -91,7 +94,8 @@ public partial class Minigame03SlotMachine : BattleLevel
 		// 宿主与阳光账本各留一份：拉霸的机身 / 计分条要靠它们（基类句柄是私有的）
 		_screen = host as BattleScreen;
 		await preview_zombie();
-		await choose_card();
+		// 展示僵尸把镜头拉到了草坪右侧；不选卡的关没有选卡界面替我们拉回来
+		await camera_back();
 		await show_seed_bank();
 		if (_screen != null)
 			_seed_bank = _screen.get_seed_bank();

@@ -160,8 +160,9 @@ public partial class CardRegistry : RefCounted
 				break;
 			}
 			CardDef card = table.get_entry(id).AsGodotObject() as CardDef;
-			/* 保龄球专用卡（坚果 / 爆炸坚果 / 巨型坚果）只走关卡传送带，不进选卡池 / 卡槽 */
-			if (card != null && !card.is_upgrade() && !card.is_zombie() && !card.bowling_only)
+			/* 保龄球专用卡（坚果 / 爆炸坚果 / 巨型坚果）只走关卡传送带，不进选卡池 / 卡槽；
+			   花园幼苗（`pvz:sprout`）原版在 `NUM_SEEDS_IN_CHOOSER` 之外，同样不进 */
+			if (card != null && !card.is_upgrade() && !card.is_zombie() && !card.bowling_only && !card.garden_only)
 			{
 				cards.Add(card);
 			}

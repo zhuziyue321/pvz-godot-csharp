@@ -226,7 +226,15 @@ public partial class ZombieEatComponent : Node
 		{
 			_zombie.die_of_nut_allergy();
 		}
-		target.take_damage(DamageKeys.create(DAMAGE_PER_EAT, _zombie, 0, DamageKeys.TYPE_EAT));
+		// 对战平衡（模式方开 `defender_bite_bonus`）：啃防守卡（坚果 / 高坚果 / 南瓜）一口顶两口，
+		// 但 5 秒内挨过射击就不算（原版 `EatPlant()` 的 `absorbedEating()`，`mJustGotShotCounter >= -500` 直接返回）
+		int bite = DAMAGE_PER_EAT;
+		if (_zombie.gets_defender_bite_bonus() && target.is_defender()
+				&& _zombie.get_seconds_since_damage() >= Zombie.DEFENDER_BITE_BONUS_SHOT_SECONDS)
+		{
+			bite += DAMAGE_PER_EAT;
+		}
+		target.take_damage(DamageKeys.create(bite, _zombie, 0, DamageKeys.TYPE_EAT));
 		// 大蒜：咬到的第一口就恶心（原版 `AnimateChewSound()` 的 `SEED_GARLIC` 分支），
 		// 0.7 秒定格、1.7 秒换行；期间不再继续咬
 		if (target.is_alive() && target.is_garlic())

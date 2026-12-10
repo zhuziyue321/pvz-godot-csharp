@@ -28,6 +28,12 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 	public const float EAT_SECONDS = 4.0f;
 
 	/// <summary>
+	/// 对战里咬咬碑收工那一下对墓碑的伤害（原作 `TakeDamage(420, 0)`，`Plant.cpp` 4617）——
+	/// 墓碑 350 血，一下打塌
+	/// </summary>
+	public const float VS_GRAVE_BUSTER_DAMAGE = 420.0f;
+
+	/// <summary>
 	/// 原版 `PlayBodyReanim("anim_idle", LOOP, 10, 12.0f)`
 	/// </summary>
 	public const float IDLE_FPS = 12.0f;
@@ -345,17 +351,63 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 
 	/// <summary>
 	/// 咬掉本格墓碑（只有一座；没有就是咬空）
+	///
+	/// 对战口径不一样：TV 版 VS 里墓碑是「350 血的格子道具」，咬咬碑收工那一下不是 `GetGraveStoneAt()`
+	/// 按格消失，而是 `mBoard->GetMoundAt(mPlantCol, mRow)->TakeDamage(420, 0)`（再 `mGravesCleared++`，
+	/// `Plant.cpp` 4615-4621）。本作对战墓碑的受击代理挂在 [constant IBulletTarget.GROUP] 的同一格上，
+	/// 420 > 350 一下打塌 —— 所以先试它，再退回单机那条「按格拆碑」。
 	/// </summary>
 	public void _eat_gravestone()
 	{
-		var target = _grave != null && IsInstanceValid(_grave) && !_grave.is_dying()
+		var grave = _grave != null && IsInstanceValid(_grave) && !_grave.is_dying()
 			? _grave
 			: _find_gravestone();
-		if (target != null)
+		if (grave != null && _damage_grave_ward_at(grave))
 		{
-			target.remove_grave();
+			_grave = null;
+			return;
+		}
+		if (grave != null)
+		{
+			grave.remove_grave();
 		}
 		_grave = null;
+	}
+
+	/// <summary>
+	/// 咬掉 [param grave] 那一格的对战墓碑代理（[constant IBulletTarget.GROUP] 里跟这座碑重合的那个实体）。
+	/// 按「同格 + 位置重合」认，不按类名 —— 同一格还可能站着靶子这类别的格子物件，不能咬错。
+	/// 命中就吃 [constant VS_GRAVE_BUSTER_DAMAGE]，返回真。
+	/// </summary>
+	private bool _damage_grave_ward_at(GraveStone grave)
+	{
+		if (plant == null || !IsInstanceValid(plant) || grave == null || !IsInstanceValid(grave))
+		{
+			return false;
+		}
+		var tree = GetTree();
+		if (tree == null || tree.GetNodeCountInGroup(IBulletTarget.GROUP) == 0)
+		{
+			return false;
+		}
+		foreach (Node node in tree.GetNodesInGroup(IBulletTarget.GROUP))
+		{
+			if (node is not Entity entity || !entity.is_alive())
+			{
+				continue;
+			}
+			if (entity.lane != grave.lane || entity.col != grave.col)
+			{
+				continue;
+			}
+			if (entity.Position.DistanceTo(grave.Position) > 8.0f)
+			{
+				continue;
+			}
+			entity.take_damage(DamageKeys.create((int)VS_GRAVE_BUSTER_DAMAGE, plant, 0, DamageKeys.TYPE_NORMAL));
+			return true;
+		}
+		return false;
 	}
 
 	/// <summary>

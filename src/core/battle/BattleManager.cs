@@ -1957,7 +1957,80 @@ public partial class BattleManager : Node
 		_admit_plant(plant, lane, col, card_index, false, 0, true,
 			new GodotDictionary { { "imitater_target", plant.imitater_target } });
 		CoreEvents.emit_card_used(card_index, card.id, sun_cost);
+		// 排山倒海：一列种植 —— 这张卡把同一列的其它行也各补一株（原版
+		// `Board::MouseDownWithPlant()` 末尾的 `GAMEMODE_CHALLENGE_COLUMN` 段）。
+		// 卡与阳光上面已经扣过一次，这里只补植物，不再动卡槽。
+		if (level != null && level.plants_whole_column)
+		{
+			_plant_column_extra(body_id, lane, col, card);
+		}
 		return plant;
+	}
+
+	/// <summary>
+	/// 排山倒海：整列补种（原版 `Board::MouseDownWithPlant()` 的 COLUMN 分支）
+	///
+	/// 顺序与原版一致：**先** `CanPlantAt()`，通不过就跳过；**再**看要不要拆旧株；最后补新株。
+	/// 两类拆旧：
+	///   · 坚果 / 高坚果：同一格已有一株同类（`aNormalPlant->mSeedType == aPlantingSeedType`）→ 旧的 `Die()`；
+	///   · 南瓜头：同一格已有南瓜头 → 旧的 `Die()`。
+	/// 注意这两支只有在**坚果包扎术**那一条里才走得到（原版 `CanPlantAt()` 只在买了包扎术、
+	/// 旧株血量掉到 2/3 以下时给 OK），所以「满血重铺一排坚果」不会发生——和原版同口径。
+	/// 旧株走 `column_replace` 死因，不掉战利品、不算铲掉。
+	///
+	/// 不扣阳光 / 不用卡 / 不发 `card_used`；每株都照常发 `plant_placed`，泥点与种植音效
+	/// 也照出（原版 `AddPlant()` 里每株都走 `DoPlantingEffects()`）。
+	/// </summary>
+	private void _plant_column_extra(StringName body_id, int lane, int col, CardDef card)
+	{
+		var def = PlantRegistry.find(registries, body_id);
+		if (def == null)
+		{
+			return;
+		}
+		bool replace_same_nut = COLUMN_REPLACE_NUT_IDS.Contains(body_id);
+		bool is_pumpkin = body_id == COLUMN_PUMPKIN_ID;
+		int rows = get_row_count();
+		for (int row = 0; row < rows; row += 1)
+		{
+			if (row == lane)
+			{
+				continue;
+			}
+			// 先按原版顺序判 `CanPlantAt()`：不通过的行直接跳过（坚果 / 南瓜头的「拆旧换新」只有
+			// 坚果包扎术那一支会给 OK，所以这一步不能挪到拆旧之后）
+			if (!string.IsNullOrEmpty(_get_def_place_reject_reason(def, row, col)))
+			{
+				continue;
+			}
+			if (replace_same_nut || is_pumpkin)
+			{
+				var same = get_plant_at(row, col);
+				if (same != null && same.is_alive() && same.id == body_id)
+				{
+					same.set_death_cause("column_replace");
+					same.die();
+				}
+			}
+			var extra = PlantRegistry.create_plant(registries, body_id);
+			if (extra == null)
+			{
+				continue;
+			}
+			if (card != null && card.is_imitater_copy)
+			{
+				extra.set_imitater_target(card.imitater_target);
+			}
+			_apply_night_shadow(extra);
+			var under = get_plant_at(row, col);
+			if (under != null && under.id == Plant.FLOWER_POT_ID && under.is_alive())
+			{
+				extra.set_on_flower_pot(true);
+			}
+			extra.stack_level = get_plants_at(row, col).Count;
+			_admit_plant(extra, row, col, -1, false, 0, true,
+				new GodotDictionary { { "column_planted", true }, { "imitater_target", extra.imitater_target } });
+		}
 	}
 
 	/// <summary>
@@ -2299,6 +2372,23 @@ public partial class BattleManager : Node
 			_pick_special_grave();
 		}
 		return created;
+	}
+
+	/// <summary>
+	/// 在**指定格**立一座墓碑（模组 / 关卡脚本用；返回 null = 这一格不能立）
+	///
+	/// [method spawn_graves] 只收 `{col, count}`、行号自己随机，定点立碑在它那里没有入口。
+	/// 这里复用同一条 `_can_add_grave()` / `_create_grave()`：照样埋进 `_graves`，
+	/// `get_grave_at()` / 种植限种 / 清场 / 被咬都认它，与开局摆碑完全同一条路。
+	/// 碑能干什么（产脑 / 出怪）是玩法的事：双人对战在 `mods/pvp` 里读 `get_graves()` 自己记账。
+	/// </summary>
+	public GraveStone spawn_grave_at(int lane, int col, bool auto_rise_particle = true)
+	{
+		if (_closing || map == null || !_can_add_grave(lane, col))
+		{
+			return null;
+		}
+		return _create_grave(lane, col, auto_rise_particle);
 	}
 
 	/// <summary>
@@ -2867,6 +2957,10 @@ public partial class BattleManager : Node
 		zombie.adventure_level = level != null ? level.adventure_level : 0;
 		zombie.is_bowling_level = level != null && level.is_bowling;
 		zombie.is_potter_level = level != null && level.is_pot_mode;
+		// 隐形战争：原版 `mBodyReanimID` 建了但整只不画（影子也不画），见 `Zombie.set_body_hidden()`
+		zombie.body_hidden = level != null && level.zombies_invisible;
+		// 全面冻结：一车 3 名队员（原版 `NUM_BOBSLED_FOLLOWERS`），下车 / 散架时各自下车
+		zombie.bobsled_rider_count = level != null ? level.bobsled_rider_count : 0;
 		zombie.set_cell(lane);
 		// 联机镜像：房主编号在入树前套上（`_Ready()` 才会按它登记在场表）
 		if (entity_id > 0)
@@ -3480,6 +3574,8 @@ public partial class BattleManager : Node
 		// 浓雾的左沿按冒险关号分档（原版 `LeftFogColumn()`）：4-1 / 4-2~4-6 / 4-7 起各不同
 		map.set_fog_stage_level(level != null ? level.adventure_level : 0,
 			level != null ? level.fog_left_column() : 0);
+		// 隐形战争：底图用浓雾的，但原版 `StageHasFog()` 对它是 false —— 雾层不建
+		map.fog_suppressed = level != null && level.suppress_fog;
 		if (!map.activate(scene))
 		{
 			Log.Warn($"BattleManager：地图没有装配（场景 {(scene != null ? scene.id.ToString() : "?")}）");

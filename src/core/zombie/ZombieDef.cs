@@ -586,11 +586,31 @@ public partial class ZombieDef : RefCounted
 	}
 
 	/// <summary>
-	/// 小鬼僵尸（原版 `ZOMBIE_IMP`）：被巨人扔出后落地行走
+	/// 小鬼僵尸（原版 `ZOMBIE_IMP`）：被巨人扔出后落地行走。
+	/// 电视版的爆炸小鬼（`ZOMBIE_SUPER_FAN_IMP`）在源码里与小鬼同一支 `UpdateZombieImp()`，
+	/// 也走 `IsImp()`（抛物线 / `anim_land` 同一套），所以一并算进来。
 	/// </summary>
 	public bool is_imp()
 	{
-		return id == "pvz:imp";
+		return id == "pvz:imp" || id == "pvz:super_fan_imp";
+	}
+
+	/// <summary>
+	/// 爆炸小鬼（原版扩展类型 `ZOMBIE_SUPER_FAN_IMP`）：落地啃食一段时间后自爆，
+	/// 半径 40 内僵尸清场、植物吃 `SUPER_FAN_IMP_POP_DAMAGE`（301）
+	/// </summary>
+	public bool is_super_fan_imp()
+	{
+		return flags.ContainsKey("is_super_fan_imp") && flags["is_super_fan_imp"].AsBool();
+	}
+
+	/// <summary>
+	/// 垃圾桶僵尸（原版扩展类型 `ZOMBIE_TRASHCAN`）：普通僵尸贴图 + 2200 点垃圾桶护盾，
+	/// 护盾挂在 `anim_screendoor` 槽位（与原版 `SetImageOverride("anim_screendoor", ...)` 同一条）
+	/// </summary>
+	public bool is_trashcan()
+	{
+		return id == "pvz:trash_can" || (flags.ContainsKey("is_trashcan") && flags["is_trashcan"].AsBool());
 	}
 
 	/// <summary>

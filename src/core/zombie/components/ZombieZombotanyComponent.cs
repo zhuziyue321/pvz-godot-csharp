@@ -53,6 +53,16 @@ public partial class ZombieZombotanyComponent : Node
 	public const float JALAPENO_DISTANCE_RANGE = 175.0f;
 
 	/// <summary>
+	/// 原版对战辣椒点火后的 `mPhaseCounter = 100`（tick，烧整行前播爆炸动画）
+	/// </summary>
+	public const int JALAPENO_BURN_TICKS = 100;
+
+	/// <summary>
+	/// 原版 `FindJalapenoHeadTarget()`：植物要在僵尸左边至少 40 px（`mX >= 植物 mX + 40`）
+	/// </summary>
+	public const float JALAPENO_TARGET_AHEAD = 40.0f;
+
+	/// <summary>
 	/// 原版 `UpdateZombiePeaHead()`：150 tick 一轮、剩 35 播射击
 	/// </summary>
 	public const int PEA_CYCLE_TICKS = 150;
@@ -88,6 +98,13 @@ public partial class ZombieZombotanyComponent : Node
 	/// 砸击伤害（原版 `DoSquashDamage()` 的 1800，见 `Plant::SquashZombies`）
 	/// </summary>
 	public const int SQUASH_DAMAGE = 1800;
+
+	/// <summary>
+	/// 对战砸僵尸的矩形（原版 `Rect(..., 45, 80)`）
+	/// </summary>
+	public const float SQUASH_CRUSH_WIDTH = 45.0f;
+
+	public const float SQUASH_CRUSH_HEIGHT = 80.0f;
 
 	/// <summary>
 	/// 窝瓜砸下去走 `TYPE_SQUISH`（原版 `SquishAllInSquare(...)` → `Plant::Squish()`，不看血量）
@@ -137,12 +154,12 @@ public partial class ZombieZombotanyComponent : Node
 	/// </summary>
 	public static readonly GodotDictionary HEADS = new GodotDictionary
 	{
-		{ (Variant)"pea", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/peashooter/PeaShooterSingle.tscn" }, { (Variant)"label", (Variant)"PeaShooterSingle" }, { (Variant)"anim", (Variant)"PeaShooterSingle_head_idle" }, { (Variant)"track", (Variant)"Anim_head1" }, { (Variant)"offset", (Variant)new Vector2(65.0f, -5.0f) }, { (Variant)"scale", (Variant)new Vector2(-1.0f, 1.0f) } } },
-		{ (Variant)"gatling", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/gatling_pea/GatlingPea.tscn" }, { (Variant)"label", (Variant)"GatlingPea" }, { (Variant)"anim", (Variant)"GatlingPea_head_idle" }, { (Variant)"track", (Variant)"Anim_head1" }, { (Variant)"offset", (Variant)new Vector2(65.0f, -5.0f) }, { (Variant)"scale", (Variant)new Vector2(-1.0f, 1.0f) } } },
-		{ (Variant)"wallnut", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/wall_nut/Wallnut.tscn" }, { (Variant)"label", (Variant)"Wallnut" }, { (Variant)"anim", (Variant)"Wallnut_idle" }, { (Variant)"track", (Variant)"Anim_head1" }, { (Variant)"offset", (Variant)new Vector2(50.0f, 0.0f) }, { (Variant)"scale", (Variant)new Vector2(-0.8f, 0.8f) } } },
-		{ (Variant)"tallnut", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/tall_nut/Tallnut.tscn" }, { (Variant)"label", (Variant)"Tallnut" }, { (Variant)"anim", (Variant)"Tallnut_idle" }, { (Variant)"track", (Variant)"Anim_head1" }, { (Variant)"offset", (Variant)new Vector2(37.0f, 0.0f) }, { (Variant)"scale", (Variant)new Vector2(-0.8f, 0.8f) } } },
-		{ (Variant)"jalapeno", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/jalapeno/Jalapeno.tscn" }, { (Variant)"label", (Variant)"Jalapeno" }, { (Variant)"anim", (Variant)"Jalapeno_idle" }, { (Variant)"track", (Variant)"Anim_head1" }, { (Variant)"offset", (Variant)new Vector2(55.0f, -5.0f) }, { (Variant)"scale", (Variant)new Vector2(-1.0f, 1.0f) } } },
-		{ (Variant)"squash", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/squash/Squash.tscn" }, { (Variant)"label", (Variant)"Squash" }, { (Variant)"anim", (Variant)"Squash_idle" }, { (Variant)"track", (Variant)"Anim_head1" }, { (Variant)"offset", (Variant)new Vector2(55.0f, -15.0f) }, { (Variant)"scale", (Variant)new Vector2(-0.75f, 0.75f) } } },
+		{ (Variant)"pea", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/peashooter/PeaShooterSingle.scn" }, { (Variant)"label", (Variant)"PeaShooterSingle" }, { (Variant)"anim", (Variant)"PeaShooterSingle_head_idle" }, { (Variant)"track", (Variant)"Anim_head1" }, { (Variant)"offset", (Variant)new Vector2(65.0f, -5.0f) }, { (Variant)"scale", (Variant)new Vector2(-1.0f, 1.0f) } } },
+		{ (Variant)"gatling", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/gatling_pea/GatlingPea.scn" }, { (Variant)"label", (Variant)"GatlingPea" }, { (Variant)"anim", (Variant)"GatlingPea_head_idle" }, { (Variant)"track", (Variant)"Anim_head1" }, { (Variant)"offset", (Variant)new Vector2(65.0f, -5.0f) }, { (Variant)"scale", (Variant)new Vector2(-1.0f, 1.0f) } } },
+		{ (Variant)"wallnut", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/wall_nut/Wallnut.scn" }, { (Variant)"label", (Variant)"Wallnut" }, { (Variant)"anim", (Variant)"Wallnut_idle" }, { (Variant)"track", (Variant)"Anim_head1" }, { (Variant)"offset", (Variant)new Vector2(50.0f, 0.0f) }, { (Variant)"scale", (Variant)new Vector2(-0.8f, 0.8f) } } },
+		{ (Variant)"tallnut", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/tall_nut/Tallnut.scn" }, { (Variant)"label", (Variant)"Tallnut" }, { (Variant)"anim", (Variant)"Tallnut_idle" }, { (Variant)"track", (Variant)"Anim_head1" }, { (Variant)"offset", (Variant)new Vector2(37.0f, 0.0f) }, { (Variant)"scale", (Variant)new Vector2(-0.8f, 0.8f) } } },
+		{ (Variant)"jalapeno", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/jalapeno/Jalapeno.scn" }, { (Variant)"label", (Variant)"Jalapeno" }, { (Variant)"anim", (Variant)"Jalapeno_idle" }, { (Variant)"track", (Variant)"Anim_head1" }, { (Variant)"offset", (Variant)new Vector2(55.0f, -5.0f) }, { (Variant)"scale", (Variant)new Vector2(-1.0f, 1.0f) } } },
+		{ (Variant)"squash", (Variant)new GodotDictionary { { (Variant)"scene", (Variant)"res://assets/reanim/plants/squash/Squash.scn" }, { (Variant)"label", (Variant)"Squash" }, { (Variant)"anim", (Variant)"Squash_idle" }, { (Variant)"track", (Variant)"Anim_head1" }, { (Variant)"offset", (Variant)new Vector2(55.0f, -15.0f) }, { (Variant)"scale", (Variant)new Vector2(-0.75f, 0.75f) } } },
 	};
 
 	/// <summary>
@@ -199,6 +216,17 @@ public partial class ZombieZombotanyComponent : Node
 	private bool _finished = false;
 
 	/// <summary>
+	/// 对战口径（电视版 VS）：窝瓜「半血及以下才碾压」、辣椒改成「倒计时到点且前方有目标 /
+	/// 啃到有效植物就炸」。核心不认识对战，由模组在放下僵尸那一刻打开。
+	/// </summary>
+	public bool vs_mode = false;
+
+	/// <summary>
+	/// 辣椒已进入引燃（`PHASE_JALAPENO_BURNNING`，100 tick 后烧整行）
+	/// </summary>
+	private bool _jalapeno_burning = false;
+
+	/// <summary>
 	/// 窝瓜起跳前的头位置（lawn 坐标）与落点
 	/// </summary>
 	private Vector2 _squash_from = Vector2.Zero;
@@ -228,6 +256,28 @@ public partial class ZombieZombotanyComponent : Node
 		{
 			_phase_ticks = kind == "pea" ? PEA_CYCLE_TICKS : GATLING_CYCLE_TICKS;
 		}
+	}
+
+	public void set_vs_mode(bool value)
+	{
+		vs_mode = value;
+	}
+
+	/// <summary>
+	/// 窝瓜起跳的血量闸门：对战要求本体半血及以下（原作 `mBodyHealth <= mBodyMaxHealth / 2`），
+	/// 非对战恒开。探针单独问这一条。
+	/// </summary>
+	public bool squash_allowed()
+	{
+		if (!vs_mode)
+		{
+			return true;
+		}
+		if (_zombie == null || _zombie.health == null)
+		{
+			return true;
+		}
+		return _zombie.health.current <= _zombie.health.maximum / 2;
 	}
 
 	/// <summary>
@@ -444,6 +494,11 @@ public partial class ZombieZombotanyComponent : Node
 
 	public void _advance_jalapeno()
 	{
+		if (vs_mode)
+		{
+			_advance_jalapeno_vs();
+			return;
+		}
 		if (_phase_ticks > 0)
 		{
 			_phase_ticks -= 1;
@@ -463,6 +518,111 @@ public partial class ZombieZombotanyComponent : Node
 		{
 			_explode_jalapeno();
 		}
+	}
+
+	/// <summary>
+	/// 对战口径的辣椒头（原作 `UpdateZombieJalapenoHead()` 的 `IsVSMode()` 分支）：
+	///   · `PHASE_ZOMBIE_NORMAL` → 抽 `275 + Rand(175)` 按走速折 tick，进 `PRE_BURN`；
+	///   · `PRE_BURN`：倒计时归零**且**前方有可烧的植物（`FindJalapenoHeadTarget()`：
+	///     本行、`mX >= 植物X + 40`、站在地上、不是地刺）才点火；另外正在啃时，只要啃的植物
+	///     不是「无敌 / 催眠菇 / 大蒜 / 阳光豆」也立刻点火（原版读到能啃的有效目标就炸）；
+	///   · 点火后 `mPhaseCounter = 100`，播 `anim_explode`、`FOLEY_REVERSE_EXPLOSION`，
+	///     100 tick 后 `DoSpecial()` 烧整行。
+	///
+	/// 工程没有「僵尸被魅惑后去啃僵尸」那条支路（`FindZombieTarget()`），所以魅惑分支只在
+	/// 目标确实是僵尸时才点火——这里保留判定口径但不额外造啃僵尸的行为。
+	/// </summary>
+	public void _advance_jalapeno_vs()
+	{
+		if (_jalapeno_burning)
+		{
+			if (_phase_ticks > 0)
+			{
+				_phase_ticks -= 1;
+			}
+			if (_phase_ticks == 0)
+			{
+				_explode_jalapeno();
+			}
+			return;
+		}
+		if (_phase_ticks > 0)
+		{
+			_phase_ticks -= 1;
+		}
+		bool burn = false;
+		if (_zombie.is_mind_controlled())
+		{
+			// 原版：魅惑辣椒啃到僵尸才炸；本作不实现「啃僵尸」，于是这条恒不成立
+			burn = false;
+		}
+		else
+		{
+			burn = _phase_ticks <= 0 && _find_jalapeno_target();
+			if (!burn && _zombie.is_eating() && _zombie.eat != null && _zombie.eat.target is Plant plant
+				&& !_is_ignored_eat_target(plant))
+			{
+				burn = true;
+			}
+		}
+		if (!burn)
+		{
+			return;
+		}
+		_jalapeno_burning = true;
+		_phase_ticks = JALAPENO_BURN_TICKS;
+		if (_head != null)
+		{
+			_head.play("Jalapeno_explode", false, 35.0f / REANIM_FPS);
+		}
+		_play(REVERSE_EXPLOSION_SOUND);
+	}
+
+	/// <summary>
+	/// 原版 `FindJalapenoHeadTarget()`：本行、在僵尸左边至少 40 px、站在地上、不是地刺
+	/// （地刺贴地不挡路；花盆 / 莲叶这类「驮着别的植物」的也不算）
+	/// </summary>
+	public bool _find_jalapeno_target()
+	{
+		Node parent = _zombie.GetParent();
+		if (parent == null)
+		{
+			return false;
+		}
+		float zombie_x = _zombie.GlobalPosition.X;
+		foreach (Node child in parent.GetChildren())
+		{
+			if (child is not Plant plant || !plant.is_alive() || plant.lane != _zombie.lane)
+			{
+				continue;
+			}
+			if (plant.is_spiky() || plant.is_carrier())
+			{
+				continue;
+			}
+			if (zombie_x >= plant.GlobalPosition.X + JALAPENO_TARGET_AHEAD)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/// <summary>
+	/// 原版点火判定里「啃了也不炸」的目标：无敌 / 催眠菇 / 大蒜 / 阳光豆（清醒时）。
+	/// 本作没有无敌植物与阳光豆，催眠菇 / 大蒜照原版排除。
+	/// </summary>
+	public bool _is_ignored_eat_target(Plant plant)
+	{
+		if (plant == null)
+		{
+			return true;
+		}
+		if (plant.is_asleep())
+		{
+			return false;
+		}
+		return plant.is_garlic() || (plant.definition != null && plant.definition.id == "pvz:hypno_shroom");
 	}
 
 	public void _explode_jalapeno()
@@ -583,6 +743,12 @@ public partial class ZombieZombotanyComponent : Node
 		{
 			return;
 		}
+		// 对战：本体半血及以下才碾压（原作 `UpdateZombieSquashHead()` 的
+		// `!mApp->IsVSMode() || mBodyHealth <= mBodyMaxHealth / 2`）
+		if (!squash_allowed())
+		{
+			return;
+		}
 		if (_zombie.eat == null)
 		{
 			return;
@@ -664,6 +830,12 @@ public partial class ZombieZombotanyComponent : Node
 					_squash_from.Y - SQUASH_LIFT + SQUASH_DROP * t);
 				if (_phase_ticks == 2)
 				{
+					// 对战口径多打一条「砸僵尸」：原版 VS / 魅惑下 `mPhaseCounter == 2` 先按
+					// `(落点 + 头中心 - 22.5, 行底 + 4, 45, 80)` 的矩形给僵尸 1800
+					if (vs_mode)
+					{
+						_crush_zombies_in_rect();
+					}
 					_squish_cell();
 				}
 				if (_phase_ticks == 0)
@@ -686,6 +858,41 @@ public partial class ZombieZombotanyComponent : Node
 					_zombie.take_body_damage(SQUASH_DAMAGE);
 				}
 				break;
+		}
+	}
+
+	/// <summary>
+	/// 对战口径：砸落时把矩形内的僵尸一起砸了（原作 `Rect(aDestX + aHeadCenterOffsetX - 22.5,
+	/// mPosY + 4, 45, 80)`，`TakeDamage(1800, 18U)`）。
+	///
+	/// 矩形按「头顶挂件的当前位置」在父节点坐标系里摊开（宽 45、高 80，以头为中心上下各 40）——
+	/// 原版锚的是行底 `mPosY + 4`，这里用头的实际落点更贴近工程里挂件的摆法。
+	/// </summary>
+	public void _crush_zombies_in_rect()
+	{
+		Node parent = _zombie.GetParent();
+		if (parent == null || _attach == null || !GodotObject.IsInstanceValid(_attach))
+		{
+			return;
+		}
+		Vector2 head = _attach.GlobalPosition;
+		var rect = new Rect2(new Vector2(head.X - SQUASH_CRUSH_WIDTH / 2.0f, head.Y - SQUASH_CRUSH_HEIGHT / 2.0f),
+			new Vector2(SQUASH_CRUSH_WIDTH, SQUASH_CRUSH_HEIGHT));
+		foreach (Node child in parent.GetChildren())
+		{
+			if (child is not Zombie other || other == _zombie || !other.is_alive())
+			{
+				continue;
+			}
+			if (other.lane != _zombie.lane)
+			{
+				continue;
+			}
+			if (!rect.Intersects(other.get_zombie_rect()))
+			{
+				continue;
+			}
+			other.take_damage(DamageKeys.create(SQUASH_DAMAGE, _zombie, 0, DamageKeys.TYPE_SQUISH));
 		}
 	}
 

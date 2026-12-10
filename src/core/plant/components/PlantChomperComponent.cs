@@ -113,6 +113,18 @@ public partial class PlantChomperComponent : PlantBehaviorComponent
 		_state = State.READY;
 	}
 
+	/// <summary>
+	/// 阶间把消化倒计时压到 [param seconds] 以内（原版 `Challenge::LastStandCompletedStage()`：
+	/// `STATE_CHOMPER_DIGESTING` 的 `mStateCountdown` 压到 200 tick）
+	/// </summary>
+	public override void cap_state_countdown(float seconds)
+	{
+		if (_state == State.DIGESTING && _countdown > seconds)
+		{
+			_countdown = seconds;
+		}
+	}
+
 	public override void _Process(double delta)
 	{
 		if (!is_active())
@@ -246,7 +258,8 @@ public partial class PlantChomperComponent : PlantBehaviorComponent
 	/// <summary>
 	/// 攻击框里的目标：同行、还有头、过伤害范围位，取最靠前（x 最小）的一只
 	///
-	/// 原版 `FindTargetZombie()` 对土豆雷 / 大嘴花 / 缠绕草会跳过 `!mHasHead` 的僵尸 —— 没头的吞不下去。
+	/// 原版 `FindTargetZombie()` 对土豆雷 / 大嘴花 / 缠绕草会跳过 `!mHasHead` 的僵尸 —— 没头的吞不下去；
+	/// 同样跳过 `IsFlying()` 的（气球），对战里气球贴地飞也不吃。
 	/// </summary>
 	public Zombie find_target(float extra_range = 0.0f)
 	{
@@ -265,6 +278,10 @@ public partial class PlantChomperComponent : PlantBehaviorComponent
 				continue;
 			}
 			if (!zombie.has_head())
+			{
+				continue;
+			}
+			if (zombie.is_flying())
 			{
 				continue;
 			}

@@ -24,7 +24,7 @@ namespace Pvz;
 ///
 /// 砸开那一下是 `Hammer.reanim` 的 `anim_open_pot`（原版 `AddReanimation(GridToPixelX/Y)` +
 /// `PlayReanim("anim_open_pot", ..., 40)`，挂在格子左上角），场景由 R2Ga 烘焙，见
-/// `assets/reanim/battle/hammer/Hammer.tscn`；锤子挥完才碎罐 + 出碎陶片，碎陶片走 `TodParticle`
+/// `assets/reanim/battle/hammer/Hammer.scn`；锤子挥完才碎罐 + 出碎陶片，碎陶片走 `TodParticle`
 /// （参数照 `pak/particles/VaseShatter.xml`，按罐子外观取对应行：普通 0 / 绿叶 1 / 僵尸脸 2）。
 ///
 /// 小丑连锁 / 巨人砸罐走 [method open_instant]：不摆锤、当帧就开（原版 `ScaryPotterOpenPot()`
@@ -99,7 +99,7 @@ public partial class ScaryPot : Node2D
 	/// <summary>
 	/// 开罐的锤子：整段 `Hammer.reanim`（R2Ga 烘焙，和「打僵尸」光标同一个场景）
 	/// </summary>
-	public const string MALLET_SCENE = "res://assets/reanim/battle/hammer/Hammer.tscn";
+	public const string MALLET_SCENE = "res://assets/reanim/battle/hammer/Hammer.scn";
 
 	/// <summary>
 	/// 原版 `PlayReanim("anim_open_pot", PLAY_ONCE_AND_HOLD, 0, 40)`，帧 9~16

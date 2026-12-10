@@ -92,6 +92,18 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 		Callable.From(_play_arming_visual).CallDeferred();
 	}
 
+	/// <summary>
+	/// 阶间把装填倒计时压到 [param seconds] 以内（原版 `Challenge::LastStandCompletedStage()`：
+	/// `STATE_COBCANNON_ARMING` 的 `mStateCountdown` 压到 200 tick）
+	/// </summary>
+	public override void cap_state_countdown(float seconds)
+	{
+		if (_state == STATE_ARMING && _phase_left > seconds)
+		{
+			_phase_left = seconds;
+		}
+	}
+
 	public override void _Process(double delta)
 	{
 		if (!is_active())

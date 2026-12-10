@@ -38,7 +38,7 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// <summary>
 	/// 旗帜僵尸的旗杆（原版 `AttachReanim(&amp;Zombie_flaghand, ...)`，偏移 0,0）
 	/// </summary>
-	public const string FLAG_POLE_SCENE = "res://assets/reanim/zombies/zombie_flagpole/Zombie_flagpole.tscn";
+	public const string FLAG_POLE_SCENE = "res://assets/reanim/zombies/zombie_flagpole/Zombie_flagpole.scn";
 
 	public static readonly StringName FLAG_HAND_TRACK = "Zombie_flaghand";
 

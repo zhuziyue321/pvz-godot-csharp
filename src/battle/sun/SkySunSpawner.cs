@@ -123,6 +123,26 @@ public partial class SkySunSpawner : Node
 	/// </summary>
 	private RandomNumberGenerator _rng = new RandomNumberGenerator();
 
+	/// <summary>
+	/// 间隔倍率（默认 1）：死斗时设 3，等于「倒计时 ÷3、掉得更快」（原版 `mSunCountDown /= 3`）
+	/// </summary>
+	public float countdown_scale = 1.0f;
+
+	/// <summary>
+	/// 每次掉落份数（默认 1）：死斗模式 1 设 2（原版 `aSpawnCount = 2`）
+	/// </summary>
+	public int drop_count = 1;
+
+	/// <summary>
+	/// 死斗加速的一次性入口：同时把「正在等的那一颗」也提前，别等完旧间隔才生效
+	/// </summary>
+	public void set_sudden_scale(float scale, int count)
+	{
+		countdown_scale = Mathf.Max(1.0f, scale);
+		drop_count = Mathf.Max(1, count);
+		_countdown /= countdown_scale;
+	}
+
 	public override void _Ready()
 	{
 		SetProcess(false);
@@ -267,16 +287,17 @@ public partial class SkySunSpawner : Node
 	public static System.Func<bool> spawn_gate = null;
 
 	/// <summary>
-	/// 下一颗的间隔（原版：`min(950, 425 + n*10) + Rand(275)` tick）
+	/// 下一颗的间隔（原版：`min(950, 425 + n*10) + Rand(275)` tick，再按死斗倍率缩短）
 	/// </summary>
 	public float _next_countdown()
 	{
 		var base_value = Mathf.Min(COUNTDOWN_MAX, COUNTDOWN_BASE + _fallen * 10);
-		return (float)(base_value + _rng.RandiRange(0, COUNTDOWN_RANGE - 1)) / TICKS_PER_SECOND;
+		var seconds = (float)(base_value + _rng.RandiRange(0, COUNTDOWN_RANGE - 1)) / TICKS_PER_SECOND;
+		return seconds / Mathf.Max(1.0f, countdown_scale);
 	}
 
 	/// <summary>
-	/// 掉一颗：太阳从场外上方落下，落点在草坪范围内（原版 `COIN_MOTION_FROM_SKY`）
+	/// 掉一组：默认一颗；死斗模式 1 一次掉两颗（`drop_count = 2`）
 	/// </summary>
 	public void _spawn_sun()
 	{
@@ -284,7 +305,16 @@ public partial class SkySunSpawner : Node
 		{
 			return;
 		}
+		// 原版 `mNumSunsFallen++` 每轮只加一次，和掉几份无关
 		_fallen += 1;
+		for (var index = 0; index < Mathf.Max(1, drop_count); index++)
+		{
+			_spawn_one_sun();
+		}
+	}
+
+	private void _spawn_one_sun()
+	{
 		var sun = _create_sun(_large_sun ? LARGE_SUN_VALUE : SUN_VALUE,
 			_large_sun ? LARGE_SUN_SCALE : SUN_SCALE);
 		if (sun == null)

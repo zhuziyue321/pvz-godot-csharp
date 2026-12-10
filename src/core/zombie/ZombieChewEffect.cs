@@ -94,7 +94,7 @@ public partial class ZombieChewEffect : RefCounted
 	/// <summary>
 	/// 爆炸坚果的碎屑染色（原版 `OverrideColor(nullptr, Color(255, 64, 64))`）
 	/// </summary>
-	public static readonly Color CRUMB_EXPLODE_TINT = new Color(1.0f, (64.0f / 255.0f), (64.0f / 255.0f));
+	public static readonly Color CRUMB_EXPLODE_TINT = Plant.EXPLODE_O_NUT_TINT;
 
 	/// <summary>
 	/// `particles/WallnutEatSmall.xml` 逐字段翻译；贴图 40x8 = 5 帧 × 8x8
@@ -204,7 +204,7 @@ public partial class ZombieChewEffect : RefCounted
 		}
 		GodotDictionary definition = (GodotDictionary)WALLNUT_CRUMBS.Duplicate();
 		definition["z_index"] = zombie.ZIndex + CRUMB_Z_OFFSET;
-		if (plant.id == "pvz:explode_o_nut")
+		if (plant.id == Plant.EXPLODE_O_NUT_ID)
 		{
 			definition["tint"] = CRUMB_EXPLODE_TINT;
 		}

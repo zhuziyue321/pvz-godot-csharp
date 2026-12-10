@@ -1040,8 +1040,14 @@ public partial class BattleMap : Control
 
 	public bool is_fog()
 	{
-		return setting != null && setting.is_fog;
+		return setting != null && setting.is_fog && !fog_suppressed;
 	}
+
+	/// <summary>
+	/// 场景有雾但本关不铺雾（原版 `Board::StageHasFog()` 的隐形战争例外）：
+	/// 由 `BattleManager._attach_map()` 在 `activate()` 之前写，雾层整段不建
+	/// </summary>
+	public bool fog_suppressed = false;
 
 	public bool is_pool_stage()
 	{
@@ -1499,6 +1505,17 @@ public partial class BattleMap : Control
 	}
 
 	/// <summary>
+	/// 开局预铺不会化的冰（原版全面冻结的 `mIceMinX = 400` + `mIceTimer = INT_MAX`）
+	/// </summary>
+	public void hold_ice(int row, float min_x)
+	{
+		if (_ice_trail != null)
+		{
+			_ice_trail.hold(row, min_x);
+		}
+	}
+
+	/// <summary>
 	/// 这一行最左端有冰的 x（800 = 没冰）；雪橇车用它判「还在不在冰道上」
 	/// </summary>
 	public float get_ice_min_x(int row)
@@ -1552,6 +1569,28 @@ public partial class BattleMap : Control
 		effects.AddChild(storm);
 		_storm = storm;
 		storm.setup(this, holes_provider);
+		_place_storm();
+	}
+
+	/// <summary>
+	/// 只下雨（种子雨：原版 `Challenge::Draw()` 对这一关只走 `DrawRain()`，不画黑幕）
+	///
+	/// 与 [method start_storm_weather] 共用 `StormWeather` 节点（`is_stormy()` 一样返回真），
+	/// 区别只在 `setup_rain_only()`：不盖黑幕、不放雷声，额外放雨溅。
+	/// </summary>
+	public void start_rain_weather()
+	{
+		_teardown_storm();
+		if (effects == null)
+		{
+			Log.Warn("BattleMap：没有 Effects 层，雨起不来");
+			return;
+		}
+		var rain = new StormWeather();
+		rain.Name = "RainWeather";
+		effects.AddChild(rain);
+		_storm = rain;
+		rain.setup_rain_only(this);
 		_place_storm();
 	}
 

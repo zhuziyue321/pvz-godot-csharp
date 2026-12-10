@@ -254,6 +254,26 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	private int _damage_flags = DamageRangeFlags.GROUND;
 
 	/// <summary>
+	/// 边路补偿：三重射手站在最上 / 最下一行时，缺的那一侧不在空气里放空枪，
+	/// 改成朝本行再打一颗（原版 `LaunchThreepeater()` 的 `aCompensateEdge`）。
+	///
+	/// 原版只在对战「新平衡」下打开，所以默认关、由模式方调；见 `PvpRules.apply_vs_plant_side()`。
+	/// </summary>
+	public bool edge_compensation = false;
+
+	/// <summary>当前命中口径（原版 `GetDamageRangeFlags()`；对战里投手会补上 `DAMAGES_FLYING`）</summary>
+	public int get_damage_flags()
+	{
+		return _damage_flags;
+	}
+
+	/// <summary>补几条命中口径（按位或）：对战「新平衡」下投手 += `DAMAGES_FLYING`，能打高空目标</summary>
+	public void add_damage_flags(int flags)
+	{
+		_damage_flags |= flags;
+	}
+
+	/// <summary>
 	/// 攻击框起点（相对植物原点）；默认 60
 	/// </summary>
 	private float _attack_left = ATTACK_LEFT;
@@ -1023,9 +1043,16 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 		foreach (int offset in offsets)
 		{
 			int lane = plant.lane + offset;
+			int direction = offset < 0 ? 0 : 1;
 			if (!plant.can_shoot_lane(lane))
 			{
-				continue;
+				// 边路补偿（原版 `aCompensateEdge`）：缺的那一路改打本行，不浪费这一枪
+				if (offset == 0 || !edge_compensation)
+				{
+					continue;
+				}
+				lane = plant.lane;
+				direction = 0;
 			}
 			var bullet = BulletRegistry.create(ModLoader.Instance.registries, _bullet_id,
 					Entity.Faction.PLANT, plant);
@@ -1036,12 +1063,10 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 			}
 			bullet.set_cell(lane);
 			parent.AddChild(bullet);
-			int direction = 0;
-			if (offset != 0)
+			if (offset != 0 && lane != plant.lane)
 			{
 				// 侧向弹道：上 = 0（velY 取负）、下 = 1（velY 取正）
 				bullet.set_motion_override("threepeater");
-				direction = offset < 0 ? 0 : 1;
 			}
 			bullet.launch(muzzle, direction, null, plant.get_bullet_shadow_y(lane));
 		}
@@ -1168,7 +1193,58 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 			zombie.take_damage(DamageKeys.create(_fume_damage, plant,
 					(int)Entity.DamageFlag.HITS_SHIELD_AND_BODY, DamageKeys.TYPE_NORMAL));
 		}
+		_fume_hit_grid_item();
 		SoundManager.Instance.play_foley(AssetRegistry.get_audio(FUME_SOUND));
+	}
+
+	/// <summary>
+	/// 浓烟顺带打掉本行前方 1~3 格里的**第一个**格子物件（墓碑 / 召唤墓碑 / 靶子 / 骷髅堆）。
+	///
+	/// 出处：原作 `Plant::DoRowAreaDamage()`（TV `Plant.cpp` 2000-2021）里只给大喷菇开的分支 ——
+	/// 僵尸照常先结算（同函数 1994 行），然后从 `PixelToGridX(mX)+1` 逐格找到 +3，
+	/// 命中第一个 `GridItem::IsPlantAttackTarget()` 的就 `TakeDamage(theDamage, theDamageFlags)` 并 `return`。
+	/// `IsPlantAttackTarget()` 在 VS 里认墓碑 / 埋骨堆 / 靶子（`GridItem.cpp` 388-399），所以“浓烟只结算僵尸”
+	/// 是**本作曾经的缺口**，不是原版口径。多嘴小蘑菇不走这条（原作里它落在下面的通用格物件循环，
+	/// 靠 3x3 攻击框 + 上下各一行的判定）。
+	///
+	/// 本作没有 VS 物件层，等价物是挂在 [constant IBulletTarget.GROUP] 里的 `PvpGraveWard` / `PvpTarget`；
+	/// 组为空时（非对战关卡）零开销。
+	/// </summary>
+	private void _fume_hit_grid_item()
+	{
+		SceneTree tree = plant.GetTree();
+		if (tree == null || tree.GetNodeCountInGroup(IBulletTarget.GROUP) == 0)
+		{
+			return;
+		}
+		float origin = plant.Position.X;
+		Entity best = null;
+		float best_dx = float.MaxValue;
+		foreach (Node node in tree.GetNodesInGroup(IBulletTarget.GROUP))
+		{
+			if (node is not Entity target || node is not IBulletTarget hittable || !target.is_alive())
+			{
+				continue;
+			}
+			if (target.lane != plant.lane)
+			{
+				continue;
+			}
+			Rect2 rect = hittable.get_bullet_rect();
+			float dx = rect.Position.X - origin;
+			// 只打前方、且不超过 3 格（原作 `aDist <= 3`）
+			if (dx <= 0.0f || dx > CELL_WIDTH * 3.0f)
+			{
+				continue;
+			}
+			if (dx < best_dx)
+			{
+				best = target;
+				best_dx = dx;
+			}
+		}
+		best?.take_damage(DamageKeys.create(_fume_damage, plant,
+				(int)Entity.DamageFlag.HITS_SHIELD_AND_BODY, DamageKeys.TYPE_NORMAL));
 	}
 
 	#region 多嘴小蘑菇 / 猫尾草

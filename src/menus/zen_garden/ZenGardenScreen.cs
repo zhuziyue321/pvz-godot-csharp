@@ -50,7 +50,7 @@ public partial class ZenGardenScreen : Control
     /// 戴夫整只（`REANIM_CRAZY_DAVE`，R2Ga 烘焙：每个动作一个 `Anim_CrazyDave_*` 播放器，
     /// 动画名与动作同名；原版教程里戴夫站在花园左下角）
     /// </summary>
-    public const string DAVE_SCENE = "res://assets/reanim/dave/CrazyDave.tscn";
+    public const string DAVE_SCENE = "res://assets/reanim/dave/CrazyDave.scn";
     /// <summary>战斗教程那套「提示条 + 箭头」；花园只借它的箭头（`SeedPacketPick.xml` 那颗粒子）</summary>
     public const string TUTORIAL_ADVICE_SCENE = "res://src/battle/tutorial/tutorial_advice.tscn";
     public const string DAVE_BUBBLE = "res://pak/images/Store_SpeechBubble2.png";
@@ -72,14 +72,84 @@ public partial class ZenGardenScreen : Control
     public const string SFX_CHIME = "res://pak/sounds/chime.ogg";
     public const string SFX_SHOVEL = "res://pak/sounds/shovel.ogg";
 
-    public static readonly Vector2 TOOLBAR_SLOT = new(64.0f, 66.0f);
-    public static readonly Vector2 TOOLBAR_ORIGIN = new(0.0f, 0.0f);
-    public static readonly Vector2 MONEY_POS = new(604.0f, 4.0f);
-    public static readonly Vector2 NEXT_POS = new(742.0f, 2.0f);
-    public static readonly Vector2 STORE_POS = new(684.0f, 64.0f);
-    public static readonly Vector2 MENU_POS = new(694.0f, 538.0f);
-    public static readonly Vector2 WHEELBARROW_POS = new(18.0f, 498.0f);
-    public static readonly Vector2 MONEY_TARGET = new(674.0f, 20.0f);
+    //region 原版布局常数（坐标一律 800x600 棋盘口径，逐条对着 stabledecompile-master）
+
+    /// <summary>工具栏一格 = `IMAGE_SHOVELBANK` 的 70x72（`GetShovelButtonRect()` 的宽高）</summary>
+    public static readonly Vector2 TOOL_TILE = new(70.0f, 72.0f);
+
+    /// <summary>只要有一个工具不可用，整排起点右移到 30（`GetZenButtonRect` 的 `theRect.mX = 30`）</summary>
+    public const float TOOL_TRAY_INSET = 30.0f;
+
+    /// <summary>
+    /// 钱袋：`DrawUICoinBank()` 里 `aPosX = 450`、`aPosY = 599 - IMAGE_COINBANK->GetHeight()(31)`；
+    /// 只在收到钱后出现 1000 tick（`ShowCoinBank()` 默认值 @100Hz = 10 秒），最后 15 tick 淡出
+    /// </summary>
+    public static readonly Vector2 COIN_BANK_POS = new(450.0f, 568.0f);
+    public const float COIN_BANK_SECONDS = 10.0f;
+    public const float COIN_BANK_FADE_SECONDS = 0.15f;
+
+    /// <summary>钱袋里的金额：右对齐到 `aPosX + 116`，文字顶在 `aPosY + 24`（`DrawString` 的 y 是基线）</summary>
+    public const float COIN_BANK_TEXT_RIGHT = 566.0f;
+    public const float COIN_BANK_TEXT_TOP = 576.0f;
+
+    /// <summary>点钱后飞向钱袋（`Coin::UpdateCollected()` 的 zen 分支：`aDestX = 442`、`aDestY = 558`）</summary>
+    public static readonly Vector2 MONEY_TARGET = new(442.0f, 558.0f);
+
+    /// <summary>底部提示条（`MESSAGE_STYLE_ZEN_GARDEN_LONG`：`aPosY = 514`、`aRectHeight = 55`、文字 -4）</summary>
+    public static readonly Rect2 ADVICE_BAR = new(0.0f, 514.0f, 800.0f, 55.0f);
+    public const float ADVICE_TEXT_LIFT = -4.0f;
+
+    /// <summary>主菜单石按钮（`Board` 构造：`mMenuButton->Resize(628, -10, 163, 46)`，上半截在画布外）</summary>
+    public static readonly Vector2 MENU_POS = new(628.0f, -10.0f);
+
+    /// <summary>商店木牌（`mStoreButton->Resize(678, 33, 109, 40)`，图 109x57 按原尺寸画）</summary>
+    public static readonly Vector2 STORE_POS = new(678.0f, 33.0f);
+
+    /// <summary>翻页箭头（`DrawZenButtons`：`aButtonRect.mX = 564`，图再 +2）</summary>
+    public static readonly Vector2 NEXT_POS = new(566.0f, 0.0f);
+
+    public const string TOOL_TILE_IMAGE = "res://pak/images/ShovelBank.png";
+    public const string COIN_BANK_IMAGE = "res://pak/images/coinbank.png";
+    public const string NEXT_ARROW_IMAGE = "res://pak/images/Zen_NextGarden.png";
+    public const string SHOP_SIGN_IMAGE = "res://pak/images/zenshopbutton.png";
+    public const string SHOP_SIGN_HIGHLIGHT = "res://pak/images/zenshopbutton_highlight.png";
+    /// <summary>金水壶光圈（`IMAGE_ZEN_GOLDTOOLRETICLE`）</summary>
+    public const string GOLD_RETICLE_IMAGE = "res://pak/images/Zen_GoldToolReticle.png";
+    /// <summary>石按钮场景（`DrawStoneButton` 的三段贴图，同战斗结算弹窗那两枚）</summary>
+    public const string STONE_BUTTON_SCENE = "res://src/ui/widgets/pvz_stone_button.tscn";
+
+    /// <summary>工具图标在格子里的偏移（`DrawZenButtons` 的各条 `DrawImage`，图标按原尺寸画、可出格）</summary>
+    public static readonly Dictionary<int, Vector2> TOOL_ICON_OFFSET = new()
+    {
+        [(int)GardenDefs.Tool.WATERING_CAN] = new Vector2(-2.0f, -6.0f),
+        [(int)GardenDefs.Tool.GOLD_WATERING_CAN] = new Vector2(-2.0f, -6.0f),
+        [(int)GardenDefs.Tool.FERTILIZER] = new Vector2(-6.0f, -7.0f),
+        [(int)GardenDefs.Tool.BUG_SPRAY] = new Vector2(0.0f, -1.0f),
+        [(int)GardenDefs.Tool.PHONOGRAPH] = new Vector2(2.0f, 2.0f),
+        [(int)GardenDefs.Tool.CHOCOLATE] = new Vector2(6.0f, 4.0f),
+        [(int)GardenDefs.Tool.GLOVE] = new Vector2(-6.0f, -4.0f),
+        [(int)GardenDefs.Tool.MONEY_SIGN] = new Vector2(-5.0f, -4.0f),
+        [(int)GardenDefs.Tool.TREE_FOOD] = new Vector2(-6.0f, -7.0f),
+        [(int)GardenDefs.Tool.WHEELBARROW] = new Vector2(-7.0f, -3.0f),
+    };
+
+    /// <summary>手持工具的光标偏移（`CursorObject::Draw`，原点是指针）</summary>
+    public static readonly Dictionary<int, Vector2> TOOL_CURSOR_OFFSET = new()
+    {
+        [(int)GardenDefs.Tool.WATERING_CAN] = new Vector2(-3.0f, 12.0f),
+        [(int)GardenDefs.Tool.FERTILIZER] = new Vector2(-15.0f, 0.0f),
+        [(int)GardenDefs.Tool.BUG_SPRAY] = new Vector2(-9.0f, -1.0f),
+        [(int)GardenDefs.Tool.PHONOGRAPH] = new Vector2(-17.0f, 10.0f),
+        [(int)GardenDefs.Tool.CHOCOLATE] = new Vector2(-2.0f, -8.0f),
+        [(int)GardenDefs.Tool.GLOVE] = new Vector2(-17.0f, 15.0f),
+        [(int)GardenDefs.Tool.MONEY_SIGN] = new Vector2(-17.0f, -10.0f),
+        [(int)GardenDefs.Tool.TREE_FOOD] = new Vector2(-15.0f, 0.0f),
+    };
+
+    /// <summary>金水壶光圈相对指针的偏移（`g->DrawImage(IMAGE_ZEN_GOLDTOOLRETICLE, -62, -37)`）</summary>
+    public static readonly Vector2 GOLD_RETICLE_OFFSET = new(-62.0f, -37.0f);
+
+    //endregion
 
     /// <summary>成就下标（原版 `AchievementId` 顺序，见 `AchievementsDefs.ENTRIES`）</summary>
     public const int TOWERING_WISDOM_ACHIEVEMENT = 18;
@@ -114,7 +184,6 @@ public partial class ZenGardenScreen : Control
     private readonly List<GardenCoin> _coins = new();
     private GardenStinky _stinky = null;
     private GardenTree _tree = null;
-    private Sprite2D _wheelbarrow = null;
 
     /// <summary>首访教程期间的戴夫（`_save.tutorial_done` 之后不再出场）</summary>
     private Node2D _dave = null;
@@ -135,13 +204,21 @@ public partial class ZenGardenScreen : Control
     private Control _ui = null;
     private Control _toolbar = null;
     private readonly Dictionary<int, ToolSlot> _tool_slots = new();
+    /// <summary>工具栏里那枚「独轮车装着的那盆」小图（`DrawZenWheelBarrowButton`）</summary>
+    private GardenPlant _barrow_preview = null;
+    private string _barrow_key = "\u0000";
+    private TextureRect _coin_bank = null;
     private Label _money_label = null;
-    private Label _area_label = null;
+    private ColorRect _advice_panel = null;
     private Label _advice_label = null;
+    private float _coin_bank_left = 0.0f;
+    private float _advice_pulse = 0.0f;
+    private Label _tooltip = null;
     private TextureButton _next_button = null;
     private TextureButton _store_button = null;
-    private TextureButton _menu_button = null;
+    private PvzStoneButton _menu_button = null;
     private TextureRect _cursor = null;
+    private TextureRect _cursor_reticle = null;
 
     private int _tool = -1;
     private GodotDictionary _carried = new();
@@ -279,10 +356,12 @@ public partial class ZenGardenScreen : Control
         };
         _stage.AddChild(_ui);
 
+        // 工具栏：只按原版摆「能用的」格子，位置由 `_layout_tool_tray()` 按 `GetZenButtonRect`
+        // 的规则（全可用从 0 起，否则整排右移 30，每格 70）现算
         _toolbar = new Control
         {
             Name = "Toolbar",
-            Size = new Vector2(TOOLBAR_SLOT.X * 9.0f, TOOLBAR_SLOT.Y),
+            Size = new Vector2(800, TOOL_TILE.Y),
             MouseFilter = MouseFilterEnum.Ignore,
         };
         _ui.AddChild(_toolbar);
@@ -291,56 +370,115 @@ public partial class ZenGardenScreen : Control
             _build_tool_slot(i, GardenDefs.TOOLBAR[i]);
         }
 
-        _money_label = _make_label(_ui, MONEY_POS, new Vector2(128, 34), 22, new Color(1.0f, 0.95f, 0.55f));
+        // 钱袋（`DrawUICoinBank`）：只在收到钱后出现 10 秒，金额绿色右对齐在袋子右侧
+        _coin_bank = new TextureRect
+        {
+            Name = "CoinBank",
+            Texture = AssetRegistry.get_texture(COIN_BANK_IMAGE),
+            Position = COIN_BANK_POS,
+            MouseFilter = MouseFilterEnum.Ignore,
+            Visible = false,
+        };
+        _ui.AddChild(_coin_bank);
+
+        _money_label = _make_label(_ui, new Vector2(COIN_BANK_POS.X, COIN_BANK_TEXT_TOP),
+            new Vector2(COIN_BANK_TEXT_RIGHT - COIN_BANK_POS.X, 18), 15, new Color(0.706f, 1.0f, 0.353f));
         _money_label.HorizontalAlignment = HorizontalAlignment.Right;
+        _money_label.Visible = false;
 
-        _area_label = _make_label(_ui, new Vector2(604, 36), new Vector2(132, 26), 18, new Color(1, 1, 1));
-        _area_label.HorizontalAlignment = HorizontalAlignment.Left;
-
+        // 翻页箭头（`DrawZenButtons` 的 NEXT_GARDEN：x = 564 + 2，y 跟随工具栏）
         _next_button = new TextureButton
         {
-            TextureNormal = AssetRegistry.get_texture("res://pak/images/Zen_NextGarden.png"),
+            TextureNormal = AssetRegistry.get_texture(NEXT_ARROW_IMAGE),
             Position = NEXT_POS,
-            Size = new Vector2(56, 56),
             IgnoreTextureSize = true,
-            StretchMode = TextureButton.StretchModeEnum.Scale,
+            StretchMode = TextureButton.StretchModeEnum.Keep,
             FocusMode = FocusModeEnum.None,
             MouseDefaultCursorShape = CursorShape.PointingHand,
         };
+        _next_button.Size = _next_button.TextureNormal.GetSize();
         _next_button.Pressed += _on_next_pressed;
-        _next_button.MouseEntered += () => _play_sfx(SFX_BLEEP);
         _ui.AddChild(_next_button);
 
+        // 商店木牌（`IMAGE_ZENSHOPBUTTON` + 悬停 / 按下的高亮版）
         _store_button = new TextureButton
         {
-            TextureNormal = AssetRegistry.get_texture("res://pak/images/zenshopbutton.png"),
+            TextureNormal = AssetRegistry.get_texture(SHOP_SIGN_IMAGE),
+            TextureHover = AssetRegistry.get_texture(SHOP_SIGN_HIGHLIGHT),
+            TexturePressed = AssetRegistry.get_texture(SHOP_SIGN_HIGHLIGHT),
             Position = STORE_POS,
-            Size = new Vector2(100, 52),
             IgnoreTextureSize = true,
-            StretchMode = TextureButton.StretchModeEnum.Scale,
+            StretchMode = TextureButton.StretchModeEnum.Keep,
             FocusMode = FocusModeEnum.None,
             MouseDefaultCursorShape = CursorShape.PointingHand,
         };
+        _store_button.Size = _store_button.TextureNormal.GetSize();
         _store_button.Pressed += _on_store_pressed;
-        _store_button.MouseEntered += () => _play_sfx(SFX_BLEEP);
         _ui.AddChild(_store_button);
 
-        _menu_button = new TextureButton
+        // 主菜单：原版是石块三段按钮（`mDrawStoneButton`），不画图标、字写「主菜单」
+        var stone = AssetRegistry.instantiate(STONE_BUTTON_SCENE) as PvzStoneButton;
+        if (stone != null)
         {
-            TextureNormal = AssetRegistry.get_texture("res://pak/images/Store_MainMenuButton.png"),
-            Position = MENU_POS,
-            Size = new Vector2(96, 56),
-            IgnoreTextureSize = true,
-            StretchMode = TextureButton.StretchModeEnum.Scale,
-            FocusMode = FocusModeEnum.None,
-            MouseDefaultCursorShape = CursorShape.PointingHand,
-        };
-        _menu_button.Pressed += _on_back_pressed;
-        _menu_button.MouseEntered += () => _play_sfx(SFX_BLEEP);
-        _ui.AddChild(_menu_button);
+            stone.Name = "MenuButton";
+            stone.Position = MENU_POS;
+            stone.label_text = LawnStrings.get("MAIN_MENU_BUTTON");
+            stone.Pressed += _on_back_pressed;
+            _ui.AddChild(stone);
+            _menu_button = stone;
+        }
+        else
+        {
+            Log.Error("花园：石按钮场景实例化失败，主菜单按钮缺失");
+        }
 
-        _advice_label = _make_label(_ui, new Vector2(12, 552), new Vector2(560, 40), 17, new Color(0.85f, 1.0f, 0.6f));
+        // 底部提示条（`MESSAGE_STYLE_ZEN_GARDEN_LONG`：半透明黑板 + 居中浅黄字，字呼吸 192~255）
+        _advice_panel = new ColorRect
+        {
+            Name = "AdviceBar",
+            Position = ADVICE_BAR.Position,
+            Size = ADVICE_BAR.Size,
+            Color = new Color(0, 0, 0, 0.5f),
+            MouseFilter = MouseFilterEnum.Ignore,
+            Visible = false,
+        };
+        _ui.AddChild(_advice_panel);
+
+        _advice_label = _make_label(_ui, ADVICE_BAR.Position + new Vector2(12.0f, ADVICE_TEXT_LIFT),
+            ADVICE_BAR.Size + new Vector2(-24.0f, 0.0f), 26, new Color(0.992f, 0.961f, 0.678f));
+        _advice_label.HorizontalAlignment = HorizontalAlignment.Center;
+        _advice_label.VerticalAlignment = VerticalAlignment.Center;
         _advice_label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        // 底板已经是半透明黑，原版这行字本身不带描边
+        _advice_label.AddThemeConstantOverride("outline_size", 0);
+        _advice_label.Visible = false;
+
+        // 悬停气泡（`ToolTipWidget`：米白底 + 1px 黑框 + 居中黑字）
+        _tooltip = new Label
+        {
+            Name = "Tooltip",
+            Position = Vector2.Zero,
+            MouseFilter = MouseFilterEnum.Ignore,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            ZIndex = 210,
+            Visible = false,
+        };
+        _tooltip.AddThemeFontOverride("font", AssetRegistry.get_font(UI_FONT));
+        _tooltip.AddThemeFontSizeOverride("font_size", 15);
+        _tooltip.AddThemeColorOverride("font_color", Colors.Black);
+        var tip_style = new StyleBoxFlat
+        {
+            BgColor = new Color(1.0f, 1.0f, 0.784f),
+            BorderColor = Colors.Black,
+            ContentMarginLeft = 6.0f,
+            ContentMarginRight = 6.0f,
+            ContentMarginTop = 2.0f,
+            ContentMarginBottom = 2.0f,
+        };
+        tip_style.SetBorderWidthAll(1);
+        _tooltip.AddThemeStyleboxOverride("normal", tip_style);
+        _ui.AddChild(_tooltip);
 
         // 教程箭头：原版 `ShowTutorialArrowOnWateringCan()` 用的是战斗里那颗粒子（`SeedPacketPick.xml`），
         // 这里直接复用 `TutorialAdvice` 的箭头（提示条自己不用，保持隐藏）
@@ -358,10 +496,20 @@ public partial class ZenGardenScreen : Control
             Log.Warn("花园：教程箭头场景实例化失败，教程只留底部提示");
         }
 
+        // 手持工具的光标（`CursorObject::Draw`：工具图按各自偏移贴在指针上，金色水壶多一圈光圈）
+        _cursor_reticle = new TextureRect
+        {
+            Name = "ToolReticle",
+            Texture = AssetRegistry.get_texture(GOLD_RETICLE_IMAGE),
+            MouseFilter = MouseFilterEnum.Ignore,
+            ZIndex = 199,
+            Visible = false,
+        };
+        _ui.AddChild(_cursor_reticle);
+
         _cursor = new TextureRect
         {
             Name = "ToolCursor",
-            Size = new Vector2(64, 64),
             MouseFilter = MouseFilterEnum.Ignore,
             ZIndex = 200,
             Visible = false,
@@ -375,36 +523,36 @@ public partial class ZenGardenScreen : Control
         slot.root = new Control
         {
             Name = $"Slot{index}",
-            Position = TOOLBAR_ORIGIN + new Vector2(TOOLBAR_SLOT.X * index, 0.0f),
-            Size = TOOLBAR_SLOT,
+            Position = Vector2.Zero,
+            Size = TOOL_TILE,
             MouseFilter = MouseFilterEnum.Ignore,
         };
         _toolbar.AddChild(slot.root);
 
         var bg = new TextureRect
         {
-            Texture = AssetRegistry.get_texture("res://pak/images/ShovelBank.png"),
+            Texture = AssetRegistry.get_texture(TOOL_TILE_IMAGE),
             Position = Vector2.Zero,
-            Size = TOOLBAR_SLOT,
+            Size = TOOL_TILE,
             StretchMode = TextureRect.StretchModeEnum.Scale,
             MouseFilter = MouseFilterEnum.Ignore,
         };
         slot.root.AddChild(bg);
 
+        // 图标按原图尺寸画、位置用原版偏移（80x80 的图标本来就会出格，别缩进格子里）
         slot.icon = new TextureRect
         {
-            Position = new Vector2(7, 7),
-            Size = new Vector2(50, 50),
-            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
             Texture = AssetRegistry.get_texture(GardenDefs.TOOL_TEXTURES[tool]),
+            Position = TOOL_ICON_OFFSET.GetValueOrDefault(tool, Vector2.Zero),
             MouseFilter = MouseFilterEnum.Ignore,
         };
         slot.root.AddChild(slot.icon);
 
+        // 数量 `x%d`：右对齐到格内 (64, 65)，白色小屋字体（`FONT_HOUSEOFTERROR16`）
         slot.count = new Label
         {
-            Position = new Vector2(34, 42),
-            Size = new Vector2(28, 22),
+            Position = new Vector2(0.0f, 0.0f),
+            Size = new Vector2(64.0f, 18.0f),
             HorizontalAlignment = HorizontalAlignment.Right,
             MouseFilter = MouseFilterEnum.Ignore,
         };
@@ -418,12 +566,11 @@ public partial class ZenGardenScreen : Control
         slot.button = new Button
         {
             Flat = true,
-            Size = TOOLBAR_SLOT,
+            Size = TOOL_TILE,
             FocusMode = FocusModeEnum.None,
             MouseDefaultCursorShape = CursorShape.PointingHand,
         };
         slot.button.Pressed += () => _on_tool_slot_pressed(tool);
-        slot.button.MouseEntered += () => _play_sfx(SFX_BLEEP);
         slot.root.AddChild(slot.button);
 
         _tool_slots[tool] = slot;
@@ -440,9 +587,7 @@ public partial class ZenGardenScreen : Control
         _hide_tutorial_arrow();
         _cell_rects.Clear();
         _bg.Texture = AssetRegistry.get_texture(GardenDefs.AREA_BACKGROUNDS[(int)_area]);
-        _area_label.Text = GardenDefs.AREA_NAMES[(int)_area];
-        _next_button.Visible = _owned_areas.Count > 1;
-        // 教程期间商店 / 菜单禁用且不画（原版 `SetupForZenTutorial()`）
+        // 教程期间商店 / 菜单禁用且不画（原版 `SetupForZenTutorial()`）；翻页箭头跟着菜单按钮一起藏
         _apply_tutorial_locks();
         _tool = -1;
         _update_cursor();
@@ -453,10 +598,6 @@ public partial class ZenGardenScreen : Control
         else
         {
             _build_cells_and_plants();
-            if (_area != GardenDefs.Area.GREENHOUSE)
-            {
-                _build_wheelbarrow();
-            }
             if (_area == GardenDefs.Area.GREENHOUSE && _save.is_tool_bought(GardenDefs.Tool.SNAIL))
             {
                 _build_stinky();
@@ -467,7 +608,6 @@ public partial class ZenGardenScreen : Control
             }
         }
         _refresh_toolbar();
-        _refresh_advice_default();
     }
 
     private void _clear_area_nodes()
@@ -481,7 +621,6 @@ public partial class ZenGardenScreen : Control
         {
             child.QueueFree();
         }
-        _wheelbarrow = null;
         if (_stinky != null && IsInstanceValid(_stinky))
         {
             _stinky.QueueFree();
@@ -547,19 +686,6 @@ public partial class ZenGardenScreen : Control
                 plant.QueueFree();
             }
         }
-    }
-
-    private void _build_wheelbarrow()
-    {
-        _wheelbarrow = new Sprite2D
-        {
-            Texture = AssetRegistry.get_texture("res://pak/images/Zen_WheelBarrow.png"),
-            Centered = false,
-            Position = WHEELBARROW_POS,
-            ZIndex = 3,
-            Name = "Wheelbarrow",
-        };
-        _decor_layer.AddChild(_wheelbarrow);
     }
 
     private void _build_stinky()
@@ -846,14 +972,9 @@ public partial class ZenGardenScreen : Control
         var d = (float)delta;
         _follow_cursor();
         _prune_coins();
-        if (_advice_left > 0.0f)
-        {
-            _advice_left -= d;
-            if (_advice_left <= 0.0f)
-            {
-                _refresh_advice_default();
-            }
-        }
+        _tick_advice(d);
+        _tick_coin_bank(d);
+        _tick_tooltip();
         _save_left -= d;
         if (_save_left <= 0.0f)
         {
@@ -878,13 +999,17 @@ public partial class ZenGardenScreen : Control
 
     private void _follow_cursor()
     {
+        var mouse = _stage.GetLocalMousePosition();
         if (_cursor.Visible)
         {
-            _cursor.Position = _stage.GetLocalMousePosition() - _cursor.Size * 0.5f;
+            _cursor.Position = mouse + TOOL_CURSOR_OFFSET.GetValueOrDefault(_tool, Vector2.Zero);
+        }
+        if (_cursor_reticle.Visible)
+        {
+            _cursor_reticle.Position = mouse + GOLD_RETICLE_OFFSET;
         }
         if (_carry_preview != null && IsInstanceValid(_carry_preview))
         {
-            var mouse = _stage.GetLocalMousePosition();
             _carry_preview.Position = mouse - new Vector2(GardenDefs.CELL_SIZE.X * 0.5f, GardenDefs.PLANT_SOIL_Y);
         }
         // 原版 `TreeOfWisdomMouseOn()`：拿树肥料指着树时树身加一层白（<18 英尺更亮）
@@ -910,6 +1035,8 @@ public partial class ZenGardenScreen : Control
             var coin = _coins[i];
             if (IsInstanceValid(coin) && coin.contains_point(point))
             {
+                // 原版 `Coin::MouseDown()`：一拍里就 `ShowCoinBank()`
+                _show_coin_bank();
                 coin.collect_to(MONEY_TARGET);
                 _play_sfx(SFX_COIN);
                 return;
@@ -933,12 +1060,6 @@ public partial class ZenGardenScreen : Control
             }
             _stinky.wake_up();
             _save_advice("臭臭醒了，它会自己捡地上的钱。");
-            return;
-        }
-        if (_area != GardenDefs.Area.GREENHOUSE
-            && point.DistanceTo(WHEELBARROW_POS + GardenDefs.CELL_SIZE * 0.5f) < 52.0f)
-        {
-            _handle_wheelbarrow_click();
             return;
         }
         var cell = _cell_at(point);
@@ -1050,6 +1171,7 @@ public partial class ZenGardenScreen : Control
                 _clear_carry_preview();
                 _set_tool(-1);
                 _save_now();
+                _refresh_toolbar();
                 _save_advice("植物放进独轮车里了，可以翻页后再拿出来。");
             }
             else
@@ -1068,6 +1190,7 @@ public partial class ZenGardenScreen : Control
         _start_carry(stored, -1, -1);
         _set_tool((int)GardenDefs.Tool.GLOVE);
         _save_now();
+        _refresh_toolbar();
     }
 
     private void _handle_tree_click(Vector2 point)
@@ -1152,48 +1275,55 @@ public partial class ZenGardenScreen : Control
 
     private bool _tool_available(int tool)
     {
-        if (tool == (int)GardenDefs.Tool.WHEELBARROW)
-        {
-            return _area != GardenDefs.Area.GREENHOUSE && _area != GardenDefs.Area.TREE
-                && _save.is_tool_bought(GardenDefs.Tool.WHEELBARROW);
-        }
         if (tool == (int)GardenDefs.Tool.TREE_FOOD)
         {
             return _area == GardenDefs.Area.TREE;
-        }
-        if (tool == (int)GardenDefs.Tool.MONEY_SIGN)
-        {
-            return _area != GardenDefs.Area.TREE;
         }
         if (_area == GardenDefs.Area.TREE)
         {
             return false;
         }
-        if (tool == (int)GardenDefs.Tool.WATERING_CAN)
+        return _tool_in_tray(tool);
+    }
+
+    /// <summary>
+    /// 原版 `Board::CanUseGameObject()` 的花园口径：只认「买没买 / 还剩几个」，**跟当前是哪页无关**
+    /// （买了蘑菇园才能翻页，树肥料只在智慧树页出现）。工具栏按这条决定摆哪几格。
+    /// </summary>
+    private bool _tool_in_tray(int tool)
+    {
+        switch ((GardenDefs.Tool)tool)
         {
-            return true;
+            case GardenDefs.Tool.WATERING_CAN:
+                return true;
+            case GardenDefs.Tool.FERTILIZER:
+            case GardenDefs.Tool.BUG_SPRAY:
+            case GardenDefs.Tool.CHOCOLATE:
+                return _save.get_tool_num((GardenDefs.Tool)tool) > 0;
+            case GardenDefs.Tool.PHONOGRAPH:
+            case GardenDefs.Tool.GLOVE:
+            case GardenDefs.Tool.WHEELBARROW:
+                return _save.is_tool_bought((GardenDefs.Tool)tool);
+            case GardenDefs.Tool.MONEY_SIGN:
+                // 原版要 `HasFinishedAdventure()`；花园入口本身就要求通关冒险 / 等级 45，这里直接放行
+                return true;
+            default:
+                return false;
         }
-        if (tool == (int)GardenDefs.Tool.FERTILIZER)
+    }
+
+    /// <summary>这一格这一页画不画：智慧树页只有树肥料，别的页不放树肥料</summary>
+    private bool _tray_tool_visible(int tool)
+    {
+        if (_area == GardenDefs.Area.TREE)
         {
-            return _save.get_tool_num(GardenDefs.Tool.FERTILIZER) > 0;
+            return tool == (int)GardenDefs.Tool.TREE_FOOD;
         }
-        if (tool == (int)GardenDefs.Tool.BUG_SPRAY)
+        if (tool == (int)GardenDefs.Tool.TREE_FOOD)
         {
-            return _save.get_tool_num(GardenDefs.Tool.BUG_SPRAY) > 0;
+            return false;
         }
-        if (tool == (int)GardenDefs.Tool.CHOCOLATE)
-        {
-            return _save.get_tool_num(GardenDefs.Tool.CHOCOLATE) > 0;
-        }
-        if (tool == (int)GardenDefs.Tool.PHONOGRAPH)
-        {
-            return _save.is_tool_bought(GardenDefs.Tool.PHONOGRAPH);
-        }
-        if (tool == (int)GardenDefs.Tool.GLOVE)
-        {
-            return _save.is_tool_bought(GardenDefs.Tool.GLOVE);
-        }
-        return false;
+        return _tool_in_tray(tool);
     }
 
     private string _tool_unavailable_text(int tool)
@@ -1219,23 +1349,76 @@ public partial class ZenGardenScreen : Control
         }
     }
 
+    /// <summary>
+    /// 按原版 `Board::GetZenButtonRect()` 排工具栏：格子 70x72 贴顶；
+    /// 水壶到独轮车**只要有一个不可用**，整排起点就是 30，否则从 0 起；每格间隔 70。
+    /// </summary>
+    private void _layout_tool_tray()
+    {
+        // 原版的 usability 循环不含树肥料（它自己那条 `theObjectType == TREE_FOOD` 单独判 30）；
+        // 但翻页箭头算在内：连一个别的花园都没有时整排要右移
+        var all_usable = _owned_areas.Count > 1;
+        foreach (var tool in GardenDefs.TOOLBAR)
+        {
+            if (tool == (int)GardenDefs.Tool.TREE_FOOD)
+            {
+                continue;
+            }
+            if (!_tray_tool_visible(tool))
+            {
+                all_usable = false;
+                break;
+            }
+        }
+        var x = all_usable ? 0.0f : TOOL_TRAY_INSET;
+        foreach (var tool in GardenDefs.TOOLBAR)
+        {
+            var slot = _tool_slots[tool];
+            var visible = _tray_tool_visible(tool);
+            slot.root.Visible = visible;
+            if (!visible)
+            {
+                continue;
+            }
+            if (tool == (int)GardenDefs.Tool.TREE_FOOD)
+            {
+                x = TOOL_TRAY_INSET;
+            }
+            slot.root.Position = new Vector2(x, 0.0f);
+            x += TOOL_TILE.X;
+        }
+        _refresh_barrow_preview();
+    }
+
     private void _refresh_toolbar()
     {
+        _layout_tool_tray();
         var gold = _save.is_tool_bought(GardenDefs.Tool.GOLD_WATERING_CAN);
         foreach (var kv in _tool_slots)
         {
             var tool = kv.Key;
             var slot = kv.Value;
-            var available = _tool_available(tool);
-            slot.button.Disabled = false;
-            slot.root.Modulate = available ? new Color(1, 1, 1, 1.0f) : new Color(0.55f, 0.55f, 0.55f, 0.72f);
-            slot.icon.Texture = AssetRegistry.get_texture(
-                tool == (int)GardenDefs.Tool.WATERING_CAN && gold
-                    ? GardenDefs.TOOL_TEXTURES[(int)GardenDefs.Tool.GOLD_WATERING_CAN]
-                    : GardenDefs.TOOL_TEXTURES[tool]);
-            var show_count = tool == (int)GardenDefs.Tool.FERTILIZER || tool == (int)GardenDefs.Tool.BUG_SPRAY
+            if (!_tray_tool_visible(tool))
+            {
+                continue;
+            }
+            var texture_path = tool == (int)GardenDefs.Tool.WATERING_CAN && gold
+                ? GardenDefs.TOOL_TEXTURES[(int)GardenDefs.Tool.GOLD_WATERING_CAN]
+                : GardenDefs.TOOL_TEXTURES[tool];
+            var texture = AssetRegistry.get_texture(texture_path);
+            slot.icon.Texture = texture;
+            slot.icon.Position = TOOL_ICON_OFFSET.GetValueOrDefault(tool, Vector2.Zero);
+            slot.icon.Size = texture.GetSize();
+            slot.icon.Visible = tool != _tool;
+            // 只剩 0 个的消耗品按 `SetColorizeImages(Color(128,128,128))` 压灰（只有树肥料会走到）
+            var charges = tool == (int)GardenDefs.Tool.FERTILIZER || tool == (int)GardenDefs.Tool.BUG_SPRAY
                 || tool == (int)GardenDefs.Tool.CHOCOLATE || tool == (int)GardenDefs.Tool.TREE_FOOD;
-            if (show_count)
+            slot.icon.Modulate = charges && _save.get_tool_num((GardenDefs.Tool)tool) <= 0
+                ? new Color(0.5f, 0.5f, 0.5f, 1.0f)
+                : Colors.White;
+            // 数量右对齐到格内 x = 64；原版 `TodDrawString` 的 y 是基线 65，Label 按顶边摆就是 49
+            slot.count.Position = new Vector2(0.0f, 49.0f);
+            if (charges && tool != _tool)
             {
                 slot.count.Text = $"x{_save.get_tool_num((GardenDefs.Tool)tool)}";
                 slot.count.Visible = true;
@@ -1244,36 +1427,76 @@ public partial class ZenGardenScreen : Control
             {
                 slot.count.Visible = false;
             }
-            if (tool == _tool)
-            {
-                slot.root.Modulate = new Color(1.0f, 0.94f, 0.55f, 1.0f);
-                slot.icon.Scale = new Vector2(1.08f, 1.08f);
-            }
-            else
-            {
-                slot.icon.Scale = Vector2.One;
-            }
         }
+    }
+
+    /// <summary>
+    /// 独轮车里那盆植物（原版 `DrawZenWheelBarrowButton()`）：整只车图 + 小一号的盆栽，
+    /// 车空 / 正抱着这盆时不画。
+    /// </summary>
+    private void _refresh_barrow_preview()
+    {
+        var stored = _save.get_wheelbarrow();
+        // 拿着「从独轮车里拿出来的那盆」时车是空的（原版换成了 WHEELBARROW 光标）
+        var from_barrow = _carried.Count > 0 && _carried_from_area < 0;
+        var show = _tray_tool_visible((int)GardenDefs.Tool.WHEELBARROW) && stored.Count > 0 && !from_barrow;
+        var key = show
+            ? $"{gd_str(stored.GetValueOrDefault("species", ""))}:{gd_str(stored.GetValueOrDefault("stage", ""))}"
+                + $":{gd_str(stored.GetValueOrDefault("condition", ""))}"
+            : "";
+        if (key == _barrow_key)
+        {
+            return;
+        }
+        _barrow_key = key;
+        if (_barrow_preview != null && IsInstanceValid(_barrow_preview))
+        {
+            _barrow_preview.QueueFree();
+        }
+        _barrow_preview = null;
+        if (!show)
+        {
+            return;
+        }
+        var slot = _tool_slots[(int)GardenDefs.Tool.WHEELBARROW];
+        var preview = new GardenPlant
+        {
+            Name = "BarrowPlant",
+            Position = new Vector2(16.25f, 30.0f),
+            Scale = new Vector2(0.5f, 0.5f),
+            ZIndex = 4,
+        };
+        preview.suppress_bubble = true;
+        slot.root.AddChild(preview);
+        preview.setup((GardenDefs.Area)(-1), -1, stored);
+        preview.SetProcess(false);
+        _barrow_preview = preview;
     }
 
     private void _update_cursor()
     {
-        if (_tool < 0)
+        _cursor.Visible = false;
+        _cursor_reticle.Visible = false;
+        // 抱着盆栽时只画那盆（原版 `CURSOR_TYPE_PLANT_FROM_GLOVE` 不叠工具图）
+        if (_tool < 0 || _carried.Count > 0)
         {
-            _cursor.Visible = false;
             return;
         }
         if (!GardenDefs.TOOL_TEXTURES.TryGetValue(_tool, out var texture_path))
         {
-            _cursor.Visible = false;
             return;
         }
-        if (_tool == (int)GardenDefs.Tool.WATERING_CAN && _save.is_tool_bought(GardenDefs.Tool.GOLD_WATERING_CAN))
+        var gold = _tool == (int)GardenDefs.Tool.WATERING_CAN
+            && _save.is_tool_bought(GardenDefs.Tool.GOLD_WATERING_CAN);
+        if (gold)
         {
             texture_path = GardenDefs.TOOL_TEXTURES[(int)GardenDefs.Tool.GOLD_WATERING_CAN];
         }
-        _cursor.Texture = AssetRegistry.get_texture(texture_path);
+        var texture = AssetRegistry.get_texture(texture_path);
+        _cursor.Texture = texture;
+        _cursor.Size = texture.GetSize();
         _cursor.Visible = true;
+        _cursor_reticle.Visible = gold;
     }
 
     /// <summary>
@@ -1380,13 +1603,15 @@ public partial class ZenGardenScreen : Control
         _carried_from_area = from_area;
         _carried_from_cell = from_cell;
         _clear_carry_preview();
-        _carry_preview = new GardenPlant();
+        _carry_preview = new GardenPlant { suppress_bubble = true };
         _world.AddChild(_carry_preview);
         _carry_preview.setup((GardenDefs.Area)(-1), -1, _carried);
         _carry_preview.Modulate = new Color(1, 1, 1, 0.78f);
         _carry_preview.ZIndex = 80;
         _carry_preview.SetProcess(false);
         _save_advice("拿着这盆植物，翻页或点空花盆放下；右键放回原处。");
+        // 抱着盆的时候原版只画那盆（`CURSOR_TYPE_PLANT_FROM_GLOVE`），不叠手套
+        _update_cursor();
     }
 
     private void _clear_carry_preview()
@@ -1466,6 +1691,7 @@ public partial class ZenGardenScreen : Control
             _carried_from_cell = -1;
             _clear_carry_preview();
             _save_now();
+            _refresh_toolbar();
             return;
         }
         if (_save.get_wheelbarrow().Count == 0)
@@ -1476,6 +1702,7 @@ public partial class ZenGardenScreen : Control
             _carried_from_cell = -1;
             _clear_carry_preview();
             _save_now();
+            _refresh_toolbar();
             return;
         }
         foreach (var area_int in _owned_areas)
@@ -1494,6 +1721,7 @@ public partial class ZenGardenScreen : Control
                     _carried = new GodotDictionary();
                     _clear_carry_preview();
                     _save_now();
+                    _refresh_toolbar();
                     return;
                 }
             }
@@ -1525,6 +1753,8 @@ public partial class ZenGardenScreen : Control
             _money_dirty = true;
         }
         _refresh_money();
+        // 原版 `MouseDownWithMoneySign()` 卖完也 `ShowCoinBank()`
+        _show_coin_bank();
         _play_sfx(SFX_POINTS);
         _save_advice($"卖出去了，+{BattleHud.format_money(price)}。");
         _save_now();
@@ -1558,6 +1788,7 @@ public partial class ZenGardenScreen : Control
         _profile.add_coins(value);
         _money_dirty = true;
         _refresh_money();
+        _show_coin_bank();
         _play_sfx(SFX_COIN);
         // 原版 `PlayerInfo::mEarnedFromZenGarden` 满 100000 发 `ZenProfit`（成就墙外的一条）
         _save.zen_earned += value;
@@ -1616,6 +1847,38 @@ public partial class ZenGardenScreen : Control
             return;
         }
         _money_label.Text = _profile != null ? BattleHud.format_money(_profile.coins) : "$0";
+    }
+
+    /// <summary>
+    /// 原版 `Board::ShowCoinBank()`：收到钱（`Coin::MouseDown`）/ 卖盆时才让钱袋现身，
+    /// 默认挂 1000 tick（10 秒）后自己淡出，最后 15 tick 从 255 线性掉到 0
+    /// </summary>
+    private void _show_coin_bank()
+    {
+        _coin_bank_left = COIN_BANK_SECONDS;
+        _refresh_money();
+        _coin_bank.Visible = true;
+        _money_label.Visible = true;
+        _money_label.Modulate = Colors.White;
+    }
+
+    private void _tick_coin_bank(float delta)
+    {
+        if (_coin_bank_left <= 0.0f)
+        {
+            return;
+        }
+        _coin_bank_left -= delta;
+        if (_coin_bank_left <= 0.0f)
+        {
+            _coin_bank_left = 0.0f;
+            _coin_bank.Visible = false;
+            _money_label.Visible = false;
+            return;
+        }
+        var alpha = Mathf.Clamp(_coin_bank_left / COIN_BANK_FADE_SECONDS, 0.0f, 1.0f);
+        _coin_bank.Modulate = new Color(1, 1, 1, alpha);
+        _money_label.Modulate = new Color(1, 1, 1, alpha);
     }
 
     private void _on_plant_visual_changed()
@@ -1771,12 +2034,88 @@ public partial class ZenGardenScreen : Control
         var locked = !_save.tutorial_done;
         _store_button.Disabled = locked;
         _store_button.Visible = !locked && _area != GardenDefs.Area.TREE;
-        _menu_button.Disabled = locked;
-        _menu_button.Visible = !locked;
+        if (_menu_button != null)
+        {
+            _menu_button.set_action_enabled(!locked);
+            _menu_button.Visible = !locked;
+        }
+        // 原版 `DrawZenButtons` 只在菜单按钮没被禁用时才画翻页箭头
+        _next_button.Visible = !locked && _owned_areas.Count > 1;
     }
 
     /// <summary>
-    /// 原版 `ShowTutorialArrowOnWateringCan()`：箭头钉在水壶槽（工具栏第 0 格 64x66）的
+    /// 悬停气泡（`Board::UpdateToolTip()` 的花园分支）：工具格的气泡居中在 `(格 x + 35, 格 y + 72)`，
+    /// 翻页箭头在 `(599, 52)`；别处一律先收起
+    /// </summary>
+    private void _tick_tooltip()
+    {
+        if (_tooltip == null)
+        {
+            return;
+        }
+        var mouse = _stage.GetLocalMousePosition();
+        var label = "";
+        var anchor = Vector2.Zero;
+        foreach (var kv in _tool_slots)
+        {
+            var slot = kv.Value;
+            if (!slot.root.Visible || !new Rect2(slot.root.Position, TOOL_TILE).HasPoint(mouse))
+            {
+                continue;
+            }
+            label = LawnStrings.get(_tool_tooltip_key(kv.Key));
+            anchor = new Vector2(slot.root.Position.X + 35.0f, slot.root.Position.Y + 72.0f);
+            break;
+        }
+        if (string.IsNullOrEmpty(label) && _next_button.Visible
+            && new Rect2(_next_button.Position, _next_button.Size).HasPoint(mouse))
+        {
+            label = LawnStrings.get("NEXT_GARDEN_TOOLTIP");
+            anchor = new Vector2(599.0f, _next_button.Position.Y + 52.0f);
+        }
+        if (string.IsNullOrEmpty(label))
+        {
+            _tooltip.Visible = false;
+            return;
+        }
+        _tooltip.Text = label;
+        var size = _tooltip.GetCombinedMinimumSize();
+        _tooltip.Size = size;
+        _tooltip.Position = new Vector2(
+            Mathf.Clamp(anchor.X - size.X * 0.5f, 0.0f, 800.0f - size.X),
+            anchor.Y);
+        _tooltip.Visible = true;
+    }
+
+    private static string _tool_tooltip_key(int tool)
+    {
+        switch ((GardenDefs.Tool)tool)
+        {
+            case GardenDefs.Tool.WATERING_CAN:
+                return "WATERING_CAN_TOOLTIP";
+            case GardenDefs.Tool.FERTILIZER:
+                return "FERTILIZER_TOOLTIP";
+            case GardenDefs.Tool.BUG_SPRAY:
+                return "BUG_SPRAY_TOOLTIP";
+            case GardenDefs.Tool.PHONOGRAPH:
+                return "PHONOGRAPH_TOOLTIP";
+            case GardenDefs.Tool.CHOCOLATE:
+                return "CHOCOLATE_TOOLTIP";
+            case GardenDefs.Tool.GLOVE:
+                return "GLOVE_TOOLTIP";
+            case GardenDefs.Tool.MONEY_SIGN:
+                return "MONEY_SIGN_TOOLTIP";
+            case GardenDefs.Tool.WHEELBARROW:
+                return "WHEELBARROW_TOOLTIP";
+            case GardenDefs.Tool.TREE_FOOD:
+                return "TREE_FERTILIZER_TOOLTIP";
+            default:
+                return "";
+        }
+    }
+
+    /// <summary>
+    /// 原版 `ShowTutorialArrowOnWateringCan()`：箭头钉在 `GetZenButtonRect(WATERING_CAN)` 的
     /// `(x + 10, y + 10)`，底部提示换成「拿起水壶」。
     /// </summary>
     private void _show_tutorial_arrow_on_watering_can()
@@ -1785,7 +2124,8 @@ public partial class ZenGardenScreen : Control
         {
             return;
         }
-        _tutorial_arrow.point_at_shovel(new Vector2(10.0f, 10.0f));
+        var slot = _tool_slots[(int)GardenDefs.Tool.WATERING_CAN];
+        _tutorial_arrow.point_at_shovel(slot.root.Position + new Vector2(10.0f, 10.0f));
         _save_advice(LawnStrings.get("ADVICE_ZEN_GARDEN_PICK_UP_WATER"));
     }
 
@@ -1873,31 +2213,54 @@ public partial class ZenGardenScreen : Control
         }
     }
 
-    private void _save_advice(string text)
+    /// <summary>
+    /// 底部提示条说一句（原版 `Board::DisplayAdvice(..., MESSAGE_STYLE_ZEN_GARDEN_LONG)`：
+    /// 通栏半透明黑板 + 居中浅黄字，到时长自己收）
+    /// </summary>
+    private void _save_advice(string text, float seconds = 6.0f)
     {
+        if (string.IsNullOrEmpty(text))
+        {
+            return;
+        }
         _advice_label.Text = text;
-        _advice_left = 4.0f;
+        _advice_panel.Visible = true;
+        _advice_label.Visible = true;
+        _advice_left = seconds;
+        _advice_pulse = 0.0f;
+        _apply_advice_alpha();
     }
 
-    private void _refresh_advice_default()
+    /// <summary>`MessageWidget::Draw()` 的呼吸：`TodAnimateCurve(75, 0, counter % 75, 192, 255)`</summary>
+    private void _apply_advice_alpha()
     {
-        if (_area == GardenDefs.Area.TREE)
+        var t = (_advice_pulse % TutorialAdvice.PULSE_SECONDS) / TutorialAdvice.PULSE_SECONDS;
+        var bounce = 1.0f - Mathf.Abs(2.0f * t - 1.0f);
+        var warped = 2.0f * bounce - bounce * bounce;
+        var alpha = Mathf.Lerp(TutorialAdvice.ALPHA_MIN, TutorialAdvice.ALPHA_MAX, warped) / 255.0f;
+        var color = _advice_label.Modulate;
+        color.A = alpha;
+        _advice_label.Modulate = color;
+    }
+
+    private void _tick_advice(float delta)
+    {
+        if (_advice_left > 0.0f)
         {
-            _advice_label.Text = "选树肥料点树，可以让它长高。点树它会说话。";
+            _advice_left -= delta;
+            if (_advice_left <= 0.0f)
+            {
+                _advice_panel.Visible = false;
+                _advice_label.Visible = false;
+                return;
+            }
+        }
+        if (!_advice_label.Visible)
+        {
             return;
         }
-        if (!_save.tutorial_done && !_save.first_visit)
-        {
-            return;
-        }
-        if (!_save.tutorial_done)
-        {
-            _advice_label.Text = _save.get_tool_num(GardenDefs.Tool.FERTILIZER) > 0
-                ? "选肥料，撒在想要肥料的那盆植物上。"
-                : "拿左上角的水壶浇水，浇到气泡变成肥料袋。";
-            return;
-        }
-        _advice_label.Text = "水壶浇水 / 肥料催长 / 气泡里的虫子用杀虫剂 / 音符用留声机。";
+        _advice_pulse += delta;
+        _apply_advice_alpha();
     }
 
     //endregion

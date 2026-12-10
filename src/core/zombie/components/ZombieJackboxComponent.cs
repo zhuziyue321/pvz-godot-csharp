@@ -104,6 +104,16 @@ public partial class ZombieJackboxComponent : Node
 
 	private bool _surprise_played = false;
 
+	/// <summary>
+	/// 对战模式（导演出场时按 `PvpRules.apply_vs_zombie_balance()` 打开）；核心不认识「对战」
+	/// </summary>
+	private bool _vs_mode = false;
+
+	/// <summary>
+	/// 对战里走的是「Legacy 旧版平衡」那张表（原版 `Challenge::msVSLegacyMode`）
+	/// </summary>
+	private bool _vs_legacy = false;
+
 	public void setup(Zombie host)
 	{
 		_zombie = host;
@@ -114,6 +124,33 @@ public partial class ZombieJackboxComponent : Node
 		}
 		float speed = host.walk != null ? host.walk.speed : ZombieDef.DEFAULT_WALK_SPEED_MIN;
 		_run_left = (distance / Mathf.Max(speed, 0.01f)) * (float)LIMP_SPEED_FACTOR;
+	}
+
+	/// <summary>
+	/// 打开对战口径（原作 `Zombie::UpdateZombieJackInTheBox()` 的 `if (mApp->IsVSMode())` 两支）：
+	///
+	///   · **新平衡**（`!msVSLegacyMode`）：啃**非防守**植物时每 tick 把倒计时往回顶 1
+	///     （`++mPhaseCounter`，等于「啃着就不会自爆」）；倒计时到 0 还不炸，要等**身边 90 px 内
+	///     有植物**才炸（魅惑的小丑不看植物，直接炸）；
+	///   · **Legacy 旧表**：只在「正在啃植物」时炸（`doPop = mIsEating`），空跑到底也不炸。
+	///
+	/// 非对战（冒险 / 我是僵尸）不开这个开关，走原来的纯倒计时。
+	/// </summary>
+	public void set_vs_mode(bool legacy)
+	{
+		_vs_mode = true;
+		_vs_legacy = legacy;
+	}
+
+	/// <summary>是不是已经切到对战口径（探针用；没切成就说 `apply_vs_zombie_balance()` 漏了这一只）</summary>
+	public bool is_vs_mode()
+	{
+		return _vs_mode;
+	}
+
+	public bool is_vs_legacy()
+	{
+		return _vs_legacy;
 	}
 
 	/// <summary>
@@ -148,6 +185,11 @@ public partial class ZombieJackboxComponent : Node
 		if (!_popping)
 		{
 			_run_left -= (float)delta * TICKS_PER_SECOND;
+			if (_vs_mode)
+			{
+				_tick_vs();
+				return;
+			}
 			if (_run_left <= 0.0f && _zombie.has_head())
 			{
 				_begin_pop();
@@ -164,6 +206,74 @@ public partial class ZombieJackboxComponent : Node
 		{
 			_explode();
 		}
+	}
+
+	/// <summary>
+	/// 对战口径的「到点判定」（原作 `Zombie.cpp` 2880-2924）：
+	/// 旧表 = 只在啃食时炸；新平衡 = 啃非防守植物顶回倒计时、到点后要身边真有植物才炸。
+	/// </summary>
+	private void _tick_vs()
+	{
+		if (!_zombie.has_head())
+		{
+			return;
+		}
+		if (_vs_legacy)
+		{
+			if (_is_eating())
+			{
+				_begin_pop();
+			}
+			return;
+		}
+		// `if (mIsEating) { aPlant = FindPlantTarget(ATTACKTYPE_CHEW); if (aPlant && !IsDefender) ++mPhaseCounter; }`
+		if (_is_eating() && !_is_eating_defender())
+		{
+			_run_left += 1.0f;
+		}
+		if (_run_left > 0.0f)
+		{
+			return;
+		}
+		// `if (mPhaseCounter <= 0) { 魅惑 → 直接炸；否则圆内有植物才炸 }`
+		if (_zombie.is_mind_controlled() || _has_plant_in_radius())
+		{
+			_begin_pop();
+		}
+	}
+
+	private bool _is_eating()
+	{
+		return _zombie.eat != null && _zombie.eat.target != null;
+	}
+
+	private bool _is_eating_defender()
+	{
+		Plant prey = _zombie.eat != null ? _zombie.eat.target : null;
+		return prey != null && prey.is_defender();
+	}
+
+	/// <summary>原版 `GetCircleRectOverlap(aPosX, aPosY, JackInTheBoxPlantRadius, aPlant->GetPlantRect())`</summary>
+	private bool _has_plant_in_radius()
+	{
+		Node parent = _zombie.GetParent();
+		if (parent == null)
+		{
+			return false;
+		}
+		Vector2 center = _zombie.get_zombie_rect().GetCenter();
+		foreach (Node child in parent.GetChildren())
+		{
+			if (child is not Plant plant || !plant.is_alive())
+			{
+				continue;
+			}
+			if (center.DistanceTo(plant.get_collision_rect().GetCenter()) <= PLANT_RADIUS)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/// <summary>

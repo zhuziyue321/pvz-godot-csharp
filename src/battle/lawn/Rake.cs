@@ -58,7 +58,7 @@ public partial class Rake : Node2D
 	/// <summary>
 	/// R2GA 烘焙场景（`pak/reanim/Rake.reanim`）
 	/// </summary>
-	public const string ANIM_SCENE = "res://assets/reanim/battle/rake/Rake.tscn";
+	public const string ANIM_SCENE = "res://assets/reanim/battle/rake/Rake.scn";
 
 	/// <summary>
 	/// 单条动画名（Rake.reanim 没有命名动作，R2GA 统一叫 `ALL_ANIMS`）

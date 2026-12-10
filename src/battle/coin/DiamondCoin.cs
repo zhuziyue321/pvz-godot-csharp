@@ -19,7 +19,7 @@ public partial class DiamondCoin : CoinBase
 {
 	public const int VALUE = 100;
 
-	public const string DIAMOND_SCENE = "res://assets/reanim/coins/diamond/Diamond.tscn";
+	public const string DIAMOND_SCENE = "res://assets/reanim/coins/diamond/Diamond.scn";
 
 	/// <summary>
 	/// 判定框（原版钻石沿用 60x60，这里按贴图 68x52 报）

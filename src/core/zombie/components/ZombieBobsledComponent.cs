@@ -16,9 +16,10 @@ namespace Pvz;
 ///   · **冰道**：`mPosX + 10 &lt; mIceMinX` 时每 tick 吃 6 点（600/秒），离冰一秒就散架；
 ///     没冰时 `mIceMinX` 是 800，所以刚出场那 80px 不算脱轨。
 ///
-/// 本作只做「一辆车 = 一只僵尸」的近似：原版 4 名队员是 4 只独立僵尸（`mFollowerZombieID`），
-/// 下车后按站位各走各的；本作没有拆队 / 合队系统，下车后仍是一只（啃食按 1 张嘴算）。
-/// 差异见 `docs/模块/关卡3-6~3-9.md` §4。
+/// 本作默认只做「一辆车 = 一只僵尸」的近似：原版 4 名队员是 4 只独立僵尸（`mFollowerZombieID`），
+/// 下车后按站位各走各的；3-6~3-9 就是按 1 张嘴算（差异见 `docs/模块/关卡3-6~3-9.md` §4）。
+/// 全面冻结把队员数打开（`BattleLevel.bobsled_rider_count = 3`）：下车 / 散架时
+/// `_spawn_riders_once()` 在车身后面放 3 只普通僵尸，凑回原版「一车四张嘴」。
 ///
 /// 移植自 `src/core/zombie/components/zombie_bobsled_component.gd`（`extends Node`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>
@@ -51,6 +52,21 @@ public partial class ZombieBobsledComponent : Node
 	/// </summary>
 	public const float BOARDING_FALLBACK = 0.6f;
 
+	/// <summary>
+	/// 原版 `NUM_BOBSLED_FOLLOWERS`：一车除了看路的这一只，还有几名队员
+	/// </summary>
+	public const int MAX_RIDERS = 3;
+
+	/// <summary>
+	/// 下车队员的站位错开（原版跟随按 `mFollowerZombieID` 排在车身后侧，一只比一只靠后）
+	/// </summary>
+	public const float RIDER_OFFSET_X = 14.0f;
+
+	/// <summary>
+	/// 下车队员的僵尸 id：普通僵尸（原版队员也是普通僵尸的伪装，倒下后就是普通僵尸）
+	/// </summary>
+	public static readonly StringName RIDER_ZOMBIE_ID = "pvz:normal";
+
 	private Zombie _zombie = null;
 
 	private BattleMap _map = null;
@@ -82,6 +98,11 @@ public partial class ZombieBobsledComponent : Node
 	/// </summary>
 	private bool _slide_done = false;
 
+	/// <summary>
+	/// 队员已经下过车（下车 / 散架只放一次，免得尸体那几帧重复放）
+	/// </summary>
+	private bool _riders_spawned = false;
+
 	public void setup(Zombie host)
 	{
 		_zombie = host;
@@ -108,11 +129,19 @@ public partial class ZombieBobsledComponent : Node
 
 	public override void _Process(double delta)
 	{
-		if (_zombie == null || !GodotObject.IsInstanceValid(_zombie) || !_zombie.is_alive())
+		if (_zombie == null || !GodotObject.IsInstanceValid(_zombie))
 		{
 			return;
 		}
-		if (_zombie.state == Zombie.State.DIE || _zombie.state == Zombie.State.MOWERED)
+		// 死的那一帧 `is_alive()` 已经是 false（`_death_started` 先置位），所以先看相位：
+		// 被小推车碾是整车一起飞（原版 `IsBobsledTeamWithSled()`），不下人；
+		// 其余死法（打爆 / 脱轨）都是原版的「散架」，队员从车里滚出来继续走
+		if (_zombie.state == Zombie.State.DIE)
+		{
+			_spawn_riders_once();
+			return;
+		}
+		if (!_zombie.is_alive() || _zombie.state == Zombie.State.MOWERED)
 		{
 			return;
 		}
@@ -122,8 +151,10 @@ public partial class ZombieBobsledComponent : Node
 			_zombie.play_walk_as(ZombieDef.ROLE_PUSH, 0.0f);
 		}
 		_apply_off_ice_damage((float)delta);
-		if (_zombie.state == Zombie.State.DIE)
+		if (!_zombie.is_alive())
 		{
+			// 脱轨扣血把自己扣死了：同一帧放队员（此时 `state` 已经是 DIE）
+			_spawn_riders_once();
 			return;
 		}
 		if (_dismounting)
@@ -188,6 +219,43 @@ public partial class ZombieBobsledComponent : Node
 		}
 		_zombie.set_eat_blocked(false);
 		_zombie.play_walk(0.0f);
+		// 原版下车那一下队员跟着一起落地（`PHASE_BOBSLED_CRASHING` 里全员切相位）
+		_spawn_riders_once();
+	}
+
+	/// <summary>
+	/// 放队员下车（原版 `BobsledCrash()`：车上 3 名 follower 一起落地变普通僵尸）
+	///
+	/// 本作没有拆队系统，他们不走「跟随」通道，而是直接按召唤口子建普通僵尸、排在车身后面
+	/// （队员也进存活表，会一起参与清场判定）。数量由关卡写（`bobsled_rider_count`），
+	/// 3-6~3-9 是 0，只有全面冻结是 3。
+	/// </summary>
+	public void _spawn_riders_once()
+	{
+		if (_riders_spawned)
+		{
+			return;
+		}
+		_riders_spawned = true;
+		if (_zombie == null || !GodotObject.IsInstanceValid(_zombie))
+		{
+			return;
+		}
+		int count = Mathf.Clamp(_zombie.bobsled_rider_count, 0, MAX_RIDERS);
+		if (count <= 0)
+		{
+			return;
+		}
+		for (int i = 0; i < count; i++)
+		{
+			float x = _zombie.Position.X + RIDER_OFFSET_X * (i + 1);
+			Zombie rider = _zombie.request_summon(RIDER_ZOMBIE_ID, _zombie.lane, new Vector2(x, 0.0f));
+			if (rider == null)
+			{
+				Log.Warn($"Bobsled：第 {i + 1} 名队员没下来（{RIDER_ZOMBIE_ID} / 第 {_zombie.lane} 行）");
+			}
+		}
+		Log.Info($"Bobsled：雪橇散架，放 {count} 名队员下车（第 {_zombie.lane} 行）");
 	}
 
 	/// <summary>

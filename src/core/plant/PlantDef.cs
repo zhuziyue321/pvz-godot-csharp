@@ -12,7 +12,7 @@ namespace Pvz;
 /// 「这株植物叫什么、多少阳光、冷却多久、动画在哪个场景里、有哪些动作」。
 ///
 /// 动画部分由 R2GA（`PVZ_reanim2godot_animation`）从 `pak/reanim/&lt;名&gt;.reanim` 转换而来：
-///   · 场景：`assets/reanim/plants/&lt;plant_id&gt;/&lt;Reanim&gt;.tscn`（每个部件一个 `Sprite2D`，
+///   · 场景：`assets/reanim/plants/&lt;plant_id&gt;/&lt;Reanim&gt;.scn`（每个部件一个 `Sprite2D`，
 ///     每个动作一个 `AnimationPlayer`，节点名 `Anim_&lt;Reanim&gt;_&lt;动作&gt;`）；
 ///   · 动作：`animations` 存的是**动作后缀**（`idle` / `shooting` / …），
 ///     完整动画名 = `&lt;reanim&gt;_&lt;后缀&gt;`，取它走 `get_animation_name()`；
@@ -419,6 +419,15 @@ public partial class PlantDef : RefCounted
 	public bool is_bowling_only()
 	{
 		return flags.ContainsKey("bowling_only") && flags["bowling_only"].AsBool();
+	}
+
+	/// <summary>
+	/// 只在禅境花园里出现的植物（幼苗 `pvz:sprout`）：原版 `SEED_SPROUT` 排在
+	/// `NUM_SEEDS_IN_CHOOSER` 之外，没有种子包，选卡界面 / 卡槽 / 图鉴都不该收它
+	/// </summary>
+	public bool is_garden_only()
+	{
+		return flags.ContainsKey("garden_only") && flags["garden_only"].AsBool();
 	}
 
 	public GodotDictionary get_stats()

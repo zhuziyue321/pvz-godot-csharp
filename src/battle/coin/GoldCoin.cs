@@ -10,7 +10,7 @@ namespace Pvz;
 ///
 /// 外观是原版的挂件动画 `REANIM_COIN_GOLD`（`Coin_gold.reanim`）：柔光 + 背光 + 金面 +
 /// 阴影四条轨一起转，立面靠逐帧改横向 `sx` 模拟绕竖轴翻 —— 不是贴图旋转。
-/// 转面场景由 R2GA 转到 `assets/reanim/coins/gold/CoinGold.tscn`。
+/// 转面场景由 R2GA 转到 `assets/reanim/coins/gold/CoinGold.scn`。
 /// 落地会补一声 `FOLEY_MONEYFALLS` 闷响。
 ///
 /// 移植自 `src/battle/coin/gold_coin.gd`（`extends CoinBase`）；签名由 C0 契约波次冻结，实现层只改函数体。
@@ -19,7 +19,7 @@ public partial class GoldCoin : CoinBase
 {
 	public const int VALUE = 5;
 
-	public const string FACE_SCENE = "res://assets/reanim/coins/gold/CoinGold.tscn";
+	public const string FACE_SCENE = "res://assets/reanim/coins/gold/CoinGold.scn";
 
 	public override int coin_value()
 	{
