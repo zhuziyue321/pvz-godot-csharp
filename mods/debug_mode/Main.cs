@@ -9,13 +9,16 @@ namespace Pvz.Mods.DebugMode;
 /// 调试模式模组：往设置面板挂一个「调试」页签，里面放调试开关 / 按钮
 ///
 /// 移植自 `../pvz-dream-refactor/mods/debug_mode/main.gd`（源：`../Dream/mods_builtin/debug_mode`）。
-/// 页签走 `SettingsPanel.register_page()`，内容由 `SettingsPage` 的 `add_*` 拼。现在六项：
+/// 页签走 `SettingsPanel.register_page()`，内容由 `SettingsPage` 的 `add_*` 拼。现在七项：
 ///   · 「测试沙盒」按钮：直接进本模组的 `debug_mode:test_sandbox` 关（白天前院、不出僵尸；
 ///     选卡第 1 页植物 / 第 2 页僵尸，僵尸卡选中后点草坪就放一只，见 `TestSandbox.cs`）；
 ///   · 「创造模式」：打开后当前用户档的所有解锁判断一律放行
 ///     （三个模式 / 图鉴 / 商店 / 花园 / 选关奖杯锁 / 成就墙），用来跳进度测内容；
 ///     战斗里卡槽的「冷却中 / 阳光不足」也放行（`card.use_check`）—— 只免「拦」，
 ///     用掉时照常扣阳光、照常进冷却，不是「无冷却无消耗」；
+///   · 「一键购买」按钮：不扣金币，把商店里还能买的货一次全记进档（卡片槽买到满、
+///     两辆清洁车、钉耙、坚果愈合术、九张紫卡；花园解锁后花园两页一起买），
+///     写入逻辑与货架同一份口径（`StoreScreen.buy_all_for_debug()`）；
 ///   · 「直接过关」按钮：把眼前这一关直接过掉 —— 战斗里点 = 本关判胜（照常掉战利品 / 颁奖），
 ///     不在战斗里点 = 把当前该打的那关记成已通关（0 金币）、进度推到下一关；
 ///   · 「杀死僵尸」按钮：战斗里点 = 场上所有活着的僵尸一起走 `Zombie.die(默认)` ——
@@ -45,6 +48,9 @@ public partial class Main : ModBase
 
     /// <summary>创造模式勾选框（切换用户后要同步显示，所以自己留着引用）</summary>
     private CheckBox _creator_check;
+    /// <summary>「一键购买」按钮与它下面那行状态（只显示本次结果，不随用户重刷）</summary>
+    private Button _shop_button;
+    private Label _shop_status;
     /// <summary>「直接过关」按钮与它下面那行状态（切用户 / 过关后要重刷，所以自己留着引用）</summary>
     private Button _pass_button;
     private Label _pass_status;
@@ -98,6 +104,13 @@ public partial class Main : ModBase
         _creator_check.ButtonPressed = _is_creator_mode();
         _creator_check.Toggled += _on_creator_mode_toggled;
         row.add_control(_creator_check);
+
+        var shop_row = page.add_row("一键购买");
+        _shop_button = UiStyle.make_button("全部商品");
+        _shop_button.TooltipText = "调试：不扣金币，把商店里还能买的货一次全记进当前用户档（花园解锁后含花园两页）";
+        _shop_button.Pressed += _on_buy_all_pressed;
+        shop_row.add_control(_shop_button);
+        _shop_status = page.add_hint("点一下把商店全部商品记为已购（不扣金币；花园两页要先解锁花园）。");
 
         var pass_row = page.add_row("直接过关");
         _pass_button = UiStyle.make_button("过关");
@@ -202,6 +215,70 @@ public partial class Main : ModBase
         if (_event_status != null && GodotObject.IsInstanceValid(_event_status))
         {
             _event_status.Text = $"事件 {event_count} 个 / emit {total_emits} 次（明细见日志）";
+        }
+    }
+
+    //endregion
+
+    //region 一键购买
+
+    /// <summary>
+    /// 点「全部商品」：不扣金币，把商店里还能买的货一次全记进当前用户档
+    ///
+    /// 判定与写入都在 `StoreScreen.buy_all_for_debug()` 里（和货架同一份口径：售罄的不买、
+    /// 花园未解锁不买、盆栽要阳光房有空位）；这里只管三件事：落盘、通知界面重刷、
+    /// 商店正好开着时把它的货架也刷一遍 —— 否则关掉调试页会看到旧价签 / 旧「售罄」。
+    /// 没有用户档就没有地方写，只改状态行。
+    /// </summary>
+    private void _on_buy_all_pressed()
+    {
+        var profile = UserManager.Instance.get_current_profile();
+        if (profile == null)
+        {
+            _set_shop_status("没有当前用户：先在主菜单选 / 新建一个用户。");
+            return;
+        }
+        var result = StoreScreen.buy_all_for_debug(profile);
+        if (result.bought > 0)
+        {
+            UserManager.Instance.save_users();
+            // 主菜单木牌 / 花园入口按新档重刷（和创造模式开关同一条通知）
+            UserManager.Instance.notify_profile_changed();
+        }
+        _refresh_store_if_open();
+        if (result.bought <= 0)
+        {
+            _set_shop_status("商店里没有可买的货了（已经全买过）。");
+            Log.Info($"[{id}] 调试：一键购物 —— 没有可买的商品");
+            return;
+        }
+        var money = BattleHud.format_money(result.nominal_cost);
+        var garden = profile.is_garden_unlocked()
+            ? "，花园两页一起买"
+            : "；花园未解锁，花园两页没买";
+        _set_shop_status($"买下 {result.bought} 件（标价合计 {money}，调试不扣金币）{garden}。");
+        Log.Info($"[{id}] 调试：一键购物 —— 买下 {result.bought} 件（标价合计 {money}，未扣金币）"
+            + $"{(result.garden_included ? "，含花园两页" : "")}，余额 {BattleHud.format_money(profile.coins)}");
+    }
+
+    /// <summary>商店就是当前场景时让它按新档重刷货架（重分页 + 重摆商品格）</summary>
+    private static void _refresh_store_if_open()
+    {
+        if (Engine.GetMainLoop() is not SceneTree loop)
+        {
+            return;
+        }
+        if (loop.CurrentScene is StoreScreen store)
+        {
+            store.refresh_after_profile_change();
+        }
+    }
+
+    private void _set_shop_status(string text)
+    {
+        if (_shop_status != null && GodotObject.IsInstanceValid(_shop_status))
+        {
+            _shop_status.Text = text;
         }
     }
 

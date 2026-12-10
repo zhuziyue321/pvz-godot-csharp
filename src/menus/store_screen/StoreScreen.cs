@@ -1128,72 +1128,7 @@ public partial class StoreScreen : Control
         {
             return;
         }
-        var ok = false;
-        if (item_id == ITEM_GARDEN_GOLD_CAN)
-        {
-            ok = save.buy_tool(GardenDefs.Tool.GOLD_WATERING_CAN);
-        }
-        else if (item_id == ITEM_GARDEN_FERTILIZER)
-        {
-            ok = save.add_tool_num(GardenDefs.Tool.FERTILIZER, GardenDefs.FERTILIZER_PER_BUY);
-        }
-        else if (item_id == ITEM_GARDEN_BUG_SPRAY)
-        {
-            ok = save.add_tool_num(GardenDefs.Tool.BUG_SPRAY, GardenDefs.BUG_SPRAY_PER_BUY);
-        }
-        else if (item_id == ITEM_GARDEN_PHONOGRAPH)
-        {
-            ok = save.buy_tool(GardenDefs.Tool.PHONOGRAPH);
-        }
-        else if (item_id == ITEM_GARDEN_GLOVE)
-        {
-            ok = save.buy_tool(GardenDefs.Tool.GLOVE);
-        }
-        else if (item_id == ITEM_GARDEN_MUSHROOM)
-        {
-            ok = save.grant_area(GardenDefs.Area.MUSHROOM);
-        }
-        else if (item_id == ITEM_GARDEN_AQUARIUM)
-        {
-            ok = save.grant_area(GardenDefs.Area.AQUARIUM);
-        }
-        else if (item_id == ITEM_GARDEN_WHEELBARROW)
-        {
-            ok = save.buy_tool(GardenDefs.Tool.WHEELBARROW);
-        }
-        else if (item_id == ITEM_GARDEN_SNAIL)
-        {
-            ok = save.buy_tool(GardenDefs.Tool.SNAIL);
-        }
-        else if (item_id == ITEM_GARDEN_TREE)
-        {
-            if (!save.tree_bought)
-            {
-                // 原版买树不附赠树肥料，树肥料要另外买；树苗一开始就是 1 英尺（`anim_grow1`）
-                save.tree_bought = true;
-                if (save.tree_height <= 0)
-                {
-                    save.tree_height = 1;
-                }
-                save.grant_area(GardenDefs.Area.TREE);
-                ok = true;
-            }
-        }
-        else if (item_id == ITEM_GARDEN_TREE_FOOD)
-        {
-            ok = save.add_tool_num(GardenDefs.Tool.TREE_FOOD, GardenDefs.TREE_FOOD_PER_BUY);
-        }
-        else if (_is_marigold(item_id))
-        {
-            var slot = _marigold_slot(item_id);
-            if (!save.marigold_bought_today(slot)
-                && save.add_plant(GardenDefs.Area.GREENHOUSE, "pvz:marigold") >= 0)
-            {
-                save.mark_marigold_bought(slot);
-                ok = true;
-            }
-        }
-        if (!ok)
+        if (!_apply_garden_purchase(save, item_id))
         {
             _show_message("买不了", LawnStrings.get("DIALOG_ZEN_GARDEN_FULL"));
             return;
@@ -1205,6 +1140,87 @@ public partial class StoreScreen : Control
         Log.Info($"商店：买下花园商品 {item_id}（-{BattleHud.format_money(price)}，余额 {BattleHud.format_money(profile.coins)}）");
         var message = _garden_item_message(item_id);
         _show_message(message[0], message[1]);
+    }
+
+    /// <summary>
+    /// 真正把一件花园商品写进 `GardenSave`（不动钱、不落盘、不弹窗）：货架点「是」和调试页一键购物共用
+    ///
+    /// 返回 false = 这件货现在写不进去（阳光房没空位 / 树已经买过 / 今天的盆栽份额用掉了），
+    /// 由调用方决定是弹「买不了」还是直接跳过。
+    /// </summary>
+    private static bool _apply_garden_purchase(GardenSave save, StringName item_id)
+    {
+        if (save == null)
+        {
+            return false;
+        }
+        if (item_id == ITEM_GARDEN_GOLD_CAN)
+        {
+            return save.buy_tool(GardenDefs.Tool.GOLD_WATERING_CAN);
+        }
+        if (item_id == ITEM_GARDEN_FERTILIZER)
+        {
+            return save.add_tool_num(GardenDefs.Tool.FERTILIZER, GardenDefs.FERTILIZER_PER_BUY);
+        }
+        if (item_id == ITEM_GARDEN_BUG_SPRAY)
+        {
+            return save.add_tool_num(GardenDefs.Tool.BUG_SPRAY, GardenDefs.BUG_SPRAY_PER_BUY);
+        }
+        if (item_id == ITEM_GARDEN_PHONOGRAPH)
+        {
+            return save.buy_tool(GardenDefs.Tool.PHONOGRAPH);
+        }
+        if (item_id == ITEM_GARDEN_GLOVE)
+        {
+            return save.buy_tool(GardenDefs.Tool.GLOVE);
+        }
+        if (item_id == ITEM_GARDEN_MUSHROOM)
+        {
+            return save.grant_area(GardenDefs.Area.MUSHROOM);
+        }
+        if (item_id == ITEM_GARDEN_AQUARIUM)
+        {
+            return save.grant_area(GardenDefs.Area.AQUARIUM);
+        }
+        if (item_id == ITEM_GARDEN_WHEELBARROW)
+        {
+            return save.buy_tool(GardenDefs.Tool.WHEELBARROW);
+        }
+        if (item_id == ITEM_GARDEN_SNAIL)
+        {
+            return save.buy_tool(GardenDefs.Tool.SNAIL);
+        }
+        if (item_id == ITEM_GARDEN_TREE)
+        {
+            if (save.tree_bought)
+            {
+                return false;
+            }
+            // 原版买树不附赠树肥料，树肥料要另外买；树苗一开始就是 1 英尺（`anim_grow1`）
+            save.tree_bought = true;
+            if (save.tree_height <= 0)
+            {
+                save.tree_height = 1;
+            }
+            save.grant_area(GardenDefs.Area.TREE);
+            return true;
+        }
+        if (item_id == ITEM_GARDEN_TREE_FOOD)
+        {
+            return save.add_tool_num(GardenDefs.Tool.TREE_FOOD, GardenDefs.TREE_FOOD_PER_BUY);
+        }
+        if (_is_marigold(item_id))
+        {
+            var slot = _marigold_slot(item_id);
+            if (save.marigold_bought_today(slot)
+                || save.add_plant(GardenDefs.Area.GREENHOUSE, "pvz:marigold") < 0)
+            {
+                return false;
+            }
+            save.mark_marigold_bought(slot);
+            return true;
+        }
+        return false;
     }
 
     private static string[] _garden_item_message(StringName item_id)
@@ -1234,6 +1250,128 @@ public partial class StoreScreen : Control
         if (_is_marigold(item_id))
             return new[] { "金盏花幼苗！", "已经种到阳光房的空花盆里了。每个货位每天限买一盆。" };
         return new[] { "买好了", "这件花园商品已经送到。" };
+    }
+    //endregion
+
+    //region 调试：一键购物
+
+    /// <summary>一键购物的结果（调试页只拿它写状态行）</summary>
+    public sealed class DebugPurchaseResult
+    {
+        /// <summary>这次新买下的件数（卡片槽按档算，一档一件；已经买过的不算）</summary>
+        public int bought;
+
+        /// <summary>这些货的标价合计（内部币，显示时 ×10；调试入口不扣钱，只用来报个数）</summary>
+        public int nominal_cost;
+
+        /// <summary>花园两页这次有没有一起买（没解锁花园 / 没有用户目录时为 false）</summary>
+        public bool garden_included;
+    }
+
+    /// <summary>
+    /// 把商店里还能买的货一次全记进档（调试页「一键购买」用）：不扣金币、不弹窗、不刷界面，
+    /// 落盘（`UserManager.save_users()` / `GardenSave.save()`）由调用方做。
+    ///
+    /// 判定与货架同一份口径（`_is_sold_out()` / `_item_price()` / `_garden_item_sold_out()`），
+    /// 所以买完就是这个档「钱无限地一件件买光」的样子：
+    ///   · 卡片槽按档买到满（4 档价格不同，标价逐档累加）；
+    ///   · 泳池 / 屋顶清洁车、钉耙、坚果愈合术、九张紫卡直接 `grant_*()`；
+    ///   · 花园两页只在 `is_garden_unlocked()` 之后买；盆栽仍要「通关过冒险 + 阳光房有空位」，
+    ///     树肥料仍要「先有树」，和货架上一样按顺序买（表里树在树肥料前，所以一轮就能买齐）。
+    ///
+    /// 金币一分不扣：这是调试入口，扣钱会把「买完能不能用」变成「够不够钱」，
+    /// 想验购买流程本身请直接在货架上点。
+    /// </summary>
+    public static DebugPurchaseResult buy_all_for_debug(PlayerProfile profile)
+    {
+        var result = new DebugPurchaseResult();
+        if (profile == null)
+        {
+            return result;
+        }
+        while (!profile.is_card_slot_upgrade_max())
+        {
+            var price = profile.get_card_slot_upgrade_price();
+            if (!profile.add_card_slot_upgrade())
+            {
+                break;
+            }
+            result.bought += 1;
+            result.nominal_cost += Math.Max(price, 0);
+        }
+        foreach (var item in STORE_CATALOG)
+        {
+            if (item.garden || item.id == ITEM_PACKET_UPGRADE || _is_sold_out(profile, item.id))
+            {
+                continue;
+            }
+            var price = Math.Max(_item_price(profile, item.id), 0);
+            if (!_grant_store_item(profile, item.id))
+            {
+                continue;
+            }
+            result.bought += 1;
+            result.nominal_cost += price;
+        }
+        var save = _garden_save();
+        if (save != null && profile.is_garden_unlocked())
+        {
+            foreach (var item in STORE_CATALOG)
+            {
+                if (!item.garden || _garden_item_sold_out(item.id))
+                {
+                    continue;
+                }
+                var price = Math.Max(_garden_item_price(item.id), 0);
+                if (!_apply_garden_purchase(save, item.id))
+                {
+                    continue;
+                }
+                result.bought += 1;
+                result.nominal_cost += price;
+            }
+            save.save();
+            result.garden_included = true;
+        }
+        return result;
+    }
+
+    /// <summary>把一件非花园商品记进档（不动钱）；不认识 / 已经买过返回 false</summary>
+    private static bool _grant_store_item(PlayerProfile profile, StringName item_id)
+    {
+        if (item_id == ITEM_POOL_CLEANER)
+        {
+            return profile.grant_pool_cleaner();
+        }
+        if (item_id == ITEM_ROOF_CLEANER)
+        {
+            return profile.grant_roof_cleaner();
+        }
+        if (item_id == ITEM_RAKE)
+        {
+            return profile.grant_rake();
+        }
+        if (item_id == ITEM_FIRST_AID)
+        {
+            return profile.grant_wall_nut_first_aid();
+        }
+        var plant_id = _item_plant_id(item_id);
+        if (!_is_empty_id(plant_id))
+        {
+            return profile.grant_upgrade_plant(plant_id);
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// 外部改了档（调试页一键购物）之后重刷货架：重分页（花园刚解锁时多出两页）+ 重摆商品 + 金币库
+    ///
+    /// 只在商店自己是当前场景时由调用方点进来，所以 `_slots` 这些 `_Ready` 里取的节点一定在。
+    /// </summary>
+    public void refresh_after_profile_change()
+    {
+        _build_pages();
+        _refresh_page();
     }
     //endregion
 
