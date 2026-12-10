@@ -7,12 +7,16 @@ namespace Pvz;
 /// 制作名单屏（原版 `Lawn/Widget/CreditScreen.cpp`）。
 ///
 /// 原版是整段 `Credits` reanim 演出（大脑袋、迪斯科灯、僵尸纸条……三段 phase 播完才出按钮）。
-/// 本仓库没有这条 reanim，改为**简化版**：`Credits_BigBrain.jpg` 压暗当背景 + 文字卷轴自下而上滚过，
+/// 那套素材 `pak/` 里**是齐的**：`Credits_Main/2/3`、`Credits_BigBrain`、`Credits_Stage`、
+/// `Credits_DiscoLights`、`Credits_Throat`、`Credits_WeAreTheUndead` 等 20 余份 `.reanim` 都在，
+/// 通关曲 `ZombiesOnYourLawn.ogg` 也在 `pak/sounds/`；缺的是「烘成场景 + 三段 phase 状态机」这一层，
+/// 所以本屏先用**简化版**：`Credits_BigBrain.jpg` 压暗当背景 + 文字卷轴自下而上滚过，
 /// 滚完露出「重放 / 主菜单」两个按钮。文案全部照 LawnStrings 的 `CREDITS_ROLES*/CREDITS_NAMES*`
 /// （键里 `^` 开头的行是居中标题，比如 `^植物大战僵尸` / `^Steam版汉化`）。
 ///
 /// 入口：颁奖屏最后一张制作名单纸条按「继续」（原版 `AwardScreen::ShowCreditScreen()`）。
-/// 原版还有 credits song，本仓库没烘那条音轨，这里不换曲。
+/// 原版这一段还带 `MusicLoadCreditsSong()` + `MUSIC_TUNE_CREDITS_ZOMBIES_ON_YOUR_LAWN`；
+/// 本屏没换曲（原版那支 ogg 在 pak 里，只是没接）。
 /// </summary>
 public partial class CreditsScreen : Control
 {

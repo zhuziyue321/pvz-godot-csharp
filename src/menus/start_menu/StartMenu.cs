@@ -667,7 +667,8 @@ public partial class StartMenu : Control
 
     /// <summary>
     /// 冒险模式（原版 `ClickedAdventure`）：停乐 → 僵尸手破土 → 木牌闪烁 → 进关。
-    /// 关卡玩法没移植，所以过场播完（原版该进关的那一刻）收手回到菜单并给提示。
+    /// 过场播完（原版该进关的那一刻）直接 `BattleLauncher.enter()` 切战斗场景；
+    /// 只有取不到进关参数（没用户 / 关卡脚本坏了）才留在菜单给提示。
     /// </summary>
     private void _on_adventure_pressed()
     {

@@ -12,7 +12,8 @@ namespace Pvz;
 ///   · `Board::FindUmbrellaPlant()`：行差 / 列差都 ≤ 1（`GridInRange(..., 1, 1)`）；
 ///   · `Zombie::BungeeLanding()`：落到目标格前先找伞；找到就播 `SOUND_BOING` +
 ///     `FOLEY_UMBRELLA`，伞播 `anim_block`，蹦极直接改回 `PHASE_BUNGEE_RISING`，不抓植物；
-///   · 投石车的篮球落到伞上也会被弹开（投石车僵尸还没移植，见 `docs/模块/僵尸.md`）。
+///   · 投石车的篮球落到伞上也会被弹开（投石车僵尸已有 `ZombieCatapultComponent`、5-6 起会出场，
+///     但「篮球撞伞弹开」这一支还没接，见 `docs/模块/僵尸.md`）。
 ///
 /// 本组件不持有别的植物 / 僵尸，只回答「这格在不在我的保护圈里」并在被挡时播一下动作。
 ///
