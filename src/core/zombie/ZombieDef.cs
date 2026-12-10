@@ -371,6 +371,15 @@ public partial class ZombieDef : RefCounted
 	public string head_override_damaged = "";
 
 	/// <summary>
+	/// 这一种固定播哪支走路动作（角色名，如 `walk2`）；空 = 走 `walk` 别名表
+	///
+	/// 原版 `Zombie::StartWalkAnim()` 每次重播走路都 `Rand(2)` 抽 `anim_walk` / `anim_walk2`，
+	/// 但豌豆头 / 机枪头的 `aWalkAnimVariant` 被钉成 0（`Zombie.cpp:8012-8023`），所以这两种
+	/// 永远播 `anim_walk2`；窝瓜头在 `ZombieInitialize()` 里先 `SetFramesForLayer("anim_walk2")`。
+	/// </summary>
+	public StringName walk_role = "";
+
+	/// <summary>
 	/// 植物僵尸的「头」种类（迷你游戏 植物僵尸 / 植物僵尸 2）
 	///
 	/// 原版 `ZombieType::ZOMBIE_PEA_HEAD` 等六种，`ZombieInitialize()` 里各挂一份植物 reanim。
@@ -430,6 +439,7 @@ public partial class ZombieDef : RefCounted
 		def.head_override = _str(data, "head_override", "");
 		def.head_override_damaged = _str(data, "head_override_damaged", "");
 		def.zombotany_head = new StringName(_str(data, "zombotany", ""));
+		def.walk_role = new StringName(_str(data, "walk_role", ""));
 		return def;
 	}
 

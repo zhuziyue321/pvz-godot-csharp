@@ -371,7 +371,8 @@ public partial class ZombieZombotanyComponent : Node
 		// 原版的平移写在 `mOffset` 里（`T·R·S`，平移在旋转外侧）；这里同理塞进 `_pose.Position`
 		// （见 `_align_head`），挂点本身**不再带 offset**。坐标按骨骼本地系写：
 		// 原版那套 offset / 0.2 rad / 镜像全是相对 `anim_head1` 这根骨量的。
-		zombie_animator.attach_to_track_local(_attach, _config["track"].AsStringName());
+		// 基准姿势取「当前动画第 0 帧」（`mFrameBasePose = 0`）：跟变化量，不跟骨的绝对姿势。
+		zombie_animator.attach_to_track_frame0(_attach, _config["track"].AsStringName());
 		if (!_head.setup_scene(_config["scene"].AsString(), _config["label"].AsString(), false))
 		{
 			Log.Warn($"植物僵尸：{_config["label"].AsString()} 的植物头建不起来");
@@ -394,10 +395,10 @@ public partial class ZombieZombotanyComponent : Node
 	///
 	/// 原版 `AddReanimation` 之后只做一件事：
 	/// `TodScaleRotateTransformMatrix(mOverlayMatrix, offsetX, offsetY, 0.2f, sx, sy)`，
-	/// 即 `p_parent = offset + R·S·p_head`，而这份矩阵是相对 `anim_head1` 那根骨写的
-	/// （骨自己带平移 (18.5,−2.5)、0.797 缩放和 0.37 rad 倾角），所以挂点必须走
-	/// `attach_to_track_local`——跟「骨骼变化量」的话这份静止位会整个丢掉，
-	/// 头就会缩回原尺寸并整体偏左上。
+	/// 即 `p_parent = offset + R·S·p_head`，而这份矩阵是相对 `anim_head1` 那根骨写的。
+	/// 挂点走 `attach_to_track_frame0`（原版 `mFrameBasePose = 0`）：`overlay = 当前骨位 · 第0帧骨位⁻¹`，
+	/// 头跟着「相对第 0 帧的变化量」走，所以这份 `T·R·S` 是**骨头第 0 帧坐标系**里的数——
+	/// 骨的静止平移 / 0.797 缩放不再乘进来（照「相对变化量」写才对得上原版的头尺寸）。
 	///
 	/// 工程里的植物场景原点在茎根（头在原点上方），直接照搬会让头吊在脖子下面甩，
 	/// 所以把 `_head` 的贴图中心挪到 `_pose` 原点（以脑袋为轴），并把 `R·S·c`（c = 贴图中心）
@@ -643,7 +644,9 @@ public partial class ZombieZombotanyComponent : Node
 		}
 		else if (_phase_ticks == 0)
 		{
-			_head.play("PeaShooterSingle_head_idle", true, 15.0f / REANIM_FPS);
+			// 原版 `PlayReanim("anim_head_idle", PLAY_ONCE_AND_HOLD, 20, 15.0f)`：播一次停在末帧，
+			// 等下一轮开火再切 `anim_shooting`（不是循环）
+			_head.play("PeaShooterSingle_head_idle", false, 15.0f / REANIM_FPS);
 			_fire_pea();
 			_phase_ticks = PEA_CYCLE_TICKS;
 		}
@@ -665,7 +668,7 @@ public partial class ZombieZombotanyComponent : Node
 		}
 		else if (_phase_ticks == 0)
 		{
-			_head.play("GatlingPea_head_idle", true, 15.0f / REANIM_FPS);
+			_head.play("GatlingPea_head_idle", false, 15.0f / REANIM_FPS);
 			_phase_ticks = GATLING_CYCLE_TICKS;
 		}
 	}

@@ -290,12 +290,16 @@ public partial class ZombieAnimator : ReanimAnimator
 	}
 
 	/// <summary>
-	/// 挂件的本地坐标按「骨骼自己的坐标系」写：原版 `AddReanimation` 之后那个 `mOverlayMatrix`
-	/// （x/y 偏移、0.2 rad 倾角、镜像缩放）全是相对 `anim_head1` 这根骨写的，
-	/// 所以这里 `overlay = track.Transform`，基准姿势取单位阵即可（不需要 `mFrameBasePose`）。
-	/// `attach_to_track` 是给「坐标写在僵尸原点里」的旧挂件（旗杆）用的，别混。
+	/// 挂到 track 上，基准姿势取「当前动画的第 0 帧」（原版 `mFrameBasePose = 0`）
+	///
+	/// 原版 `Reanimation::GetAttachmentOverlayMatrix()`（`Reanimator.cpp:1038`）算的是
+	/// `当前轨道矩阵 · 基准姿势的逆`，而 `GetTrackBasePoseMatrix()` 在 `mFrameBasePose == 0` 时
+	/// 取的是**当前这条动画第 0 帧**的轨道姿势（切换动画就跟着换基准）。
+	/// 植物僵尸用的就是这一条（`Zombie.cpp:783/882/908`），所以头既不跟骨的旋转一起甩、
+	/// 也不会被骨的静止缩放缩一圈——它按「相对第 0 帧的变化量」走。基准帧掉到下一帧才生效：
+	/// 视频帧里贴图还没写进来的那种半初始化姿势不会被当成基准（见 [method _sample_pose_at_frame0]）。
 	/// </summary>
-	public void attach_to_track_local(Node2D node, StringName track, bool behind = false)
+	public void attach_to_track_frame0(Node2D node, StringName track, bool behind = false)
 	{
 		Node2D body = _body_node();
 		if (node == null || body == null)
@@ -319,8 +323,74 @@ public partial class ZombieAnimator : ReanimAnimator
 			{ "offset", (Variant)Vector2.Zero },
 			{ "scale", (Variant)1.0f },
 			{ "base", (Variant)Transform2D.Identity },
+			{ "base_anim", (Variant)new StringName("") },
+			{ "frame0", (Variant)true },
 		});
 		_sync_attachments();
+	}
+
+	/// <summary>
+	/// 取某段动画**第 0 帧**里某根 track 的姿势（`position` / `rotation` / `scale` 三条轨道合起来）
+	///
+	/// 直接读 `Animation` 资源的关键帧，不去 `seek` 播放头——手动推进的实例在贴图写进来之前
+	/// `Transform` 还是场景初值（曾经读到过 scale≈52 的脏值），读资源是确定性的。
+	/// 取不到（动画 / 轨道不全）返回 false，调用方保持原基准。
+	/// </summary>
+	public bool _sample_pose_at_frame0(StringName anim_name, string track_name, out Transform2D pose)
+	{
+		pose = Transform2D.Identity;
+		Animation animation = get_animation(anim_name);
+		if (animation == null)
+		{
+			return false;
+		}
+		Vector2 position = Vector2.Zero;
+		Vector2 scale = Vector2.One;
+		float rotation = 0.0f;
+		bool found = false;
+		for (int index = 0; index < animation.GetTrackCount(); index += 1)
+		{
+			if (animation.TrackGetType(index) != Animation.TrackType.Value)
+			{
+				continue;
+			}
+			string path_text = animation.TrackGetPath(index).ToString();
+			int colon = path_text.LastIndexOf(':');
+			if (colon <= 0)
+			{
+				continue;
+			}
+			string node_text = path_text.Substring(0, colon);
+			int slash = node_text.LastIndexOf('/');
+			string leaf = slash >= 0 ? node_text.Substring(slash + 1) : node_text;
+			if (leaf != track_name)
+			{
+				continue;
+			}
+			string property = path_text.Substring(colon + 1);
+			Variant value = animation.ValueTrackInterpolate(index, 0.0);
+			if (property == "position")
+			{
+				position = value.AsVector2();
+				found = true;
+			}
+			else if (property == "scale")
+			{
+				scale = value.AsVector2();
+				found = true;
+			}
+			else if (property == "rotation")
+			{
+				rotation = value.AsSingle();
+				found = true;
+			}
+		}
+		if (!found || Mathf.IsZeroApprox(scale.X) || Mathf.IsZeroApprox(scale.Y))
+		{
+			return false;
+		}
+		pose = new Transform2D(rotation, scale, 0.0f, position);
+		return true;
 	}
 
 	/// <summary>
@@ -567,6 +637,16 @@ public partial class ZombieAnimator : ReanimAnimator
 		{
 			return "";
 		}
+		// 植物僵尸（豌豆 / 机枪 / 窝瓜）固定 `anim_walk2`：`Zombie.get_walk_role()` 已经在
+		// 意义上钉过，这里再兜一次——预览 / 图鉴只建 animator、不走 `Zombie`，否则会掉回 `walk`
+		if (role == ZombieDef.ROLE_WALK && definition.walk_role != "")
+		{
+			StringName fixed_walk = definition.get_animation_name(definition.walk_role);
+			if (fixed_walk != "")
+			{
+				return fixed_walk;
+			}
+		}
 		return definition.get_animation_name(role);
 	}
 
@@ -644,6 +724,19 @@ public partial class ZombieAnimator : ReanimAnimator
 				continue;
 			}
 			Transform2D base_pose = entry.ContainsKey("base") ? entry["base"].AsTransform2D() : Transform2D.Identity;
+			// `mFrameBasePose = 0` 的挂件：基准姿势 = **当前这条动画**的第 0 帧轨道姿势，
+			// 换动作（walk2 → eat …）就跟着换，与原版 `GetTrackBasePoseMatrix()` 同口径
+			if (entry.ContainsKey("frame0") && entry["frame0"].AsBool())
+			{
+				StringName current_anim = get_current_animation();
+				if (entry["base_anim"].AsStringName() != current_anim
+					&& _sample_pose_at_frame0(current_anim, entry["track"].AsString(), out Transform2D frame0_pose))
+				{
+					base_pose = frame0_pose;
+					entry["base"] = frame0_pose;
+					entry["base_anim"] = current_anim;
+				}
+			}
 			Transform2D overlay = track.Transform * base_pose.AffineInverse();
 			// 原版 `AttachEffect::mOffset.m00/m11`：缩放作用在挂件自身坐标系上，再加偏移
 			float attach_scale = entry.ContainsKey("scale") ? entry["scale"].AsSingle() : 1.0f;

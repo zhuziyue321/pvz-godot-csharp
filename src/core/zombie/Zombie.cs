@@ -2208,6 +2208,13 @@ public partial class Zombie : Entity
 		{
 			return ZombieDef.ROLE_RUN;
 		}
+		// 植物僵尸（豌豆 / 机枪 / 窝瓜）：原版把 `aWalkAnimVariant` 钉成 0，只能播 `anim_walk2`
+		// （`Zombie.cpp:8012-8023`，`ZombieInitialize()` 里也先 `SetFramesForLayer("anim_walk2")`），
+		// 不是走 `walk` 别名表的默认第一支。
+		if (definition != null && definition.walk_role != "" && has_animation(definition.walk_role))
+		{
+			return definition.walk_role;
+		}
 		if (_newspaper_mad)
 		{
 			return ZombieDef.ROLE_WALK_NOPAPER;
