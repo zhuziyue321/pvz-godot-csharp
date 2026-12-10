@@ -1594,8 +1594,13 @@ public partial class ZombieParticles : RefCounted
 	/// <summary>
 	/// 投石车 / 冰车被碾（原版 `PARTICLE_CATAPULT_EXPLOSION` / `PARTICLE_ZAMBONI_EXPLOSION`）：
 	/// 两团橙云 + 碎渣 + 车上甩出来的大零件，僵尸本体当场 `DieWithLoot()` 消失
+	///
+	/// [param flipped]：冰车爆胎抽到 `anim_wheelie2` 时原版换 `PARTICLE_ZAMBONI_EXPLOSION2`
+	/// （`ZamboniExplosion2.xml`）—— 与普通那支只差两处：所有发射器 `EmitterOffsetX 100`（从车头那侧甩）、
+	/// `Parts` 的 `EmitterBoxX [-35 35]` 变 `[65 135]`，其余参数（云速 2000~2500 / 500~1200、
+	/// 车头 / 轮子 / 刷子的 600~800 甩速与 `Acceleration Y 11~13`）两版一致
 	/// </summary>
-	public static void vehicle_explosion(Zombie zombie, bool zamboni)
+	public static void vehicle_explosion(Zombie zombie, bool zamboni, bool flipped = false)
 	{
 		if (zombie == null || !zombie.IsInsideTree())
 		{
@@ -1606,7 +1611,7 @@ public partial class ZombieParticles : RefCounted
 		{
 			return;
 		}
-		Vector2 at = zombie.Position + VEHICLE_EXPLOSION_OFFSET;
+		Vector2 at = zombie.Position + VEHICLE_EXPLOSION_OFFSET + (flipped ? new Vector2(100.0f, 0.0f) : Vector2.Zero);
 		int z = zombie.ZIndex + 1;
 		// 云色 = 原版 `ParticleRed/Green/Blue` 的首值（`ParticleRGB` 是一条往黑收的斜坡，
 		// 这里只取出生那一段的色相：冰车 `.5 .8 1` 偏蓝、投石车 `.55 .3 .2` 偏红棕）
@@ -1620,6 +1625,11 @@ public partial class ZombieParticles : RefCounted
 		}
 		GodotDictionary debris = (GodotDictionary)VEHICLE_DEBRIS.Duplicate();
 		debris["z_index"] = z;
+		if (flipped)
+		{
+			/* `ZamboniExplosion2.xml` 的 `EmitterBoxX [65 135]`（普通那支是 `[-35 35]`） */
+			debris["box_x"] = new GodotArray { (Variant)65.0f, (Variant)135.0f };
+		}
 		TodParticle.spawn(parent, at, debris);
 		StringName vehicle = zamboni ? "zamboni" : "catapult";
 		foreach (Variant path in VEHICLE_PARTS[vehicle].AsGodotArray())

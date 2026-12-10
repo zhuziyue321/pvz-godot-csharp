@@ -690,6 +690,19 @@ public partial class Zombie : Entity
 	public static readonly StringName ANIM_CATAPULT_IDLE = "catapult_idle";
 
 	/// <summary>
+	/// 冰车爆胎：`wheelie1`（12fps）/ `wheelie2`（10fps），都是播一次停住
+	/// （原版 `ZamboniDeath()` 的 `PlayZombieReanim("anim_wheelie1/2", REANIM_PLAY_ONCE_AND_HOLD, 10, …)`）
+	/// </summary>
+	public static readonly StringName ANIM_ZAMBONI_WHEELIE1 = "zamboni_wheelie1";
+
+	public static readonly StringName ANIM_ZAMBONI_WHEELIE2 = "zamboni_wheelie2";
+
+	/// <summary>
+	/// 投石车爆胎：`bounce` 播一次停住，12fps（原版 `CatapultDeath()` 的 `PlayZombieReanim("anim_bounce", …, 12.0f)`）
+	/// </summary>
+	public static readonly StringName ANIM_CATAPULT_BOUNCE = "catapult_bounce";
+
+	/// <summary>
 	/// 巨人 / 红眼：砸击（smash 播一次停住，16fps）与投掷（throw 播一次停住，24fps）
 	/// </summary>
 	public static readonly StringName ANIM_GARG_SMASH = "garg_smash";
@@ -1690,6 +1703,15 @@ public partial class Zombie : Entity
 				24.0f / REANIM_FPS);
 			anim_state.register(ANIM_CATAPULT_IDLE, ZombieDef.ROLE_CATAPULT_IDLE, true,
 				12.0f / REANIM_FPS);
+			// 爆胎：`anim_bounce` 播一次停住，12fps（原版 `CatapultDeath()` 的 spike 分支）
+			anim_state.register(ANIM_CATAPULT_BOUNCE, "bounce", false, 12.0f / REANIM_FPS);
+		}
+		// 冰车爆胎：`anim_wheelie1` 12fps / `anim_wheelie2` 10fps，都是播一次停住
+		// （`Zombie_zamboni.reanim` 里真有这两条，`ZamboniDeath()` 抽 `Rand(4)` 选一支）
+		if (definition != null && definition.is_zamboni())
+		{
+			anim_state.register(ANIM_ZAMBONI_WHEELIE1, "wheelie1", false, 12.0f / REANIM_FPS);
+			anim_state.register(ANIM_ZAMBONI_WHEELIE2, "wheelie2", false, 10.0f / REANIM_FPS);
 		}
 		// 巨人 / 红眼：smash 16fps、throw 24fps，都是播一次停住（原版混 20 tick）
 		if (definition != null && definition.is_gargantuar())
@@ -2434,6 +2456,35 @@ public partial class Zombie : Entity
 	public bool play_catapult_idle()
 	{
 		return play_state(ANIM_CATAPULT_IDLE, false, false, AnimationStateMachine.NO_SPEED,
+			TRANSITION_BLEND_SECONDS);
+	}
+
+	/// <summary>
+	/// 投石车爆胎（原版 `CatapultDeath()` 的 spike 分支：`PlayZombieReanim("anim_bounce", …)`）
+	/// </summary>
+	public bool play_catapult_bounce()
+	{
+		if (state == State.DIE)
+		{
+			return false;
+		}
+		return play_state(ANIM_CATAPULT_BOUNCE, false, false, AnimationStateMachine.NO_SPEED,
+			TRANSITION_BLEND_SECONDS);
+	}
+
+	/// <summary>
+	/// 冰车爆胎（原版 `ZamboniDeath()` 的 spike 分支）：[param flipped] 为真播 `anim_wheelie2`
+	/// （车头翘起、10fps），否则 `anim_wheelie1`（12fps）—— 两支都是播一次停住，
+	/// 之后由组件数完 280 tick 再 `die(DeathMethods.BURST)`
+	/// </summary>
+	public bool play_zamboni_wheelie(bool flipped)
+	{
+		if (state == State.DIE)
+		{
+			return false;
+		}
+		StringName name = flipped ? ANIM_ZAMBONI_WHEELIE2 : ANIM_ZAMBONI_WHEELIE1;
+		return play_state(name, false, false, AnimationStateMachine.NO_SPEED,
 			TRANSITION_BLEND_SECONDS);
 	}
 
@@ -5909,22 +5960,23 @@ public partial class Zombie : Entity
 
 	/// <summary>
 	/// 爆胎收场（原版 `ZamboniDeath()` / `CatapultDeath()` 的非 spike 分支 + `UpdateDeath()` 里
-	/// 冰车 `mPhaseCounter` 归零那一发，`Zombie.cpp` 7682~7685 / 7704~7707 / 11174~11202）：
+	/// 冰车 `mPhaseCounter` 归零那一发，`Zombie.cpp` 7682~7685 / 7704~7706 / 11174~11220）：
 	/// `PARTICLE_ZAMBONI_EXPLOSION` / `PARTICLE_CATAPULT_EXPLOSION` at `(mPosX+80, mPosY+60)`、
 	/// `FOLEY_EXPLOSION`、`DieWithLoot()` —— **不留尸体**，当场摘掉。
 	///
 	/// 两条路会走进来：① 本体血量打空（普通伤害致死，原版 `TakeBodyDamage()` 直接 `*Death()`）；
 	/// ② 地刺扎破轮胎后 2.8 秒（组件数完 `mPhaseCounter` 再 `die(DeathMethods.BURST)`）。
-	/// 原版 `anim_wheelie2` 那支换的是 `PARTICLE_ZAMBONI_EXPLOSION2`，本作没有 wheelie 轨道，
-	/// 一律用 `EXPLOSION`（见 `docs/模块/僵尸.md`「载具爆车」）。
+	/// 冰车爆胎抽到 `anim_wheelie2` 时原版换 `PARTICLE_ZAMBONI_EXPLOSION2`（甩件箱右移 100、
+	/// 车头 / 轮子 / 刷子从车头那一侧飞出来），见 `ZombieParticles.vehicle_explosion()` 的 `flipped`。
 	/// </summary>
 	public override void _play_burst_death()
 	{
 		state = State.DIE;
 		_stop_actions_for_mow();
-		bool zamboni = definition != null && definition.is_zamboni();
+		bool is_zamboni = definition != null && definition.is_zamboni();
+		bool flipped = is_zamboni && zamboni != null && zamboni.is_flipped();
 		// 爆炸声由 `vehicle_explosion()` 一起播（`EXPLOSION_FOLEY`），别重复
-		ZombieParticles.vehicle_explosion(this, zamboni);
+		ZombieParticles.vehicle_explosion(this, is_zamboni, flipped);
 		request_loot("death");
 		_dispose();
 	}

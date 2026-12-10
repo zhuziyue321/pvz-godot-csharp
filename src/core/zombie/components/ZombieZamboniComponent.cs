@@ -16,9 +16,9 @@ namespace Pvz;
 ///     就当场碾死（原版 `SquishAllInSquare()`）继续开，不减速、不停车；
 ///   · **冰道**：车头 `x + 118`（下限 25）写进本行的 `mIceMinX`，冰计时器顶回 3000 tick。
 ///
-/// 不在这里做：原版爆胎后的 `anim_wheelie1/2` 专用动画 —— 本作冰车 reanim 没这两条轨道，
-/// 爆胎改用「车停死 + 藏车轮 + 车身冒烟 + 2.8 秒后爆车」近似（见 `on_spike_hit()`），
-/// 差异记在 `docs/模块/关卡3-6~3-9.md` §4。
+/// 不在这里做：原版还会把本体贴图换成 `DAMAGE2`（`Zombie_zamboni_1/2`），本作车身贴图走
+/// `ZombieParticles.REANIM_TEXTURES` 的部件覆盖，暂时没接这一档，差异记在
+/// `docs/模块/关卡3-6~3-9.md` §4。
 ///
 /// 移植自 `src/core/zombie/components/zombie_zamboni_component.gd`（`extends Node`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>
@@ -69,6 +69,28 @@ public partial class ZombieZamboniComponent : Node
 	/// </summary>
 	public const float FLAT_DEATH_SECONDS = 2.8f;
 
+	/// <summary>
+	/// 原版 `Rand(4) == 0`：四分之一概率抽到 `anim_wheelie2`（车头翘翻那支）
+	/// </summary>
+	public const int WHEELIE2_ONE_IN = 4;
+
+	/// <summary>
+	/// 抽 `anim_wheelie2` 还要 `mPosX < 600`（离房子太近就不翘了）
+	/// </summary>
+	public const float WHEELIE2_MAX_X = 600.0f;
+
+	/// <summary>
+	/// 爆胎时原版 `SetImageOverride("Zombie_zamboni_1/2", …DAMAGE2)`：车身两截换成被打烂的那套图
+	/// （`pak/reanim/Zombie_zamboni_1_damage2.png` / `Zombie_zamboni_2_damage2.png`）
+	/// </summary>
+	public const string BODY_TRACK_1 = "Zombie_zamboni_1";
+
+	public const string BODY_TRACK_2 = "Zombie_zamboni_2";
+
+	public const string BODY_DAMAGE2_TEXTURE_1 = "res://pak/reanim/Zombie_zamboni_1_damage2.png";
+
+	public const string BODY_DAMAGE2_TEXTURE_2 = "res://pak/reanim/Zombie_zamboni_2_damage2.png";
+
 	private Zombie _zombie = null;
 
 	private BattleMap _map = null;
@@ -79,6 +101,11 @@ public partial class ZombieZamboniComponent : Node
 	private bool _flat = false;
 
 	private float _flat_left = 0.0f;
+
+	/// <summary>
+	/// 爆胎时抽到了 `anim_wheelie2`（原版 `mZamboniFall`）：收场粒子换 `PARTICLE_ZAMBONI_EXPLOSION2`
+	/// </summary>
+	private bool _flipped = false;
 
 	public void setup(Zombie host)
 	{
@@ -121,10 +148,12 @@ public partial class ZombieZamboniComponent : Node
 	/// 地刺扎破轮胎（原版 `ZamboniDeath()` 的 spike 分支，`Zombie.cpp` 7646~7678）：
 	/// `mVelX = 0`、`mFlatTires = true`、`FOLEY_TIRE_POP`、`PARTICLE_ZAMBONI_TIRE` at
 	/// `(mPosX+29, mPosY+114)`、`mPhaseCounter = 280` tick 后 `DieWithLoot()`；
-	/// 之后再挨地刺只会重置 280 tick（原版 `PHASE_ZAMBONI_FLAT` 那支），不再出声。
+	/// 之后再挨地刺只重置 280 tick（原版 `PHASE_ZAMBONI_FLAT` 那支），不再出声。
 	///
-	/// 近似：本作冰车 reanim 没有 `wheelie` 轨道，这里把车停死 + 藏车轮贴图 + 车身冒烟
-	/// （原版 `zombie_zamboni_1` 轨 `(35,85)` 那支），2.8 秒后走 `_play_burst_death()` 爆车消失。
+	/// 倒地动画**有**：`Zombie_zamboni` reanim 里 `anim_wheelie1`（12fps）/ `anim_wheelie2`（10fps）
+	/// 都在，`Rand(4) == 0 && mPosX < 600` 抽 `wheelie2`（车头翘起、冒烟不挂车轨），
+	/// 否则 `wheelie1`（车身挂 `zombie_zamboni_1` 轨 `(35,85)` 的烟）。2.8 秒后爆车
+	/// （`wheelie2` 换 `PARTICLE_ZAMBONI_EXPLOSION2`，见 `Zombie._play_burst_death()`）。
 	/// </summary>
 	public void on_spike_hit()
 	{
@@ -139,8 +168,30 @@ public partial class ZombieZamboniComponent : Node
 			_zombie.walk.set_speed(0.0f);
 		}
 		_zombie.set_eat_blocked(true);
+		_apply_body_damage_texture();
+		_flipped = GD.Randi() % WHEELIE2_ONE_IN == 0 && _zombie.Position.X < WHEELIE2_MAX_X;
+		_zombie.play_zamboni_wheelie(_flipped);
 		ZombieParticles.vehicle_tire(_zombie);
-		ZombieParticles.vehicle_smoke(_zombie, ZombieParticles.ZAMBONI_SMOKE_OFFSET);
+		// 原版只有 `wheelie1` 那支把烟挂到 `zombie_zamboni_1` 轨 `(35,85)`；`wheelie2` 是车头翻起来，
+		// 不挂车身烟（烟由轮胎粒子那一发自己带）
+		if (!_flipped)
+		{
+			ZombieParticles.vehicle_smoke(_zombie, ZombieParticles.ZAMBONI_SMOKE_OFFSET);
+		}
+	}
+
+	/// <summary>
+	/// 爆胎时把车身两截换成 `DAMAGE2` 图（原版 `TakeBodyDamage()` 的 spike 分支里那两句
+	/// `SetImageOverride`，在 `ZamboniDeath()` 之前）
+	/// </summary>
+	public void _apply_body_damage_texture()
+	{
+		if (_zombie.animator is not ZombieAnimator animator)
+		{
+			return;
+		}
+		animator.set_texture_override(BODY_TRACK_1, AssetRegistry.get_texture(BODY_DAMAGE2_TEXTURE_1));
+		animator.set_texture_override(BODY_TRACK_2, AssetRegistry.get_texture(BODY_DAMAGE2_TEXTURE_2));
 	}
 
 	/// <summary>
@@ -149,6 +200,14 @@ public partial class ZombieZamboniComponent : Node
 	public bool is_flat()
 	{
 		return _flat;
+	}
+
+	/// <summary>
+	/// 爆胎时抽到的是 `anim_wheelie2`（车头翘翻）—— 收场粒子要换 `PARTICLE_ZAMBONI_EXPLOSION2`
+	/// </summary>
+	public bool is_flipped()
+	{
+		return _flipped;
 	}
 
 	/// <summary>

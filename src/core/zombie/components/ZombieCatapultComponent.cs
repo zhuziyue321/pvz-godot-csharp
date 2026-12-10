@@ -65,6 +65,13 @@ public partial class ZombieCatapultComponent : Node
 	/// </summary>
 	public const float FLAT_DEATH_SECONDS = 2.8f;
 
+	/// <summary>
+	/// 爆胎时车帮换 `Zombie_catapult_siding_damage.png`（原版 `IMAGE_REANIM_ZOMBIE_CATAPULT_SIDING_DAMAGE`）
+	/// </summary>
+	public const string SIDING_TRACK = "Zombie_catapult_siding";
+
+	public const string SIDING_DAMAGE_TEXTURE = "res://pak/reanim/Zombie_catapult_siding_damage.png";
+
 	public enum Phase
 	{
 		NORMAL,
@@ -293,8 +300,7 @@ public partial class ZombieCatapultComponent : Node
 	/// `AddAttachedParticle(47, 77, PARTICLE_ZAMBONI_SMOKE)` + `mPhaseCounter = 280` → 2.8 秒后
 	/// `DieWithLoot()`（`PARTICLE_CATAPULT_EXPLOSION` + `FOLEY_EXPLOSION`）。
 	///
-	/// 近似：本作投石车 reanim 没有 `anim_bounce` 轨道，爆胎后不播专用动画，只把车停死、
-	/// 车身冒烟，2.8 秒到点直接爆车消失（`_play_burst_death()`）。
+	/// 倒地动画走 `Zombie_catapult` reanim 的 `anim_bounce`（12fps 播一次停住，原版同款）。
 	/// </summary>
 	public void on_spike_hit()
 	{
@@ -306,6 +312,13 @@ public partial class ZombieCatapultComponent : Node
 		_flat_left = FLAT_DEATH_SECONDS;
 		_zombie.walk?.set_speed(0.0f);
 		_zombie.set_eat_blocked(true);
+		// 原版 `TakeBodyDamage()` 在 `CatapultDeath()` 之前先 `SetImageOverride("Zombie_catapult_siding",
+		// IMAGE_REANIM_ZOMBIE_CATAPULT_SIDING_DAMAGE)`：车帮换成被打穿那张
+		if (_zombie.animator is ZombieAnimator animator)
+		{
+			animator.set_texture_override(SIDING_TRACK, AssetRegistry.get_texture(SIDING_DAMAGE_TEXTURE));
+		}
+		_zombie.play_catapult_bounce();
 		ZombieParticles.vehicle_tire(_zombie);
 		ZombieParticles.vehicle_smoke(_zombie, ZombieParticles.CATAPULT_SMOKE_OFFSET);
 	}
