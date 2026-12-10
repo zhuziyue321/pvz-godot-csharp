@@ -1390,8 +1390,8 @@ public partial class ZombieParticles : RefCounted
 	/// <summary>
 	/// `PARTICLE_ZAMBONI_SMOKE`（`ZamboniSmoke.xml`）：冰车 / 投石车爆胎后车身持续冒烟
 	///
-	/// 原版是挂到 reanim 轨道上的（`AttachParticleToTrack` / `AddAttachedParticle`），本作没有
-	/// 对应轨道，改为按轨道的固定偏移出生一次；`ParticlesDontFollow` 让烟留在原地飘。
+	/// 原版是挂到 reanim 轨道上的（`AttachParticleToTrack` / `AddAttachedParticle`，跟着轨道走）；
+	/// 本作只按轨道的固定偏移出生一次（车身基本不动，偏差看不出来），`ParticlesDontFollow` 让烟留在原地飘。
 	/// </summary>
 	public static void vehicle_smoke(Zombie zombie, Vector2 offset)
 	{
