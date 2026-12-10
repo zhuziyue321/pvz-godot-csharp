@@ -400,25 +400,6 @@ public partial class ZombieZombotanyComponent : Node
 	}
 
 	/// <summary>
-	/// 把原版「骨中心」换算成本作 `_attach` 的原点。这一步是本作与反编译之间唯一的差：
-	/// R2Ga 把 reanim 的轨道 `x/y` 当左上角画（`Centered = false`），而原版 `DrawTrack` 里它是**贴图中心**
-	/// （`Reanimator.cpp:634 / 750`）。所以原版 `TodScaleRotateTransformMatrix(mOffset, …)` 量的是
-	/// 「离骨贴图中心多远」，本作 `_attach` 原点却在骨 `position`（= 骨贴图左上角）上，差的正是
-	/// 半个头贴图（`Zombie_head.png` 53×48×0.8 → 21.2,19.2 px）。补上这半张，`offset` 就能照原版用。
-	///
-	/// 只对头骨 `Anim_head1` 补：`Zombie_body` 是整身大图，本作把它当躯干原点用（坚果 / 辣椒挂它，
-	/// 实测落位与原版一致），补了反而把整颗头推出去 21 px。
-	/// </summary>
-	private static Vector2 _bone_centre_offset(StringName track, Sprite2D bone)
-	{
-		if (track != new StringName("Anim_head1") || bone == null || bone.Texture == null)
-		{
-			return Vector2.Zero;
-		}
-		return bone.Texture.GetSize() * bone.Scale.Abs() * 0.5f;
-	}
-
-	/// <summary>
 	/// 植物头的落位：按原版口径摆一次 `T·R·S`，不做「按包围盒贴脖子」的二次修位置。
 	///
 	/// 原版 `AddReanimation` 之后只做一件事：
@@ -429,7 +410,9 @@ public partial class ZombieZombotanyComponent : Node
 	/// 头跟着「相对第 0 帧的变化量」走，所以这份 `T·R·S` 是**骨头第 0 帧坐标系**里的数——
 	/// 骨的静止平移 / 0.797 缩放不再乘进来（照「相对变化量」写才对得上原版的头尺寸）。
 	///
-	/// 场景坐标保持 R2Ga 口径（与僵尸本体一致），所以 `_pose` 的原点换算 = 骨中心偏移 + 原版 `offset`。
+	/// `_pose` 的平移就是原版 `offset`，一个补偿项都不加：本作场景与僵尸本体同口径（R2Ga 原样），
+	/// 头场景的原点与骨 `position` 的两处锚点差正好相消（骨贴图 53×48×0.8 与荚果 70×65×0.555/0.5
+	/// 各差半个自己、量级相当）。任何额外补偿都会把整颗头推出领口。
 	/// </summary>
 	public bool _align_head(ZombieAnimator zombie_animator)
 	{
@@ -454,7 +437,7 @@ public partial class ZombieZombotanyComponent : Node
 		}
 		if (!_pivot_set)
 		{
-			_pose.Position = _bone_centre_offset(_config["track"].AsStringName(), track) + _config["offset"].AsVector2();
+			_pose.Position = _config["offset"].AsVector2();
 			_pose_base = _pose.Position;
 			_pivot_set = true;
 		}
