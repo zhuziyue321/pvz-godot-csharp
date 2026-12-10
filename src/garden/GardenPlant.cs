@@ -49,11 +49,12 @@ public partial class GardenPlant : Node2D
 
     /// <summary>
     /// 需求图标在**气泡图内**的左上角偏移，数值直接取原版 `ZenGarden::DrawPlantOverlay`：
-    /// 气泡 `DrawImage(IMAGE_PLANTSPEECHBUBBLE, 50, 0)`，肥料 / 杀虫 / 音符
-    /// `DrawImageCel(IMAGE_ZEN_NEED_ICONS, 61, 7, cel)`，水滴 `DrawImage(IMAGE_WATERDROP, 67, 9)`。
-    /// 三者都在同一套屏幕坐标里，减气泡左上角 (50, 0) 就是 (11, 7) / (17, 9)。
+    /// 气泡 `DrawImage(IMAGE_PLANTSPEECHBUBBLE, 50, 0)`，肥料 / 杀虫
+    /// `DrawImageCel(IMAGE_ZEN_NEED_ICONS, 61, 7, cel)`，音符 `(60, 7)`，水滴 `DrawImage(IMAGE_WATERDROP, 67, 9)`。
+    /// 都在同一套坐标里，减气泡左上角 (50, 0) 就是 (11, 7) / (10, 7) / (17, 9)。
     /// </summary>
     private static readonly Vector2 NEED_ICON_TOP_LEFT = new(11.0f, 7.0f);
+    private static readonly Vector2 PHONOGRAPH_ICON_TOP_LEFT = new(10.0f, 7.0f);
     private static readonly Vector2 WATER_DROP_TOP_LEFT = new(17.0f, 9.0f);
 
     /// <summary>花盆土面（`IMAGE_REANIM_POT_TOP` / `IMAGE_REANIM_POT_TOP_DARK`）</summary>
@@ -68,8 +69,18 @@ public partial class GardenPlant : Node2D
     /// 得在 `setup()` 之前置位，否则首帧就会把气泡点亮。
     /// </summary>
     public bool suppress_bubble = false;
+    /// <summary>
+    /// 不画盆：只在「蘑菇园 / 水族馆里抱着盆」的光标预览上用（原版那两页
+    /// `DrawPottedPlant(g, -10, -10, ..., false)` 的最后那个 `false`）。
+    /// </summary>
+    public bool suppress_pot = false;
 
     private Node2D _visual = null;
+    /// <summary>
+    /// 花盆 / 影子单独一层：原版 `DrawPottedPlant` 里花盆是按整株的 `theScale` 画的，
+    /// 而植物自己的年龄缩放（0.5 / 0.75）只作用在植物上 —— 盆不跟着缩，也不跟着镜像。
+    /// </summary>
+    private Node2D _pot_layer = null;
     private Sprite2D _shadow = null;
     private Node2D _pot = null;
     private Node2D _sprout = null;
@@ -106,8 +117,11 @@ public partial class GardenPlant : Node2D
         // 原版 `PlacePottedPlant` 的 needPot：阳光房恒有盆，蘑菇园只给水生配水盆，水族馆不摆盆。
         // 手持预览（area == -1）按阳光房算，原版光标也是连盆一起画。
         var pot_area = area == (GardenDefs.Area)(-1) ? GardenDefs.Area.GREENHOUSE : area;
-        var with_pot = GardenDefs.uses_pot(pot_area, aquatic);
+        var with_pot = !suppress_pot && GardenDefs.uses_pot(pot_area, aquatic);
         var root_y = with_pot ? soil_y : GardenDefs.POT_BOTTOM_Y - 10.0f;
+        // 盆先入树（在植物下面），植物的年龄缩放 / 朝向镜像都不带上它
+        _pot_layer = new Node2D { Name = "PotLayer", Position = new Vector2(GardenDefs.CELL_SIZE.X * 0.5f, 0.0f) };
+        AddChild(_pot_layer);
         _visual.Position = new Vector2(GardenDefs.CELL_SIZE.X * 0.5f, root_y);
         AddChild(_visual);
 
@@ -116,14 +130,14 @@ public partial class GardenPlant : Node2D
             _shadow = new Sprite2D
             {
                 Texture = AssetRegistry.get_texture(SHADOW_TEXTURE),
-                Position = new Vector2(0, GardenDefs.POT_BOTTOM_Y - soil_y - 4.0f),
+                Position = new Vector2(0, GardenDefs.POT_BOTTOM_Y - 4.0f),
                 Scale = new Vector2(0.78f, 0.55f),
                 Modulate = new Color(1, 1, 1, 0.42f),
             };
-            _visual.AddChild(_shadow);
+            _pot_layer.AddChild(_shadow);
 
             _pot = _make_pot();
-            _visual.AddChild(_pot);
+            _pot_layer.AddChild(_pot);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             if (!IsInsideTree())
             {
@@ -135,7 +149,7 @@ public partial class GardenPlant : Node2D
             {
                 return;
             }
-            _fit_node(_pot, GardenDefs.POT_BOTTOM_Y - soil_y);
+            _fit_node(_pot, GardenDefs.POT_BOTTOM_Y);
             _pot.Position = new Vector2(_pot.Position.X + GardenDefs.POT_X_NUDGE, _pot.Position.Y);
             _paint_pot();
         }
@@ -750,9 +764,15 @@ public partial class GardenPlant : Node2D
         {
             var index = GardenDefs.NEED_ICONS.GetValueOrDefault((int)need, 0);
             _need_icon.RegionRect = new Rect2(index * 30, 0, 30, 30);
+            // 音符的 cel 在原版里比其他两格再左 1px（`DrawImageCel(..., 60, 7, 2)`）
+            _need_icon.Position = _bubble_local(need == GardenDefs.Need.PHONOGRAPH
+                ? PHONOGRAPH_ICON_TOP_LEFT
+                : NEED_ICON_TOP_LEFT);
         }
         var height = _plant_height * Mathf.Abs(_visual.Scale.Y);
-        _bubble.Position = new Vector2(2.0f, _visual.Position.Y - height - 40.0f);
+        // 气泡挂在植物头顶偏右一点（原版 `DrawPlantOverlay` 的 (50, 0) 是相对格子左上角的：
+        // 气泡左边缘在格内 x=50、上边缘在格顶，尾巴朝左下指向植物）。这里按植物实际高度对齐到头顶。
+        _bubble.Position = new Vector2(28.0f, _visual.Position.Y - height - 20.0f);
         _bubble_hide_left = 0.0f;
     }
 

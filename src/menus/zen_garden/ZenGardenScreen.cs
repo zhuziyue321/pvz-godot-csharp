@@ -113,8 +113,12 @@ public partial class ZenGardenScreen : Control
     public const string NEXT_ARROW_IMAGE = "res://pak/images/Zen_NextGarden.png";
     public const string SHOP_SIGN_IMAGE = "res://pak/images/zenshopbutton.png";
     public const string SHOP_SIGN_HIGHLIGHT = "res://pak/images/zenshopbutton_highlight.png";
-    /// <summary>金水壶光圈（`IMAGE_ZEN_GOLDTOOLRETICLE`）</summary>
-    public const string GOLD_RETICLE_IMAGE = "res://pak/images/Zen_GoldToolReticle.png";
+    /// <summary>
+    /// 金水壶光圈（`IMAGE_ZEN_GOLDTOOLRETICLE`）。`pak/` 里这张是「彩色图 + `Zen_GoldToolReticle_`
+    /// 遮罩」的一对，直接拿彩色图是**没有透明度的灰底方块**；已按遮罩当 alpha 烘成 RGBA 放进 `assets/`
+    /// （`tools/bake_masked_image.py`）。
+    /// </summary>
+    public const string GOLD_RETICLE_IMAGE = "res://assets/image/garden/Zen_GoldToolReticle.png";
     /// <summary>石按钮场景（`DrawStoneButton` 的三段贴图，同战斗结算弹窗那两枚）</summary>
     public const string STONE_BUTTON_SCENE = "res://src/ui/widgets/pvz_stone_button.tscn";
 
@@ -133,7 +137,14 @@ public partial class ZenGardenScreen : Control
         [(int)GardenDefs.Tool.WHEELBARROW] = new Vector2(-7.0f, -3.0f),
     };
 
-    /// <summary>手持工具的光标偏移（`CursorObject::Draw`，原点是指针）</summary>
+    /// <summary>
+    /// 光标原点：原版 `CursorObject::Update()` 把 `mX/mY` 定在鼠标左 25、上 35 的位置
+    /// （`mLastMouseX - 25` / `mLastMouseY - 35`），`Draw()` 里各件的偏移都是相对这个点算的。
+    /// 直接拿鼠标当原点会让所有手持物整体右下偏 25 / 35。
+    /// </summary>
+    public static readonly Vector2 CURSOR_ORIGIN = new(-25.0f, -35.0f);
+
+    /// <summary>手持工具的光标偏移（`CursorObject::Draw`，相对 `CURSOR_ORIGIN`）</summary>
     public static readonly Dictionary<int, Vector2> TOOL_CURSOR_OFFSET = new()
     {
         [(int)GardenDefs.Tool.WATERING_CAN] = new Vector2(-3.0f, 12.0f),
@@ -146,8 +157,17 @@ public partial class ZenGardenScreen : Control
         [(int)GardenDefs.Tool.TREE_FOOD] = new Vector2(-15.0f, 0.0f),
     };
 
-    /// <summary>金水壶光圈相对指针的偏移（`g->DrawImage(IMAGE_ZEN_GOLDTOOLRETICLE, -62, -37)`）</summary>
+    /// <summary>金水壶光圈相对光标的偏移（`g->DrawImage(IMAGE_ZEN_GOLDTOOLRETICLE, -62, -37)`）</summary>
     public static readonly Vector2 GOLD_RETICLE_OFFSET = new(-62.0f, -37.0f);
+
+    /// <summary>
+    /// 抱着的那盆相对光标的偏移（`CURSOR_TYPE_PLANT_FROM_GLOVE`：有盆的花园 `DrawPottedPlant(-22, -38)`，
+    /// 蘑菇园 / 水族馆 `(-10, -10)`；都是相对 `CURSOR_ORIGIN`）。
+    /// </summary>
+    public static readonly Vector2 CARRY_CURSOR_OFFSET = new(-22.0f, -38.0f);
+
+    /// <summary>蘑菇园 / 水族馆抱盆的偏移（原版那两页 `DrawPottedPlant(g, -10, -10, ..., false)` 不画盆）</summary>
+    public static readonly Vector2 CARRY_CURSOR_OFFSET_NO_POT = new(-10.0f, -10.0f);
 
     //endregion
 
@@ -1002,15 +1022,18 @@ public partial class ZenGardenScreen : Control
         var mouse = _stage.GetLocalMousePosition();
         if (_cursor.Visible)
         {
-            _cursor.Position = mouse + TOOL_CURSOR_OFFSET.GetValueOrDefault(_tool, Vector2.Zero);
+            _cursor.Position = mouse + CURSOR_ORIGIN + TOOL_CURSOR_OFFSET.GetValueOrDefault(_tool, Vector2.Zero);
         }
         if (_cursor_reticle.Visible)
         {
-            _cursor_reticle.Position = mouse + GOLD_RETICLE_OFFSET;
+            _cursor_reticle.Position = mouse + CURSOR_ORIGIN + GOLD_RETICLE_OFFSET;
         }
         if (_carry_preview != null && IsInstanceValid(_carry_preview))
         {
-            _carry_preview.Position = mouse - new Vector2(GardenDefs.CELL_SIZE.X * 0.5f, GardenDefs.PLANT_SOIL_Y);
+            // `GardenPlant` 的原点是格子左上角，原版把盆栽画在 `CURSOR_ORIGIN + CARRY_CURSOR_OFFSET`；
+            // 蘑菇园 / 水族馆不画盆，偏移换成 (-10, -10)
+            _carry_preview.Position = mouse + CURSOR_ORIGIN
+                + (_area == GardenDefs.Area.GREENHOUSE ? CARRY_CURSOR_OFFSET : CARRY_CURSOR_OFFSET_NO_POT);
         }
         // 原版 `TreeOfWisdomMouseOn()`：拿树肥料指着树时树身加一层白（<18 英尺更亮）
         if (_tree != null && IsInstanceValid(_tree) && _area == GardenDefs.Area.TREE)
@@ -1603,9 +1626,14 @@ public partial class ZenGardenScreen : Control
         _carried_from_area = from_area;
         _carried_from_cell = from_cell;
         _clear_carry_preview();
-        _carry_preview = new GardenPlant { suppress_bubble = true };
+        _carry_preview = new GardenPlant
+        {
+            suppress_bubble = true,
+            // 原版看的是 background：蘑菇园 / 水族馆连盆都不画
+            suppress_pot = _area != GardenDefs.Area.GREENHOUSE,
+        };
         _world.AddChild(_carry_preview);
-        _carry_preview.setup((GardenDefs.Area)(-1), -1, _carried);
+        _carry_preview.setup(_area, -1, _carried);
         _carry_preview.Modulate = new Color(1, 1, 1, 0.78f);
         _carry_preview.ZIndex = 80;
         _carry_preview.SetProcess(false);
