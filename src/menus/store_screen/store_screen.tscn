@@ -1,4 +1,4 @@
-[gd_scene load_steps=17 format=3]
+[gd_scene load_steps=18 format=3]
 
 [ext_resource type="Script" path="res://src/menus/store_screen/StoreScreen.cs" id="1_root"]
 [ext_resource type="FontFile" path="res://assets/fonts/方正少儿_GBK.ttf" id="2_font"]
@@ -16,6 +16,7 @@
 [ext_resource type="Texture2D" path="res://pak/images/Store_PrevButtonDisabled.png" id="14_prev_dis"]
 [ext_resource type="Texture2D" path="res://pak/images/Store_NextButtonDisabled.png" id="15_next_dis"]
 [ext_resource type="Texture2D" path="res://pak/images/coinbank.png" id="16_coin"]
+[ext_resource type="Texture2D" path="res://assets/image/ui/ui_store/store_car_closed.png" id="17_car_closed"]
 
 [node name="StoreScreen" type="Control"]
 anchor_right = 1.0
@@ -65,6 +66,15 @@ offset_right = 800.0
 offset_bottom = 600.0
 mouse_filter = 2
 texture = ExtResource("11_car")
+
+[node name="CarClosed" type="TextureRect" parent="Stage"]
+visible = false
+offset_left = 196.0
+offset_top = 138.0
+offset_right = 800.0
+offset_bottom = 600.0
+mouse_filter = 2
+texture = ExtResource("17_car_closed")
 
 [node name="HatchbackOpen" type="TextureRect" parent="Stage"]
 offset_left = 299.0

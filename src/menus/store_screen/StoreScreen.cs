@@ -24,6 +24,9 @@ namespace Pvz;
 /// 购买流程照原版 `PurchaseItem()`：先判「买不起」弹提示，再弹「是 / 否」确认；
 /// 确认后扣钱、记档、落盘、刷新货架，并弹「更多卡片槽」的结果框。
 ///
+/// 换页动画照原版 `mHatchTimer`：按一下就把 page 改掉、车厢**关上**并抖 0.15 秒、
+/// 广播 `SOUND_HATCHBACK_CLOSE`，0.5 秒后车厢重新打开露出新一页的货（期间三个按钮全禁）。
+///
 /// 移植自 `src/menus/store_screen/store_screen.gd`（`extends Control`）。
 /// </summary>
 public partial class StoreScreen : Control
@@ -33,6 +36,9 @@ public partial class StoreScreen : Control
     public const string SFX_TAP = "res://pak/sounds/tap.ogg";
     public const string SFX_GRAVEBUTTON = "res://pak/sounds/gravebutton.ogg";
     public const string SFX_BLEEP = "res://pak/sounds/bleep.ogg";
+
+    /// <summary>换页时关车厢的声音（原版 `SOUND_HATCHBACK_CLOSE`）</summary>
+    public const string SFX_HATCH_CLOSE = "res://pak/sounds/hatchback_close.ogg";
 
     /// <summary>原版 `NUM_STORE_PAGES`（升级 / 植物 / 花园 1 / 花园 2）；本作只保留有商品的页，页数按实际上架表算</summary>
     public const int PAGE_COUNT = 4;
@@ -126,6 +132,12 @@ public partial class StoreScreen : Control
     /// <summary>招牌滑入时长（原版 `TodAnimateCurve(50, 110, ..., -150, 0)` ≈ 0.6 秒）</summary>
     public const float SIGN_SLIDE_SECONDS = 0.6f;
 
+    /// <summary>换页动画：原版 `mHatchTimer = 50` tick @100Hz，车厢关着 0.5 秒再开</summary>
+    public const float HATCH_TURN_SECONDS = 0.5f;
+
+    /// <summary>关箱那一下的抖动：原版 `mHatchTimer &gt; 35` 的 15 tick（0.15 秒）里每 tick `mShakeY = RandRangeInt(1, 3)`</summary>
+    public const float HATCH_SHAKE_SECONDS = 0.15f;
+
     public const string DIALOG_BG = "res://assets/image/ui/ui_common/dialog_BG.png";
     public const string BUTTON_BG = "res://assets/image/ui/ui_common/button_BG.png";
     public const string UI_FONT = "res://assets/fonts/方正少儿_GBK.ttf";
@@ -204,6 +216,14 @@ public partial class StoreScreen : Control
     private Label _coin_label;
     private TextureRect _sign;
 
+    /// <summary>开着的车厢（`IMAGE_STORE_CAR`）与掀起的后备箱盖（`IMAGE_STORE_HATCHBACKOPEN`）</summary>
+    private TextureRect _car;
+
+    private TextureRect _hatchback;
+
+    /// <summary>关着的车厢（`IMAGE_STORE_CARCLOSED`），只在换页动画里露脸</summary>
+    private TextureRect _car_closed;
+
     /// <summary>
     /// 颁奖屏（25 / 35 / 42 关）进店时寄存的「下一关」：按返回键直接续打这一关。
     /// 0 = 普通进店（返回回主菜单 / 花园，见 `GardenDefs.store_return_scene`）。
@@ -220,6 +240,20 @@ public partial class StoreScreen : Control
 
     /// <summary>招牌滑入结束前 / 进店 1.2 秒内不吃点击（原版 `CanInteractWithButtons()`）</summary>
     private bool _interact_locked = true;
+
+    /// <summary>换页动画进行中（原版 `mHatchTimer &gt; 0`）：车厢关着、货架藏起来、三个钮都禁</summary>
+    private bool _turning;
+
+    /// <summary>换页动画已经走了多久（秒）</summary>
+    private float _turn_elapsed;
+
+    /// <summary>换页后各按钮该有的禁用态（动画结束再恢复，动画里一律禁）</summary>
+    private bool _prev_disabled_after_turn;
+
+    private bool _next_disabled_after_turn;
+
+    /// <summary>抖动目标（车身 + 掀盖 + 三个按钮）和它们的原位（原版 `mShakeX` / `mShakeY`）</summary>
+    private readonly List<(Control Node, Vector2 Home)> _shake_targets = new();
 
     //region 弹窗
     private Control _dialog;
@@ -246,6 +280,14 @@ public partial class StoreScreen : Control
         _back_button = GetNode<TextureButton>("Stage/BackButton");
         _coin_label = GetNode<Label>("Stage/CoinLabel");
         _sign = GetNode<TextureRect>("Stage/Sign");
+        _car = GetNode<TextureRect>("Stage/Car");
+        _car_closed = GetNode<TextureRect>("Stage/CarClosed");
+        _hatchback = GetNode<TextureRect>("Stage/HatchbackOpen");
+        _shake_targets.Clear();
+        foreach (Control node in new Control[] { _car, _car_closed, _hatchback, _prev_button, _next_button, _back_button })
+        {
+            _shake_targets.Add((node, node.Position));
+        }
 
         _build_pages();
         _prev_button.Pressed += _on_prev_pressed;
@@ -292,6 +334,96 @@ public partial class StoreScreen : Control
             _on_back_pressed();
         }
     }
+
+    //region 换页动画（原版 `mHatchTimer` / `mShakeX` / `mShakeY`）
+    /// <summary>
+    /// 换页动画计时：原版在 `StoreScreen::Update()` 里每 tick 减 `mHatchTimer`，
+    /// 前 15 tick（`&gt; 35`）给车和三个按钮加 `mShakeY = RandRangeInt(1, 3)` 的抖动，
+    /// 归零时 `EnableButtons(true)`、车厢重新打开露出新一页的货。
+    /// </summary>
+    public override void _Process(double delta)
+    {
+        if (!_turning)
+        {
+            return;
+        }
+        _turn_elapsed += (float)delta;
+        if (_turn_elapsed < HATCH_SHAKE_SECONDS)
+        {
+            // `mShakeX` 原版恒 0（抖动分支里被写死），只抖纵向
+            var shake = new Vector2(0.0f, (float)GD.RandRange(1, 3));
+            foreach (var (node, home) in _shake_targets)
+            {
+                node.Position = home + shake;
+            }
+        }
+        else
+        {
+            _restore_shake();
+        }
+        if (_turn_elapsed >= HATCH_TURN_SECONDS)
+        {
+            _finish_turn();
+        }
+    }
+
+    /// <summary>
+    /// 翻页：原版 `ButtonDepress()` —— 先按 `SOUND_HATCHBACK_CLOSE`，page 当场改，
+    /// `EnableButtons(false)`，`mHatchTimer = 50`；货架要等动画走完才重新出现。
+    /// </summary>
+    private void _begin_turn(int step)
+    {
+        if (_turning || _pages.Count < 2)
+        {
+            return;
+        }
+        var target = _page + step;
+        if (target < 0 || target >= _pages.Count)
+        {
+            return;
+        }
+        _turning = true;
+        _turn_elapsed = 0.0f;
+        _page = target;
+        _play_sfx(SFX_HATCH_CLOSE);
+        _refresh_page();
+        _prev_disabled_after_turn = _prev_button.Disabled;
+        _next_disabled_after_turn = _next_button.Disabled;
+        _set_hatch_open(false);
+        _prev_button.Disabled = true;
+        _next_button.Disabled = true;
+        _back_button.Disabled = true;
+        Log.Info($"商店：换页 → 第 {_page + 1} / {_pages.Count} 页");
+    }
+
+    /// <summary>动画走完：车厢重新打开、按钮恢复成这一页该有的样子</summary>
+    private void _finish_turn()
+    {
+        _turning = false;
+        _restore_shake();
+        _set_hatch_open(true);
+        _prev_button.Disabled = _prev_disabled_after_turn;
+        _next_button.Disabled = _next_disabled_after_turn;
+        _back_button.Disabled = false;
+    }
+
+    /// <summary>开箱 / 关箱：原版 `Draw()` 只有 `!mHatchTimer &amp;&amp; mHatchOpen` 才画车身、掀盖和货</summary>
+    private void _set_hatch_open(bool open)
+    {
+        _car.Visible = open;
+        _hatchback.Visible = open;
+        _slots.Visible = open;
+        _car_closed.Visible = !open;
+    }
+
+    private void _restore_shake()
+    {
+        foreach (var (node, home) in _shake_targets)
+        {
+            node.Position = home;
+        }
+    }
+    //endregion
 
     //region 货架
     /// <summary>按上架表分页：没有商品的页直接不收（原版也是「这一页不显示就不参与翻页」）</summary>
@@ -664,7 +796,7 @@ public partial class StoreScreen : Control
     //region 购买
     private void _on_item_pressed(StoreItem item, PlayerProfile profile)
     {
-        if (_interact_locked)
+        if (_interact_locked || _turning)
         {
             return;
         }
@@ -1108,24 +1240,12 @@ public partial class StoreScreen : Control
     //region 翻页 / 返回
     private void _on_prev_pressed()
     {
-        if (_page <= 0)
-        {
-            return;
-        }
-        _play_sfx(SFX_TAP);
-        _page -= 1;
-        _refresh_page();
+        _begin_turn(-1);
     }
 
     private void _on_next_pressed()
     {
-        if (_page >= _pages.Count - 1)
-        {
-            return;
-        }
-        _play_sfx(SFX_TAP);
-        _page += 1;
-        _refresh_page();
+        _begin_turn(1);
     }
 
     /// <summary>返回键上的文字（原版 `mBackButton->mLabel`：普通「主菜单」/ 颁奖屏进店「下一关」）</summary>
