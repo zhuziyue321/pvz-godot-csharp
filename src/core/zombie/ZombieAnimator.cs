@@ -156,6 +156,14 @@ public partial class ZombieAnimator : ReanimAnimator
 		_mask_shown = new List<string>(_to_text_list(def.shown_prefixes));
 		set_visibility_mask(_mask_hidden.ToArray(), _mask_shown.ToArray());
 		_setup_hit_flash();
+		// 垃圾桶僵尸：原版 `ZOMBIE_TRASHCAN` 出生就 `SetImageOverride("anim_screendoor", TRASHCAN1)`。
+		// 放在动画器装配里而不是 `Zombie.setup()`：预览 / 图鉴 / 卡面只建 animator，不建真 `Zombie`，
+		// 否则那些地方会露出 `anim_screendoor` 的默认铁网门贴图。
+		if (def.shield_kind == "trashcan")
+		{
+			set_texture_override("Anim_screendoor",
+				AssetRegistry.get_texture(ZombieParticles.get_gear_texture("trashcan", 0)));
+		}
 		return true;
 	}
 

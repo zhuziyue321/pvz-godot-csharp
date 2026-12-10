@@ -566,10 +566,10 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"cone", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_cone1.png", (Variant)"res://pak/reanim/Zombie_cone2.png", (Variant)"res://pak/reanim/Zombie_cone3.png" } },
 		{ (Variant)"bucket", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_bucket1.png", (Variant)"res://pak/reanim/Zombie_bucket2.png", (Variant)"res://pak/reanim/Zombie_bucket3.png" } },
 		{ (Variant)"door", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_screendoor1.png", (Variant)"res://pak/reanim/Zombie_screendoor2.png", (Variant)"res://pak/reanim/Zombie_screendoor3.png" } },
-		/* 垃圾桶：原版 `IMAGE_REANIM_ZOMBIE_TRASHCAN1/2/3` 三档，但本作的 PC 素材包里没有
-		   `Zombie_trashcan*.png`（参照工程也只引用了图号没带图），只能用巨人手里那只同名垃圾桶
-		   （`Zombie_gargantuar_trashcan1/2.png`）顶两档，中间档复用第 2 张。见 `docs/模块/僵尸.md` */
-		{ (Variant)"trashcan", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_gargantuar_trashcan1.png", (Variant)"res://pak/reanim/Zombie_gargantuar_trashcan2.png", (Variant)"res://pak/reanim/Zombie_gargantuar_trashcan2.png" } },
+		/* 垃圾桶：原版 `IMAGE_REANIM_ZOMBIE_TRASHCAN1/2/3` 三档，PC 素材包里没有这三张图，
+		   从电视版 pak（`reanim/zombie_trashcan1/2/3.png`，66×115，与铁网门同画布）补进 `assets/`。
+		   见 `docs/模块/僵尸.md` §4 垃圾桶 */
+		{ (Variant)"trashcan", (Variant)new GodotArray { (Variant)"res://assets/reanim/zombies/zombie/Zombie_trashcan1.png", (Variant)"res://assets/reanim/zombies/zombie/Zombie_trashcan2.png", (Variant)"res://assets/reanim/zombies/zombie/Zombie_trashcan3.png" } },
 		{ (Variant)"football", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_football_helmet.png", (Variant)"res://pak/reanim/Zombie_football_helmet2.png", (Variant)"res://pak/reanim/Zombie_football_helmet3.png" } },
 		{ (Variant)"newspaper", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_paper_paper1.png", (Variant)"res://pak/reanim/Zombie_paper_paper2.png", (Variant)"res://pak/reanim/Zombie_paper_paper3.png" } },
 		{ (Variant)"pole", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_polevaulter_pole.png" } },
@@ -778,6 +778,9 @@ public partial class ZombieParticles : RefCounted
 				definition["ground_y"] = 90.0f;
 				break;
 			case "door":
+			case "trashcan":
+				// 原版垃圾桶掉落也走 `PARTICLE_ZOMBIE_DOOR`（`Zombie.cpp` DropShield 的 TRASHCAN 分支），
+				// 只有 `OverrideImage` 换成 `IMAGE_REANIM_ZOMBIE_TRASHCAN*`
 				definition["angle_min"] = 120.0f;
 				definition["angle_max"] = 180.0f;
 				definition["system_duration"] = 40;

@@ -317,6 +317,9 @@ public partial class Zombie : Entity
 		{ (Variant)"cone", (Variant)"Anim_cone" },
 		{ (Variant)"bucket", (Variant)"Anim_bucket" },
 		{ (Variant)"door", (Variant)"Anim_screendoor" },
+		// 垃圾桶和铁网门共用 `anim_screendoor` 槽位（原版 `AttachShield()` 的 SHIELDTYPE_TRASHCAN 分支）；
+		// 少了这条，护盾破到 2/3、1/3 时 `_take_shield_damage()` 找不到 track，贴图永远停在第 1 档
+		{ (Variant)"trashcan", (Variant)"Anim_screendoor" },
 		{ (Variant)"football", (Variant)"Zombie_football_helmet" },
 		{ (Variant)"newspaper", (Variant)"Zombie_paper_paper" },
 		{ (Variant)"digger_hardhat", (Variant)"Zombie_digger_hardhat" },
@@ -1291,12 +1294,8 @@ public partial class Zombie : Entity
 			set_faction(Faction.ZOMBIE);
 			_setup_behavior();
 			_apply_head_override(false);
-			// 垃圾桶僵尸：原版出生就 `SetImageOverride("anim_screendoor", TRASHCAN1)`，
-			// 把铁网门槽位的默认图换成垃圾桶第一档（换图档位后续由 `_take_shield_damage()` 轮换）
-			if (def.shield_kind == "trashcan")
-			{
-				_apply_gear_texture("Anim_screendoor", ZombieParticles.get_gear_texture("trashcan", 0));
-			}
+			// 垃圾桶僵尸的第一档贴图由 `ZombieAnimator.setup()` 统一套（预览 / 图鉴也走那条），
+			// 换档由 `_take_shield_damage()` 按 `GEAR_TRACKS["trashcan"]` 轮换。
 			// 原版 `mGroanCounter = RandRangeInt(300, 400)`（3~4 秒），之后每次播完再抽 500~1500
 			_groan_left = (float)GD.RandRange(300.0, 400.0) / LOGIC_TICKS_PER_SECOND;
 			// 原版初始化末尾：`if (mVariant) ReanimShowPrefix("anim_tongue", RENDER_GROUP_NORMAL)`
