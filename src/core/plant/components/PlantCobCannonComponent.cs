@@ -11,7 +11,9 @@ namespace Pvz;
 ///   · 种下先空膛装填 `arm_ticks`（原版 500 tick = 5 秒），此时播 `anim_unarmed_idle`；
 ///   · 装填到点播 `anim_charge` 上膛，播完进就绪（`anim_idle`，玉米已挂在炮口）；
 ///   · 就绪后由战斗场景接管点击：先点炮身、再点落点（原版 `Board::mCobCannonPlant` 那套）；
-///   · 开炮播 `anim_shooting`，播完回空膛，再装填 `reload_ticks`（原版 3000 tick = 30 秒）。
+///   · 开炮播 `anim_shooting`（2.06 秒）——炮弹不在点下去那一拍出膛，而是**播到第 205 tick**
+///     （原版 `UpdateShooting()` 里 `mShootingCounter == 1` 才 `Fire()`）才在炮口生成 `pvz:cobbig`；
+///     播完回空膛，再装填 `reload_ticks`（原版 3000 tick = 30 秒）。
 ///
 /// 伤害结算不在本组件：开炮只负责按 `muzzle` 生成 `pvz:cobbig` 并 `launch_cob()` 到落点，
 /// 落点圈内 1800 / 半径 115 / 上下各一行由 `Bullet._explode_cob()` 走。
@@ -52,9 +54,20 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 	public const float SHOOT_SECONDS = 2.06f;
 
 	/// <summary>
-	/// 炮弹飞行时长（`Bullet.launch_cob()` 的弧线）
+	/// 出膛时刻：原版 `Fire()` 在 `mShootingCounter == 1` 那一拍（= 205 tick = 2.05 秒）
 	/// </summary>
-	public const float COB_FLIGHT_SECONDS = 1.2f;
+	public const float LAUNCH_DELAY_SECONDS = 2.05f;
+
+	/// <summary>
+	/// 伤害圈圆心相对点击点的横向偏移：原版 `mTargetX = x - 47`、
+	/// `mCobTargetX = mTargetX - 40`、爆炸圆心 `mCobTargetX + 80` → 净 `x - 7`
+	/// </summary>
+	public const float COB_IMPACT_OFFSET_X = 7.0f;
+
+	/// <summary>
+	/// 伤害圈圆心相对落点格顶的纵向偏移（原版 `mPosY + 40`）
+	/// </summary>
+	public const float COB_IMPACT_OFFSET_Y = 40.0f;
 
 	/// <summary>
 	/// 原版 `FOLEY_SHOOP` / `FOLEY_COB_LAUNCH`
@@ -76,6 +89,18 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 	private float _shoop_left = -1.0f;
 
 	private float _launch_sound_left = -1.0f;
+
+	/// <summary>
+	/// 距离出膛还有多久（&lt; 0 = 这一炮已经打出去了）
+	/// </summary>
+	private float _launch_left = -1.0f;
+
+	/// <summary>
+	/// 待出膛那一炮的点击点（板坐标）与落点行
+	/// </summary>
+	private Vector2 _pending_click = Vector2.Zero;
+
+	private int _pending_row = 0;
 
 	/// <summary>
 	/// 就绪时炮口玉米的闪烁（原版 `GetFlashingColor(mMainCounter, 75)`）
@@ -112,6 +137,15 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 		}
 		float dt = (float)delta;
 		_advance_sounds(dt);
+		/* 原版 `Fire()` 在开炮动画播到第 205 tick 才生成炮弹：先到点再走阶段倒计时 */
+		if (_launch_left >= 0.0f)
+		{
+			_launch_left -= dt;
+			if (_launch_left < 0.0f)
+			{
+				_launch_cob();
+			}
+		}
 		if (_state == STATE_READY)
 		{
 			_advance_cob_flash(dt);
@@ -163,14 +197,17 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 	/// </summary>
 	public void cancel_aim()
 	{
-		if (plant != null && IsInstanceValid(plant))
+		if (plant != null && IsInstanceValid(plant) && plant.is_alive())
 		{
 			plant.set_flash(0.0f);
 		}
 	}
 
 	/// <summary>
-	/// 开炮：落点是板坐标里的伤害圈圆心，[param row] 是点中的行
+	/// 开炮：落点是板坐标里的点击点，[param row] 是点中的行
+	///
+	/// 这一拍只进 FIRING 并播 `anim_shooting`；真正生成炮弹在 [member LAUNCH_DELAY_SECONDS]
+	/// 之后（原版 `mShootingCounter == 1` 那一拍），见 `_launch_cob()`。
 	/// </summary>
 	public bool fire_at(Vector2 target_center, int row)
 	{
@@ -181,16 +218,33 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 		_state = STATE_FIRING;
 		_phase_left = SHOOT_SECONDS;
 		_launch_sound_left = SHOOT_SOUND_SECONDS;
+		_launch_left = LAUNCH_DELAY_SECONDS;
+		_pending_click = target_center;
+		_pending_row = row;
 		if (_cob_track != null)
 		{
 			_cob_track.Modulate = Colors.White;
 		}
 		plant.set_flash(0.0f);
 		_play_role("shooting", false);
+		Log.Info($"玉米加农炮：开炮（行 {row}，落点 {target_center}）");
+		return true;
+	}
+
+	/// <summary>
+	/// 出膛：按炮口生成 `pvz:cobbig`，落点按原版口径换算成伤害圈圆心（`x - 7`、格顶 + 40）
+	/// </summary>
+	public void _launch_cob()
+	{
+		_launch_left = -1.0f;
+		if (plant == null || !IsInstanceValid(plant) || !plant.is_alive())
+		{
+			return;
+		}
 		var parent = plant.GetParent();
 		if (parent == null)
 		{
-			return false;
+			return;
 		}
 		var muzzle = plant.Position + param("muzzle", new Vector2(-44.0f, -184.0f)).AsVector2();
 		StringName bullet_id = new StringName(param("bullet", new StringName("pvz:cobbig")).AsString());
@@ -198,13 +252,30 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 				plant.faction, plant);
 		if (bullet == null)
 		{
-			return false;
+			return;
 		}
-		bullet.set_cell(row);
+		bullet.set_cell(_pending_row);
 		parent.AddChild(bullet);
-		bullet.launch_cob(muzzle, target_center, COB_FLIGHT_SECONDS);
-		Log.Info($"玉米加农炮：开炮（行 {row}，落点 {target_center}）");
-		return true;
+		bullet.launch_cob(muzzle, get_impact_point(_pending_click, _pending_row), _pending_row);
+	}
+
+	/// <summary>
+	/// 点击点 → 伤害圈圆心（原版 `mCobTargetX + 80` / `GridToPixelY(落点列, 落点行) + 40`）
+	///
+	/// 对不上棋盘（不在战场里）就退回点击点本身，至少保证伤害落在玩家点的地方。
+	/// </summary>
+	public Vector2 get_impact_point(Vector2 click, int row)
+	{
+		BattleMap map = plant != null && IsInstanceValid(plant) ? plant.find_battle_map() : null;
+		float x = click.X - COB_IMPACT_OFFSET_X;
+		if (map == null)
+		{
+			return new Vector2(x, click.Y);
+		}
+		int col = Mathf.Clamp(
+			Mathf.FloorToInt((click.X - BattleMap.LAWN_XMIN) / map.cell_width),
+			0, BattleMap.COLUMNS - 1);
+		return new Vector2(x, map.grid_to_pixel(col, row).Y + COB_IMPACT_OFFSET_Y);
 	}
 
 	/// <summary>
@@ -300,6 +371,7 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 	{
 		_state = STATE_ARMING;
 		_phase_left = ticks_to_seconds(param("reload_ticks", 3000).AsSingle());
+		_launch_left = -1.0f;
 		_play_arming_visual();
 	}
 

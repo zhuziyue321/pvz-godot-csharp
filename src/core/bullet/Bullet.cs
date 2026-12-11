@@ -102,9 +102,25 @@ public partial class Bullet : Entity
 	public const int COB_DAMAGE = 1800;
 
 	/// <summary>
-	/// 玉米炮飞行弧的抬升高度（本作近似，原版是直接飞出屏幕）
+	/// 玉米炮上升段飞出屏幕的高度（原版 `UpdateLobMotion()` 的 `displaceX = -700`：
+	/// `mPosZ` 低于这个值就传送到落点上方，转成下落段）
 	/// </summary>
-	public const float COB_ARC_HEIGHT = 180.0f;
+	public const float COB_RISE_LIMIT_Z = -700.0f;
+
+	/// <summary>
+	/// 玉米炮「落地」的高度线（原版 `aGroundZ = -40`：`mPosZ` 高过它就引爆）
+	/// </summary>
+	public const float COB_GROUND_Z = -40.0f;
+
+	/// <summary>
+	/// 下落段每 tick 的下坠速度（原版 `mVelZ = 8.0f`，与上升段 `lob_vz` 对称）
+	/// </summary>
+	public const float COB_FALL_VZ = 8.0f;
+
+	/// <summary>
+	/// 玉米炮贴图按飞行高度缩小（原版 `Draw()`：`200 / (Clamp(-mPosZ, 0, 200) + 200)`）
+	/// </summary>
+	public const float COB_SCALE_HEIGHT = 200.0f;
 
 	/// <summary>
 	/// 子弹影子的贴图（原版 `IMAGE_PEA_SHADOWS`：42x9，两列 = 白天 / 夜晚，每格 21x9）
@@ -298,13 +314,25 @@ public partial class Bullet : Entity
 	private bool _lob_hittable = false;
 
 	/// <summary>
-	/// 玉米加农炮：出膛点 / 落点 / 飞行时长（`MOTION_COB`）
+	/// 玉米加农炮：出膛点（节点原点 = 贴图左上角）/ 伤害圈圆心（板坐标）
 	/// </summary>
-	private Vector2 _cob_from = Vector2.Zero;
+	private Vector2 _cob_muzzle = Vector2.Zero;
 
-	private Vector2 _cob_to = Vector2.Zero;
+	private Vector2 _cob_impact = Vector2.Zero;
 
-	private float _cob_flight = 1.2f;
+	/// <summary>
+	/// 玉米炮当前高度（原版 `mPosZ`：负值 = 在空中，0 = 贴地）
+	/// </summary>
+	private float _cob_pos_z = 0.0f;
+
+	private float _cob_vel_z = 0.0f;
+
+	private float _cob_acc_z = 0.0f;
+
+	/// <summary>
+	/// 上升段（往屏幕外飞）/ 下落段（在落点上方竖直落下）
+	/// </summary>
+	private bool _cob_falling = false;
 
 	/// <summary>
 	/// 玉米炮已经落地结算过（避免同帧重复爆）
@@ -615,21 +643,32 @@ public partial class Bullet : Entity
 	}
 
 	/// <summary>
-	/// 玉米加农炮：从炮口飞到落点（`MOTION_COB`），到点结算 115 半径 / 1800 伤害
+	/// 玉米加农炮：先竖直向上飞出屏幕上沿，再传送到落点正上方竖直落下，砸到 `COB_GROUND_Z` 引爆
 	///
-	/// 原版 `CobCannonFire()` 是「先向上飞出屏幕 → 传送到 `mTargetX/mTargetY` 上方 → 竖直落下」，
-	/// 本作没有越屏这一步，换成 1.2 秒的抛物线弧，落点与伤害圈照原版。
+	/// 照原版 `Projectile::UpdateLobMotion()` 的两段式（不是弧线）：
+	///   · 出膛点在炮口（原版 `(mX-44, mY-184)`），`mPosZ` 从 0 起按 `lob_vz = -8` / tick 上升；
+	///   · `mPosZ &lt; -700` 时传送到落点：`mPosX = cobTargetX`、`mPosY = GridToPixelY(落点列, 落点行)`，
+	///     并把 `mVelZ` 翻成 `+8`、`mRotation` 转成 `-PI/2`（竖直落下）；
+	///   · `mPosZ &gt; -40` 就算砸地，伤害圈圆心 = `(mPosX + 80, mPosY + 40)`。
+	///
+	/// [param from] 炮口（节点原点，等价原版 `(mX, mY)` 口径）；[param impact_center] 伤害圈圆心
+	/// （板坐标，由发射方按 `mCobTargetX + 80 / GridToPixelY + 40` 算好）；[param row] 落点行。
 	/// </summary>
-	public void launch_cob(Vector2 from, Vector2 target_center, float flight_seconds = 1.2f)
+	public void launch_cob(Vector2 from, Vector2 impact_center, int row)
 	{
 		Position = from;
 		age = 0.0f;
 		_hit_targets.Clear();
-		_cob_from = from;
-		_cob_to = target_center;
-		_cob_flight = Mathf.Max(flight_seconds, 0.1f);
+		_cob_muzzle = from;
+		_cob_impact = impact_center;
+		_cob_pos_z = 0.0f;
+		_cob_vel_z = definition != null ? definition.lob_vz : -8.0f;
+		_cob_acc_z = definition != null ? definition.lob_acc : 0.0f;
+		_cob_falling = false;
 		_cob_arrived = false;
+		lane = row;
 		_lob_aimed = false;
+		/* 上升段原版不改 mRotation（横着飞），落到落点上方才转成竖直 */
 		_spin_deg = 0.0f;
 		_spin_rate_deg = 0.0f;
 		set_facing(1);
@@ -716,16 +755,35 @@ public partial class Bullet : Entity
 	}
 
 	/// <summary>
-	/// 玉米炮的一帧：按飞行进度在出膛点 / 落点之间插值，并抬一条弧；到点就炸
+	/// 玉米炮的一帧：照原版 `UpdateLobMotion()` 积 `mPosZ`
+	/// （`mPosZ += mVelZ + 0.5 * mAccZ`、`mVelZ += mAccZ`，都是每 tick 一步）
+	///
+	/// 上升段只动 y，不做任何命中判定；越过 `COB_RISE_LIMIT_Z` 后传到落点上方转下落，
+	/// 落进 `COB_GROUND_Z` 就引爆。下落段的画面位置：伤害圈圆心 + `(0, mPosZ + 40)`。
 	/// </summary>
 	public void _drive_cob(float delta)
 	{
-		float t = Mathf.Clamp(age / _cob_flight, 0.0f, 1.0f);
-		Vector2 from_center = _cob_from + _base_size * 0.5f;
-		Vector2 center = from_center.Lerp(_cob_to, t) - new Vector2(0.0f, Mathf.Sin(Mathf.Pi * t) * COB_ARC_HEIGHT);
+		float ticks = delta * TICKS_PER_SECOND;
+		if (!_cob_falling)
+		{
+			_cob_pos_z += _cob_vel_z * ticks + 0.5f * _cob_acc_z * ticks * ticks;
+			_cob_vel_z += _cob_acc_z * ticks;
+			Position = _cob_muzzle + new Vector2(0.0f, _cob_pos_z);
+			if (_cob_pos_z >= COB_RISE_LIMIT_Z)
+			{
+				return;
+			}
+			/* 原版：mVelZ = 8、mRow = mCobTargetRow、mRotation = -PI/2
+			 * （`set_cell()` 顺手把 row 也换了；这里只在换行时调，免得每帧刷渲染层） */
+			_cob_falling = true;
+			_cob_vel_z = COB_FALL_VZ;
+			_spin_deg = -90.0f;
+		}
+		_cob_pos_z += _cob_vel_z * ticks;
+		_cob_vel_z += _cob_acc_z * ticks;
+		Vector2 center = _cob_impact + new Vector2(0.0f, _cob_pos_z + 40.0f);
 		Position = center - _base_size * 0.5f;
-		_spin_deg += 540.0f * delta;
-		if (t >= 1.0f && !_cob_arrived)
+		if (_cob_pos_z > COB_GROUND_Z && !_cob_arrived)
 		{
 			_explode_cob();
 		}
@@ -738,7 +796,8 @@ public partial class Bullet : Entity
 	{
 		_cob_arrived = true;
 		Node parent = GetParent();
-		Vector2 center = _cob_to;
+		/* 原版 `KillAllZombiesInRadius(mRow, mPosX + 80, mPosY + 40, ...)`：圆心在落点格中心附近 */
+		Vector2 center = _cob_impact;
 		if (parent != null)
 		{
 			foreach (Node child in parent.GetChildren())
@@ -884,6 +943,12 @@ public partial class Bullet : Entity
 			{
 				factor = Mathf.Lerp(definition.scale_from, definition.scale_factor,
 					Mathf.Clamp(age / definition.scale_ramp, 0.0f, 1.0f));
+			}
+			/* 玉米炮飞得越高越小（原版 `Draw()`：`200 / (Clamp(-mPosZ, 0, 200) + 200)`） */
+			if (get_motion() == BulletDef.MOTION_COB)
+			{
+				float height = Mathf.Clamp(-_cob_pos_z, 0.0f, COB_SCALE_HEIGHT);
+				factor *= COB_SCALE_HEIGHT / (height + COB_SCALE_HEIGHT);
 			}
 			_sprite.Scale = new Vector2(factor, factor);
 		}

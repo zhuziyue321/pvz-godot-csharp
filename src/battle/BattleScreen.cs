@@ -469,6 +469,16 @@ public partial class BattleScreen : Control
 	private Vector2 _cob_aim_click = Vector2.Zero;
 
 	/// <summary>
+	/// 正在瞄准的那门玉米炮（死了要清准星，原版 `Plant::Die()`）
+	/// </summary>
+	private Plant _cob_aim_plant = null;
+
+	/// <summary>
+	/// `_cob_aim_plant` 的 `removed` 连接句柄（断开时要同一个 Callable）
+	/// </summary>
+	private Callable _cob_aim_removed = default;
+
+	/// <summary>
 	/// 目标格子上的半透明幽灵（挂在草坪层里，随鼠标格子走）
 	/// </summary>
 	private PlantPlacementPreview _placement_preview = null;
@@ -2123,16 +2133,49 @@ public partial class BattleScreen : Control
 		{
 			return false;
 		}
-		// 原版 `mCobCannonCursorDelayCounter = 30` + 100 px 半径：这 0.3 秒内的近点点击算误点
+		// 原版 `mCobCannonCursorDelayCounter = 30` + 100 px 半径：这 0.3 秒内的近点点击算误点。
+		// 存视口坐标 —— `HeldItem` 回调拿到的 `at` 是鼠标事件坐标（视口），和棋盘坐标不是一个空间。
 		_cob_aim_ms = (int)Time.GetTicksMsec();
-		_cob_aim_click = click_point;
+		_cob_aim_click = GetViewport().GetMousePosition();
+		// 原版 `Plant::Die()` 会把准星清掉：炮死了就放掉手上的瞄准
+		_cob_aim_plant = cannon;
+		_cob_aim_removed = Callable.From(_on_cob_aim_plant_removed);
+		cannon.Connect(Entity.SignalName.removed, _cob_aim_removed);
 		_seed_bank?.clear_selection();
 		var item = new HeldItem();
 		item.setup("cob_cannon_target", "玉米加农炮",
 			Callable.From((HeldItem held, Vector2 at) => _on_hand_fire_cob(held, at)));
 		item.payload = cannon;
 		item.preview_node = _make_cob_target_preview();
-		return _hand.take(item);
+		// 原版 `CursorObject::Draw()`：`DrawImageCel(IMAGE_COBCANNON_TARGET, -11, 7, 0)`
+		// （左上角口径），预览节点是居中的 70x63 → 补成 (24, 38.5)
+		item.cursor_offset = new Vector2(-11.0f + 35.0f, 7.0f + 31.5f);
+		if (!_hand.take(item))
+		{
+			// 没拿起来就别把炮留在「瞄准中」的提亮里，也别挂着 removed 连接
+			_cob_aim_plant = null;
+			cannon.Disconnect(Entity.SignalName.removed, _cob_aim_removed);
+			_cob_aim_removed = default;
+			behavior.cancel_aim();
+			return false;
+		}
+		return true;
+	}
+
+	/// <summary>
+	/// 瞄准中的炮被移除（被吃掉 / 铲掉 / 炸掉）：把准星收掉（原版 `Plant::Die()` 里的 `ClearCursor()`）
+	/// </summary>
+	private void _on_cob_aim_plant_removed()
+	{
+		_cob_aim_plant = null;
+		if (_hand != null && _hand.has_item())
+		{
+			HeldItem item = _hand.get_item();
+			if (item != null && item.id == "cob_cannon_target")
+			{
+				_hand.clear();
+			}
+		}
 	}
 
 	private CanvasItem _make_cob_target_preview()
@@ -2150,31 +2193,38 @@ public partial class BattleScreen : Control
 		{
 			return false;
 		}
-		// 原版 `MouseDownCobcannonFire()`：点炮身 0.3 秒内、离原点击位置 < 100 px 算误点
+		var map = _manager.get_map();
+		if (map == null)
+		{
+			return true;
+		}
+		// `at` 是鼠标事件坐标（视口）；炮口落点要棋盘局部、格子判定要画布 —— 统一走 `BattleMap` 的出口
+		var board_point = map.viewport_to_board(at);
+		// 原版 `MouseDownCobcannonFire()`：`y < 80`（画面上方卡槽带）不算落点，但照样清准星
+		if (board_point.Y < BattleMap.LAWN_YMIN)
+		{
+			return true;
+		}
+		// 原版：点炮身 0.3 秒内、离原点击位置 < 100 px 算误点（继续拿着，不清准星）
 		if ((int)Time.GetTicksMsec() - _cob_aim_ms < 300 && at.DistanceTo(_cob_aim_click) < 100.0f)
 		{
 			return false;
 		}
-		if (item.payload.As<Plant>() is not Plant cannon || !IsInstanceValid(cannon))
+		// 炮没了 / 已经不是就绪态：原版同样走 `ClearCursor()`，别把准星留在手上点不动
+		if (item.payload.As<Plant>() is not Plant cannon || !IsInstanceValid(cannon) || !cannon.is_alive())
 		{
-			return false;
+			return true;
 		}
 		if (cannon.behavior is not PlantCobCannonComponent behavior)
 		{
-			return false;
+			return true;
 		}
-		var map = _manager.get_map();
-		if (map == null)
-		{
-			return false;
-		}
-		// `at` 是鼠标事件坐标（视口）；炮口落点要棋盘局部、格子判定要画布 —— 统一走 `BattleMap` 的出口
 		var cell = map.cell_at_viewport(at);
 		if (cell.X < 0)
 		{
-			return false;
+			return true;
 		}
-		var target = map.viewport_to_board(at).Clamp(Vector2.Zero, BattleMap.BOARD_SIZE);
+		var target = board_point.Clamp(Vector2.Zero, BattleMap.BOARD_SIZE);
 		return behavior.fire_at(target, cell.Y);
 	}
 
@@ -5223,6 +5273,13 @@ public partial class BattleScreen : Control
 					behavior.cancel_aim();
 				}
 			}
+			if (_cob_aim_plant != null && IsInstanceValid(_cob_aim_plant)
+				&& (_cob_aim_removed.Target != null || _cob_aim_removed.Delegate != null))
+			{
+				_cob_aim_plant.Disconnect(Entity.SignalName.removed, _cob_aim_removed);
+			}
+			_cob_aim_removed = default;
+			_cob_aim_plant = null;
 		}
 		else
 		{
