@@ -23,11 +23,12 @@ namespace Pvz;
 /// + `SunLayer/SkySunSpawner`（节拍与生成，见 `docs/模块/阳光.md`）。
 /// 本脚本只负责把管理器 / 场景数据 / 阳光层交给它，并在窗口尺寸变化时跟着棋盘重新摆位。
 ///
-/// 层级照 Dream（`main_game_base.tscn` 的 `Suns` 4002 + `canvas_layer_card_slot.gd` 战斗期
-/// `layer = -1`）：世界层 `SunLayer`（阳光 4002）→ `HudLayer`（CanvasLayer -1：卡槽栏 / 铲子
-/// 按钮 / 菜单木牌 / 进度条）→ `UILayer`（CanvasLayer 10：手持物 4092 / 选卡 / 暂停 / 结算 4096）。
-/// 原版 `Coin` 走 `RENDER_LAYER_COIN_BANK`(600000)：在卡槽栏（`RENDER_LAYER_UI_BOTTOM` 100000）
-/// 之上、暂停类 `RENDER_LAYER_UI_TOP`(700000) 之下 —— 所以阳光必须盖住卡槽，但让给全屏面板。
+/// 层级（`RenderLayers.LAYER_*`）：底图 `-10` → 世界层 `0`（草坪 / 阳光，见 `RenderLayers.WORLD_SUN`）
+/// → `HudLayer`(`1`：卡槽栏 / 铲子按钮 / 菜单木牌）→ `TopHudLayer`(`9`：钱库 / 进度条 / 波次大字)
+/// → `UILayer`(`10`：手持物 / 选卡 / 暂停 / 结算，见 `RenderLayers.UI_*`)。
+/// 原版卡槽走 `RENDER_LAYER_UI_BOTTOM`(100000)、比草坪(200000)低，本作宽屏把棋盘居中后
+/// 草坪右沿的灌木和镜头右移会伸进卡槽区，所以按 UI 语义把 `HudLayer` 抬到世界层之上；
+/// 代价是阳光 / 雾不再压卡槽（原版会盖），卡槽永远在上。
 /// `z_index` 只在同一个 CanvasLayer 内比较，跨层只看 `layer`。
 ///
 /// 战斗画面上不挂自造文字：原版只有卡槽数字 / 菜单木牌字 / `APPROACHING` `FinalWave` 图片，
@@ -175,11 +176,11 @@ public partial class BattleScreen : Control
 	public const float ZOMBIES_WON_FADE_SECONDS = 0.9167f;
 
 	/// <summary>
-	/// 压暗在 `FADE_Z_INDEX`(4095 胜利白场) 之下、血字之上；都压在 HUD / 手持物之上
+	/// 压暗在 `FADE_Z_INDEX`（胜利白场）之下、血字之上；都压在 HUD / 手持物之上
 	/// </summary>
-	public const int ZOMBIES_WON_FADE_Z_INDEX = 4093;
+	public const int ZOMBIES_WON_FADE_Z_INDEX = RenderLayers.UI_ZOMBIES_WON_FADE;
 
-	public const int ZOMBIES_WON_SPLASH_Z_INDEX = 4094;
+	public const int ZOMBIES_WON_SPLASH_Z_INDEX = RenderLayers.UI_SPLASH;
 
 	/// <summary>
 	/// 失败结算对话框右上角的「主菜单」石按钮：原版 `GameOverDialog` 构造里
@@ -411,7 +412,7 @@ public partial class BattleScreen : Control
 	/// <summary>
 	/// 白场层号（压在战利品上面；颁奖屏已经是独立场景，不再叠在这一层）
 	/// </summary>
-	public const int FADE_Z_INDEX = 4095;
+	public const int FADE_Z_INDEX = RenderLayers.UI_FADE;
 
 	/// <summary>
 	/// 战利品落地那一拍的音效（原版 `FOLEY_SPAWN_SUN`，pak 没有对应 foley，用清脆的 chime）
@@ -1968,19 +1969,35 @@ public partial class BattleScreen : Control
 		_pots?.spawn_batch_with(index, batches ?? new GodotArray());
 	}
 
-	public async void run_pot_battle(GodotArray batches = null, GodotArray dialogs = null, bool endless = false)
+	/// <summary>
+	/// 砸罐子整关：开打 → 一批批清 → 批间清场 / 戴夫台词 / 摆下一批 → 判胜（源版是协程，
+	/// 这里返回 `Task` 让流程事件能等到打完；别写成 `async void`，否则结算会提前跑）
+	/// </summary>
+	public async Task run_pot_battle(GodotArray batches = null, GodotArray dialogs = null, bool endless = false)
 	{
 		if (_pots != null)
 		{
-			_pots.run_battle(batches ?? new GodotArray(), dialogs ?? new GodotArray(), endless);
+			await _pots.run_battle(batches ?? new GodotArray(), dialogs ?? new GodotArray(), endless);
 		}
 	}
 
-	public async void run_izombie_battle(bool endless = false)
+	/// <summary>
+	/// 我是僵尸整关：摆盘 → 一轮吃完 → 判胜 / 无尽换轮（源版是协程，这里返回 `Task`
+	/// 让流程事件能等到打完；别写成 `async void`，否则奖杯和结算会在进关那一帧就跑）
+	/// </summary>
+	public async Task run_izombie_battle(bool endless = false)
 	{
 		if (_izombie != null)
 		{
-			_izombie.run_battle(endless);
+			await _izombie.run_battle(endless);
+			return;
+		}
+		// 导演没建起来（关卡标记 / 场景装配异常）：也不能立刻返回——那会让
+		// `BattleEventGain` 在进关那一帧结算。这里陪流程耗到分出胜负为止。
+		Log.Error("战斗场景：我是僵尸导演不可用，整关流程将不会主动判胜");
+		while (IsInstanceValid(this) && _flow != null && !_flow.is_finished())
+		{
+			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 		}
 	}
 
@@ -2027,12 +2044,14 @@ public partial class BattleScreen : Control
 		{
 			return;
 		}
-		var point = GetViewport().GetMousePosition();
+		// 鼠标事件是**视口**坐标；棋盘几何（`get_board_rect()` / `get_cell_at()` / `_origin`）在**画布**里。
+		// 相机不在归位点时（对战整局停在 `ENTRY`）两者差一个 `canvas_transform`，一律走 `BattleMap` 的出口。
+		var point = map.mouse_canvas_point();
 		if (!map.get_board_rect().HasPoint(point))
 		{
 			return;
 		}
-		var board_point = point - map.get_battle_origin();
+		var board_point = map.viewport_to_board(GetViewport().GetMousePosition());
 		if (_pots != null)
 		{
 			if (_pots.try_break_at(board_point))
@@ -2149,12 +2168,13 @@ public partial class BattleScreen : Control
 		{
 			return false;
 		}
-		var cell = map.get_cell_at(at);
+		// `at` 是鼠标事件坐标（视口）；炮口落点要棋盘局部、格子判定要画布 —— 统一走 `BattleMap` 的出口
+		var cell = map.cell_at_viewport(at);
 		if (cell.X < 0)
 		{
 			return false;
 		}
-		var target = (at - map.get_battle_origin()).Clamp(Vector2.Zero, BattleMap.BOARD_SIZE);
+		var target = map.viewport_to_board(at).Clamp(Vector2.Zero, BattleMap.BOARD_SIZE);
 		return behavior.fire_at(target, cell.Y);
 	}
 
@@ -4812,7 +4832,8 @@ public partial class BattleScreen : Control
 		// 原版 `Board::OffsetYForPlanting()`：咬咬碑（与飞行植物）把点击点整体下移 15 px
 		// 再换算格子 —— 咬咬碑的原画主体在格子下半截，不偏这一下很容易点到上一行
 		var card = _seed_bank?.get_card(index);
-		var grid_at = at;
+		// `at` 是鼠标事件坐标（**视口**），`get_cell_at()` 吃的是**画布**坐标 —— 统一走 `BattleMap` 的出口
+		var grid_at = map.viewport_to_canvas(at);
 		if (card != null && card.plant_id == BattleManager.GRAVE_BUSTER_ID)
 		{
 			grid_at += new Vector2(0.0f, GRAVE_BUSTER_PLANTING_OFFSET_Y);
@@ -4906,6 +4927,18 @@ public partial class BattleScreen : Control
 	}
 
 	/// <summary>
+	/// 免费植物（种子雨 / 拉霸 / 砸罐子掉出来的种子包）：端着的时候也画落格幽灵
+	///
+	/// 与卡槽卡的唯一区别是没有卡槽下标 —— 判定走 [param can_place] `(lane, col) -&gt; String`
+	/// （空串 = 能种），口径与手持物的 `hint_filter` / 落位回调同一份。收起来用
+	/// <see cref="clear_plant_preview"/>。
+	/// </summary>
+	public void show_free_plant_preview(CardDef card, Callable can_place)
+	{
+		_placement_preview?.show_card(-1, card, can_place);
+	}
+
+	/// <summary>
 	/// 键盘 / 手柄种植：幽灵钉在哪一格（`null` = 交回鼠标；鼠标玩家不用调）
 	/// </summary>
 	public void set_plant_preview_cell(Vector2I? cell)
@@ -4980,7 +5013,8 @@ public partial class BattleScreen : Control
 		{
 			return true;
 		}
-		var cell = map.get_cell_at(at);
+		// 铲子也是手持回调：`at` 是鼠标事件坐标（视口），换格子走视口出口
+		var cell = map.cell_at_viewport(at);
 		if (cell.X < 0)
 		{
 			_play_drop_sfx();
@@ -5312,8 +5346,8 @@ public partial class BattleScreen : Control
 		// 对话框要压在血字 / 压暗之上（原版是独立 Dialog）
 		if (_game_over_dialog != null)
 		{
-			// CanvasItem 的 z_index 上限 4096，血字是 4094
-			_game_over_dialog.ZIndex = Mathf.Min(ZOMBIES_WON_SPLASH_Z_INDEX + 10, 4096);
+			// 结算对话框压过奖杯 / 白场，仍在 UILayer 内（见 RenderLayers.UI_OVERLAY）
+			_game_over_dialog.ZIndex = RenderLayers.UI_OVERLAY;
 		}
 		GetTree().Paused = true;
 		_show_game_over();

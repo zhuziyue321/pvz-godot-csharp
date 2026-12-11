@@ -113,6 +113,8 @@ public partial class OperationHintOverlay : Node2D
 		_manager = manager;
 		_hand = hand;
 		_map = manager.get_map();
+		// 世界层里 `z_index` 优先于树序：不设就排在所有行实体（10~296）下面，格子提示会被植物 / 僵尸盖住
+		ZIndex = RenderLayers.WORLD_SELECT;
 		// 订阅拿 / 放：宿主（含模组）建的任何 `HeldItem` 都自动纳入，不用每个入口再喊一遍
 		_hand.item_taken += _on_item_taken;
 		_hand.item_cleared += _on_item_cleared;

@@ -23,8 +23,9 @@ namespace Pvz;
 /// 雷声照原版在 counter == 300（FLASH_1/2）与 == 150（FLASH_1/3）各响一次。
 ///
 /// 层级：由 `BattleMap.start_storm_weather()` 挂在 `Effects` 上、压在雾之上，盖满整个视口。
-/// 卡槽条 / 铲子 / 菜单木牌在 `HudLayer`(-1) 里、会被黑幕盖掉，所以黑幕在这些矩形上**留洞**
-/// （原版是黑幕铺满后由 `DrawUIBottom()` / `DrawTopRightUI()` 把 UI 补画一遍）；
+/// 卡槽条 / 铲子 / 菜单木牌现在在 `HudLayer`(1)，本来就画在黑幕（世界层）之上，不会被盖；
+/// 仍保留挖洞接口作兜底（若以后把 `HudLayer` 调回世界层以下，黑幕会在这些矩形上**留洞**，
+/// 原版是黑幕铺满后由 `DrawUIBottom()` / `DrawTopRightUI()` 把 UI 补画一遍）；
 /// 洞由 HUD 给（`BattleHud.get_storm_blackout_rects()`），每帧现取，窗口缩放跟着走。
 /// 进度条 / 钱库 / 波次横幅在 `TopHudLayer`(9) 上，本来就画在雷雨之上，不用留洞。
 ///
@@ -183,8 +184,8 @@ public partial class StormWeather : Control
 	/// <summary>
 	/// 绑定地图：取棋盘原点算雨的横偏移，起雨声，状态复位成开战那一段
 	///
-	/// [param holes_provider] 返回 `Array[Rect2]`（视口坐标）：黑幕在这些矩形上不画，
-	/// 让底下 `HudLayer`(-1) 里的卡槽条 / 铲子 / 菜单露出来。
+	/// [param holes_provider] 返回 `Array[Rect2]`（视口坐标）：黑幕在这些矩形上不画。
+	/// 卡槽已在 `HudLayer`(1)、黑幕盖不到它，接口保留作兜底。
 	/// </summary>
 	public void setup(BattleMap map, Variant holes_provider = default)
 	{
@@ -257,6 +258,15 @@ public partial class StormWeather : Control
 	/// <summary>
 	/// 离开场景树：雨声是循环播放的，得自己停
 	/// </summary>
+	/// <summary>
+	/// 原版 `RENDER_ITEM_STORM` = `FOG, 0, 3`：在雾之上、阳光之下。
+	/// 不设会留在 `Effects` 的 z=0，被所有行实体（10~296）和雾（1100）盖住，黑幕等于没盖。
+	/// </summary>
+	public override void _EnterTree()
+	{
+		ZIndex = RenderLayers.WORLD_STORM;
+	}
+
 	public override void _ExitTree()
 	{
 		SoundManager.Instance.stop_sfx_looped(_rain_player);

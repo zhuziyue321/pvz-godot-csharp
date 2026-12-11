@@ -63,7 +63,7 @@ position = Vector2(0, 0)
 script = ExtResource("5_camera")
 
 [node name="HudLayer" type="CanvasLayer" parent="."]
-layer = -1
+layer = 1
 
 [node name="HudSlot" type="Control" parent="HudLayer"]
 anchor_right = 1.0
@@ -76,7 +76,7 @@ mouse_filter = 2
 layer = 10
 
 [node name="Overlay" type="Control" parent="UILayer"]
-z_index = 4096
+z_index = 160
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2

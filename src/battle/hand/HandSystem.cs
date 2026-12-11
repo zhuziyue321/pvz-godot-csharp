@@ -69,10 +69,10 @@ public partial class HandSystem : Control
 
 	public override void _Ready()
 	{
-		// 跟前预览压住卡槽栏（`HudLayer` 是 CanvasLayer -1，本节点在 `UILayer` 10，层号已经赢了），
-		// 同层里仍让给全屏面板（`Overlay` 4096）
+		// 跟前预览压住卡槽栏（`HudLayer` 是 1，本节点在 `UILayer` 10，层号已经赢了），
+		// 同层里仍让给全屏面板（见 `RenderLayers.UI_OVERLAY`）
 		// （原版 `Board::Draw()`：`mCursorObject->Draw()` 排在 `mSeedBank->Draw()` 之后）
-		ZIndex = 4092;
+		ZIndex = RenderLayers.UI_HAND;
 		SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 		MouseFilter = MouseFilterEnum.Ignore;
 		SetProcess(true);

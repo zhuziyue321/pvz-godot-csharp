@@ -51,9 +51,9 @@ public partial class HammerCursor : Node2D
 	public static readonly Vector2 DRAW_OFFSET = new Vector2(-50.0f, -19.0f);
 
 	/// <summary>
-	/// 压在手持物 4092 之下、HUD 之上
+	/// 压在手持物之下、HUD 之上（见 <see cref="RenderLayers.UI_CURSOR"/>）
 	/// </summary>
-	public const int CURSOR_Z_INDEX = 4091;
+	public const int CURSOR_Z_INDEX = RenderLayers.UI_CURSOR;
 
 	/// <summary>
 	/// 现在该不该显示（宿主给：操作已放开、空手、没被面板挡住）

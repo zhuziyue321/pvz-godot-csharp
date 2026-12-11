@@ -195,9 +195,9 @@ public partial class WhackAZombieDirector : Node
 
 	/// <summary>
 	/// 命中特效落在 `UILayer`（原版 `RENDER_LAYER_ABOVE_UI`）：压住 HUD / 种子栏 / 金币，
-	/// 但仍在锤子（4091）之下、结算面板 Overlay（4096）之下
+	/// 但仍在锤子（`RenderLayers.UI_CURSOR`）之下、结算面板（`RenderLayers.UI_OVERLAY`）之下
 	/// </summary>
-	public const int POW_Z_INDEX = 4090;
+	public const int POW_Z_INDEX = RenderLayers.UI_POW;
 
 	/// <summary>
 	/// 命中特效（`Pow.xml`：0.2→0.5 倍、7% 寿命内弹到 0.5、50 tick 淡出）

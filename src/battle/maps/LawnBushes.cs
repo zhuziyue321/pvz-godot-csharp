@@ -42,9 +42,9 @@ public partial class LawnBushes : Node2D
 
 	/// <summary>
 	/// 同层偏移：原版 `MakeRenderOrder(RENDER_LAYER_ZOMBIE, i, 9)`。
-	/// 本作行实体是 `行 * Z_INDEX_STEP + 类型偏移`（僵尸 30 / 小推车 40），草丛取 39 —— 压在僵尸之上、让给小推车。
+	/// 本作行实体是 `行 * ROW_STEP + 类型偏移`（僵尸 30 / 小推车 46），草丛取 39 —— 压在僵尸之上、让给小推车。
 	/// </summary>
-	public const int Z_OFFSET = 39;
+	public const int Z_OFFSET = RenderLayers.ROW_BUSH;
 
 	/// <summary>定格的相位（秒）：原版初始化 `mAnimTime = 1.0`，跳过开场那一下，落在静止姿势</summary>
 	public const float IDLE_SECONDS = 1.0f;
@@ -75,7 +75,7 @@ public partial class LawnBushes : Node2D
 			var animator = new ReanimAnimator();
 			animator.Name = $"Bush{row}";
 			animator.Position = POSITIONS[row];
-			animator.ZIndex = row * Entity.Z_INDEX_STEP + Z_OFFSET;
+			animator.ZIndex = RenderLayers.row(row, Z_OFFSET);
 			if (!animator.setup_scene($"{SCENE_DIR}{scene_name}.scn", scene_name))
 			{
 				animator.Free();

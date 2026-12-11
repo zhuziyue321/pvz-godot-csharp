@@ -50,6 +50,12 @@ public partial class PlantPlacementPreview : Node2D
 	private Callable _reason_provider = default;
 
 	/// <summary>
+	/// `show_card()` 临时换的判定出口（免费种子包：`(lane, col) -&gt; String`）。
+	/// 有效时优先于 <see cref="_reason_provider"/>；`clear()` 会清掉
+	/// </summary>
+	private Callable _reason_override = default;
+
+	/// <summary>
 	/// 当前预览的卡槽下标（-1 = 没有预览）
 	/// </summary>
 	private int _card_index = -1;
@@ -99,6 +105,9 @@ public partial class PlantPlacementPreview : Node2D
 		_manager = manager;
 		_map = manager.get_map();
 		_reason_provider = reason_provider;
+		// 世界层里 `z_index` 优先于树序：不设就排在所有行实体（10~296）下面，预览会被植物 / 僵尸吃掉
+		// （原版 CursorPreview 在 `Board::Draw()` 末尾立即绘制，压在所有 render item 之上）
+		ZIndex = RenderLayers.WORLD_SELECT;
 		Visible = false;
 		SetProcess(false);
 		return true;
@@ -106,10 +115,16 @@ public partial class PlantPlacementPreview : Node2D
 
 	/// <summary>
 	/// 开始给某张卡预览（下标用来问管理器「这一格能不能种这张卡」；换卡就重建幽灵）
+	///
+	/// [param reason_override] 可选：这次预览专用的判定出口 `(lane, col) -&gt; String`（空串 = 能种）。
+	/// 卡槽里的卡走默认的 `_reason_provider`；**草坪上捡起来的免费种子包没有卡槽下标**，
+	/// 由 `BattleScreen.show_free_plant_preview()` 传这一项进来，判定口径与它自己的
+	/// `hint_filter` / 落位回调保持一致。
 	/// </summary>
-	public void show_card(int index, CardDef card)
+	public void show_card(int index, CardDef card, Callable reason_override = default)
 	{
 		clear();
+		_reason_override = reason_override;
 		if (card == null)
 		{
 			return;
@@ -225,6 +240,7 @@ public partial class PlantPlacementPreview : Node2D
 		_card_index = -1;
 		_is_zombie = false;
 		_plant_id = "";
+		_reason_override = default;
 		if (_animator != null && GodotObject.IsInstanceValid(_animator))
 		{
 			_animator.QueueFree();
@@ -299,15 +315,7 @@ public partial class PlantPlacementPreview : Node2D
 			Visible = false;
 			return;
 		}
-		string reason = "";
-		if (_callable_valid(_reason_provider))
-		{
-			reason = _reason_provider.Call(_card_index, cell.Y, cell.X).AsString();
-		}
-		else
-		{
-			reason = _manager.get_place_reject_reason(_card_index, cell.Y, cell.X);
-		}
+		string reason = _reject_reason(cell.Y, cell.X);
 		if (!string.IsNullOrEmpty(reason))
 		{
 			Visible = false;
@@ -350,9 +358,7 @@ public partial class PlantPlacementPreview : Node2D
 				ghost.Visible = false;
 				continue;
 			}
-			string reason = _callable_valid(_reason_provider)
-				? _reason_provider.Call(_card_index, row, cell.X).AsString()
-				: _manager.get_place_reject_reason(_card_index, row, cell.X);
+			string reason = _reject_reason(row, cell.X);
 			if (!string.IsNullOrEmpty(reason))
 			{
 				ghost.Visible = false;
@@ -361,6 +367,23 @@ public partial class PlantPlacementPreview : Node2D
 			ghost.Position = _map.get_plant_anchor(cell.X, row) - anchor;
 			ghost.Visible = true;
 		}
+	}
+
+	/// <summary>
+	/// 这一格能不能放：先问本次预览的临时出口（免费种子包），再问模式注入的出口，
+	/// 都没有就退回管理器的普通种植判定
+	/// </summary>
+	private string _reject_reason(int lane, int col)
+	{
+		if (_callable_valid(_reason_override))
+		{
+			return _reason_override.Call(lane, col).AsString();
+		}
+		if (_callable_valid(_reason_provider))
+		{
+			return _reason_provider.Call(_card_index, lane, col).AsString();
+		}
+		return _manager.get_place_reject_reason(_card_index, lane, col);
 	}
 
 	/// <summary>

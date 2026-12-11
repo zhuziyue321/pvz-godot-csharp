@@ -216,12 +216,13 @@ public partial class BattleMap : Control
 	/// 雾场的 `z_index`（原版 `RENDER_LAYER_FOG` 500000 在同屏最上层：粒子 307000 / TOP 400000 之上、
 	/// 钱库 600000 之下）
 	///
-	/// 本作世界层的 z：行实体最高约 350、粒子 / 钉子 4000（`TodParticle.DEFAULT_Z_INDEX`）、
-	/// 阳光 4002（`Sun.Z_INDEX`）、金币 4094，所以取 **4001** —— 盖住草坪 / 植物 / 僵尸 / 灌木 / 粒子，
-	/// 让给阳光和钱。**不能留 0**：`CanvasItem` 的 `z_index` 是跨父节点的全局排序，雾只有 0 时
+	/// 按 <see cref="RenderLayers"/> 的世界层表：行实体最高 296、种子包 500、花瓶锤 800、
+	/// 顶层层 1000（粒子 / 种植 / 僵王）、僵王粒子 1010，所以雾取 <see cref="RenderLayers.WORLD_FOG"/> ——
+	/// 盖住草坪 / 植物 / 僵尸 / 灌木 / 粒子，让给阳光（同一画布）与金币 / HUD（在 `UILayer`，跨层只看 `Layer`）。
+	/// **不能留 0**：`CanvasItem` 的 `z_index` 是跨父节点的全局排序，雾只有 0 时
 	/// 会被所有带 z 的实体反盖（灌木、植物、僵尸都能透出来，雾等于什么都没罩住）。
 	/// </summary>
-	public const int FOG_Z_INDEX = 4001;
+	public const int FOG_Z_INDEX = RenderLayers.WORLD_FOG;
 
 	/// <summary>
 	/// 雾浓度回长 / 清扫速度（原版 `UpdateFog()`：每 tick 长 3、清 6，100 tick/s）
@@ -348,7 +349,7 @@ public partial class BattleMap : Control
 	/// <summary>
 	/// 底图独立画布层（原版背景不是 render order 的一员，直接由 `Board::DrawBackdrop()` 先画；
 	/// Dream 对应 `main_game_base.tscn` 的 `CanvasLayerBG`：`layer = -10`、`follow_viewport_enabled`）。
-	/// 放在世界层（0）以下，卡槽栏 `HudLayer`(-1) / 植物 / 僵尸 / 阳光才能按原版顺序盖住它。
+	/// 放在世界层（0）以下：底图永远最先画，植物 / 僵尸 / 阳光 / 卡槽栏（`HudLayer` 1）都盖它。
 	/// </summary>
 	public const int BACKGROUND_LAYER = -10;
 
@@ -533,7 +534,7 @@ public partial class BattleMap : Control
 
 	/// <summary>
 	/// 把 `Background` 挪进独立 `CanvasLayer(-10)`：底图仍然跟着相机（`follow_viewport_enabled`），
-	/// 但绘制顺序掉到世界层以下，于是「卡槽栏(-1) &lt; 植物/僵尸(0) &lt; 阳光(4002)」这套原版顺序成立。
+	/// 但绘制顺序掉到世界层以下：底图永远最先画，植物 / 僵尸 / 阳光 / 卡槽栏（`HudLayer` 1）都盖它。
 	///
 	/// 本节点（`BattleMap`）必须在视口原点：`relayout()` 写的 `background.position` 仍是 800x600 口径，
 	/// 跨到 CanvasLayer 后按世界坐标解释（`follow_viewport_enabled` 的层变换恒等于相机变换）。
@@ -1755,7 +1756,7 @@ public partial class BattleMap : Control
 	/// 挂在 `Effects` 上 = 压在雾与实体之上，盖满整个视口。
 	///
 	/// [param holes_provider] 可选：返回 `Array[Rect2]`（视口坐标）的 Callable，
-	/// 黑幕在这些矩形上挖空，让 `HudLayer`(-1) 里的卡槽条 / 铲子 / 菜单露出来。
+	/// 黑幕在这些矩形上挖空（卡槽栏已在 `HudLayer` 1，黑幕本来盖不到它；留洞作为兜底）。
 	/// </summary>
 	public void start_storm_weather(Variant holes_provider = default)
 	{

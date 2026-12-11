@@ -41,11 +41,12 @@ namespace Pvz;
 ///     按 `REANIM_FINAL_WAVE` 的关键帧从 3.905 倍缩到 1 倍、缩放后左上角落 (220, 290)（锚点也在左上角），2.17 秒后收。
 ///     两张图挂场景自己的 `TopHudLayer`（CanvasLayer 9），见下。
 ///
-/// 层：本 HUD 挂在 `HudLayer`(-1)，与卡槽栏同层——原版卡槽 / 铲子 / 菜单木牌确实画在
-/// `RENDER_LAYER_UI_BOTTOM`(100000)，比草坪 / 植物 / 僵尸（200000~307000）**低**，所以那几件留在
-/// `Board` 下不动。进度条 / 钱库 / 大字不一样：原版分别在 `RENDER_LAYER_UI_TOP`(700000) /
-/// `RENDER_LAYER_COIN_BANK`(600000)，压在草坪之上、让给 `CursorObject`，所以它们挪进场景自己的
-/// `TopHudLayer`（CanvasLayer 9，见下）。`z_index` 只在同一 CanvasLayer 内比较，跨层只看 `layer`。
+/// 层：本 HUD 挂在 `HudLayer`(1)，**在世界层之上**——有意偏离原版 `RENDER_LAYER_UI_BOTTOM`(100000)：
+/// 原版卡槽栏落在草坪上方不重叠的条带里（800 宽、种子栏只到 x=446），层低看不出来；本作宽屏后
+/// 草坪右沿的灌木（第 0 丛 `(710,-20)`）和镜头右移都会伸进卡槽区，抬到世界层之上才不会被草盖。
+/// 卡槽 / 铲子 / 菜单木牌都留在 `Board` 下；进度条 / 钱库 / 大字原版走 `RENDER_LAYER_UI_TOP`(700000) /
+/// `RENDER_LAYER_COIN_BANK`(600000)，压在草坪之上、让给 `CursorObject`，所以挪进场景自己的
+/// `TopHudLayer`（CanvasLayer 9）。`z_index` 只在同一 CanvasLayer 内比较，跨层只看 `layer`。
 ///
 /// 本类只做表现与点击：卡槽状态在 `SeedBank`（`src/core/card/seed_bank.gd`），
 /// 波次状态在 `BattleFlow`，宿主每帧/每波把值写进来。种植 / 出怪还没接，
@@ -629,6 +630,8 @@ public partial class BattleHud : Control
 			_shovel_icon.Position = SHOVEL_ICON_OFFSET;
 			_shovel_icon.Size = _shovel_icon.Texture.GetSize() * SHOVEL_ICON_SCALE;
 		}
+		// 光标在 CursorLayer(10)，与 UILayer 同层：不设 z 会被金币(140) / 战利品(130) / 房名(110) 盖住
+		_shovel_cursor.ZIndex = RenderLayers.UI_CURSOR;
 		_shovel_cursor.Hide();
 		_approach.Hide();
 		_final_wave.Hide();
@@ -890,7 +893,7 @@ public partial class BattleHud : Control
 	/// 暴雨夜黑幕要**留洞**的 UI 矩形（视口坐标）：卡槽条 / 铲子按钮 / 菜单木牌
 	///
 	/// 原版是黑幕铺满整屏后由 `DrawUIBottom()` / `DrawTopRightUI()` 把 UI 补画一遍；
-	/// 本作这三件在 `HudLayer`(-1)（黑幕下面），所以由黑幕反过来在它们身上不画。
+	/// 本作这三件在 `HudLayer`(1)，已经在世界层之上；黑幕（世界层）盖不到它们，挖洞作为兜底。
 	/// 每帧现取（`StormWeather` 每帧调），窗口缩放后跟着 `place_at()` 的位置走。
 	/// </summary>
 	public Godot.Collections.Array<Rect2> get_storm_blackout_rects()
