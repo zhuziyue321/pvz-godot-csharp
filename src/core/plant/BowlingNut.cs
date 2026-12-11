@@ -533,7 +533,7 @@ public partial class BowlingNut : Node2D
 		{
 			_dir = -1;
 		}
-		ZIndex = lane * 50 + 35;
+		ZIndex = RenderLayers.row(lane, RenderLayers.ROW_BOWLING_NUT);
 	}
 
 	/// <summary>

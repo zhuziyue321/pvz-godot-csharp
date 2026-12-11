@@ -1867,7 +1867,7 @@ public partial class Zombie : Entity
 	/// </summary>
 	public override int _z_index_offset()
 	{
-		return 30;
+		return RenderLayers.ROW_ZOMBIE;
 	}
 
 	public override void _Ready()

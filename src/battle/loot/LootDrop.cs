@@ -41,9 +41,9 @@ public partial class LootDrop : DropItem
 	public delegate void pickedEventHandler(LootDef def);
 
 	/// <summary>
-	/// 与手持物（4092）/ 全屏面板（4096）之间的层号：战利品压住手持物，让给结算面板
+	/// 与手持物 / 全屏面板之间的层号：战利品压住手持物，让给结算面板（见 <see cref="RenderLayers.UI_LOOT"/>）
 	/// </summary>
-	public const int Z_INDEX = 4093;
+	public const int Z_INDEX = RenderLayers.UI_LOOT;
 
 	/// <summary>
 	/// 原版 tick 频率（`Coin::Update()` 100 次/秒）在基类 `DropItem.TICK_RATE`
@@ -227,7 +227,7 @@ public partial class LootDrop : DropItem
 	}
 
 	/// <summary>
-	/// 这一件的层号（压住手持物 4092，让给结算面板 4095）
+	/// 这一件的层号（压住手持物，让给结算面板，见 <see cref="RenderLayers.UI_LOOT"/>）
 	/// </summary>
 	public override int z_layer()
 	{

@@ -51,7 +51,7 @@ public partial class IzombieBrain : Node2D
 	{
 		lane = lane_;
 		Position = at;
-		ZIndex = lane_ * Entity.Z_INDEX_STEP + 12;
+		ZIndex = RenderLayers.row(lane_, RenderLayers.ROW_BRAIN);
 		_sprite = new Sprite2D
 		{
 			Name = "Brain",

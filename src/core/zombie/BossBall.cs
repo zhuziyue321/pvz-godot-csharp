@@ -130,7 +130,7 @@ public partial class BossBall : Node2D
 
 	public override void _Ready()
 	{
-		ZIndex = 250;
+		ZIndex = RenderLayers.WORLD_BOSS_BALL;
 		if (!is_fire)
 		{
 			_form_anim = ICE_FORM;

@@ -138,7 +138,7 @@ public partial class Rake : Node2D
 		{
 			_attack_rect = new Rect2(Position - DRAW_OFFSET, ATTACK_SIZE);
 		}
-		ZIndex = lane * Entity.Z_INDEX_STEP + 5;
+		ZIndex = RenderLayers.row(lane, RenderLayers.ROW_GROUND);
 		_build_animator();
 		SetProcess(true);
 	}

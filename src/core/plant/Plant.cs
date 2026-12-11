@@ -486,7 +486,7 @@ public partial class Plant : Entity
 	/// </summary>
 	public override int _z_index_offset()
 	{
-		return 10 + stack_level * 2;
+		return RenderLayers.ROW_PLANT + stack_level * 2;
 	}
 
 	#region 绘制高度（原版 `PlantDrawHeightOffset()`）

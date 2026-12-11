@@ -114,11 +114,12 @@ public partial class DropItem : Node2D
 	#region 子类接口
 
 	/// <summary>
-	/// 这一类的层号（子类覆盖；原版 Coin 的几支分别占 4002 / 4093 / 4094）
+	/// 这一类的层号（子类覆盖；原版 Coin 的几支分别占 4002 / 4093 / 4094，
+	/// 本作按 <see cref="RenderLayers"/> 的 UILayer 表：阳光在世界层，战利品 / 金币在 UI 层）
 	/// </summary>
 	public virtual int z_layer()
 	{
-		return 4000;
+		return RenderLayers.UI_LOOT;
 	}
 
 	/// <summary>

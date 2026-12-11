@@ -15,7 +15,7 @@ namespace Pvz;
 ///   · 只认本场草坪层上的僵尸（`pvz:entity is Zombie` 且父节点是建场时给的那层）；
 ///   · 残血流失（`TYPE_LOSS`）不弹，避免掉头后刷屏；
 ///   · 数值用 `pvz:amount`（含护盾 / 头盔吃掉的量），打铁桶 / 铁网门也能看到数字；
-///   · 层级 = 僵尸 `z_index + 2`（压在同行僵尸之上、下一行之下），封顶 4096。
+///   · 层级 = 僵尸 `z_index + 2`（压在同行僵尸之上、下一行之下），封顶 `RenderLayers.Z_MAX`。
 ///
 /// 由 `BattleScreen._create_assists()` 建一次；`_exit_tree()` 退订，不留回调。
 ///
@@ -26,12 +26,12 @@ public partial class DamageNumberLayer : Node
 	/// <summary>
 	/// 相对僵尸层级的偏移（与搬走前的僵尸实现同口径）
 	/// </summary>
-	public const int Z_OFFSET = 2;
+	public const int Z_OFFSET = RenderLayers.ROW_DAMAGE_NUMBER;
 
 	/// <summary>
 	/// 层级封顶（与实体 / 覆盖层的最高一层一致）
 	/// </summary>
-	public const int Z_MAX = 4096;
+	public const int Z_MAX = RenderLayers.Z_MAX;
 
 	/// <summary>
 	/// 本场战场层（僵尸的父节点，平时就是 `BattleMap.get_lawn()`，由 `BattleManager.get_battlefield()` 给）

@@ -33,7 +33,7 @@ public partial class EntityDebugOverlay : Node2D
 	/// <summary>
 	/// 压在所有实体之上的层级（实体最高 = 5 行 * 50 + 45）
 	/// </summary>
-	public const int Z_INDEX = 4096;
+	public const int Z_INDEX = RenderLayers.WORLD_DEBUG;
 
 	/// <summary>
 	/// 碰撞箱：白线 1px

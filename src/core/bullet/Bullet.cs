@@ -436,7 +436,7 @@ public partial class Bullet : Entity
 	/// </summary>
 	public override int _z_index_offset()
 	{
-		return 45;
+		return RenderLayers.ROW_BULLET;
 	}
 
 	#region 发射 / 运动

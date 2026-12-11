@@ -25,12 +25,12 @@ namespace Pvz;
 public partial class BossParticles : RefCounted
 {
 	/// <summary>
-	/// 原版渲染层 400000（压在最上）：本作落在世界层的「顶特效」档 —— 在僵王（4000）、
-	/// 种植特效与普通粒子（4000）、阳光（4002）之上即可。取 4010 而不是 4090+：
-	/// `z_index` 硬上限是 4096，贴着上限写，后面谁再加个偏移就整条特效静默失效
+	/// 原版渲染层 400000（压在最上）：本作落在世界层的「顶特效」档 —— 在僵王、种植特效与普通粒子
+	/// （`RenderLayers.WORLD_TOP`）之上、雾与阳光之下即可。取 <see cref="RenderLayers.WORLD_BOSS_PARTICLES"/>，
+	/// **不要**再写 4090+：贴着 `z_index` 上限写，后面谁加个偏移就整条特效静默失效。
 	/// （Godot 越界直接丢掉赋值并报错）。
 	/// </summary>
-	public const int TOP_Z_INDEX = 4010;
+	public const int TOP_Z_INDEX = RenderLayers.WORLD_BOSS_PARTICLES;
 
 	/// <summary>
 	/// 原版 `PARTICLE_BOSS_EXPLOSION` 的摆放点（板坐标，`BossStartDeath()` 里写死）

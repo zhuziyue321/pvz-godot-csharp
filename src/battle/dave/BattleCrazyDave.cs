@@ -343,7 +343,7 @@ public partial class BattleCrazyDave : Node2D
 
 	public override void _Ready()
 	{
-		ZIndex = 4090;
+		ZIndex = RenderLayers.UI_DAVE;
 		_build_press_panel();
 		_build_animator();
 		_build_bubble();

@@ -202,7 +202,7 @@ public partial class BowlingMode : BattleMode
 		var nut = new BowlingNut();
 		nut.Name = "BowlingNut";
 		nut.Position = map.get_plant_anchor(col, lane);
-		nut.ZIndex = lane * 50 + 35;
+		nut.ZIndex = RenderLayers.row(lane, RenderLayers.ROW_BOWLING_NUT);
 		manager.get_battlefield().AddChild(nut);
 		if (!nut.setup(manager, card.plant_id, lane,
 			Callable.From((StringName kind, Vector2 at) => _drop_bowling_coin(kind, at)), _coin_rewards))

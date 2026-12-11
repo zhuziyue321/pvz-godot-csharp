@@ -31,7 +31,7 @@ public partial class Ladder : Node2D
 	/// <summary>
 	/// 压在植物（行步长 +10）之上、僵尸（+30）之下
 	/// </summary>
-	public const int Z_OFFSET = 20;
+	public const int Z_OFFSET = RenderLayers.ROW_LADDER;
 
 	public int lane = 0;
 
@@ -47,7 +47,7 @@ public partial class Ladder : Node2D
 		lane = grid_lane;
 		col = grid_col;
 		Position = at;
-		ZIndex = lane * Entity.Z_INDEX_STEP + Z_OFFSET;
+		ZIndex = RenderLayers.row(lane, Z_OFFSET);
 		_sprite = new Sprite2D();
 		_sprite.Name = "Sprite";
 		_sprite.Centered = false;

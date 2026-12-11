@@ -39,9 +39,10 @@ namespace Pvz;
 public partial class Entity : Node2D
 {
 	/// <summary>
-	/// 每行给 `z_index` 留的步长（Dream：原版按行绘制，行号越大越靠前；每行 50）
+	/// 每行给 `z_index` 留的步长（原版按行绘制，行号越大越靠前）。
+	/// 别改这里，改 <see cref="RenderLayers.ROW_STEP"/>；本常量只是历史引用入口。
 	/// </summary>
-	public const int Z_INDEX_STEP = 50;
+	public const int Z_INDEX_STEP = RenderLayers.ROW_STEP;
 
 	/// <summary>
 	/// 死亡（血量归零 / 被 `die()` 处决）时发一次
@@ -312,9 +313,9 @@ public partial class Entity : Node2D
 	}
 
 	/// <summary>
-	/// 同一行内的层级偏移（原版植物 10 / 僵尸 30 / 子弹 45；钉耙 20 / 小推车 40 由各自类给）
+	/// 同一行内的层级偏移（见 <see cref="RenderLayers.ROW_PLANT"/> / `ROW_ZOMBIE` / `ROW_BULLET` 等）
 	///
-	/// 基类默认 0；`Entity` 的子类按类型覆盖，行与行之间靠 `Z_INDEX_STEP` 拉开。
+	/// 基类默认 0；`Entity` 的子类按类型覆盖，行与行之间靠 <see cref="RenderLayers.ROW_STEP"/> 拉开。
 	/// </summary>
 	public virtual int _z_index_offset()
 	{
@@ -322,11 +323,11 @@ public partial class Entity : Node2D
 	}
 
 	/// <summary>
-	/// 按行刷新 `z_index`：`行 * 50 + 类型偏移`，同一行互相之间保持节点顺序，上方的行画在下方之后
+	/// 按行刷新 `z_index`：`行 * ROW_STEP + 类型偏移`，同一行互相之间保持节点顺序，行号越大越靠前
 	/// </summary>
 	public void update_z_index()
 	{
-		ZIndex = lane < 0 ? _z_index_offset() : lane * Z_INDEX_STEP + _z_index_offset();
+		ZIndex = RenderLayers.row(lane, _z_index_offset());
 	}
 
 	#endregion

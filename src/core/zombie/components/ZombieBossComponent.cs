@@ -157,9 +157,9 @@ public partial class ZombieBossComponent : Node
 
 	/// <summary>
 	/// 僵王层级：原版 `RENDER_LAYER_TOP`（压在植物 / 僵尸之上）。
-	/// Godot 的 `z_index` 上限 4096，而胜利白场 4095 / 奖杯 4094 要用得上，所以取 4000
+	/// 取世界层顶特效档（<see cref="RenderLayers.WORLD_TOP"/>）：离 4096 上限很远，随便叠加不会再越界
 	/// </summary>
-	public const int TOP_Z_INDEX = 4000;
+	public const int TOP_Z_INDEX = RenderLayers.WORLD_TOP;
 
 	/// <summary>
 	/// 待机动画的播放倍率（原版 `BossPlayIdle()` 的 rate 6，素材 12 fps）

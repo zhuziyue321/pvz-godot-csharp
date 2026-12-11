@@ -114,9 +114,9 @@ public partial class TodParticle : Node2D
 
 	/// <summary>
 	/// 画在所有行实体之上（`RENDER_LAYER_TOP`，与 `PlantingEffect.Z_INDEX` 同值）。
-	/// 取 4000 是 Dream 的顶层基准：行实体最高 `5 * 50 + 45 = 295`，留足余量。
+	/// 取 <see cref="RenderLayers.WORLD_TOP"/>：行实体最高 `5 * 50 + 46 = 296`，留足余量。
 	/// </summary>
-	public const int DEFAULT_Z_INDEX = 4000;
+	public const int DEFAULT_Z_INDEX = RenderLayers.WORLD_TOP;
 
 	/// <summary>
 	/// Godot 的 `z_index` 硬上限区间：超出 `CanvasItem.ZIndex` 直接报
@@ -125,9 +125,9 @@ public partial class TodParticle : Node2D
 	/// （缺省 `DEFAULT_Z_INDEX` 已经在粒子带、压在行实体之上），同层先后靠入树顺序解决，
 	/// 不要贴着上限取值。
 	/// </summary>
-	public const int Z_INDEX_MIN = -4096;
+	public const int Z_INDEX_MIN = RenderLayers.Z_MIN;
 
-	public const int Z_INDEX_MAX = 4096;
+	public const int Z_INDEX_MAX = RenderLayers.Z_MAX;
 
 	private GodotDictionary _definition = new GodotDictionary {  };
 
@@ -242,7 +242,7 @@ public partial class TodParticle : Node2D
 
 	public override void _Ready()
 	{
-		ZIndex = Mathf.Clamp(_get_int("z_index", DEFAULT_Z_INDEX), Z_INDEX_MIN, Z_INDEX_MAX);
+		ZIndex = RenderLayers.clamp(_get_int("z_index", DEFAULT_Z_INDEX));
 		_loop = _get_bool("loop", false);
 		_dont_follow = _get_bool("dont_follow", false);
 		_scale_track = _get_array_or_null("scale_track");

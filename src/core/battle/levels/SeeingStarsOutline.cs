@@ -34,7 +34,7 @@ public partial class SeeingStarsOutline : Node2D
 	/// <summary>
 	/// 虚影画的层级：比小推车 / 墓碑高一层、比植物（+10）低一层，压在草皮上
 	/// </summary>
-	public const int GHOST_Z_OFFSET = 2;
+	public const int GHOST_Z_OFFSET = RenderLayers.ROW_GHOST;
 
 	/// <summary>
 	/// 多久重算一次「这一格有没有植物」（秒）：虚影只是个提示，0.1 秒的延迟看不出来
@@ -119,7 +119,7 @@ public partial class SeeingStarsOutline : Node2D
 				continue;
 			ghost.Name = $"StarGhost_{cell.Y}_{cell.X}";
 			ghost.Position = map.get_plant_anchor(cell.X, cell.Y);
-			ghost.ZIndex = cell.Y * Entity.Z_INDEX_STEP + GHOST_Z_OFFSET;
+			ghost.ZIndex = RenderLayers.row(cell.Y, GHOST_Z_OFFSET);
 			var tint = ghost.Modulate;
 			tint.A = GHOST_ALPHA;
 			ghost.Modulate = tint;

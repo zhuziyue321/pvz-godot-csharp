@@ -60,11 +60,11 @@ public partial class HouseNameNotice : Control
 	public const float FADE_SECONDS = 0.17f;
 
 	/// <summary>
-	/// 层级：在阳光（世界层 `Sun.Z_INDEX` = 4002）与卡槽栏（`HudLayer` -1）之上，
-	/// 在跟手光标（`HandSystem` 4092）与全屏面板（`Overlay` 4096）之下
+	/// 层级：在阳光（世界层 `RenderLayers.WORLD_SUN`）与卡槽栏（`HudLayer` 1）之上，
+	/// 在跟手光标（`RenderLayers.UI_HAND`）与全屏面板（`RenderLayers.UI_OVERLAY`）之下
 	/// （原版 `DrawUITop()` 里先 `mAdvice-&gt;Draw()`，再画 `mCursorObject`）
 	/// </summary>
-	public const int Z_INDEX = 4091;
+	public const int Z_INDEX = RenderLayers.UI_HOUSE_NAME;
 
 	private Label _text_label = null;
 

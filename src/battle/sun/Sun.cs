@@ -42,9 +42,9 @@ public partial class Sun : DropItem
 	public delegate void collectedEventHandler(int value);
 
 	/// <summary>
-	/// 画在所有行实体 / 粒子之上（`Suns` 层，Dream 取 4002；行实体最高 295、粒子 4000）
+	/// 画在所有行实体 / 粒子之上（`Suns` 层，见 <see cref="RenderLayers.WORLD_SUN"/>；行实体最高 296、粒子 1000）
 	/// </summary>
-	public const int Z_INDEX = 4002;
+	public const int Z_INDEX = RenderLayers.WORLD_SUN;
 
 	/// <summary>
 	/// 阳光面值（天降阳光 = 原版 `GetSunValue()` 的 `COIN_SUN` = 25）
@@ -191,7 +191,7 @@ public partial class Sun : DropItem
 	}
 
 	/// <summary>
-	/// 这一颗的层号（原版 `Suns` 4002）
+	/// 这一颗的层号（原版 `Suns`，见 <see cref="RenderLayers.WORLD_SUN"/>）
 	/// </summary>
 	public override int z_layer()
 	{

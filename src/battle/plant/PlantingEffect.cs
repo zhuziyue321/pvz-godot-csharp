@@ -40,9 +40,9 @@ public partial class PlantingEffect : Node2D
 
 	/// <summary>
 	/// 画在所有行实体之上（`RENDER_LAYER_TOP`，与 `TodParticle.DEFAULT_Z_INDEX` 同值）。
-	/// 取 4000 是 Dream 的顶层基准：行实体最高 `5 * 50 + 45 = 295`，留足余量。
+	/// 取 <see cref="RenderLayers.WORLD_TOP"/>：行实体最高 `5 * 50 + 46 = 296`，留足余量。
 	/// </summary>
-	public const int Z_INDEX = 4000;
+	public const int Z_INDEX = RenderLayers.WORLD_TOP;
 
 	/// <summary>
 	/// 泥土粒子贴图：320x80 = **8 列 × 2 行**，每格 40x40（原版 `IMAGE_DIRTSMALL`，`ImageRow = 0`）

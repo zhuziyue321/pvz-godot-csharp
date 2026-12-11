@@ -43,7 +43,7 @@ public partial class Portal : Node2D
 	/// 子弹 305000 / 小推车 306000 都高 —— 光晕是盖在走进来的僵尸身上的。
 	/// 本作行实体是 `行 * Entity.Z_INDEX_STEP + 类型偏移`（僵尸 30、小推车 40），门取 45。
 	/// </summary>
-	public const int Z_OFFSET = 45;
+	public const int Z_OFFSET = RenderLayers.ROW_BULLET;
 
 	/// <summary>
 	/// 门所在行 / 列（原版 `mGridX` / `mGridY`，列 2~9、行 0~4）
@@ -97,7 +97,7 @@ public partial class Portal : Node2D
 		row_pixel_y = row_y;
 		// 原版 `IsOpenPortal()` 只判 state != CLOSED，`OpenPortal()` 不改 state ⇒ 创建即可穿门
 		_open = true;
-		ZIndex = lane * Entity.Z_INDEX_STEP + Z_OFFSET;
+		ZIndex = RenderLayers.row(lane, Z_OFFSET);
 		float x = (float)col * COL_WIDTH - 6.0f;
 		float y = row_y - 65.0f;
 		if (square)
