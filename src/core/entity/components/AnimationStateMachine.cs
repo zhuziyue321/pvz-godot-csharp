@@ -389,6 +389,27 @@ public partial class AnimationStateMachine : Node
 	}
 
 	/// <summary>
+	/// 外部直连播的「其实就是某个状态」的画面之后，把状态机对齐过去（不重播、不广播）
+	///
+	/// 给**备用待机**用：阳光菇长大后的 `bigidle`、玉米加农炮空膛的 `unarmed_idle` 不是登记过
+	/// 的状态名，组件只能直连播；播完若不对齐，`_current` 一直是空，`Plant._advance_blink()`
+	/// 就永远认为「还在动作里」—— 那株植物从此不眨眼（仙人掌射击后冻在末帧也是同一类漏对齐）。
+	/// </summary>
+	/// <param name="state">对齐到的状态名（植物备用待机传 `ROLE_IDLE`）</param>
+	/// <param name="anim_name">画面正在播的完整动画名（`get_current_animation()` 要对得上）</param>
+	public void mark_state(StringName state, StringName anim_name)
+	{
+		if (_locked || state.ToString().Length == 0)
+		{
+			return;
+		}
+		_stop_clock();
+		_current = state;
+		_playing_name = anim_name;
+		_fallback = "";
+	}
+
+	/// <summary>
 	/// 显式停：回「不在任何状态」，并解锁
 	/// </summary>
 	public void reset()

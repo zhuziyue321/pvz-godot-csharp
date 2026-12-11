@@ -16,8 +16,9 @@ namespace Pvz;
 /// 但结算标志用的是 `DoRowAreaDamage(20, 33U)`——33 含「已倒地也扎」，本作倒地尸体不再吃伤害，
 /// 等价于只结算活着的。
 ///
-/// 待机眨眼由本组件自己管（攻击段是 `plant.play_animation()` 直通，宿主的状态机停在旧状态，
-/// 交给宿主会在扎人的一半插一次眨眼），这里干脆不眨。
+/// 待机眨眼交给宿主 `Plant._advance_blink()`；攻击段是 `plant.play_animation()` 直通，
+/// 由本组件的 `allows_idle_blink()` 放行 —— 原版 `DoBlink()` 也没排除地刺的攻击状态，
+/// 眨眼是独立叠层，不会打断 `attack`。
 ///
 /// 移植自 `src/core/plant/components/plant_spike_component.gd`（`extends PlantBehaviorComponent`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>
@@ -184,13 +185,17 @@ public partial class PlantSpikeComponent : PlantBehaviorComponent
 	}
 
 	/// <summary>
-	/// 攻击段直接换动画，宿主别再插眨眼
+	/// 攻击段照原版也允许眨眼（`DoBlink()` 没排除地刺的攻击状态）；眨眼是独立叠层，
+	/// 不会打断 `attack`，只是眼在动
 	/// </summary>
-	public override bool handles_own_blink()
+	public override bool allows_idle_blink()
 	{
 		return true;
 	}
 
+	/// <summary>
+	/// 攻击段直接换动画（宿主状态机掉出 `idle`，但地刺允许在这段起眨眼）
+	/// </summary>
 	public override void _Process(double delta)
 	{
 		if (!is_active())

@@ -703,8 +703,14 @@ public partial class Plant : Entity
 		}
 		else
 		{
-			// 大小形态切换（阳光菇 `bigidle`）：状态机只登记了 `idle`，这里直接播
-			ok = play_animation(definition.get_animation_name(idle_role), true, 1.0f, blend_seconds);
+			// 大小形态切换（阳光菇 `bigidle`）：状态机只登记了 `idle`，这里直接播；
+			// 播完把状态机对齐成 `idle`，否则眨眼（看 `ROLE_IDLE`）会以为还在动作里，从此不再眨
+			var idle_anim = definition.get_animation_name(idle_role);
+			ok = play_animation(idle_anim, true, 1.0f, blend_seconds);
+			if (ok && anim_state != null)
+			{
+				anim_state.mark_state(PlantDef.ROLE_IDLE, idle_anim);
+			}
 		}
 		// 待机自己会写全部件的 `visible`，按住的那套并集这时候才撤
 		_clear_blink_union();
@@ -1257,7 +1263,9 @@ public partial class Plant : Entity
 	///
 	/// 只管单场景植物：豌豆系的眨眼在 `PlantAnimator` 三层里自己走，地雷待发有自己的节拍
 	/// （`PlantBombComponent`），两者都跳过。需要素材里有眨眼动画，没有就静默不眨。
-	/// 只在待机状态眨眼 —— 咬 / 吞 / 引信这些一次性动作播到一半不能被眨眼打断。
+	/// 只在待机状态眨眼 —— 咬 / 吞 / 引信这些一次性动作播到一半不能被眨眼打断；
+	/// 备用待机（阳光菇 `bigidle` / 玉米加农炮 `unarmed_idle`）靠 `mark_state()` 对齐回 `idle`，
+	/// 地刺的攻击段由 `allows_idle_blink()` 单独放行。
 	/// </summary>
 	public void _advance_blink(float delta)
 	{
@@ -1284,7 +1292,8 @@ public partial class Plant : Entity
 		{
 			return;
 		}
-		if (anim_state != null && !anim_state.is_in_state(PlantDef.ROLE_IDLE))
+		if (anim_state != null && !anim_state.is_in_state(PlantDef.ROLE_IDLE)
+				&& (behavior == null || !behavior.allows_idle_blink()))
 		{
 			return;
 		}

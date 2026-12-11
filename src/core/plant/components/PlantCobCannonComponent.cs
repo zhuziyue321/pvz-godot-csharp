@@ -383,10 +383,16 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 		}
 		// 空膛待机也是「待机」：眨眼 / 回待机都得站这一条
 		plant.idle_role = "unarmed_idle";
-		if (!_play_role("unarmed_idle", true))
+		if (_play_role("unarmed_idle", true))
 		{
-			plant.play_idle(Plant.SHORT_BLEND_SECONDS);
+			// 直连播完把状态机对齐回 `idle`，否则整段装填（30 秒）都不眨眼（原版 `DoBlink()` 没排除这个姿态）
+			if (plant.anim_state != null)
+			{
+				plant.anim_state.mark_state(PlantDef.ROLE_IDLE, definition.get_animation_name("unarmed_idle"));
+			}
+			return;
 		}
+		plant.play_idle(Plant.SHORT_BLEND_SECONDS);
 	}
 
 	/// <summary>

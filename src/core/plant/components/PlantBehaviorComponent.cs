@@ -241,6 +241,17 @@ public partial class PlantBehaviorComponent : Node
 	}
 
 	/// <summary>
+	/// 状态机不在 `idle` 时还允不允许宿主起眨眼
+	///
+	/// 原版 `DoBlink()` 只排除少数姿态（仙人掌高姿态 / 磁力菇吸铁 / 胆小菇趴下 …），
+	/// 地刺这种「攻击段就是待机姿态抖一下」的照常眨。默认 false：动作段一律不叠眨眼。
+	/// </summary>
+	public virtual bool allows_idle_blink()
+	{
+		return false;
+	}
+
+	/// <summary>
 	/// 把自己还在走的「状态倒计时」压到 [param seconds] 秒以内
 	///
 	/// 只有坚不可摧的阶间会用（原版 `Challenge::LastStandCompletedStage()`：把大嘴花消化 /

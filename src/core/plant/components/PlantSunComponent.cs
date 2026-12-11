@@ -304,8 +304,14 @@ public partial class PlantSunComponent : PlantBehaviorComponent
 		_sun_value = _big_sun_value;
 		// 之后 `play_idle()`（含眨眼回待机）都站大形态
 		plant.idle_role = "bigidle";
-		play_action("bigidle", true, _rng.RandfRange(BIG_IDLE_RATE_MIN, BIG_IDLE_RATE_MAX) / REANIM_FPS,
-				Plant.SHORT_BLEND_SECONDS);
+		float rate = _rng.RandfRange(BIG_IDLE_RATE_MIN, BIG_IDLE_RATE_MAX) / REANIM_FPS;
+		bool played = play_action("bigidle", true, rate, Plant.SHORT_BLEND_SECONDS);
+		// `bigidle` 是直连播的：把状态机对齐回 `idle`，待机眨眼才会照常起
+		// （眨眼叠的是小体型 `blink`，大形态能看到一帧小眼睛；原版靠挂到 `Anim_face` 轨道规避）
+		if (played && plant.anim_state != null)
+		{
+			plant.anim_state.mark_state(PlantDef.ROLE_IDLE, definition.get_animation_name("bigidle"));
+		}
 	}
 
 	/// <summary>
