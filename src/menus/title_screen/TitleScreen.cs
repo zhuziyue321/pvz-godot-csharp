@@ -143,8 +143,8 @@ public partial class TitleScreen : Control
     /// 加载走 `ResourceLoader.load_threaded_request()`（后台线程），主线程只轮询状态 ——
     /// 二级界面 / 战斗界面那批场景单条就要几十到几百毫秒，同步灌会把加载条卡成幻灯片。
     /// 在途上限 &gt; 1 是为了让队列里始终有活干（个别资源类型不支持线程加载，会当场退回同步）。
-    /// 预热门类扩到「战斗界面 / 音效 / 图片全量」后清单八百多条，上限提到 8：绝大多数是小图小音效，
-    /// 单条耗时远小于线程调度开销，多开几条并发才吃得满盘。
+    /// 预热门类扩到「战斗界面 / 动画场景 / 音效 / 图片全量」后清单九百多条（其中动画 115 份最重），
+    /// 上限提到 8：绝大多数是小图小音效，单条耗时远小于线程调度开销，多开几条并发才吃得满盘。
     /// </summary>
     public const int MAX_IN_FLIGHT = 8;
 
@@ -440,10 +440,8 @@ public partial class TitleScreen : Control
         });
         _log_stage_timing();
         _save_stage_ms();
-        // 加载条到此为止；剩下最大的那块「植物动画场景」（50 份，线程读约 5 s）挪到后台：
-        // 玩家这会儿在按「点击开始」、逛主菜单 / 选关，时间够它读完。不读的话，
-        // 卡槽卡面与选卡界面每株植物第一次要花 200~700 ms 现读，一开几十张卡就是几秒硬卡。
-        AssetWarmup.warm(AssetPreloader.plant_scene_paths());
+        // 角色动画（`assets/reanim` 整目录）已经在加载条里读完了，这里不再往后台队列里补：
+        // 进关 / 选卡 / 图鉴命中缓存直接建，第一只僵尸、第一张卡都不再现读场景。
     }
 
     /// <summary>点「点击开始」：播按钮音效后进主菜单（原版 ButtonDepress → LoadingCompleted）</summary>
@@ -742,12 +740,15 @@ public partial class TitleScreen : Control
             var group_name = group["name"].AsString();
             var group_paths = group["paths"].AsGodotArray();
             var index = _stages.Count;
+            // 阶段自带「每条多少毫秒」的兜底（目前只有动画场景有）：没有实测值时按它加权，
+            // 否则会退化成「一条算 1」，把最贵的一段压成一条细窄的条宽（见 AssetPreloader.ANIM_ITEM_MS）
+            var item_ms = group.ContainsKey("item_ms") ? group["item_ms"].AsDouble() : ms_per_item;
             _stages.Add(new Stage
             {
                 name = group_name,
                 kind = "paths",
                 count = group_paths.Count,
-                weight = _stage_weight(saved, group_name, group_paths.Count, ms_per_item),
+                weight = _stage_weight(saved, group_name, group_paths.Count, item_ms),
                 done = 0,
                 started = false,
             });

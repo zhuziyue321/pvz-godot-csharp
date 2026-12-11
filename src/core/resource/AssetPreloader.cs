@@ -10,16 +10,17 @@ namespace Pvz;
 ///
 /// 移植自 `src/core/resource/asset_preloader.gd`。分两类：
 ///   · **点名清单**：标题画面 / 主菜单要播的音效（少而短）、主菜单能直达的二级界面场景；
-///   · **整目录扫描**：战斗界面场景、音效总表、图片总表。
+///   · **整目录扫描**：战斗界面场景、角色动画场景、音效总表、图片总表。
 /// 口径：凡是「第一次用到才读盘」会在画面上卡一下的东西，都挪到加载条后面读完。
-/// 阶段划分按「谁先被用到」排：菜单 → 战斗界面 → 音效 → 图片；
+/// 阶段划分按「谁先被用到」排：菜单 → 战斗界面 → 动画场景 → 音效 → 图片；
 /// 标题画面按阶段实测耗时加权算进度（见 `TitleScreen._build_stages()`）。
 ///
-/// ★ **角色动画（`assets/reanim` 下的僵尸 / 植物 `.tscn`）刻意不在这里**：
-///   实测单份僵尸场景解析要 2~5 s（`Zombie_boss.tscn` 光文本 10 MB、两千多条动画轨道，
-///   贴图只占几十毫秒），114 份全量丢给加载条要 16 s 以上，玩家等不起。
-///   它们改由 `AssetWarmup` 在**进关后按本关实际出怪 / 选卡**后台流式预热，
-///   到第一只僵尸该出场时场景已经在缓存里了（见 `docs/模块/加载界面.md` §3）。
+/// ★ **角色动画（`assets/reanim` 下的僵尸 / 植物 / 特效 `.scn`）在清单里**（2026-12-11 改）：
+///   以前它们不进加载条，靠 `AssetWarmup` 在点「点击开始」后（植物全量）和进关后（本关出怪 / 选卡）
+///   后台流式预热；现在按要求全部挪进加载条，一次读完再放玩家走。
+///   实测（二进制 `.scn`、线程在途 8）：实机 115 份共 **6.2 s**（无头复测热盘 8.2 s / 冷盘 17 s，
+///   同步读 23.7 s）；单份耗时随体积走（`Zombie_boss` 1.6 s、`Zombie` 1.2 s、`CrazyDave` 0.9 s、植物 10~400 ms）。
+///   首次启动的兜底权重见 [constant ANIM_ITEM_MS]。
 /// </summary>
 public static class AssetPreloader
 {
@@ -31,6 +32,8 @@ public static class AssetPreloader
     public const string STAGE_MENU_SCENES = "二级界面";
     /// <summary>阶段名：战斗界面（`src/battle` 下全部场景：战斗屏 / HUD / 卡槽 / 地图 / 阳光 …）</summary>
     public const string STAGE_BATTLE_SCENES = "战斗界面";
+    /// <summary>阶段名：动画场景（`assets/reanim` 下全部角色 / 特效 `.scn`）</summary>
+    public const string STAGE_CHARACTER_ANIMS = "动画场景";
     /// <summary>阶段名：音效总表（`pak/sounds` 下全部 `.ogg`）</summary>
     public const string STAGE_SOUND_BANK = "音效总表";
     /// <summary>阶段名：图片总表（`pak/images` + `assets/image(s)` 下全部图片）</summary>
@@ -38,9 +41,9 @@ public static class AssetPreloader
 
     /// <summary>战斗模块根目录（战斗屏 / HUD / 卡槽 / 地图 / 阳光 / 硬币 / 战利品 …）</summary>
     private const string BATTLE_ROOT = "res://src/battle";
-    /// <summary>植物动画场景根目录（卡面 / 种植都要它，见 [method plant_scene_paths]）</summary>
-    private const string PLANT_ROOT = "res://assets/reanim/plants";
-    /// <summary>子弹场景（`BulletDef.scene_path` 指向这里，16 份，小但会卡首帧）</summary>
+    /// <summary>动画场景根目录（僵尸 / 植物 / 戴夫 / 特效 / 花园 / 小推车 …，见 [method character_scene_paths]）</summary>
+    private const string REANIM_ROOT = "res://assets/reanim";
+    /// <summary>子弹场景（`BulletDef.scene_path` 指向这里，15 份，小但会卡首帧）</summary>
     private const string BULLET_ROOT = "res://src/core/bullet/scenes";
     /// <summary>音效根目录（原版 pak 解包）</summary>
     private const string SOUND_ROOT = "res://pak/sounds";
@@ -52,7 +55,16 @@ public static class AssetPreloader
         "res://assets/images",
     };
 
-    /// <summary>汇总本次启动要预热的**分阶段**路径清单：[{ "name": String, "paths": Array[String] }]</summary>
+    /// <summary>
+    /// 动画场景阶段「每条大约多少毫秒」的**兜底**权重（只在 `user://load_profile.ini` 里还没有这一段的实测值时用）
+    ///
+    /// 实测热盘 115 份线程读 8.2 s，折合约 71 ms/条；冷盘 / 大场景更慢，取整到 70。
+    /// 不兜这一手的话，首次启动按「一条算 1」（其它阶段同样），动画会占真实时间六七成但只有一成条宽，
+    /// 条会在最后一段几乎不动；跑过一次之后实测值会盖掉它（`TitleScreen._save_stage_ms()`）。
+    /// </summary>
+    public const double ANIM_ITEM_MS = 70.0;
+
+    /// <summary>汇总本次启动要预热的**分阶段**路径清单：[{ "name": String, "paths": Array[String], "item_ms": double? }]</summary>
     public static Array<Dictionary> collect_stages()
     {
         var stages = new Array<Dictionary>();
@@ -62,6 +74,7 @@ public static class AssetPreloader
         AddStage(stages, seen, STAGE_START_MENU_SFX, StartMenuSfxPaths());
         AddStage(stages, seen, STAGE_MENU_SCENES, MenuScenePaths());
         AddStage(stages, seen, STAGE_BATTLE_SCENES, BattleScenePaths());
+        AddStage(stages, seen, STAGE_CHARACTER_ANIMS, character_scene_paths(), ANIM_ITEM_MS);
         AddStage(stages, seen, STAGE_SOUND_BANK, ScanDirectory(SOUND_ROOT, ".ogg"));
         AddStage(stages, seen, STAGE_IMAGE_BANK, ImagePaths());
         return stages;
@@ -81,7 +94,8 @@ public static class AssetPreloader
         return paths;
     }
 
-    private static void AddStage(Array<Dictionary> stages, HashSet<string> seen, string name, List<string> paths)
+    private static void AddStage(Array<Dictionary> stages, HashSet<string> seen, string name, List<string> paths,
+        double item_ms = 0.0)
     {
         if (paths.Count == 0)
         {
@@ -100,11 +114,17 @@ public static class AssetPreloader
         {
             return;
         }
-        stages.Add(new Dictionary
+        var stage = new Dictionary
         {
             { "name", name },
             { "paths", array },
-        });
+        };
+        if (item_ms > 0.0)
+        {
+            // 没有实测值时拿它当「每条多少毫秒」的默认权重（见 ANIM_ITEM_MS）
+            stage["item_ms"] = item_ms;
+        }
+        stages.Add(stage);
     }
 
     /// <summary>标题画面的三张音效（图片 / 字体由场景 ext_resource 加载）</summary>
@@ -237,18 +257,18 @@ public static class AssetPreloader
     }
 
     /// <summary>
-    /// 全部植物动画场景（`assets/reanim/plants`，50 份，二进制 `.scn`）
+    /// 全部角色 / 特效动画场景（`assets/reanim` 整目录，115 份二进制 `.scn`）
     ///
-    /// 这批不进加载条，但也不该等用到才读：卡槽卡面、选卡界面、图鉴、种植用的都是同一份场景，
-    /// 首次读一份要 200~700 ms（解析动画轨道；2026-12-10 重烘成二进制后降到 ~15 ms），
-    /// 一次性开几十张卡就是几秒硬卡。标题画面「点击开始」那拍交给 [AssetWarmup] 后台排队，
-    /// 玩家逛菜单的时间就把它读完了。
+    /// 这批是启动加载最贵的一段（线程读约 8 s 热盘 / 17 s 冷盘），但读完之后
+    /// 卡槽卡面、选卡、图鉴、种植、出怪、展示僵尸、花园蜗牛、戴夫手上的道具全都不用再解析场景，
+    /// 进关与首波不再有「第一只见面卡几秒」。
+    /// 二进制产物是 `.scn`；老文本场景 `.tscn` 还兼容（有人重跑 R2Ga 会重新吐文本版，
+    /// 重跑完记得跑 `tools/bake_reanim_binary.ps1`，见 `docs/架构/资源.md` §5.2）。
     /// </summary>
-    public static List<string> plant_scene_paths()
+    public static List<string> character_scene_paths()
     {
-        // 二进制产物是 `.scn`；老文本场景 `.tscn` 还兼容（有人重跑 R2Ga 会重新吐文本版）
-        var paths = ScanDirectory(PLANT_ROOT, ".scn");
-        paths.AddRange(ScanDirectory(PLANT_ROOT, ".tscn"));
+        var paths = ScanDirectory(REANIM_ROOT, ".scn");
+        paths.AddRange(ScanDirectory(REANIM_ROOT, ".tscn"));
         return paths;
     }
 
