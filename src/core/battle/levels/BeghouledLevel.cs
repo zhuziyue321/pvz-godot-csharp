@@ -11,7 +11,7 @@ namespace Pvz;
 ///
 /// 原版 `Challenge::InitLevel()` 对这两关做的同一套：
 ///   夜前院 → 棋盘铺满 → 没有小推车 / 钉耙 → 不选卡 / 不铲 → 0 阳光开局 →
-///   出怪表只放普 / 路障 / 铁桶（外加旗帜僵尸）→ 首波 2 秒后就来。
+///   出怪表只放普 / 路障 / 铁桶（外加旗帜僵尸）→ 首波 2 秒后就来（与原版 6 型的差异见 [member ZOMBIES]）。
 /// 胜负不看波次：75 次配对立刻判胜；最后一波之后流程挂着不结束（原版连续挑战，
 /// 后面的波次在出怪表里是空的）。
 ///
@@ -24,8 +24,12 @@ public partial class BeghouledLevel : BattleLevel
 	public const string ADVICE_TWIST = "点击并扭转来使3个相同植物配对";
 
 	/// <summary>
-	/// 原版 `Board::PickZombieWaves()` 默认白名单（挑战关没有单独写 Beghouled 分支，
-	/// 走的是 normal / cone / bucket 三档；旗帜僵尸由旗帜波自带）
+	/// 本作这一关的出怪白名单：普 / 路障 / 铁桶（外加旗帜僵尸）。
+	///
+	/// **与原版的已知差异**：原版 `Challenge::InitZombieWaves()` 有 `GAMEMODE_CHALLENGE_BEGHOULED` /
+	/// `BEGHOULED_TWIST` 分支（`Challenge.cpp:2858`），放的是普 / 路障 / 铁桶 / 铁门 / 橄榄球 / 读报 6 型，
+	/// 不是默认的 3 型。这里保持 3 型是现行为；要按原版对齐就把缺的三型补进本表
+	/// （预览与出怪共用这一份）。
 	/// </summary>
 	public static readonly Godot.Collections.Array<StringName> ZOMBIES = new Godot.Collections.Array<StringName> { "pvz:normal", "pvz:cone", "pvz:bucket", "pvz:flag" };
 
