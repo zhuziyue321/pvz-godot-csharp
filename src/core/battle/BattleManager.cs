@@ -3046,9 +3046,16 @@ public partial class BattleManager : Node
 			return null;
 		}
 		var offset = _spawn_offset_x(spawn_id) + extra_offset_x;
-		return _admit_zombie(zombie, spawn_id, spawn_lane,
+		var admitted = _admit_zombie(zombie, spawn_id, spawn_lane,
 			get_zombie_spawn_position(spawn_lane) + new Vector2(offset, 0.0f),
 			wave_number, entity_id, false, true);
+		// 从右边走进场的这一只，让该行的灌木丛摇一下（原版 `SpawnZombieWave()` 的重播；
+		// 蹦极 / 矿工不摇 —— 它们不是走进来的，原版同一个判断里就排除了）
+		if (admitted != null && spawn_id != BUNGEE_ZOMBIE_ID && spawn_id != "pvz:digger")
+		{
+			map?.rustle_bushes(spawn_lane);
+		}
+		return admitted;
 	}
 
 	/// <summary>
@@ -3756,11 +3763,14 @@ public partial class BattleManager : Node
 			var y = 0.0f;
 			if (map != null)
 			{
-				y = map.get_zombie_y(LawnMower.STAND_X + 40.0f, lane) + 23.0f;
+				// 原版 `LawnMowerInitialize()` 的 `mPosY = GetPosYBasedOnRow(mPosX + 40, row) + 23`，
+				// 那一刻 `mPosX` 还是出生点 `-160`；入场（`CutScene::AnimateBoard()`）只插值 x，
+				// y 一直是这一份（屋顶斜坡因此钉在出生点那一档），触发冲刺后才逐帧跟着 x 重算。
+				y = map.get_mower_y(LawnMower.OFFSCREEN_X, lane);
 			}
 			else
 			{
-				y = lane * 100.0f + BattleMap.LAWN_YMIN + 23.0f;
+				y = lane * 100.0f + BattleMap.LAWN_YMIN + BattleMap.MOWER_Y_OFFSET;
 			}
 			mower.setup(this, lane, y, kind);
 			get_battlefield().AddChild(mower);

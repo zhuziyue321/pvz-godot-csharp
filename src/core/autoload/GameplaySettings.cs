@@ -28,6 +28,7 @@ public partial class GameplaySettings : Node
     public const string KEY_SHOW_PLANT_BOX = "show_plant_box";
     public const string KEY_SHOW_ZOMBIE_BOX = "show_zombie_box";
     public const string KEY_SHOW_PERF = "show_perf";
+    public const string KEY_SHOW_LAWN_BUSHES = "show_lawn_bushes";
     public const string KEY_HOTKEY_CARD_SLOTS = "hotkey_card_slots";
     public const string KEY_HOTKEY_SHOVEL = "hotkey_shovel";
     public const string KEY_HOTKEY_COLLECT = "hotkey_collect";
@@ -44,6 +45,7 @@ public partial class GameplaySettings : Node
     private bool _showPlantBox;
     private bool _showZombieBox;
     private bool _showPerf;
+    private bool _showLawnBushes = true;
     private bool _hotkeyCardSlots;
     private bool _hotkeyShovel;
     private bool _hotkeyCollect;
@@ -76,7 +78,8 @@ public partial class GameplaySettings : Node
             + " / 僵尸血 " + OnOff(_showZombieHealth)
             + " / 植物框 " + OnOff(_showPlantBox)
             + " / 僵尸框 " + OnOff(_showZombieBox) + "）"
-            + " / 性能显示 " + OnOff(_showPerf));
+            + " / 性能显示 " + OnOff(_showPerf)
+            + " / 每行右侧灌木丛 " + OnOff(_showLawnBushes));
     }
 
     //region 读取
@@ -90,6 +93,9 @@ public partial class GameplaySettings : Node
     public bool is_show_plant_box() => _showPlantBox;
     public bool is_show_zombie_box() => _showZombieBox;
     public bool is_show_perf() => _showPerf;
+
+    /// <summary>每行右侧的灌木丛（原版 `Board::InitBushes()`）；关掉 = 只少一层装饰，不影响出怪</summary>
+    public bool is_show_lawn_bushes() => _showLawnBushes;
 
     /// <summary>四组调试显示里有没有一项开着</summary>
     public bool is_any_debug_show()
@@ -223,6 +229,19 @@ public partial class GameplaySettings : Node
         Log.Info($"玩法：显示 FPS / MSPT {OnOff(enabled)}");
     }
 
+    /// <summary>每行右侧灌木丛：只影响战场画不画那 6 丛，出怪 / 判定都不读它</summary>
+    public void set_show_lawn_bushes(bool enabled)
+    {
+        if (_showLawnBushes == enabled)
+        {
+            return;
+        }
+        _showLawnBushes = enabled;
+        Save();
+        EmitSignal(SignalName.Changed, KEY_SHOW_LAWN_BUSHES, enabled);
+        Log.Info($"玩法：每行右侧灌木丛 {OnOff(enabled)}");
+    }
+
     public void set_hotkey_card_slots(bool enabled)
     {
         if (_hotkeyCardSlots == enabled)
@@ -277,6 +296,7 @@ public partial class GameplaySettings : Node
         cfg.SetValue(SECTION, KEY_SHOW_PLANT_BOX, _showPlantBox);
         cfg.SetValue(SECTION, KEY_SHOW_ZOMBIE_BOX, _showZombieBox);
         cfg.SetValue(SECTION, KEY_SHOW_PERF, _showPerf);
+        cfg.SetValue(SECTION, KEY_SHOW_LAWN_BUSHES, _showLawnBushes);
         cfg.SetValue(SECTION, KEY_HOTKEY_CARD_SLOTS, _hotkeyCardSlots);
         cfg.SetValue(SECTION, KEY_HOTKEY_SHOVEL, _hotkeyShovel);
         cfg.SetValue(SECTION, KEY_HOTKEY_COLLECT, _hotkeyCollect);
@@ -304,6 +324,8 @@ public partial class GameplaySettings : Node
         _showPlantBox = GetBool(cfg, KEY_SHOW_PLANT_BOX);
         _showZombieBox = GetBool(cfg, KEY_SHOW_ZOMBIE_BOX);
         _showPerf = GetBool(cfg, KEY_SHOW_PERF);
+        // 没写过这一项的老存档按「开着」处理（原版本来就有这层草，别默认把功能关掉）
+        _showLawnBushes = cfg.GetValue(SECTION, KEY_SHOW_LAWN_BUSHES, true).AsBool();
         _hotkeyCardSlots = GetBool(cfg, KEY_HOTKEY_CARD_SLOTS);
         _hotkeyShovel = GetBool(cfg, KEY_HOTKEY_SHOVEL);
         _hotkeyCollect = GetBool(cfg, KEY_HOTKEY_COLLECT);

@@ -190,6 +190,11 @@ public partial class SettingsScreen : Control
         _displayOption.ItemSelected += _on_ratio_selected;
         row.add_control(_displayOption);
 
+        var appearance = page.add_section("画面");
+        // 原版 `Board::InitBushes()` 的 6 丛灌木：一层装饰，僵尸走进该行时摇一下
+        appearance.add_content(_setting_toggle("每行右侧灌木丛", GameplaySettings.Instance.is_show_lawn_bushes(),
+            GameplaySettings.Instance.set_show_lawn_bushes));
+
         var collect = page.add_section("收集");
         collect.add_content(_setting_toggle("滑动收集掉落物", GameplaySettings.Instance.is_slide_collect(),
             GameplaySettings.Instance.set_slide_collect));

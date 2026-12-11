@@ -85,6 +85,11 @@ public partial class BattleMap : Control
 	public const float ZOMBIE_Y_OFFSET = 30.0f;
 
 	/// <summary>
+	/// 小推车 `mPosY` 相对格子顶的下沉量（原版 `LawnMowerInitialize()` 的 `+ 23.0f`）
+	/// </summary>
+	public const float MOWER_Y_OFFSET = 23.0f;
+
+	/// <summary>
 	/// 僵尸落 y 的屋顶斜坡口径：`Board::GetPosYBasedOnRow()` 用 mPosX + 40 采样，x &lt; 440 时补坡
 	/// </summary>
 	public const float ZOMBIE_SAMPLE_OFFSET_X = 40.0f;
@@ -147,8 +152,12 @@ public partial class BattleMap : Control
 
 	/// <summary>
 	/// 雾团贴图：原版 `IMAGE_FOG` 一张横排 8 个 cel（每个 210x190），按格铺、格间大幅重叠
+	///
+	/// pak 里的 `fog.jpg` 是 **24 位无 alpha 的彩图**，透明度在配套的 `fog_.jpg` 灰度蒙版里
+	/// （原版按「彩色图 + `_` 蒙版」成对加载）。直接铺 `fog.jpg` 会得到一整块不透明的亮方块，
+	/// 所以这里用 `tools/bake_masked_image.py` 把蒙版烘进 alpha 存到 assets（同墓碑的烘法）。
 	/// </summary>
-	public const string FOG_TEXTURE = "res://pak/images/fog.jpg";
+	public const string FOG_TEXTURE = "res://assets/image/battle/fog.png";
 
 	/// <summary>
 	/// 单个雾 cel 的尺寸（原版 `DrawImageCelF(..., aCelCol)` 的框）
@@ -159,6 +168,23 @@ public partial class BattleMap : Control
 	/// 雾团横排 cel 数（`fog.jpg` = 8）
 	/// </summary>
 	public const int FOG_LOOK_COUNT = 8;
+
+	/// <summary>
+	/// 雾团 look 表的行数（原版 `mGridCelLook` 的第二维 `MAX_GRID_SIZE_Y` = 6；
+	/// 第 7 行（`y = 6`）在 `DrawFog()` 里按 `y % 6` 复用第 0 行的 look）
+	/// </summary>
+	public const int FOG_LOOK_ROWS = 6;
+
+	/// <summary>
+	/// 雾团 look 的取值上限：原版 `mGridCelLook[i][k] = Rand(20)`，cel 取 `look % 8`，
+	/// 同时拿 look 参与逐格明暗（`aColorVariant = 255 - look*1.5 - motion*1.5`）
+	/// </summary>
+	public const int FOG_LOOK_RANGE = 20;
+
+	/// <summary>
+	/// 最左一列的浓度上限（原版 `UpdateFog()` 的 `aFogMax = x == aLeft ? 200 : 255`）
+	/// </summary>
+	public const byte FOG_LEFT_MAX_ALPHA = 200;
 
 	/// <summary>
 	/// 原版 `MAX_GRID_SIZE_X + 4` / `MAX_GRID_SIZE_Y + 1`：雾要盖到棋盘右侧 / 下侧的场景
@@ -178,9 +204,24 @@ public partial class BattleMap : Control
 	public static readonly Vector2 FOG_DRAW_OFFSET = new Vector2(-15.0f, 20.0f);
 
 	/// <summary>
-	/// 雾不盖卡槽栏：从棋盘上沿（`LAWN_YMIN`）往下裁
+	/// 雾第一行的上沿（原版 `DrawFog()` 的 `aPosY = y * 85 + 20`，`y = 0` 即 20）
+	///
+	/// 容器从这里往下裁：雾按原版 `RENDER_LAYER_FOG`(500000) 压在卡槽栏（`RENDER_LAYER_UI_BOTTOM`
+	/// 100000）之上，所以顶部**不能**切在草坪上沿（80），否则会沿 y=80 拉出一条直边；
+	/// 栅栏那一段交给 cel 自己的 alpha 羽化（贴图最上面 8 行全透明）。
 	/// </summary>
-	public const float FOG_TOP = 80.0f;
+	public const float FOG_TOP = 20.0f;
+
+	/// <summary>
+	/// 雾场的 `z_index`（原版 `RENDER_LAYER_FOG` 500000 在同屏最上层：粒子 307000 / TOP 400000 之上、
+	/// 钱库 600000 之下）
+	///
+	/// 本作世界层的 z：行实体最高约 350、粒子 / 钉子 4000（`TodParticle.DEFAULT_Z_INDEX`）、
+	/// 阳光 4002（`Sun.Z_INDEX`）、金币 4094，所以取 **4001** —— 盖住草坪 / 植物 / 僵尸 / 灌木 / 粒子，
+	/// 让给阳光和钱。**不能留 0**：`CanvasItem` 的 `z_index` 是跨父节点的全局排序，雾只有 0 时
+	/// 会被所有带 z 的实体反盖（灌木、植物、僵尸都能透出来，雾等于什么都没罩住）。
+	/// </summary>
+	public const int FOG_Z_INDEX = 4001;
 
 	/// <summary>
 	/// 雾浓度回长 / 清扫速度（原版 `UpdateFog()`：每 tick 长 3、清 6，100 tick/s）
@@ -347,9 +388,16 @@ public partial class BattleMap : Control
 	private Godot.Collections.Array<byte[]> _fog_alpha = new Godot.Collections.Array<byte[]> {  };
 
 	/// <summary>
-	/// 每格用哪个 cel（原版 `mGridCelLook`）
+	/// 每格用哪个 look（原版 `mGridCelLook[col][row]`，0~19）：cel 取 `look % 8`，
+	/// look 同时参与逐格明暗；行数只有 6，第 7 行复用第 0 行
 	/// </summary>
 	private Godot.Collections.Array<int[]> _fog_looks = new Godot.Collections.Array<int[]> {  };
+
+	/// <summary>
+	/// 雾的动画时钟（秒）：原版 `mMainCounter`（100 tick/s）驱动 `DrawFog()` 里
+	/// `aMotion = 13 + 4*sin(aTime/900 + phaseY) + 8*sin(aTime/500 + phaseX)` 的呼吸
+	/// </summary>
+	private float _fog_seconds = 0.0f;
 
 	/// <summary>
 	/// 入场淡入倍率 0~1
@@ -380,6 +428,11 @@ public partial class BattleMap : Control
 	/// 冰道（冰车铺出来的那条；只有冰车走过的行才有内容，节点本身常驻）
 	/// </summary>
 	private IceTrail _ice_trail = null;
+
+	/// <summary>
+	/// 每行右侧的灌木丛（原版 `Board::InitBushes()`；前院 / 泳池四张底图才有，屋顶没有）
+	/// </summary>
+	private LawnBushes _bushes = null;
 
 	/// <summary>
 	/// 暴雨夜（4-10 专用；平时为 null）
@@ -451,8 +504,31 @@ public partial class BattleMap : Control
 		_isolate_background_layer();
 		relayout();
 		GetViewport().SizeChanged += relayout;
+		if (GameplaySettings.Instance != null)
+		{
+			GameplaySettings.Instance.Changed += _on_gameplay_setting_changed;
+		}
 		// 只有教程让草皮闪 / 有水面 / 有雾的那几段才需要每帧刷
 		SetProcess(false);
+	}
+
+	public override void _ExitTree()
+	{
+		if (GameplaySettings.Instance != null)
+		{
+			GameplaySettings.Instance.Changed -= _on_gameplay_setting_changed;
+		}
+	}
+
+	/// <summary>
+	/// 设置页的开关改了立刻生效（不必退出战斗）：只切灌木丛的可见性，出怪与判定都不受影响
+	/// </summary>
+	private void _on_gameplay_setting_changed(StringName key, bool value)
+	{
+		if (key == GameplaySettings.KEY_SHOW_LAWN_BUSHES && _bushes != null && GodotObject.IsInstanceValid(_bushes))
+		{
+			_bushes.set_enabled(value);
+		}
 	}
 
 	/// <summary>
@@ -531,6 +607,7 @@ public partial class BattleMap : Control
 		_build_pool_water();
 		_build_fog();
 		_build_ice();
+		_build_bushes();
 		_teardown_storm();
 		relayout();
 		_play_intro();
@@ -1194,11 +1271,12 @@ public partial class BattleMap : Control
 	}
 
 	/// <summary>
-	/// 建雾：照原版 `Board::DrawFog()` 逐格铺 `fog.jpg` 的雾 cel
+	/// 建雾：照原版 `Board::DrawFog()` 逐格铺雾 cel（贴图 = `fog.jpg` + `fog_` 蒙版烘成的 RGBA 图）
 	///
 	/// 原版按 `mFogOffset` 把整片雾往右推、每格独立算浓度（路灯花清洞、三叶草吹走、按 tick 回长）。
-	/// 这里同样是 13x7 个 `Sprite2D`，每帧只改 `position` / `modulate.a`。
-	/// 容器从棋盘上沿往下裁：雾在「世界层」里、比卡槽栏画得晚，不裁就会盖住种子卡。
+	/// 这里同样是 13x7 个 `Sprite2D`，每帧只改 `position` / `modulate`（cels 的 cel 与明暗都来自 look 表）。
+	/// 容器从雾第一行的上沿（`origin.y + FOG_TOP`）往下裁：雾在原版就在卡槽栏之上
+	/// （`RENDER_LAYER_FOG` 500000 &gt; `RENDER_LAYER_UI_BOTTOM` 100000），顶部保留 cel 的羽化，不切直边。
 	/// </summary>
 	public void _build_fog()
 	{
@@ -1212,6 +1290,8 @@ public partial class BattleMap : Control
 		field.Name = "FogField";
 		field.MouseFilter = MouseFilterEnum.Ignore;
 		field.ClipContents = true;
+		// 世界层最上层（原版 RENDER_LAYER_FOG）：不给 z 的话雾在 0，灌木 / 植物 / 僵尸全都比它高
+		field.ZIndex = FOG_Z_INDEX;
 		effects.AddChild(field);
 		_fog_field = field;
 		Texture2D texture = AssetRegistry.get_texture(FOG_TEXTURE);
@@ -1225,17 +1305,29 @@ public partial class BattleMap : Control
 		_fog_alpha.Clear();
 		_fog_looks.Clear();
 		_fog_sprites.Clear();
+		// look 表按列生成、只有 6 行（原版 `Board::InitLevel` 的 `mGridCelLook[i][k] = Rand(20)`；
+		// 那段循环 k 写到 `MAX_GRID_SIZE_Y` 是越界写，`DrawFog()` 只读 `y % MAX_GRID_SIZE_Y`，故 6 行够）
+		for (int row = 0; row < FOG_LOOK_ROWS; row++)
+		{
+			var looks = new int[FOG_COLUMNS];
+			for (int col = 0; col < FOG_COLUMNS; col++)
+			{
+				looks[col] = rng.RandiRange(0, FOG_LOOK_RANGE - 1);
+			}
+			_fog_looks.Add(looks);
+		}
 		for (int row = 0; row < FOG_ROWS; row++)
 		{
 			var alphas = new byte[FOG_COLUMNS];
 			Array.Fill(alphas, (byte)255);
-			_fog_alpha.Add(alphas);
-			var looks = new int[FOG_COLUMNS];
 			for (int col = 0; col < FOG_COLUMNS; col++)
 			{
-				looks[col] = rng.RandiRange(0, FOG_LOOK_COUNT - 1);
+				if (col == _fog_left_column)
+				{
+					alphas[col] = FOG_LEFT_MAX_ALPHA;
+				}
 			}
-			_fog_looks.Add(looks);
+			_fog_alpha.Add(alphas);
 		}
 		for (int row = 0; row < FOG_ROWS; row++)
 		{
@@ -1246,7 +1338,8 @@ public partial class BattleMap : Control
 				sprite.Texture = texture;
 				sprite.Centered = false;
 				sprite.RegionEnabled = true;
-				sprite.RegionRect = new Rect2(_fog_looks[row][col] * FOG_CEL_SIZE.X, 0.0f,
+				int cel = _fog_look_cel(col, row);
+				sprite.RegionRect = new Rect2(cel * FOG_CEL_SIZE.X, 0.0f,
 					FOG_CEL_SIZE.X, FOG_CEL_SIZE.Y);
 				sprite.Visible = col >= _fog_left_column;
 				_fog_field.AddChild(sprite);
@@ -1256,6 +1349,7 @@ public partial class BattleMap : Control
 		_fog_offset = 0.0f;
 		_fog_blow_left = 0.0f;
 		_fog_fade = 0.0f;
+		_fog_seconds = 0.0f;
 		_place_fog_field();
 		_apply_fog();
 		SetProcess(true);
@@ -1366,6 +1460,7 @@ public partial class BattleMap : Control
 		{
 			_fog_fade = Mathf.Min(_fog_fade + delta / FOG_INTRO_TIME, 1.0f);
 		}
+		_fog_seconds += delta;
 		float target_offset = 0.0f;
 		if (_fog_blow_left > 0.0f)
 		{
@@ -1389,9 +1484,11 @@ public partial class BattleMap : Control
 				bool changed = false;
 				for (int col = 0; col < FOG_COLUMNS; col++)
 				{
-					if (alphas[col] < 255)
+					// 最左一列只长到 200（原版 `aFogMax = x == aLeft ? 200 : 255`）
+					int limit = col == _fog_left_column ? FOG_LEFT_MAX_ALPHA : 255;
+					if (alphas[col] < limit)
 					{
-						alphas[col] = (byte)Math.Min(255, alphas[col] + regrow);
+						alphas[col] = (byte)Math.Min(limit, alphas[col] + regrow);
 						changed = true;
 					}
 				}
@@ -1413,7 +1510,12 @@ public partial class BattleMap : Control
 	}
 
 	/// <summary>
-	/// 把每格浓度 / 偏移写到对应的雾 cel 上
+	/// 把每格浓度 / 偏移 / 明暗写到对应的雾 cel 上（原版 `DrawFog()` 的
+	/// `SetColorizeImages(true)` + `SetColor(aColorVariant, aColorVariant, aLightnessVariant, aFadeAmount)`）
+	///
+	/// 原版是「乘色」：`aColorVariant = 255 - look*1.5 - motion*1.5`、
+	/// `aLightnessVariant = 255 - look - motion`，`motion = 13 + 4*sin(aTime/900 + phaseY) + 8*sin(aTime/500 + phaseX)`。
+	/// Godot 这边就是 `Modulate` 的 rgb 乘、a 取浓度，逐帧刷新——雾因此有缓慢明暗流动，不会是一块死板的灰。
 	/// </summary>
 	public void _apply_fog()
 	{
@@ -1421,9 +1523,12 @@ public partial class BattleMap : Control
 		{
 			return;
 		}
+		// 原版 aTime = mMainCounter * PI * 2，mMainCounter 是 100 tick/s 的帧计数
+		float a_time = _fog_seconds * 100.0f * Mathf.Pi * 2.0f;
 		int index = 0;
 		for (int row = 0; row < FOG_ROWS; row++)
 		{
+			float phase_y = 6.0f * Mathf.Pi * row / 6.0f;
 			for (int col = 0; col < FOG_COLUMNS; col++)
 			{
 				Sprite2D sprite = _fog_sprites[index];
@@ -1435,10 +1540,38 @@ public partial class BattleMap : Control
 				{
 					continue;
 				}
-				sprite.Modulate = new Color(1.0f, 1.0f, 1.0f, alpha);
+				int look = _fog_look_value(col, row);
+				float phase_x = 6.0f * Mathf.Pi * col / 9.0f;
+				float motion = 13.0f + 4.0f * Mathf.Sin(a_time / 900.0f + phase_y)
+					+ 8.0f * Mathf.Sin(a_time / 500.0f + phase_x);
+				int color_variant = (int)(255.0f - look * 1.5f - motion * 1.5f);
+				int lightness_variant = (int)(255.0f - look - motion);
+				sprite.Modulate = new Color(
+					color_variant / 255.0f, color_variant / 255.0f, lightness_variant / 255.0f, alpha);
 				sprite.Position = _fog_sprite_position(col, row);
 			}
 		}
+	}
+
+	/// <summary>
+	/// 这一格用第几个雾 cel（原版 `mGridCelLook[x][y % MAX_GRID_SIZE_Y] % 8`）
+	/// </summary>
+	public int _fog_look_cel(int col, int row)
+	{
+		return _fog_look_value(col, row) % FOG_LOOK_COUNT;
+	}
+
+	/// <summary>
+	/// 这一格的 look 原值 0~19（原版 `mGridCelLook[x][y % MAX_GRID_SIZE_Y]`；
+	/// 第 7 行 `y = 6` 折回第 0 行）
+	/// </summary>
+	public int _fog_look_value(int col, int row)
+	{
+		if (_fog_looks.Count == 0)
+		{
+			return 0;
+		}
+		return _fog_looks[row % FOG_LOOK_ROWS][col];
 	}
 
 	/// <summary>
@@ -1452,7 +1585,7 @@ public partial class BattleMap : Control
 	}
 
 	/// <summary>
-	/// 雾容器：从棋盘上沿往下、盖满视口（左右两侧的场景也罩住）
+	/// 雾容器：从第一行雾的上沿往下、盖满视口（左右两侧的场景也罩住）
 	/// </summary>
 	public void _place_fog_field()
 	{
@@ -1470,6 +1603,74 @@ public partial class BattleMap : Control
 	}
 
 	#endregion
+
+	#region 灌木丛（原版 `Board::InitBushes()` / `Board::DrawBushes()`）
+
+	/// <summary>
+	/// 建 6 丛灌木：只有前院 / 泳池四张底图有（屋顶、Boss 场地没有，同原版 `InitBushes()` 的 switch）
+	///
+	/// 挂在 `Lawn` 里（行实体层），原版是 `RENDER_LAYER_ZOMBIE` + 行序，本作按行的 `z_index` 对齐。
+	/// 重开 / 换关时先 `clear()` 旧的一批（`build()` 自己会清）。
+	/// </summary>
+	public void _build_bushes()
+	{
+		if (lawn == null)
+		{
+			return;
+		}
+		if (_bushes == null || !GodotObject.IsInstanceValid(_bushes))
+		{
+			_bushes = new LawnBushes();
+			_bushes.Name = "Bushes";
+			lawn.AddChild(_bushes);
+		}
+		if (setting == null || setting.is_roof_stage())
+		{
+			_bushes.clear();
+			return;
+		}
+		var built = _bushes.build(setting.get_rows(), setting.is_night());
+		_bushes.set_enabled(GameplaySettings.Instance == null || GameplaySettings.Instance.is_show_lawn_bushes());
+		Log.Info($"战场：灌木丛 {built} 丛（{(setting.is_night() ? "夜" : "昼")}）");
+	}
+
+	/// <summary>
+	/// 某行有僵尸从场外走进来时摇一下草丛（原版 `SpawnZombieWave()` 里的重播）
+	///
+	/// 两个不摇的条件照原版：该行最右列（x = 8）还被浓雾盖着（看不见草），
+	/// 僵尸不摇 —— 那由调用方按僵尸类型挡掉，这里只管雾。
+	/// </summary>
+	public void rustle_bushes(int row)
+	{
+		if (_bushes == null || !GodotObject.IsInstanceValid(_bushes))
+		{
+			return;
+		}
+		if (get_cell_fog_alpha(8, row) > 0)
+		{
+			return;
+		}
+		_bushes.rustle(row);
+	}
+
+	#endregion
+
+	/// <summary>
+	/// 某一格的雾浓度（0~255）；没有雾层（或越界）返回 0
+	/// </summary>
+	public int get_cell_fog_alpha(int col, int row)
+	{
+		if (row < 0 || row >= _fog_alpha.Count)
+		{
+			return 0;
+		}
+		var alphas = _fog_alpha[row];
+		if (col < 0 || col >= alphas.Length)
+		{
+			return 0;
+		}
+		return alphas[col];
+	}
 
 	#region 冰道（原版 `Board::mIceMinX` / `DrawIce()`）
 
@@ -1858,6 +2059,21 @@ public partial class BattleMap : Control
 	}
 
 	/// <summary>
+	/// 小推车的 `mPosY`（原版 `LawnMowerInitialize()`：
+	/// `Board::GetPosYBasedOnRow(mPosX + 40.0f, row) + 23.0f`）
+	///
+	/// 基准是**格子**，不是僵尸的落点：僵尸那条（`Zombie::GetPosYBasedOnRow()`）在同一个
+	/// `Board::GetPosYBasedOnRow()` 结果上又减了 30（`ZOMBIE_Y_OFFSET`，脚底对齐格子）。
+	/// 拿 `get_zombie_y()` 再加 23 会把车整体抬高一整块 30 px —— 车悬在植物腰上、压到上一行的草皮。
+	///
+	/// [param pos_x] 与 `get_zombie_y()` 同口径，传实体自身的 x（内部同样按 `+40` 采样斜坡）。
+	/// </summary>
+	public float get_mower_y(float pos_x, int row)
+	{
+		return get_zombie_y(pos_x, row) + ZOMBIE_Y_OFFSET + MOWER_Y_OFFSET;
+	}
+
+	/// <summary>
 	/// 整格矩形（种植 / 命中判定用）
 	/// </summary>
 	public Rect2 get_cell_rect(int grid_col, int grid_row)
@@ -1888,7 +2104,11 @@ public partial class BattleMap : Control
 	}
 
 	/// <summary>
-	/// 鼠标点（视口 / 画布坐标）落在哪一格：返回 (列, 行)，点不在草坪上返回 (-1, -1)
+	/// 鼠标点落在哪一格：返回 (列, 行)，点不在草坪上返回 (-1, -1)
+	///
+	/// [param point] 是**画布**坐标（`get_global_mouse_position()` 的口径），不是鼠标事件的视口坐标：
+	/// 相机不在归位点时两者差一个 `canvas_transform`，事件坐标要先 `GetCanvasTransform().AffineInverse()` 换过来
+	/// （对战整局停在 `ENTRY`，漏换就是「点一格、种到右边那格」）。
 	///
 	/// 逐格判矩形而不是套公式反推：屋顶斜面每列的高度不同，反推要分情况；
 	/// 9×6 格最多 54 次判矩形，点在草坪之外的点击本来就该走这条慢路径。
@@ -1907,6 +2127,79 @@ public partial class BattleMap : Control
 			}
 		}
 		return new Vector2I(-1, -1);
+	}
+
+	#endregion
+
+	#region 鼠标坐标（视口 → 画布 → 棋盘，统一出口）
+
+	// 三套坐标，别混：
+	//   · **视口**：`InputEvent*.Position`、`GetViewport().GetMousePosition()` 给的那个，原点在窗口左上；
+	//   · **画布**：被当前 `Camera2D` 平移过的世界坐标，`get_board_rect()` / `get_cell_at()` / `get_global_mouse_position()` 吃这个；
+	//   · **棋盘局部**：再减 `get_battle_origin()`，`get_cell_rect()` / `get_plant_anchor()` / 各关 `*_at(board_point)` 吃这个。
+	//
+	// 相机停在归位点（`CAM_POS_ORI = 0`）时视口 == 画布，所以「直接拿事件坐标当画布点」在冒险关
+	// 一直看不出问题；对战整局停在 `ENTRY`（x = `_origin.X - BACKGROUND_OFFSET_X`），差出 87~220 px，
+	// 比一格还宽 —— 于是「点一格、种到右边那格」「悬停高亮偏右」「炮口瞄准偏移」全是这一族。
+	// 凡是从鼠标拿点去比棋盘几何，一律走下面这几个出口，不要再手写 `- get_battle_origin()`。
+
+	/// <summary>
+	/// 视口点 → 画布点（`get_board_rect()` / `get_cell_at()` 的口径）
+	/// </summary>
+	public Vector2 viewport_to_canvas(Vector2 viewport_point)
+	{
+		return GetCanvasTransform().AffineInverse() * viewport_point;
+	}
+
+	/// <summary>
+	/// 视口点 → 棋盘局部点（800x600 那套：`get_cell_rect()` / `get_plant_anchor()` 的口径）
+	/// </summary>
+	public Vector2 viewport_to_board(Vector2 viewport_point)
+	{
+		return viewport_to_canvas(viewport_point) - get_battle_origin();
+	}
+
+	/// <summary>
+	/// 视口点 → 格子（鼠标点草坪统一走这个；点不在草坪上返回 (-1, -1)）
+	/// </summary>
+	public Vector2I cell_at_viewport(Vector2 viewport_point)
+	{
+		return get_cell_at(viewport_to_canvas(viewport_point));
+	}
+
+	/// <summary>
+	/// **棋盘局部**点 → 格子（`get_cell_at()` 只吃画布点：它内部自己减 `_origin`，
+	/// 直接把 `get_plant_anchor()` / 节点 `Position` 这种棋盘点喂进去会**再减一次原点、整体偏左**）
+	///
+	/// 僵尸 / 植物 / 罐子 / 盘面节点的 `Position`，以及各关 `*_at(board_point)` 收到的那套坐标，都走这个。
+	/// </summary>
+	public Vector2I cell_at_board(Vector2 board_point)
+	{
+		return get_cell_at(board_point + get_battle_origin());
+	}
+
+	/// <summary>
+	/// 当前鼠标的画布点（`get_global_mouse_position()` 的等价物，但只用视口坐标算，不依赖节点画布）
+	/// </summary>
+	public Vector2 mouse_canvas_point()
+	{
+		return viewport_to_canvas(GetViewport().GetMousePosition());
+	}
+
+	/// <summary>
+	/// 当前鼠标的棋盘局部点
+	/// </summary>
+	public Vector2 mouse_board_point()
+	{
+		return viewport_to_board(GetViewport().GetMousePosition());
+	}
+
+	/// <summary>
+	/// 当前鼠标所在格（悬停高亮 / 拖动锚点一类每帧查询用）
+	/// </summary>
+	public Vector2I mouse_cell()
+	{
+		return cell_at_viewport(GetViewport().GetMousePosition());
 	}
 
 	#endregion
