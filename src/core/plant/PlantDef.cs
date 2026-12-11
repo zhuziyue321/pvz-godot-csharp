@@ -183,13 +183,28 @@ public partial class PlantDef : RefCounted
 	public const int DEFAULT_HEALTH = 300;
 
 	/// <summary>
+	/// 「射击」这一动作在各株里的不同叫法：豌豆系 `shooting`、星星果 `shoot`（原版 `anim_shoot`）、
+	/// 仙人掌高姿态 `shootinghigh`、三线射手的三个头 `shooting1..3`。
+	///
+	/// 星星果是唯一一株原版就叫 `anim_shoot` 的：角色常量 [constant ROLE_SHOOT] 是 `"shooting"`，
+	/// 所以别名表必须同时挂 `"shooting"` 和 `"shoot"` 两个键 —— 只挂 `"shoot"` 时
+	/// `get_animation_name("shooting")` 一条都匹配不上，攻击动画静默不播（2026-12-12 修）。
+	/// </summary>
+	private static readonly GodotArray SHOOT_SUFFIXES = new GodotArray
+	{
+		(Variant)"shooting", (Variant)"shoot", (Variant)"shootinghigh",
+		(Variant)"shooting1", (Variant)"shooting2", (Variant)"shooting3", (Variant)"attack",
+	};
+
+	/// <summary>
 	/// 角色 → 依次尝试的动作后缀。原版不同植物的「同一件事」叫法不一样（`shoot` / `shooting` /
 	/// `shootinghigh`），这里收口成一张表，调用方只写角色名。
 	/// </summary>
 	public static readonly GodotDictionary ANIM_ALIASES = new GodotDictionary
 	{
 		{ (Variant)"idle", (Variant)new GodotArray { (Variant)"full_idle", (Variant)"idle", (Variant)"bigidle", (Variant)"idle_only", (Variant)"idle_noflower", (Variant)"head_idle" } },
-		{ (Variant)"shoot", (Variant)new GodotArray { (Variant)"shooting", (Variant)"shoot", (Variant)"shootinghigh", (Variant)"shooting1", (Variant)"shooting2", (Variant)"shooting3", (Variant)"attack" } },
+		{ (Variant)"shoot", (Variant)SHOOT_SUFFIXES },
+		{ (Variant)"shooting", (Variant)SHOOT_SUFFIXES },
 		{ (Variant)"sleep", (Variant)new GodotArray { (Variant)"sleep", (Variant)"bigsleep" } },
 		{ (Variant)"blink", (Variant)new GodotArray { (Variant)"blink", (Variant)"blink1", (Variant)"blink2", (Variant)"blink3" } },
 		{ (Variant)"aquarium_idle", (Variant)new GodotArray { (Variant)"idle_aquarium" } },
