@@ -491,6 +491,9 @@ public partial class Entity : Node2D
 
 	/// <summary>
 	/// 把两档偏移合起来落到画面（`Animator` / 影子 / 子类叠层）；`Position` 永远不动
+	///
+	/// 影子只吃基础档（原版 `DrawShadow()` 里只有 `PlantDrawHeightOffset()`，`aOffsetY +=` 的
+	/// 临时叠加全不算）：引信抖动 / 咬咬碑下沉 / 唤醒弹跳时影子留在原地，不跟着上下窜。
 	/// </summary>
 	private void _apply_draw_offset()
 	{
@@ -506,7 +509,7 @@ public partial class Entity : Node2D
 				_shadow_base_position = shadow.Position;
 				_shadow_base_captured = true;
 			}
-			shadow.Position = _shadow_base_position + new Vector2(0.0f, y);
+			shadow.Position = _shadow_base_position + new Vector2(0.0f, _draw_offset_y);
 		}
 		_on_draw_offset(y);
 	}

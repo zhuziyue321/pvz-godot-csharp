@@ -230,11 +230,15 @@ public partial class Plant : Entity
 	private float _invul_left = 0.0f;
 
 	/// <summary>
-	/// 咖啡豆唤醒的 100 tick 弹跳（原版 `mWakeUpCounter`）
+	/// 咖啡豆唤醒的 100 tick 弹跳（原版 `mWakeUpCounter`，每 tick 减 1）
 	/// </summary>
-	private float _wake_left = 0.0f;
+	private int _wake_ticks = 0;
 
-	private float _wake_sound_left = 0.0f;
+	/// <summary>
+	/// 攒够 1 tick 就扣一次 [member _wake_ticks]（原版那 100 tick 是 100 Hz 的逻辑拍，
+	/// 必须按整数拍走，压弹曲线的每一档才和原版逐帧对得上）
+	/// </summary>
+	private float _wake_tick_accum = 0.0f;
 
 	/// <summary>
 	/// 睡觉时头顶的三个 Z（原版 `REANIM_SLEEPING` 的近似）
@@ -916,6 +920,7 @@ public partial class Plant : Entity
 		_squished = true;
 		_squish_left = (float)SQUISH_TICKS / TICKS_PER_SECOND;
 		_asleep = false;
+		_reset_wake();
 		_hide_sleep_z();
 		_blink_anim = "";
 		_clear_blink_union();
@@ -1069,10 +1074,23 @@ public partial class Plant : Entity
 		}
 	}
 
+	/// <summary>咖啡豆叫醒的 `mWakeUpCounter` 起点（100 tick = 1 秒）</summary>
+	private const int WAKE_TICKS = 100;
+
+	/// <summary>唤醒音落在这一拍（原版 `mWakeUpCounter == 60`，即叫醒后 0.4 秒）</summary>
+	private const int WAKE_FOLEY_TICK = 60;
+
+	/// <summary>压弹曲线的起点拍（原版 `TodAnimateCurveFloat(70, 0, ...)`：最后 70 tick 才动）</summary>
+	private const int WAKE_CURVE_TICKS = 70;
+
+	/// <summary>压弹幅度（原版 1.0 → 0.8）</summary>
+	private const float WAKE_SQUASH = 0.2f;
+
 	/// <summary>
-	/// 咖啡豆唤醒的弹跳（原版 `Plant::Draw()` 的 `mWakeUpCounter` 分支）
+	/// 咖啡豆唤醒的弹跳（原版 `Plant::UpdateAbilities()` 的 `mWakeUpCounter` 分支 +
+	/// `Plant::UpdateReanim()` 的压弹分支）
 	///
-	/// 100 tick 里最后 70 tick 做一次 `EASE_SIN_WAVE` 的竖向压弹（1.0 → 0.8），
+	/// 100 tick 里最后 70 tick 走 `EASE_SIN_WAVE` 的竖向压弹（1.0 → 0.8），
 	/// 第 60 tick 播 `FOLEY_WAKEUP`（即唤醒后 0.4 秒）。
 	///
 	/// 这 1 秒里**还是睡姿**：原版只在 `mWakeUpCounter` 归零那一刻才 `SetSleeping(false)`，
@@ -1080,38 +1098,55 @@ public partial class Plant : Entity
 	/// </summary>
 	public void _advance_wake(float delta)
 	{
-		if (_wake_left <= 0.0f)
+		if (_wake_ticks <= 0)
 		{
 			return;
 		}
-		_wake_left = Mathf.Max(_wake_left - delta, 0.0f);
-		_wake_sound_left -= delta;
-		if (_wake_sound_left <= 0.0f && _wake_sound_left > -1.0f)
+		_wake_tick_accum += delta * TICKS_PER_SECOND;
+		while (_wake_tick_accum >= 1.0f && _wake_ticks > 0)
 		{
-			_wake_sound_left = -1.0f;
-			SoundManager.Instance.play_foley(AssetRegistry.get_audio("res://pak/sounds/wakeup.ogg"));
+			_wake_tick_accum -= 1.0f;
+			_wake_ticks--;
+			if (_wake_ticks == WAKE_FOLEY_TICK)
+			{
+				SoundManager.Instance.play_foley(AssetRegistry.get_audio("res://pak/sounds/wakeup.ogg"));
+			}
 		}
-		float counter = _wake_left * TICKS_PER_SECOND;
-		float factor = 1.0f;
-		if (counter <= 70.0f)
-		{
-			// `TodAnimateCurveFloat(70, 0, counter, 1.0, 0.8, EASE_SIN_WAVE)`
-			float progress = 1.0f - counter / 70.0f;
-			factor = 1.0f - 0.2f * Mathf.Sin(progress * Mathf.Pi * 0.5f);
-		}
-		_apply_wake_squash(factor);
-		if (_wake_left <= 0.0f)
+		if (_wake_ticks <= 0)
 		{
 			// 原版 counter == 0 才 `SetSleeping(false)`：先收压弹，再换回待机
+			_wake_tick_accum = 0.0f;
 			_clear_wake_squash();
 			set_asleep(false);
+			return;
 		}
+		_apply_wake_squash(_wake_scale_factor(_wake_ticks));
+	}
+
+	/// <summary>
+	/// 唤醒压弹倍率：原版 `TodAnimateCurveFloat(70, 0, mWakeUpCounter, 1.0f, 0.8f, CURVE_EASE_SIN_WAVE)`
+	///
+	/// `CURVE_EASE_SIN_WAVE` 的取值是 `sin(2π · smoothstep(t))`（`TodCommon.cpp` 的
+	/// `TodCurveEvaluate()`），`t` 从 0 走到 1：**0.3 秒压到 0.8、回到 1.0，再抻到 1.2、落回 1.0**
+	/// —— 一整下「先压扁再弹高」的弹簧，不是单调压到底。
+	/// （早先按 `sin(t·π/2)` 近似，整段都在往下压、压到底后一跳回原样，看着像被按住。）
+	/// </summary>
+	private static float _wake_scale_factor(int counter)
+	{
+		if (counter >= WAKE_CURVE_TICKS)
+		{
+			return 1.0f;
+		}
+		float t = (float)(WAKE_CURVE_TICKS - counter) / (float)WAKE_CURVE_TICKS;
+		float warped = Mathf.Sin(Mathf.Tau * (3.0f * t * t - 2.0f * t * t * t));
+		return 1.0f - WAKE_SQUASH * warped;
 	}
 
 	/// <summary>
 	/// 压弹：竖向缩到 [param factor]，同时下移 `80 - 80 × factor` 把底边钉回原位
 	/// （原版 `aScaleY *= aScaleFactor` + `aOffsetY += 80 - 80 × aScaleFactor`）
 	///
+	/// [param factor] 会走过 1.0 两头：压到 0.8 时补 `+16`、抻到 1.2 时补 `−16`，底边始终不动。
 	/// 位移走 `Entity.set_extra_draw_offset_y()` 叠加在每帧重算的基础绘制高度上；
 	/// 不能直接写 `animator.Position`，那一格 `_update_draw_offset()` 每帧都要用。
 	/// </summary>
@@ -1134,6 +1169,16 @@ public partial class Plant : Entity
 			animator.Scale = new Vector2(animator.Scale.X, 1.0f);
 		}
 		set_extra_draw_offset_y(0.0f);
+	}
+
+	/// <summary>
+	/// 丢掉唤醒流程本身（计时 + 压弹画面）：直接醒 / 被压扁 / 死亡时用
+	/// </summary>
+	private void _reset_wake()
+	{
+		_wake_ticks = 0;
+		_wake_tick_accum = 0.0f;
+		_clear_wake_squash();
 	}
 
 	/// <summary>
@@ -1894,9 +1939,7 @@ public partial class Plant : Entity
 		{
 			return;
 		}
-		_wake_left = 0.0f;
-		_wake_sound_left = 0.0f;
-		_clear_wake_squash();
+		_reset_wake();
 		set_asleep(false);
 	}
 
@@ -1908,12 +1951,12 @@ public partial class Plant : Entity
 	/// </summary>
 	public void wake_up_from_coffee()
 	{
-		if (!_asleep || _wake_left > 0.0f)
+		if (!_asleep || _wake_ticks > 0)
 		{
 			return;
 		}
-		_wake_left = 1.0f;
-		_wake_sound_left = 0.4f;
+		_wake_ticks = WAKE_TICKS;
+		_wake_tick_accum = 0.0f;
 	}
 
 	/// <summary>
@@ -2026,6 +2069,7 @@ public partial class Plant : Entity
 	public override void _play_default_death()
 	{
 		stop_animation();
+		_reset_wake();
 		_hide_sleep_z();
 		_dispose();
 	}
