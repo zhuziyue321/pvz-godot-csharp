@@ -109,16 +109,16 @@ public static class GardenDefs
 
     public static readonly Vector2 CELL_SIZE = new(75.0f, 75.0f);
 
-    /// <summary>盆底在格子里的 y（花盆 66×64，落底留 3px）；植物脚底落在盆口土面</summary>
+    /// <summary>
+    /// 花盆按「盆口土面」落位（`GardenPlant._place_pot`），不再按包围盒底贴格底；
+    /// 这个常量只剩「无盆植物的地面线」和「盆影」两处用。
+    /// </summary>
     public const float POT_BOTTOM_Y = 72.0f;
 
     public const float PLANT_SOIL_Y = 27.0f;
 
     /// <summary>水盆的水面更高，水生植物脚底贴水面而不是土面</summary>
     public const float PLANT_SOIL_Y_WATER = 12.0f;
-
-    /// <summary>花盆贴图的光学中心比包围盒中心偏右，整体左挪一点</summary>
-    public const float POT_X_NUDGE = -8.0f;
 
     /// <summary>花盆里水生植物用 `Pot_waterplants`（水面），其余 `Pot_zengarden`</summary>
     public const string POT_SCENE = "res://assets/reanim/plants/flower_pot/Pot.scn";

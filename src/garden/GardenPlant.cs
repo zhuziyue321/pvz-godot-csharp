@@ -57,6 +57,29 @@ public partial class GardenPlant : Node2D
     private static readonly Vector2 PHONOGRAPH_ICON_TOP_LEFT = new(10.0f, 7.0f);
     private static readonly Vector2 WATER_DROP_TOP_LEFT = new(17.0f, 9.0f);
 
+    /// <summary>
+    /// 原版盆栽脚底在盆口土面中心**往下约 8px**：`DrawPottedPlant` 里植物锚点在 `mY + PlantDrawHeightOffset`
+    /// （满级约 −5），盆的土面中心在 `mY + 26 + 38.9`，差值约 8。脚底正落在土面中心会显得整株「浮」在盆口。
+    /// </summary>
+    private const float PLANT_ROOT_SINK = 8.0f;
+
+    /// <summary>幼苗（`ZenGarden_sprout`）脚底只比土面低约 2px（原版 `PlantFlowerPotHeightOffset(SPROUT)` 的差值）</summary>
+    private const float PLANT_ROOT_SINK_SPROUT = 2.0f;
+
+    /// <summary>
+    /// 气泡相对「盆口土面中心」的偏移（原版 `DrawPlantOverlay` 是相对植物 `mX/mY` 的
+    /// `(50, 0)`；而原版花盆画在 `mY+26`，盆口土面中心约在 `mY+64.9`，
+    /// 于是气泡左边缘 = 土面中心 x + 9.6、上边缘 = 土面中心 y − 64.9）。
+    /// 以前按「植物包围盒顶 − 20」算，整只气泡比原版左移约 45px、上移约 40px，
+    /// 尾巴指不到植物头上。
+    /// </summary>
+    private const float BUBBLE_LEFT_FROM_SOIL_CENTER = 9.6f;
+    private const float BUBBLE_TOP_ABOVE_SOIL_CENTER = 64.9f;
+
+    /// <summary>无盆（蘑菇园 / 水族馆）时气泡相对「植物落脚点」的偏移（原版 `mY` 锚点的换算）</summary>
+    private const float BUBBLE_LEFT_FROM_GROUND = 10.0f;
+    private const float BUBBLE_TOP_ABOVE_GROUND = 58.0f;
+
     /// <summary>花盆土面（`IMAGE_REANIM_POT_TOP` / `IMAGE_REANIM_POT_TOP_DARK`）</summary>
     public const string POT_TOP_TEXTURE = "res://pak/reanim/Pot_top.png";
     public const string POT_TOP_DARK_TEXTURE = "res://pak/reanim/Pot_top_dark.png";
@@ -91,7 +114,10 @@ public partial class GardenPlant : Node2D
     private Sprite2D _water_icon = null;
     private StringName _built_species = "";
     private int _built_stage = -1;
-    private float _plant_height = 60.0f;
+    /// <summary>这一株有没有花盆 / 盆口土面（水面）在格内的 y / 植物落脚点（无盆时的地面）</summary>
+    private bool _has_pot = false;
+    private float _soil_y = GardenDefs.PLANT_SOIL_Y;
+    private float _ground_y = GardenDefs.POT_BOTTOM_Y - 10.0f;
     private GardenDefs.Need _need = GardenDefs.Need.NONE;
     private float _refresh_left = 0.0f;
     private float _bubble_hide_left = 0.0f;
@@ -125,7 +151,13 @@ public partial class GardenPlant : Node2D
         // 手持预览（area == -1）按阳光房算，原版光标也是连盆一起画。
         var pot_area = area == (GardenDefs.Area)(-1) ? GardenDefs.Area.GREENHOUSE : area;
         var with_pot = !suppress_pot && GardenDefs.uses_pot(pot_area, aquatic);
-        var root_y = with_pot ? soil_y : GardenDefs.POT_BOTTOM_Y - 10.0f;
+        _has_pot = with_pot;
+        _soil_y = soil_y;
+        _ground_y = GardenDefs.POT_BOTTOM_Y - 10.0f;
+        var sink = (GardenDefs.Stage)gd_int(data.GetValueOrDefault("stage", 0)) == GardenDefs.Stage.SPROUT
+            ? PLANT_ROOT_SINK_SPROUT
+            : PLANT_ROOT_SINK;
+        var root_y = with_pot ? soil_y + sink : _ground_y;
         // 盆先入树（在植物下面），植物的年龄缩放 / 朝向镜像都不带上它
         _pot_layer = new Node2D { Name = "PotLayer", Position = new Vector2(GardenDefs.CELL_SIZE.X * 0.5f, 0.0f) };
         AddChild(_pot_layer);
@@ -156,8 +188,12 @@ public partial class GardenPlant : Node2D
             {
                 return;
             }
-            _fit_node(_pot, GardenDefs.POT_BOTTOM_Y);
-            _pot.Position = new Vector2(_pot.Position.X + GardenDefs.POT_X_NUDGE, _pot.Position.Y);
+            // 原版 `DrawPottedPlant` 里花盆的 `PlantDrawHeightOffset(SEED_FLOWERPOT)` 是 +26，
+            // 盆口土面（`Pot_top` 那张椭圆的中心）落在植物锚点下方约 64.9px。
+            // 本作格位表用的是背景木箱的左上角（比原版 `mX/mY` 低 42px），所以不再按
+            // 「盆底贴格底」摆 —— 那会把整只盆压进木箱下半截、盆底漏到白架子上。
+            // 这里直接把盆口土面对到植物落脚点，植物就正好种在土里。
+            _place_pot(soil_y);
             _paint_pot();
         }
 
@@ -190,6 +226,47 @@ public partial class GardenPlant : Node2D
     private static Vector2 _bubble_local(Vector2 top_left)
     {
         return top_left - new Vector2(BUBBLE_SIZE, BUBBLE_SIZE) * 0.5f;
+    }
+
+    /// <summary>
+    /// 把盆口土面（`Pot_top` 椭圆中心）对到格内的 `soil_y`，水平居中。
+    ///
+    /// 原版盆栽的盆和植物共用 `mX/mY` 锚点，盆的绘制偏移是 `PlantDrawHeightOffset(SEED_FLOWERPOT) = +26`，
+    /// 所以「盆口土面」固定落在植物锚点下方约 64.9px；本作的格位表用的是背景木箱左上角
+    /// （比原版锚点低 42px），只要把土面对到「植物落脚点 − 8px」，盆和植物的相对关系就和原版一致。
+    /// </summary>
+    private void _place_pot(float soil_y)
+    {
+        var top = _pot.GetNodeOrNull<Sprite2D>("Pot_top");
+        if (top == null || top.Texture == null)
+        {
+            _fit_node(_pot, GardenDefs.POT_BOTTOM_Y);
+            return;
+        }
+        var inv = _pot.GetGlobalTransform().AffineInverse();
+        var xf = inv * top.GetGlobalTransform();
+        var rect = _sprite_content_rect(top);
+        var center = (xf * rect.Position + xf * rect.End) * 0.5f;
+        _pot.Position += new Vector2(-center.X, soil_y - center.Y);
+        if (_shadow != null)
+        {
+            // 影子落木箱底：跟着盆底走，盆抬高后不再与盆脱节
+            _shadow.Position = new Vector2(0.0f, _content_rect(_pot).End.Y + 4.0f);
+        }
+    }
+
+    /// <summary>
+    /// 气泡锚点照原版 `DrawPlantOverlay(50, 0)`：气泡在盆口土面右上方，尾巴朝左下压在植物头顶。
+    /// 以前用「植物包围盒顶 − 20」且 x 写死 28，整只气泡偏左偏上，尾巴指到空处。
+    /// </summary>
+    private void _place_bubble()
+    {
+        var left = GardenDefs.CELL_SIZE.X * 0.5f
+            + (_has_pot ? BUBBLE_LEFT_FROM_SOIL_CENTER : BUBBLE_LEFT_FROM_GROUND);
+        var top = _has_pot
+            ? _soil_y - BUBBLE_TOP_ABOVE_SOIL_CENTER
+            : _ground_y - BUBBLE_TOP_ABOVE_GROUND;
+        _bubble.Position = new Vector2(left + BUBBLE_SIZE * 0.5f, top + BUBBLE_SIZE * 0.5f);
     }
 
     private Node2D _make_pot()
@@ -245,7 +322,6 @@ public partial class GardenPlant : Node2D
             {
                 _visual.Scale = new Vector2(-1.0f, _visual.Scale.Y);
             }
-            _plant_height = _content_height(_sprout);
             EmitSignal(SignalName.visual_changed);
             return;
         }
@@ -270,7 +346,6 @@ public partial class GardenPlant : Node2D
                 }
                 _fit_node(_sprout, 0.0f);
             }
-            _plant_height = 30.0f;
             return;
         }
         _visual.AddChild(_plant);
@@ -282,7 +357,6 @@ public partial class GardenPlant : Node2D
             return;
         }
         _fit_node(_plant, 0.0f);
-        _plant_height = _content_height(_plant);
         var scale_factor = 1.0f;
         switch ((GardenDefs.Stage)stage)
         {
@@ -378,11 +452,6 @@ public partial class GardenPlant : Node2D
             result.AddRange(_all_sprites(child));
         }
         return result;
-    }
-
-    private float _content_height(Node root)
-    {
-        return Math.Max(_content_rect(root).Size.Y, 20.0f);
     }
 
     /// <summary>把 root 摆到「底边中点 = 父节点原点」</summary>
@@ -787,10 +856,9 @@ public partial class GardenPlant : Node2D
                 ? PHONOGRAPH_ICON_TOP_LEFT
                 : NEED_ICON_TOP_LEFT);
         }
-        var height = _plant_height * Mathf.Abs(_visual.Scale.Y);
-        // 气泡挂在植物头顶偏右一点（原版 `DrawPlantOverlay` 的 (50, 0) 是相对格子左上角的：
-        // 气泡左边缘在格内 x=50、上边缘在格顶，尾巴朝左下指向植物）。这里按植物实际高度对齐到头顶。
-        _bubble.Position = new Vector2(28.0f, _visual.Position.Y - height - 20.0f);
+        // 气泡按原版 `DrawPlantOverlay` 的锚点挂在盆口右上方（无盆时挂在地面右上方），
+        // 不再随植物包围盒高度浮动：原版气泡相对格子是固定的，幼苗长成后位置不动。
+        _place_bubble();
         _bubble_hide_left = 0.0f;
     }
 
