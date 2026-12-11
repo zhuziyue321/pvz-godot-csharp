@@ -1102,11 +1102,12 @@ public partial class BattleManager : Node
 	}
 
 	/// <summary>
-	/// 蹦极把一格最上面的植物抓走（原版 `BungeeStealTarget()` + `BungeeLiftTarget()`）：
-	/// 植物按 `bungee` 死因直接移除，花盆 / 莲叶垫底那一层留下；
-	/// 抓走时顺手拆该格的梯子（`BungeeStealTarget()` 的 `GridItemDie()`）。
+	/// 蹦极把一格最上面的植物「拎起来」（原版 `BungeeStealTarget()`）：
+	/// 从棋盘除名（`plant_removed` 照发、原因 `bungee`）、让它整棵停摆、拆该格梯子，
+	/// 节点交给蹦极抱着摆位置；真正销毁在升空末尾（或者被抓中打死时）。
+	/// 花盆 / 莲叶垫底那一层留下。
 	/// </summary>
-	public Plant steal_plant_at(int lane, int col)
+	public Plant take_plant_for_bungee(int lane, int col)
 	{
 		var plant = get_bungee_plant_at(lane, col);
 		if (plant == null)
@@ -1127,14 +1128,32 @@ public partial class BattleManager : Node
 		// 原版 `BungeeStealTarget()`：抓走这一格的植物时，先把该格的梯子拆掉
 		remove_ladder(lane, col);
 		plant.set_death_cause("bungee");
-		plant.die();
-		Log.Info($"战斗管理器：蹦极抓走 ({lane}, {col}) 的 {plant.id}");
+		plant.begin_bungee_carry();
+		// 只除名，不走 `die()`：节点要留着被蹦极抱着升空
+		_on_plant_removed(plant);
+		Log.Info($"战斗管理器：蹦极拎起 ({lane}, {col}) 的 {plant.id}");
 		// 原版 `BungeeLiftTarget()`：香蒲被拎走、格子里还套着南瓜 → 水下补一片荷叶
 		if (stolen_id == "pvz:cattail" && had_pumpkin)
 		{
 			spawn_plant_at("pvz:lily_pad", lane, col);
 		}
 		return plant;
+	}
+
+	/// <summary>
+	/// 蹦极没抓成（「刚抓住、还没抬起来」那段被打死）把植物放回格子：
+	/// 原版 `BungeeDropPlant()` 的 `GETTING_GRABBED_BY_BUNGEE → NOT_ON_BUNGEE`
+	/// </summary>
+	public void return_plant_from_bungee(Plant plant)
+	{
+		if (plant == null || !IsInstanceValid(plant))
+		{
+			return;
+		}
+		plant.end_bungee_carry();
+		_plants.Add(plant);
+		_register_plant(plant, plant.lane, plant.col);
+		Log.Info($"战斗管理器：蹦极没抓走 ({plant.lane}, {plant.col}) 的 {plant.id}，放回原位");
 	}
 
 	#endregion
@@ -3199,10 +3218,11 @@ public partial class BattleManager : Node
 		// 业务组件（舞王）只拿一个 Callable，不反向 import BattleManager
 		zombie.summon_service = Callable.From((StringName id, int lane, Vector2 at) =>
 			spawn_summoned_zombie(id, lane, at));
-		// 蹦极同样只拿两个口子：选目标格 / 抓走一格最上面的植物
+		// 蹦极同样只拿三个口子：选目标格 / 拎起一株植物 / 没抓成放回
 		zombie.bungee_target_service = Callable.From((GodotArray excluded, int column) =>
 			pick_bungee_target(excluded, column));
-		zombie.bungee_steal_service = Callable.From((int lane, int col) => steal_plant_at(lane, col));
+		zombie.bungee_steal_service = Callable.From((int lane, int col) => take_plant_for_bungee(lane, col));
+		zombie.bungee_return_service = Callable.From((Plant plant) => return_plant_from_bungee(plant));
 		// 梯子：某格有没有梯子 / 在某格架梯（梯子僵尸与所有爬梯僵尸共用）
 		zombie.ladder_service = Callable.From((int lane, int col) => has_ladder_at(lane, col));
 		zombie.ladder_add_service = Callable.From((int lane, int col) => add_ladder(lane, col));
@@ -3952,7 +3972,15 @@ public partial class BattleManager : Node
 
 	public void _on_plant_removed(Plant plant)
 	{
-		_plants.Remove(plant);
+		if (plant == null)
+		{
+			return;
+		}
+		if (!_plants.Remove(plant))
+		{
+			// 已经不在存活表里（被蹦极抱走时先摘过一次）：销毁那一下不再重复发事件
+			return;
+		}
 		var key = cell_key(plant.lane, plant.col);
 		if (_plant_cells.ContainsKey(key))
 		{

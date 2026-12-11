@@ -150,6 +150,12 @@ public partial class ZombieBungeeComponent : Node
 	/// </summary>
 	public Zombie drop_carry = null;
 
+	/// <summary>
+	/// 整段不画靶心（原版 `DrawBungeeTarget()` 开头 `IsFinalBossLevel()` 直接 return；
+	/// 僵王投放的那三只走这里）
+	/// </summary>
+	public bool hide_target = false;
+
 	private Zombie _zombie = null;
 
 	private bool _drop_mode = false;
@@ -178,6 +184,18 @@ public partial class ZombieBungeeComponent : Node
 	/// <summary>被萝卜伞弹过（原版 `mHitUmbrella`：整段不再画影子 / 靶心）</summary>
 	private bool _hit_umbrella = false;
 
+	/// <summary>正抱在身上的植物（原版 `mTargetPlantID`；从 grab 那一刻起归蹦极画）</summary>
+	private Plant _grabbed_plant = null;
+
+	/// <summary>被抱植物的原格位置（放回 / 计算跟随偏移的基准）</summary>
+	private Vector2 _grabbed_origin = Vector2.Zero;
+
+	/// <summary>被抱植物相对蹦极原点的偏移（原版用植物自己的 `mX/mY` 画）</summary>
+	private Vector2 _grabbed_local = Vector2.Zero;
+
+	/// <summary>已经抬起来了（原版 `RISING_WITH_BUNGEE`：这时被打死植物跟着没）</summary>
+	private bool _grabbed_lifted = false;
+
 	private Sprite2D _cord = null;
 
 	private Sprite2D _target_icon = null;
@@ -187,6 +205,26 @@ public partial class ZombieBungeeComponent : Node
 	public void setup(Zombie host)
 	{
 		_zombie = host;
+		if (_zombie != null)
+		{
+			// 死亡要在节点被收走之前处理手里的东西（放回植物 / 植物跟着没 / 被吊僵尸一起消失）
+			_zombie.died += _on_host_died;
+		}
+	}
+
+	/// <summary>
+	/// 蹦极死了（原版 `DieNoLoot()` → `BungeeDie()`）：先收手里的植物与被吊的僵尸，
+	/// 再藏绳索 / 靶心 —— 不能等 `_ExitTree()`，那时候植物已经没法放回格子了
+	/// </summary>
+	public void _on_host_died()
+	{
+		_hide_visuals();
+		_drop_grabbed_plant();
+		if (_drop_mode)
+		{
+			_kill_carry();
+			_phase = Phase.DONE;
+		}
 	}
 
 	/// <summary>
@@ -358,14 +396,8 @@ public partial class ZombieBungeeComponent : Node
 		}
 		if (!_zombie.is_alive())
 		{
-			_hide_visuals();
-			// 吊着僵尸时被打死：先把被吊的那只放开，别让它永远藏在半空拖住清场
-			if (_drop_mode && _phase != Phase.DONE)
-			{
-				_raise_carry_to_ground();
-				_release_carry();
-				_phase = Phase.DONE;
-			}
+			// 正常走 `_on_host_died()`；这里只兜底「血量归零但事件没接上」的情况
+			_on_host_died();
 			return;
 		}
 		float dt = (float)delta;
@@ -428,11 +460,14 @@ public partial class ZombieBungeeComponent : Node
 			case Phase.RAISING:
 				_altitude = Mathf.Min(_altitude + RISE_SPEED * dt, RISE_EXIT_ALTITUDE);
 				_zombie.set_visual_offset(-_altitude);
+				_sync_grabbed();
 				_sync_visuals();
 				if (_altitude >= RISE_EXIT_ALTITUDE)
 				{
 					_phase = Phase.DONE;
 					_hide_visuals();
+					// 原版 `DieNoLoot()` → `BungeeDie()`：抓到的植物这时才真正 `Die()`
+					_destroy_grabbed_plant();
 					_zombie.disappear("bungee_leave");
 				}
 				break;
@@ -503,19 +538,6 @@ public partial class ZombieBungeeComponent : Node
 	}
 
 	/// <summary>
-	/// 蹦极在空投途中被打死：被吊的那只直接放到地面再松手，别悬在半空
-	/// </summary>
-	private void _raise_carry_to_ground()
-	{
-		Zombie carry = drop_carry;
-		if (carry == null || !GodotObject.IsInstanceValid(carry))
-		{
-			return;
-		}
-		carry.set_visual_offset(0.0f);
-	}
-
-	/// <summary>
 	/// 被萝卜伞弹开：伞播 block，蹦极原地改回升空，直接退场
 	/// </summary>
 	public void _bounce_off_umbrella(Plant umbrella)
@@ -537,14 +559,16 @@ public partial class ZombieBungeeComponent : Node
 	}
 
 	/// <summary>
-	/// 蹦极先离场（被打死 / 场景收尾）也不能把被吊的僵尸留在「藏着 + 按住」的状态
+	/// 蹦极先离场（被打死 / 场景收尾）也不能把被吊的僵尸 / 抱着的植物留在场上：
+	/// 被吊的按 `DieNoLoot()` 一起消失，抱着的植物按原版 `BungeeDie()` 移除
 	/// </summary>
 	public override void _ExitTree()
 	{
 		if (_drop_mode)
 		{
-			_release_carry();
+			_kill_carry();
 		}
+		_destroy_grabbed_plant();
 	}
 
 	/// <summary>
@@ -573,30 +597,124 @@ public partial class ZombieBungeeComponent : Node
 	}
 
 	/// <summary>
-	/// 抓取：播 grab（原版 `PlayZombieReanim("anim_grab", PLAY_ONCE_AND_HOLD, 20, 24.0f)`），
-	/// 播完由 `_lift()` 真正移除植物
+	/// 抓取（原版 `BungeeStealTarget()`）：播 grab（`anim_grab` PLAY_ONCE_AND_HOLD, 20, 24fps），
+	/// 同一拍就把目标格的植物拎起来抱在身上 —— 植物从棋盘除名、冻在抓住那一拍，
+	/// 由这里每帧摆到「原格 + 30 - mAltitude」（原版 `DrawBungeeReanim()` 的 `g->mTransY`）。
 	/// </summary>
 	public void _grab()
 	{
 		float seconds = _zombie.play_bungee_grab();
 		_phase = Phase.GRABBING;
 		_timer = Mathf.Max(seconds, GRAB_FALLBACK_SECONDS);
+		_attach_grabbed_plant();
+	}
+
+	/// <summary>架上被抱的植物：记住原格位置、抬高层级（原版 `RENDER_LAYER_PROJECTILE`）并摆到位</summary>
+	private void _attach_grabbed_plant()
+	{
+		Callable take = _zombie.bungee_steal_service;
+		if (take.Target == null && take.Delegate == null)
+		{
+			return;
+		}
+		var node = take.Call(target_cell.Y, target_cell.X).AsGodotObject();
+		if (node is not Plant plant || !GodotObject.IsInstanceValid(plant))
+		{
+			return;
+		}
+		_grabbed_plant = plant;
+		_grabbed_lifted = false;
+		_grabbed_origin = plant.Position;
+		_grabbed_local = _grabbed_origin - _zombie.Position;
+		// 原版把它画在身体之上、手臂之下：这里抬到蹦极之上（同一行内只差 1 层）
+		plant.ZIndex = _zombie.ZIndex + 1;
+		_sync_grabbed();
 	}
 
 	/// <summary>
-	/// 升空：把目标格最上面的植物交给战斗管理器移除，再播 raise 往上走
+	/// 被抱的植物跟着走：原版 `g->mTransY += 30 - mAltitude`（地刺 / 地刺王升空时再压 34）
+	/// </summary>
+	private void _sync_grabbed()
+	{
+		if (_grabbed_plant == null || !GodotObject.IsInstanceValid(_grabbed_plant))
+		{
+			return;
+		}
+		float lift = 30.0f - _altitude;
+		if (_grabbed_lifted && _grabbed_plant.definition != null
+			&& (_grabbed_plant.definition.id == "pvz:spikeweed"
+				|| _grabbed_plant.definition.id == "pvz:spike_rock"))
+		{
+			lift -= 34.0f;
+		}
+		_grabbed_plant.Position = _zombie.Position + _grabbed_local + new Vector2(0.0f, lift);
+	}
+
+	/// <summary>
+	/// 升空：播 raise，抓到的植物继续跟着往上（`_sync_grabbed()`），到 600 才真正销毁
 	/// </summary>
 	public void _lift()
 	{
-		Callable steal = _zombie.bungee_steal_service;
-		if (steal.Target != null || steal.Delegate != null)
-		{
-			steal.Call(target_cell.Y, target_cell.X);
-		}
+		_grabbed_lifted = true;
 		_zombie.play_bungee_raise();
 		_phase = Phase.RAISING;
 		_play(SOUND_FLOOP);
+		_sync_grabbed();
 		_sync_visuals();
+	}
+
+	/// <summary>把抱着的植物真正移除（原版 `BungeeDie()` → `aPlant->Die()`）</summary>
+	private void _destroy_grabbed_plant()
+	{
+		Plant plant = _grabbed_plant;
+		_grabbed_plant = null;
+		if (plant == null || !GodotObject.IsInstanceValid(plant))
+		{
+			return;
+		}
+		plant.die();
+	}
+
+	/// <summary>
+	/// 蹦极被打死时处理手里的植物（原版 `BungeeDropPlant()`）：
+	/// 还没抬起来（`GETTING_GRABBED_BY_BUNGEE`）→ 放回原位继续正常；
+	/// 已经抬起来（`RISING_WITH_BUNGEE`）→ 植物跟着没（`Die()`）。
+	/// </summary>
+	private void _drop_grabbed_plant()
+	{
+		Plant plant = _grabbed_plant;
+		_grabbed_plant = null;
+		if (plant == null || !GodotObject.IsInstanceValid(plant))
+		{
+			return;
+		}
+		if (_grabbed_lifted)
+		{
+			plant.die();
+			return;
+		}
+		plant.Position = _grabbed_origin;
+		Callable give_back = _zombie.bungee_return_service;
+		if (give_back.Target != null || give_back.Delegate != null)
+		{
+			give_back.Call(plant);
+			return;
+		}
+		plant.die();
+	}
+
+	/// <summary>空投途中蹦极被打死：被吊的那只按原版 `DieNoLoot()` 一起消失</summary>
+	private void _kill_carry()
+	{
+		Zombie carry = drop_carry;
+		drop_carry = null;
+		if (carry == null || !GodotObject.IsInstanceValid(carry) || !carry.is_alive() || !carry.IsInsideTree())
+		{
+			return;
+		}
+		carry.set_visual_offset(0.0f);
+		carry.set_death_cause("bungee_drop");
+		carry.die(DeathMethods.VANISH);
 	}
 
 	/// <summary>
@@ -677,7 +795,7 @@ public partial class ZombieBungeeComponent : Node
 			// 原版第一格画在 `aPosY - celHeight`（占 [aPosY-64, aPosY]），整根绳的下沿就是身体轨道
 			_cord.Position = new Vector2(CORD_X, body_local.Y - CORD_REGION_HEIGHT);
 		}
-		if (_target_icon == null || _drop_mode || _hit_umbrella)
+		if (_target_icon == null || _drop_mode || _hit_umbrella || hide_target)
 		{
 			if (_target_icon != null)
 			{

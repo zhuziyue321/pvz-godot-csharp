@@ -217,6 +217,11 @@ public partial class Plant : Entity
 	/// </summary>
 	private bool _squished = false;
 
+	/// <summary>
+	/// 正被蹦极拎着（原版 `mOnBungeeState != NOT_ON_BUNGEE`）
+	/// </summary>
+	private bool _bungee_carried = false;
+
 	private float _squish_left = 0.0f;
 
 	/// <summary>
@@ -1974,6 +1979,43 @@ public partial class Plant : Entity
 	#endregion
 
 	#region 收场
+
+	/// <summary>
+	/// 被蹦极拎起来（原版 `mOnBungeeState = GETTING_GRABBED_BY_BUNGEE`）：整棵停摆
+	///
+	/// `Plant::Update()` 对 `mOnBungeeState != NOT_ON_BUNGEE` 直接 return —— 不再射击 / 产阳光、
+	/// 动画冻在抓住那一拍（原版 `mAnimRate = 0.1f`）、影子不画，位置改由蹦极每帧摆。
+	/// </summary>
+	public void begin_bungee_carry()
+	{
+		_bungee_carried = true;
+		ProcessMode = ProcessModeEnum.Disabled;
+		if (shadow != null && IsInstanceValid(shadow))
+		{
+			shadow.Visible = false;
+		}
+	}
+
+	/// <summary>
+	/// 蹦极在「刚抓住、还没抬起来」那段被打死：植物回原位继续正常
+	/// （原版 `BungeeDropPlant()` 的 `GETTING_GRABBED_BY_BUNGEE → NOT_ON_BUNGEE`）
+	/// </summary>
+	public void end_bungee_carry()
+	{
+		_bungee_carried = false;
+		ProcessMode = ProcessModeEnum.Inherit;
+		if (shadow != null && IsInstanceValid(shadow))
+		{
+			shadow.Visible = true;
+		}
+		update_z_index();
+	}
+
+	/// <summary>正被蹦极拎着（影子 / 位置都不归自己管）</summary>
+	public bool is_bungee_carried()
+	{
+		return _bungee_carried;
+	}
 
 	/// <summary>
 	/// 植物没有倒地动作：死了立刻从场上消失（原版 `Plant::Die()` 先清格子再销毁）

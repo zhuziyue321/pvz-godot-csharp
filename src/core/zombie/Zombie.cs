@@ -1049,11 +1049,14 @@ public partial class Zombie : Entity
 	public Callable plant_sun_drop_service = default;
 
 	/// <summary>
-	/// 蹦极的两个口子（同样由 `BattleManager` 注入）：选目标格 / 抓走一格最上面的植物
+	/// 蹦极的三个口子（同样由 `BattleManager` 注入）：选目标格 / 拎起一株植物 /
+	/// 没抓成（`GRABBING` 段被打死）把植物放回格子
 	/// </summary>
 	public Callable bungee_target_service = default;
 
 	public Callable bungee_steal_service = default;
+
+	public Callable bungee_return_service = default;
 
 	/// <summary>
 	/// 梯子的两个口子：某格有没有梯子 / 在某格架一把梯子

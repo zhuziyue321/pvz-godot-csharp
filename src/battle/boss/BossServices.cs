@@ -276,6 +276,8 @@ public partial class BossServices : BattleMode
 		zombie.bungee.target_cell = cell;
 		zombie.bungee.start_height = BUNGEE_START_HEIGHT;
 		zombie.bungee.dive_seconds = BUNGEE_START_HEIGHT / BUNGEE_DROP_SPEED;
+		// 原版 `DrawBungeeTarget()` 在 `IsFinalBossLevel()` 时整段不画靶心
+		zombie.bungee.hide_target = true;
 		var x = 700.0f;
 		var map = manager.get_map();
 		var y = (float)row * 100.0f;

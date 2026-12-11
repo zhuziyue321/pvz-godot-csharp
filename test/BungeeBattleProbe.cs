@@ -28,6 +28,9 @@ public partial class BungeeBattleProbe : Node2D
 	private ulong _t_bottom = 0;
 	private ulong _t_grab = 0;
 
+	/// <summary>目标植物的原格位置（判断「被拎起来抬了多少」）</summary>
+	private Vector2 _plant_origin = Vector2.Zero;
+
 	public override async void _Ready()
 	{
 		var loader = ModLoader.Instance;
@@ -139,7 +142,8 @@ public partial class BungeeBattleProbe : Node2D
 			return;
 		}
 		Plant plant = manager.place_free_plant("pvz:peashooter", LANE, COL);
-		Log.Info($"probe: plant={(plant != null)} at ({LANE},{COL})");
+		_plant_origin = plant != null && GodotObject.IsInstanceValid(plant) ? plant.Position : Vector2.Zero;
+		Log.Info($"probe: plant={(plant != null)} at ({LANE},{COL}) origin={_plant_origin}");
 
 		Zombie bungee = manager.spawn_zombie(BattleManager.BUNGEE_ZOMBIE_ID, LANE);
 		if (bungee == null || bungee.bungee == null)
@@ -191,36 +195,59 @@ public partial class BungeeBattleProbe : Node2D
 		Log.Info($"probe: shadow visible={shadow?.Visible} pos={shadow?.GlobalPosition} " +
 			$"scale={shadow?.Scale} modulate={shadow?.Modulate}");
 
-		// 抓取
+		// 抓取：同一拍植物就被拎在身上（棋盘里已经没它、节点还在、位置抬 30 px）
 		while (bungee.bungee.get_phase() == (int)ZombieBungeeComponent.Phase.AT_BOTTOM)
 		{
 			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 		}
 		_t_grab = Time.GetTicksMsec();
-		Log.Info($"probe: grab started after {(_t_grab - _t_bottom) / 1000.0:F2}s standing");
+		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+		bool still_on_board = manager.get_plants_at(LANE, COL).Count > 0;
+		float grab_lift = plant != null && GodotObject.IsInstanceValid(plant) ? plant.Position.Y - _plant_origin.Y : 0.0f;
+		Log.Info($"probe: grab after {(_t_grab - _t_bottom) / 1000.0:F2}s standing, " +
+			$"plant_on_board={still_on_board} plant_valid={GodotObject.IsInstanceValid(plant)} " +
+			$"lift={grab_lift:F1} carried={(plant != null && GodotObject.IsInstanceValid(plant) && plant.is_bungee_carried())}");
 		_shot("__probe_bungee_battle_grab.png");
+		if (still_on_board || plant == null || !GodotObject.IsInstanceValid(plant) || !plant.is_bungee_carried())
+		{
+			_fail("抓取时植物没被拎在身上");
+		}
+		if (grab_lift < 20.0f || grab_lift > 40.0f)
+		{
+			_fail($"被拎的植物没抬到 +30（{grab_lift:F1}）");
+		}
 
-		// 升空
+		// 升空：植物跟着一起往上（+30 - mAltitude）
 		while (bungee.bungee.get_phase() == (int)ZombieBungeeComponent.Phase.GRABBING)
 		{
 			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 		}
 		ulong t_rise = Time.GetTicksMsec();
-		Log.Info($"probe: grab took {(t_rise - _t_grab) / 1000.0:F2}s, " +
-			$"plant alive after lift={plant != null && GodotObject.IsInstanceValid(plant) && plant.is_alive()}");
-		while (bungee.bungee.get_altitude() < 300.0f)
+		Log.Info($"probe: grab took {(t_rise - _t_grab) / 1000.0:F2}s");
+		while (bungee.bungee.get_altitude() < 150.0f)
 		{
 			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 		}
+		float rise_lift = plant != null && GodotObject.IsInstanceValid(plant) ? plant.Position.Y - _plant_origin.Y : 0.0f;
+		float expect_lift = 30.0f - bungee.bungee.get_altitude();
+		Log.Info($"probe: raise altitude={bungee.bungee.get_altitude():F1} plant_lift={rise_lift:F1} " +
+			$"expect={expect_lift:F1}");
 		_shot("__probe_bungee_battle_raise.png");
+		if (Mathf.Abs(rise_lift - expect_lift) > 6.0f)
+		{
+			_fail($"被抱的植物没跟着升空（lift={rise_lift:F1} 期望 {expect_lift:F1}）");
+		}
 		while (GodotObject.IsInstanceValid(bungee) && bungee.bungee.get_phase() != (int)ZombieBungeeComponent.Phase.DONE)
 		{
 			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 		}
 		float rise = (Time.GetTicksMsec() - t_rise) / 1000.0f;
-		Log.Info($"probe: rise 0->600 in {rise:F2}s");
+		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+		Log.Info($"probe: rise 0->600 in {rise:F2}s, plant gone={!GodotObject.IsInstanceValid(plant) || !plant.is_alive()}");
 
-		if (entry_altitude < ZombieBungeeComponent.ENTRY_ALTITUDE - 1.0f
+		// 采样点已经晚了几帧（每 tick 8 px），下界留 100 px 余量
+		if (entry_altitude < ZombieBungeeComponent.ENTRY_ALTITUDE - 100.0f
 			|| entry_altitude > ZombieBungeeComponent.ENTRY_ALTITUDE + ZombieBungeeComponent.ENTRY_ALTITUDE_RANDOM)
 		{
 			_fail($"出生高度不对：{entry_altitude}");
@@ -238,11 +265,65 @@ public partial class BungeeBattleProbe : Node2D
 		}
 		if (plant != null && GodotObject.IsInstanceValid(plant) && plant.is_alive())
 		{
-			_fail("抓完植物还在");
+			_fail("升空走完植物还在");
 		}
 
+		await _check_grab_death(manager);
 		await _check_drop(manager);
 		_finish();
+	}
+
+	/// <summary>
+	/// 刚抓住就被打死：原版 `BungeeDropPlant()` 的 `GETTING_GRABBED_BY_BUNGEE → NOT_ON_BUNGEE`，
+	/// 植物回原位继续正常（不是跟着消失）
+	/// </summary>
+	private async Task _check_grab_death(BattleManager manager)
+	{
+		const int lane = 1;
+		const int col = 6;
+		Plant plant = manager.place_free_plant("pvz:sunflower", lane, col);
+		Zombie bungee = manager.spawn_zombie(BattleManager.BUNGEE_ZOMBIE_ID, lane);
+		if (plant == null || bungee == null || bungee.bungee == null)
+		{
+			_fail("放回场景没摆起来");
+			return;
+		}
+		bungee.bungee.target_cell = new Vector2I(col, lane);
+		for (var i = 0; i < 600; i += 1)
+		{
+			if (bungee.bungee.get_phase() == (int)ZombieBungeeComponent.Phase.DIVING)
+			{
+				break;
+			}
+			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+		}
+		for (var i = 0; i < 1200; i += 1)
+		{
+			if (bungee.bungee.get_phase() == (int)ZombieBungeeComponent.Phase.GRABBING)
+			{
+				break;
+			}
+			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+		}
+		if (bungee.bungee.get_phase() != (int)ZombieBungeeComponent.Phase.GRABBING)
+		{
+			_fail($"第二次蹦极没进抓取段（phase={bungee.bungee.get_phase()}）");
+			return;
+		}
+		bungee.set_death_cause("probe");
+		bungee.die(DeathMethods.VANISH);
+		for (var i = 0; i < 10; i += 1)
+		{
+			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+		}
+		bool back = plant != null && GodotObject.IsInstanceValid(plant) && plant.is_alive()
+			&& !plant.is_bungee_carried() && manager.get_plants_at(lane, col).Count > 0;
+		Log.Info($"probe: killed while grabbing → plant back={back} pos={plant?.Position} " +
+			$"carried={(plant != null && GodotObject.IsInstanceValid(plant) && plant.is_bungee_carried())}");
+		if (!back)
+		{
+			_fail("抓取段被打死，植物没放回格子");
+		}
 	}
 
 	/// <summary>空投（5-5 蹦极闪电战）：被吊的僵尸从高空一路可见、落地就开走</summary>
@@ -297,6 +378,36 @@ public partial class BungeeBattleProbe : Node2D
 		if (Mathf.Abs(carried.get_visual_offset()) > 1.0f)
 		{
 			_fail($"落地后被吊的僵尸还挂在半空（offset={carried.get_visual_offset()}）");
+		}
+
+		// 空投途中把蹦极打死：原版 `BungeeDie()` 让被吊的那只 `DieNoLoot()`（一起消失）
+		Zombie carried2 = manager.spawn_zombie("pvz:normal", 4);
+		Zombie bungee2 = manager.spawn_zombie(BattleManager.BUNGEE_ZOMBIE_ID, 4);
+		if (carried2 == null || bungee2 == null || bungee2.bungee == null)
+		{
+			_fail("第二个空投没摆起来");
+			return;
+		}
+		bungee2.bungee.setup_drop(carried2, new Vector2I(4, 4));
+		for (var i = 0; i < 600; i += 1)
+		{
+			if (bungee2.bungee.get_altitude() < 1000.0f)
+			{
+				break;
+			}
+			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+		}
+		bungee2.set_death_cause("probe");
+		bungee2.die(DeathMethods.VANISH);
+		for (var i = 0; i < 10; i += 1)
+		{
+			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+		}
+		bool carry_gone = !GodotObject.IsInstanceValid(carried2) || !carried2.is_alive();
+		Log.Info($"probe: killed mid-drop → carried gone={carry_gone}");
+		if (!carry_gone)
+		{
+			_fail("空投途中打死蹦极，被吊的僵尸没跟着消失");
 		}
 	}
 
