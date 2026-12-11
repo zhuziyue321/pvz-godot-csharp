@@ -5,10 +5,13 @@ using System.Threading.Tasks;
 namespace Pvz.Mods.DebugMode;
 
 /// <summary>
-/// 调试模组的**测试沙盒**关卡：白天前院、一只僵尸也不自动出、选卡里能挑植物与僵尸
+/// 调试模组的**测试沙盒**关卡：地图由调试页下拉框选（默认白天前院）、一只僵尸也不自动出、
+/// 选卡里能挑植物与僵尸
 ///
 /// 移植自 `../pvz-dream-refactor/mods/debug_mode/test_sandbox.gd`（源：`../Dream/mods_builtin/debug_mode`）。
 /// 与正常关卡的差别：
+///   0. 地图可选：`selected_scene_id` 换 `battle_scene` 表里的任意场景（前院昼夜 / 泳池 / 浓雾 /
+///      屋顶 / 月夜 / 僵王 / 水族馆），调试页下拉框改它；
 ///   1. 不出怪：`configure_flow()` 把波次整段关掉（`spawn_waves = false`），
 ///      草坪上一只僵尸都不会自己走过来 —— 想测什么植物就慢慢种；
 ///   2. 选卡给全：`get_chooser_pages()` 拆成两页（第 1 页全部植物、第 2 页全部僵尸卡），
@@ -33,11 +36,23 @@ public partial class TestSandbox : BattleLevel
     /// <summary>卡槽格数：植物与僵尸混选，直接给到上限 10</summary>
     public const int TEST_CARD_SLOTS = 10;
 
+    /// <summary>
+    /// 本关用哪张地图（`battle_scene` 表 id），默认白天前院；调试页的「沙盒地图」下拉框改它
+    ///
+    /// 用静态字段是为了让**两份关卡实例看上同一个选择**：调试页拼进关参数时建一份
+    /// （`Main._build_test_entry()`），`BattleScreen._setup_level()` 又按脚本路径建一份。
+    /// 只改进关参数里的 `scene_id` 会出现「地图换了、规则还是前院白天」的错位 ——
+    /// 规则（泳池 / 屋顶 / 夜晚）读的是关卡实例自己的 `scene_id`，见 `BattleLevel._can_dave_pick()`。
+    /// 控制台 / 探针也可以直接改它。
+    /// </summary>
+    public static StringName selected_scene_id = BattleScenes.FRONT_DAY;
+
     public TestSandbox()
     {
         adventure_level = 0;
         display_name = "测试沙盒";
-        scene_id = BattleScenes.FRONT_DAY;
+        // 空串当没选（静态字段被别处清掉时）退回白天前院，别让 is_valid() 挂掉
+        scene_id = selected_scene_id != "" ? selected_scene_id : BattleScenes.FRONT_DAY;
         flow_id = BattleFlows.ADVENTURE;
         // 波数只为了过 `BattleLauncher.prepare()` 的校验：流程不发波，这个数不会真的出怪
         wave_count = 1;

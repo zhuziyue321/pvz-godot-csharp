@@ -10,8 +10,9 @@ namespace Pvz.Mods.DebugMode;
 ///
 /// 移植自 `../pvz-dream-refactor/mods/debug_mode/main.gd`（源：`../Dream/mods_builtin/debug_mode`）。
 /// 页签走 `SettingsPanel.register_page()`，内容由 `SettingsPage` 的 `add_*` 拼。现在七项：
-///   · 「测试沙盒」按钮：直接进本模组的 `debug_mode:test_sandbox` 关（白天前院、不出僵尸；
-///     选卡第 1 页植物 / 第 2 页僵尸，僵尸卡选中后点草坪就放一只，见 `TestSandbox.cs`）；
+///   · 「沙盒地图」下拉框 + 「测试沙盒」按钮：进本模组的 `debug_mode:test_sandbox` 关
+///     （地图 = 下拉框选的 `battle_scene`，默认白天前院，不出僵尸；选卡第 1 页植物 / 第 2 页僵尸，
+///     僵尸卡选中后点草坪就放一只，见 `TestSandbox.cs`）；
 ///   · 「创造模式」：打开后当前用户档的所有解锁判断一律放行
 ///     （三个模式 / 图鉴 / 商店 / 花园 / 选关奖杯锁 / 成就墙），用来跳进度测内容；
 ///     战斗里卡槽的「冷却中 / 阳光不足」也放行（`card.use_check`）—— 只免「拦」，
@@ -71,6 +72,9 @@ public partial class Main : ModBase
     /// <summary>「测试沙盒」按钮与它下面那行状态（只显示本次结果，不随用户重刷）</summary>
     private Button _test_button;
     private Label _test_status;
+    /// <summary>「沙盒地图」下拉框与它自己的 id 表（下标 ↔ `battle_scene` 表 id）</summary>
+    private OptionButton _map_option;
+    private readonly List<StringName> _map_scene_ids = new();
 
     public override void on_load()
     {
@@ -96,13 +100,20 @@ public partial class Main : ModBase
     /// <summary>面板调用它拼设置项（此时 `SettingsPanel` / `UserManager` 都已就绪）</summary>
     private void _build_page(SettingsPage page)
     {
+        var map_row = page.add_row("沙盒地图");
+        _map_option = UiStyle.make_option_button();
+        _map_option.TooltipText = "调试：测试沙盒用哪张地图（battle_scene 表里已登记的全部场景，含模组登记的）";
+        _fill_scene_options();
+        _map_option.ItemSelected += _on_map_selected;
+        map_row.add_control(_map_option);
+
         var test_row = page.add_row("测试沙盒");
         _test_button = UiStyle.make_button("进入");
-        _test_button.TooltipText = "调试：白天前院、不出僵尸；选卡翻到第二页可以挑僵尸放到草坪上";
+        _test_button.TooltipText = "调试：按上面选的地图进沙盒、不出僵尸；选卡翻到第二页可以挑僵尸放到草坪上";
         _test_button.Pressed += _on_test_level_pressed;
         test_row.add_control(_test_button);
         _test_status = page.add_hint(
-            "白天前院 · 不出僵尸；选卡第 1 页植物、第 2 页僵尸，选中僵尸卡点草坪就放一只。");
+            "按上面选的地图进关 · 不出僵尸；选卡第 1 页植物、第 2 页僵尸，选中僵尸卡点草坪就放一只。");
 
         var row = page.add_row("创造模式");
         _creator_check = UiStyle.make_check_box("");
@@ -484,6 +495,67 @@ public partial class Main : ModBase
     //endregion
 
     //region 测试沙盒
+
+    /// <summary>
+    /// 把 `battle_scene` 表里已登记的场景填进「沙盒地图」下拉框（登记顺序：本体六张在前、模组场景在后）
+    ///
+    /// 上次选的 id 已经不在表里（模组场景跟着模组卸载了）就退回白天前院，
+    /// 别把一条失效的选择带进关卡 —— `BattleLevels.create()` 会因 `scene_id` 非法直接建不出来。
+    /// </summary>
+    private void _fill_scene_options()
+    {
+        var registries = ModLoader.Instance.registries;
+        var selected = -1;
+        foreach (var scene_id in BattleScenes.get_registered_ids(registries))
+        {
+            var scene = BattleScenes.find(registries, scene_id);
+            if (scene == null)
+            {
+                continue;
+            }
+            if (scene_id == TestSandbox.selected_scene_id)
+            {
+                selected = _map_option.ItemCount;
+            }
+            _map_option.AddItem(scene.display_name);
+            _map_scene_ids.Add(scene_id);
+        }
+        if (_map_option.ItemCount == 0)
+        {
+            // 注册表空着（理论上不会）也得能点：直接把白天前院塞进去
+            _map_option.AddItem("前院·白天");
+            _map_scene_ids.Add(BattleScenes.FRONT_DAY);
+            selected = 0;
+        }
+        if (selected < 0)
+        {
+            selected = 0;
+            for (var i = 0; i < _map_scene_ids.Count; i++)
+            {
+                if (_map_scene_ids[i] == BattleScenes.FRONT_DAY)
+                {
+                    selected = i;
+                    break;
+                }
+            }
+            TestSandbox.selected_scene_id = _map_scene_ids[selected];
+        }
+        _map_option.Select(selected);
+    }
+
+    /// <summary>换地图：只改静态选择（关卡下次建实例时生效），状态行提示要点「进入」</summary>
+    private void _on_map_selected(long index)
+    {
+        if (index < 0 || index >= _map_scene_ids.Count)
+        {
+            return;
+        }
+        TestSandbox.selected_scene_id = _map_scene_ids[(int)index];
+        var scene = BattleScenes.find(ModLoader.Instance.registries, TestSandbox.selected_scene_id);
+        var scene_name = scene != null ? scene.display_name : TestSandbox.selected_scene_id.ToString();
+        _set_test_status($"沙盒地图：{scene_name}（点「进入」生效）");
+        Log.Info($"[{id}] 调试：测试沙盒地图 = {scene_name}（{TestSandbox.selected_scene_id}）");
+    }
 
     /// <summary>
     /// 把沙盒关卡登记进 `level` 表：`on_load()` 里做（全部模组装完就冻结，这里是最后的窗口）

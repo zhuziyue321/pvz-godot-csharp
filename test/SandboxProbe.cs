@@ -62,10 +62,42 @@ public partial class SandboxProbe : Node2D
         }
 
         _check_level_params(level, loader.registries);
+        _check_scene_override(loader.registries);
         var page_counts = _check_chooser_pages(level, loader.registries);
         await _check_battle(level, page_counts);
 
         _finish();
+    }
+
+    /// <summary>
+    /// 沙盒地图可换：默认白天前院，改 `TestSandbox.selected_scene_id` 后新建的关卡跟着换
+    ///
+    /// 只验「关卡实例认这条选择」与「场景 id 在 `battle_scene` 表里」——
+    /// 真换地图跑一遍战斗属于人工回归（见 `docs/模块/测试沙盒.md` §7）。
+    /// </summary>
+    private void _check_scene_override(ModRegistries registries)
+    {
+        if (TestSandbox.selected_scene_id != BattleScenes.FRONT_DAY)
+        {
+            _fail($"沙盒默认地图不是白天前院（{TestSandbox.selected_scene_id}）");
+        }
+        var scenes = BattleScenes.get_registered_ids(registries);
+        if (scenes.Count < 2)
+        {
+            _fail("battle_scene 表里没有可换的地图");
+            return;
+        }
+        var target = scenes[1];
+        TestSandbox.selected_scene_id = target;
+        var level = BattleLevels.create(registries, "debug_mode:test_sandbox");
+        var scene = BattleScenes.find(registries, target);
+        Log.Info($"probe: scene override {target} -> level.scene_id={(level == null ? "null" : level.scene_id.ToString())} " +
+            $"map={scene?.map_scene}");
+        if (level == null || level.scene_id != target)
+        {
+            _fail($"换了沙盒地图后关卡没跟着换（应为 {target}）");
+        }
+        TestSandbox.selected_scene_id = BattleScenes.FRONT_DAY;
     }
 
     /// <summary>关卡参数：能过 `BattleLauncher.prepare()` 的那一份 + 沙盒自己的口径</summary>
