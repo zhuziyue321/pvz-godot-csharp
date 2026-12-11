@@ -75,7 +75,7 @@ public static class PvpRules
     /// 墓碑卡的卡面图：原版 `IMAGE_MP_TOMBSTONE`（86x91，电视版解包的 `mp_tombstone.png`）。
     /// PC 的 `pak/` 里没有这张，用的是电视版那份。
     /// </summary>
-    public const string GRAVE_TOMBSTONE_TEXTURE = "res://assets/image/pvp/mp_tombstone.png";
+    public const string GRAVE_TOMBSTONE_TEXTURE = "res://mods/pvp/assets/image/pvp/mp_tombstone.png";
 
     #endregion
 
@@ -758,10 +758,10 @@ public static class PvpRules
     /// 的 `assets/files/compiled/reanim/VSgravestone.reanim` 转 XML 后 R2Ga 烘出）。
     /// 只有对战用：单机 / 迷你游戏的 4 行静态墓碑仍走 `GraveStone` 的贴图。
     /// </summary>
-    public const string GRAVE_SCENE = "res://assets/reanim/pvp/vs_gravestone/VS_Gravestone.scn";
+    public const string GRAVE_SCENE = "res://mods/pvp/assets/reanim/pvp/vs_gravestone/VS_Gravestone.tscn";
 
     /// <summary>墓碑升起时的泥土底座（电视版 `IMAGE_VS_STONE_DIRT`，85×92）</summary>
-    public const string GRAVE_DIRT_TEXTURE = "res://assets/image/pvp/vs_stone_dirt.png";
+    public const string GRAVE_DIRT_TEXTURE = "res://mods/pvp/assets/image/pvp/vs_stone_dirt.png";
 
     /// <summary>墓碑被打塌时掉的资源值（原作 `gVSResourseDropCount` 那一档；本作统一 25）</summary>
     public const int SUN_DROP_VALUE = 25;

@@ -211,7 +211,7 @@ public partial class PvpTarget : Entity, IBulletTarget
     #region 外观
 
     /// <summary>电视版专用 reanim（PopStudio 转 XML → R2Ga 烘出来的整只靶子）</summary>
-    public const string SCENE = "res://assets/reanim/pvp/target_zombie/Zombie_Target.scn";
+    public const string SCENE = "res://mods/pvp/assets/reanim/pvp/target_zombie/Zombie_Target.tscn";
 
     public static readonly StringName ANIM_IDLE = "Zombie_Target_idle";
 

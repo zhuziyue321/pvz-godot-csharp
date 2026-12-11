@@ -71,9 +71,9 @@ public partial class SeedPacketWidget : Control
 	/// 僵尸卡底板（原版 `IMAGE_ZOMBIE_SEEDPACKET` = `seedpacket_Zombie.png`，50x70 原尺寸）：
 	/// 紫框 + 墓地背景 + 右下角一颗脑子。原版 `DrawSeedPacket()` 里凡 `theIsZombieSeed` 一张卡
 	/// （对战僵尸方、我是僵尸）都用它替掉 `seeds.png` 的植物面。PC 的 `pak/` 里没有这张，
-	/// 用的是电视版解包的那份。
+	/// 只有电视版素材；贴图归 `mods/pvp`，由模组在 `on_load()` 登记，空串则退回普通卡面。
 	/// </summary>
-	public const string ZOMBIE_PACKET_TEXTURE = "res://assets/image/pvp/seedpacket_zombie.png";
+	public static string ZombiePacketTexture = "";
 
 	/// <summary>
 	/// `CardDef.get_packet_style()` 的取值（= `seeds.png` 的帧号）
@@ -680,9 +680,9 @@ public partial class SeedPacketWidget : Control
 	/// </summary>
 	public Texture2D _make_packet_texture(int style, bool zombie = false)
 	{
-		if (zombie)
+		if (zombie && !string.IsNullOrEmpty(ZombiePacketTexture))
 		{
-			var zombie_frame = AssetRegistry.get_texture(ZOMBIE_PACKET_TEXTURE);
+			var zombie_frame = AssetRegistry.get_texture(ZombiePacketTexture);
 			if (zombie_frame != null)
 			{
 				return zombie_frame;

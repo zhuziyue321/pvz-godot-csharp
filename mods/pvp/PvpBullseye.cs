@@ -14,7 +14,7 @@ namespace Pvz.Mods.Pvp;
 public partial class PvpBullseye : Node2D
 {
     /// <summary>原版 `IMAGE_MP_TARGET`：`target.png`</summary>
-    public const string TEXTURE_PATH = "res://assets/image/pvp/target.png";
+    public const string TEXTURE_PATH = "res://mods/pvp/assets/image/pvp/target.png";
 
     /// <summary>原版 cel 尺寸（54x97）</summary>
     public const float WIDTH = 54.0f;
@@ -22,7 +22,7 @@ public partial class PvpBullseye : Node2D
     public const float HEIGHT = 97.0f;
 
     /// <summary>打叉用的原版图（`IMAGE_MP_TARGETS_X`）</summary>
-    private const string CROSS_TEXTURE_PATH = "res://assets/image/pvp/vs_targets_x.png";
+    private const string CROSS_TEXTURE_PATH = "res://mods/pvp/assets/image/pvp/vs_targets_x.png";
 
     /// <summary>叉子画在靶板正中（18x24，和原版进度条给死靶子打的叉同尺寸）</summary>
     private const float CROSS_W = 18.0f;

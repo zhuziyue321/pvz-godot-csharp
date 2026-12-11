@@ -16,10 +16,10 @@ namespace Pvz.Mods.Pvp;
 public partial class PvpTargetsBoard : Control
 {
     /// <summary>原版 `IMAGE_MP_TARGETS_UI`</summary>
-    public const string PLATE_TEXTURE = "res://assets/image/pvp/vs_targets.png";
+    public const string PLATE_TEXTURE = "res://mods/pvp/assets/image/pvp/vs_targets.png";
 
     /// <summary>原版 `IMAGE_MP_TARGETS_X`（40x59）</summary>
-    public const string CROSS_TEXTURE = "res://assets/image/pvp/vs_targets_x.png";
+    public const string CROSS_TEXTURE = "res://mods/pvp/assets/image/pvp/vs_targets_x.png";
 
     /// <summary>裁切窗口：原图内容 x 16~173、y 2~61，取整成 (14, 0, 160, 64)</summary>
     private static readonly Rect2 CROP = new Rect2(14.0f, 0.0f, 160.0f, 64.0f);

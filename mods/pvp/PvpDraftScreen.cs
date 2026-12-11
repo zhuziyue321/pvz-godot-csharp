@@ -49,12 +49,12 @@ public partial class PvpDraftScreen : Control
     // ── 僵尸那一柜（照电视版 `mIsZombieChooser` 那一套） ─────────────────────
 
     /// <summary>僵尸选卡板的底色图 `IMAGE_SEEDCHOOSER_BACKGROUND2`（315x521，比植物那块窄）</summary>
-    private const string ZOMBIE_BOARD_TEXTURE = "res://assets/image/pvp/zombie_chooser_board.png";
+    private const string ZOMBIE_BOARD_TEXTURE = "res://mods/pvp/assets/image/pvp/zombie_chooser_board.png";
 
     private const float ZOMBIE_BOARD_W = 315.0f;
 
     /// <summary>僵尸卡槽条 `IMAGE_ZOMBIE_SEEDBANK`（446x87，右端自带脑子徽章）</summary>
-    private const string ZOMBIE_BANK_TEXTURE = "res://assets/image/pvp/zombie_seedbank.png";
+    private const string ZOMBIE_BANK_TEXTURE = "res://mods/pvp/assets/image/pvp/zombie_seedbank.png";
 
     private const float ZOMBIE_BANK_W = 446.0f;
 
@@ -104,7 +104,7 @@ public partial class PvpDraftScreen : Control
     private const string SILHOUETTE_TEXTURE = "res://pak/images/SeedPacketSilhouette.png";
 
     /// <summary>禁用红叉（原版 `IMAGE_MP_TARGETS_X`，40x59；电视版解包图，PC 的 `pak/` 里没有）</summary>
-    private const string BAN_CROSS_TEXTURE = "res://assets/image/pvp/vs_targets_x.png";
+    private const string BAN_CROSS_TEXTURE = "res://mods/pvp/assets/image/pvp/vs_targets_x.png";
 
     /// <summary>红叉尺寸与偏移：抄 `SeedChooserScreen::DrawBanIcon()` 的 `DrawImage(x + 5, y + 5)` 原尺寸</summary>
     private const float BAN_CROSS_OFFSET = 5.0f;
@@ -118,13 +118,13 @@ public partial class PvpDraftScreen : Control
     /// （`IMAGE_CURSOR_ARROW_P1` / `P2`，21x14）；电视版解包图，PC 的 `pak/` 里没有。
     /// 摆法照 `SeedChooserScreen::Draw()`：字在光标上方 32 px、箭头在 8 px，箭头上下弹 2 px。
     /// </summary>
-    private const string TAG_P1_TEXT = "res://assets/image/pvp/p1_text.png";
+    private const string TAG_P1_TEXT = "res://mods/pvp/assets/image/pvp/p1_text.png";
 
-    private const string TAG_P2_TEXT = "res://assets/image/pvp/p2_text.png";
+    private const string TAG_P2_TEXT = "res://mods/pvp/assets/image/pvp/p2_text.png";
 
-    private const string TAG_P1_ARROW = "res://assets/image/pvp/p1_arrow.png";
+    private const string TAG_P1_ARROW = "res://mods/pvp/assets/image/pvp/p1_arrow.png";
 
-    private const string TAG_P2_ARROW = "res://assets/image/pvp/p2_arrow.png";
+    private const string TAG_P2_ARROW = "res://mods/pvp/assets/image/pvp/p2_arrow.png";
 
     private const float TAG_TEXT_TOP = 32.0f;
 
@@ -145,9 +145,9 @@ public partial class PvpDraftScreen : Control
     /// 选卡光标：原版 `IMAGE_SEED_SELECTOR` / `IMAGE_SEED_SELECTOR_BLUE`（60x80，
     /// `DrawImage(..., cursorX - 8, cursorY - 4, 64, 85)` 画成 64x85；电视版解包图）
     /// </summary>
-    private const string SELECTOR_PLANT = "res://assets/image/pvp/seed_selector.png";
+    private const string SELECTOR_PLANT = "res://mods/pvp/assets/image/pvp/seed_selector.png";
 
-    private const string SELECTOR_ZOMBIE = "res://assets/image/pvp/seed_selector_blue.png";
+    private const string SELECTOR_ZOMBIE = "res://mods/pvp/assets/image/pvp/seed_selector_blue.png";
 
     private const float SELECTOR_DX = -8.0f;
 

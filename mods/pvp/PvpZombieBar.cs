@@ -25,7 +25,7 @@ public partial class PvpZombieBar : Control
     /// <summary>卡槽条 + 下面两行字的总高（导演拿它算靶子进度板挂哪）</summary>
     public const float PANEL_H = 143.0f;
 
-    private const string BANK_TEXTURE = "res://assets/image/pvp/zombie_seedbank.png";
+    private const string BANK_TEXTURE = "res://mods/pvp/assets/image/pvp/zombie_seedbank.png";
 
     private const string HINT_DEFAULT = "方向键 选框 · Z / X 换卡 · 回车 放置";
 

@@ -21,10 +21,10 @@ namespace Pvz.Mods.Pvp;
 public partial class PvpCellCursor : Node2D
 {
     /// <summary>植物方（1P / 黄框）：原版 `IMAGE_GAMEPAD_CURSOR_FRAME`</summary>
-    public const string FRAME_PLANT = "res://assets/image/pvp/board_selector.png";
+    public const string FRAME_PLANT = "res://mods/pvp/assets/image/pvp/board_selector.png";
 
     /// <summary>僵尸方（2P / 蓝框）：原版 `IMAGE_GAMEPAD_CURSOR_FRAME_BLUE`</summary>
-    public const string FRAME_ZOMBIE = "res://assets/image/pvp/board_selector_BLUE.png";
+    public const string FRAME_ZOMBIE = "res://mods/pvp/assets/image/pvp/board_selector_BLUE.png";
 
     /// <summary>原图尺寸（104×144；框内的空当就是那一格 + 上下各 22 px 的余量）</summary>
     public const float FRAME_WIDTH = 104.0f;

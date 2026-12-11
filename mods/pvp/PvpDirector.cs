@@ -69,11 +69,11 @@ public partial class PvpDirector : BattleMode
     /// <summary>奖杯内容底边在贴图里的位置（96x96 里 y 10..86）</summary>
     private const float TROPHY_CUP_BOTTOM = 86.0f;
 
-    private const string TROPHY_PLANT = "res://assets/image/pvp/plant_win_trophy.png";
+    private const string TROPHY_PLANT = "res://mods/pvp/assets/image/pvp/plant_win_trophy.png";
 
-    private const string TROPHY_ZOMBIE = "res://assets/image/pvp/zombie_win_trophy.png";
+    private const string TROPHY_ZOMBIE = "res://mods/pvp/assets/image/pvp/zombie_win_trophy.png";
 
-    private const string TROPHY_BASE = "res://assets/image/pvp/trophy_base.png";
+    private const string TROPHY_BASE = "res://mods/pvp/assets/image/pvp/trophy_base.png";
 
     private PvpCellCursor _cursor = null;
 

@@ -105,21 +105,21 @@ public partial class PvpSideSelectScreen : Control
 
     // ── 素材（全是电视版解包图） ────────────────────────────────────────────
 
-    private const string PANEL_TEXTURE = "res://assets/image/pvp/vs_setup_back.png";
+    private const string PANEL_TEXTURE = "res://mods/pvp/assets/image/pvp/vs_setup_back.png";
 
-    private const string PLANT_PAD_TEXTURE = "res://assets/image/pvp/plant_side_selected.png";
+    private const string PLANT_PAD_TEXTURE = "res://mods/pvp/assets/image/pvp/plant_side_selected.png";
 
-    private const string PLANT_WORD_TEXTURE = "res://assets/image/pvp/plant_side_plants.png";
+    private const string PLANT_WORD_TEXTURE = "res://mods/pvp/assets/image/pvp/plant_side_plants.png";
 
-    private const string ZOMBIE_PAD_TEXTURE = "res://assets/image/pvp/zombie_side_selected.png";
+    private const string ZOMBIE_PAD_TEXTURE = "res://mods/pvp/assets/image/pvp/zombie_side_selected.png";
 
-    private const string ZOMBIE_WORD_TEXTURE = "res://assets/image/pvp/zombie_side_zombies.png";
+    private const string ZOMBIE_WORD_TEXTURE = "res://mods/pvp/assets/image/pvp/zombie_side_zombies.png";
 
-    private const string CURSOR_P1_TEXTURE = "res://assets/image/pvp/gamepad0.png";
+    private const string CURSOR_P1_TEXTURE = "res://mods/pvp/assets/image/pvp/gamepad0.png";
 
-    private const string CURSOR_P2_TEXTURE = "res://assets/image/pvp/gamepad1.png";
+    private const string CURSOR_P2_TEXTURE = "res://mods/pvp/assets/image/pvp/gamepad1.png";
 
-    private const string ARROW_TEXTURE = "res://assets/image/pvp/zen_nextgarden.png";
+    private const string ARROW_TEXTURE = "res://mods/pvp/assets/image/pvp/zen_nextgarden.png";
 
     private const string SFX_FLOOP = "res://pak/sounds/floop.ogg";
 

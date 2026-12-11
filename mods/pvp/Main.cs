@@ -32,6 +32,8 @@ public partial class Main : ModBase
     {
         PvpSettings.load();
         PvpExtraZombies.register_into(this);
+        // 僵尸卡底板是本模组带的电视版素材；核心只留可登记的空位
+        SeedPacketWidget.ZombiePacketTexture = "res://mods/pvp/assets/image/pvp/seedpacket_zombie.png";
         _register_level();
         // 扩展僵尸出生就挂对战专属组件（爆炸小鬼的自爆计时；见 PvpSuperFanImpComponent）
         listen(CoreEvents.BATTLE_ZOMBIE_SPAWNED, _on_zombie_spawned);
@@ -40,6 +42,7 @@ public partial class Main : ModBase
 
     public override void on_unload()
     {
+        SeedPacketWidget.ZombiePacketTexture = "";
         PvpExtraZombies.unregister_from(this);
     }
 
