@@ -134,6 +134,11 @@ public partial class ZombieAnimator : ReanimAnimator
 	private List<string> _mask_shown = new List<string>();
 
 	/// <summary>
+	/// [method add_temp_hidden_prefixes] 加进去的那几条（收场时只撤自己加的）
+	/// </summary>
+	private List<string> _temp_hidden = new List<string>();
+
+	/// <summary>
 	/// 实例化并挂上动画场景（含部件遮罩）；失败返回 false
 	/// </summary>
 	public bool setup(ZombieDef def)
@@ -167,6 +172,7 @@ public partial class ZombieAnimator : ReanimAnimator
 		}
 		_mask_hidden = new List<string>(_to_text_list(def.hidden_prefixes));
 		_mask_shown = new List<string>(_to_text_list(def.shown_prefixes));
+		_temp_hidden.Clear();
 		set_visibility_mask(_mask_hidden.ToArray(), _mask_shown.ToArray());
 		_setup_hit_flash();
 		// 护盾出生贴图：模组可以给自己的盾种登记「装配时就套第 1 档」（如电视版垃圾桶）。
@@ -245,6 +251,46 @@ public partial class ZombieAnimator : ReanimAnimator
 	{
 		var sprite = _cached_sprite(node_name.ToString());
 		return sprite != null ? sprite.Texture : null;
+	}
+
+	/// <summary>
+	/// 临时藏一批 track 前缀（原版 `AssignRenderGroupToTrack(RENDER_GROUP_HIDDEN)` 的运行时版本，
+	/// 大蒜恶心的「换鬼脸头、藏后脑 / 下颚 / 舌头」用）
+	///
+	/// 只记**这次真正加进去**的那几条：本来就因为 `ZombieDef.hidden_prefixes` 藏着的（例如
+	/// 所有品种都默认藏的 `Anim_tongue`）不会进临时表，[method remove_temp_hidden_prefixes]
+	/// 也就不会把它们放出来。
+	/// </summary>
+	public void add_temp_hidden_prefixes(Godot.Collections.Array<StringName> prefixes)
+	{
+		foreach (StringName prefix in prefixes)
+		{
+			string text = prefix.ToString();
+			if (_mask_hidden.Contains(text))
+			{
+				continue;
+			}
+			_mask_hidden.Add(text);
+			_temp_hidden.Add(text);
+		}
+		_apply_mask_arrays();
+	}
+
+	/// <summary>
+	/// 撤掉 [method add_temp_hidden_prefixes] 加的那几条，其余静态遮罩原样保留
+	/// </summary>
+	public void remove_temp_hidden_prefixes()
+	{
+		if (_temp_hidden.Count == 0)
+		{
+			return;
+		}
+		foreach (string text in _temp_hidden)
+		{
+			_mask_hidden.Remove(text);
+		}
+		_temp_hidden.Clear();
+		_apply_mask_arrays();
 	}
 
 	/// <summary>

@@ -733,6 +733,21 @@ public partial class ZombieDef : RefCounted
 	}
 
 	/// <summary>
+	/// 原版 `Zombie::HasYuckyFaceImage()`：啃大蒜作呕时能把头换成 `Zombie_head_grossout` 的品种
+	/// （普通 / 路障 / 铁桶 / 旗帜 / 铁网门 / 鸭子圈 + 舞王 / 伴舞 / 读报 / 撑杆）
+	/// </summary>
+	private static readonly string[] YUCKY_FACE_TYPES =
+	{
+		"pvz:normal", "pvz:cone", "pvz:bucket", "pvz:flag", "pvz:screen_door", "pvz:ducky_tube",
+		"pvz:dancer", "pvz:backup_dancer", "pvz:newspaper", "pvz:pole_vaulter",
+	};
+
+	public bool has_yucky_face_image()
+	{
+		return System.Array.IndexOf(YUCKY_FACE_TYPES, id.ToString()) >= 0;
+	}
+
+	/// <summary>
 	/// 植物僵尸（原版 `ZOMBIE_PEA_HEAD` 一族，挑战 15 / 31）：头是植物 reanim
 	/// </summary>
 	public bool is_zombotany()

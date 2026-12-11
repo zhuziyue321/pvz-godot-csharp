@@ -82,6 +82,9 @@ public partial class ZombieNewspaperComponent : Node
 			return;
 		}
 		_zombie.stop_eating();
+		// 原版 `TakeDamage()` 的 `SHIELDTYPE_NEWSPAPER` 分支：破纸时连 `mYuckyFace` 一起清掉
+		// （`ShowYuckyFace(false)` + 计数器归零），否则大蒜那三拍会把后面的 `gasp` 顶掉
+		_zombie.clear_yuck();
 		_waiting_gasp = true;
 		if (_zombie.play_gasp())
 		{

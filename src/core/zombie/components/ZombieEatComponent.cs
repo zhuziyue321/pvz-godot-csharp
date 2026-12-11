@@ -241,13 +241,9 @@ public partial class ZombieEatComponent : Node
 			bite += DAMAGE_PER_EAT;
 		}
 		target.take_damage(DamageKeys.create(bite, _zombie, 0, DamageKeys.TYPE_EAT));
-		// 大蒜：咬到的第一口就恶心（原版 `AnimateChewSound()` 的 `SEED_GARLIC` 分支），
-		// 0.7 秒定格、1.7 秒换行；期间不再继续咬
-		if (target.is_alive() && target.is_garlic())
-		{
-			_zombie.start_garlic_yuck();
-			return false;
-		}
+		// 大蒜不在这里进恶心：原版是在 `AnimateChewSound()`（啃食动画的咬合拍）才判 `SEED_GARLIC`，
+		// 所以第一口照常结算，见 `_advance_chew_events()`；从恶心开始到 270 tick 都不再扣血
+		// （原版 `EatPlant()` 开头的 `if (mYuckyFace) return;`，由 `Zombie.can_eat()` 挡）。
 		if (!target.is_alive())
 		{
 			// 这一口咬死了：原版 `EatPlant()` 会 `PlaySample(SOUND_GULP)`，之后再切回走路
@@ -368,6 +364,16 @@ public partial class ZombieEatComponent : Node
 				if (prey != null && prey.try_hypnotize(_zombie))
 				{
 					target = null;
+					return;
+				}
+				// 原版 `AnimateChewSound()` 的 `SEED_GARLIC` 分支：咬合这一拍发现嘴下是大蒜就
+				// 进恶心（`mYuckyFace = true`），这一拍照常响 `FOLEY_CHOMP` + 闪白，
+				// 之后由 `Zombie._advance_yuck()` 接管 70 / 170 / 270 tick 三拍
+				if (prey != null && prey.is_garlic())
+				{
+					ZombieChewEffect.play(_zombie, prey);
+					target = null;
+					_zombie.start_garlic_yuck();
 					return;
 				}
 				ZombieChewEffect.play(_zombie, prey);
