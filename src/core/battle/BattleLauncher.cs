@@ -45,13 +45,29 @@ public partial class BattleLauncher : RefCounted
 	/// </summary>
 	private static GodotDictionary _pending_entry = new GodotDictionary {  };
 
+	/// <summary>
+	/// 进关闸门（可空）：返回 false = 这一次不许进关
+	///
+	/// 拦的是「界面 / 玩家自己发起的进关」；外部替玩家决定的进关用 `enter(entry, true)` 绕过。
+	/// 缺省为空 = 不拦任何人。挂 / 摘都由模组自己做（本体不认识任何具体模组），
+	/// 联机模组用它挡住客户端的「自己开一关」（打哪一关由房主决定，见 `docs/模块/联机.md`）。
+	/// </summary>
+	public static Func<bool> enter_level_gate = null;
+
 	#region 交接
 
 	/// <summary>
 	/// 校验并寄存进关参数；参数不全返回 false（已打日志，调用方留在原界面）
+	///
+	/// <paramref name="ignore_gate"/> = true 时不问 <see cref="enter_level_gate"/>（模组替玩家决定的进关）
 	/// </summary>
-	public static bool prepare(GodotDictionary entry)
+	public static bool prepare(GodotDictionary entry, bool ignore_gate = false)
 	{
+		if (!ignore_gate && enter_level_gate != null && !enter_level_gate())
+		{
+			Log.Info("BattleLauncher：进关被闸门拦下（模组拒绝本次进关）");
+			return false;
+		}
 		if (entry == null || entry.Count == 0)
 		{
 			Log.Error("BattleLauncher：进关参数为空，无法进入关卡");
@@ -135,10 +151,12 @@ public partial class BattleLauncher : RefCounted
 
 	/// <summary>
 	/// 校验 → 寄存 → 切战斗场景；返回是否已经发起切换
+	///
+	/// <paramref name="ignore_gate"/> 见 <see cref="prepare"/>：房主同步下来的进关走 true
 	/// </summary>
-	public static bool enter(GodotDictionary entry)
+	public static bool enter(GodotDictionary entry, bool ignore_gate = false)
 	{
-		if (!prepare(entry))
+		if (!prepare(entry, ignore_gate))
 			return false;
 		var display = entry.TryGetValue("challenge_name", out var name_value) ? name_value.AsString() : null;
 		if (display == null)

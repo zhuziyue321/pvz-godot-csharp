@@ -809,6 +809,9 @@ public partial class BattleScreen : Control
 			{ "round", _entry_int("round", 1) },
 			{ "wave_count", _entry_int("wave_count") },
 			{ "is_replay", _entry_bool("is_replay") },
+			// 这一次的完整进关参数包（`BattleLauncher` 那一份的副本）：联机模组原样转给客户端，
+			// 免得客户端按 id 反推（自制关卡 / 测试沙盒这类 level 为 0 的关反推不出来）
+			{ "entry", _entry.Duplicate(true) },
 		});
 		_run_level_flow();
 	}
@@ -5228,6 +5231,17 @@ public partial class BattleScreen : Control
 	{
 		_confirm_action = "menu";
 		_confirm_dialog.open("离开游戏？", "你想要回到\n主菜单吗？\n\n本关进度不会保存。", "离开", "取消");
+	}
+
+	/// <summary>
+	/// 外部（模组）要求离开本关：不弹「离开游戏？」确认，直接走暂停菜单「离开」那条收尾线
+	///
+	/// 联机模组用：房主关房 / 换关时，客户端跟着退出去（见 `docs/模块/联机.md`）。
+	/// 只做「收尾 + 回程」，不判断该不该退 —— 该不该退由调用方决定。
+	/// </summary>
+	public void leave_level_now()
+	{
+		_return_to_menu();
 	}
 
 	private string[] _restart_confirm_texts()

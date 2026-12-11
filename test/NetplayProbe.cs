@@ -1,0 +1,139 @@
+using Godot;
+using GodotDictionary = Godot.Collections.Dictionary;
+using Pvz.Mods.Netplay;
+
+namespace Pvz;
+
+/// <summary>
+/// 联机房间探针：起一个 `NetplaySession`，按命令行参数当房主或客户端，跑几秒就退
+///
+/// 用法（由 `test/netplay_probe.ps1` 起两个进程）：
+///   godot --headless --path . test/netplay_probe.tscn -- --host
+///   godot --headless --path . test/netplay_probe.tscn -- --join
+///
+/// 验证链：ENet 连接 → `_on_hello` 报名字 → `_on_sync_room` → 房主广播 `_on_enter_level`
+/// → 心跳延迟。任何一环断了，日志里就有对应的缺行（见 `docs/模块/联机.md` §5）。
+/// 只造房间节点，不装模组、不进战斗 —— 不依赖 `ModLoader` 的安装流程。
+/// </summary>
+public partial class NetplayProbe : Node
+{
+    private const int PROBE_PORT = 18912;
+    private const double HOST_ENTER_LEVEL_AT = 3.0;
+    private const double QUIT_AT = 7.0;
+
+    private NetplaySession _session;
+    private string _mode = "";
+    private double _elapsed;
+    private bool _sent_level;
+
+    public override void _Ready()
+    {
+        foreach (var arg in OS.GetCmdlineUserArgs())
+        {
+            if (arg == "--host")
+            {
+                _mode = "host";
+            }
+            else if (arg == "--join")
+            {
+                _mode = "join";
+            }
+        }
+        if (_mode.Length == 0)
+        {
+            Log.Error("netplay_probe：需要 -- --host 或 -- --join");
+            GetTree().Quit(2);
+            return;
+        }
+        // 场景 _Ready 期间父节点还在装子节点，直接 AddChild 会被拒：推迟到本帧空闲再加
+        CallDeferred(nameof(_start_session));
+    }
+
+    private void _start_session()
+    {
+        _session = new NetplaySession { Name = NetplaySession.NODE_NAME };
+        GetTree().Root.AddChild(_session);
+        _session.state_changed += _on_state_changed;
+        _session.peer_joined += _on_peer_joined;
+        _session.peer_left += _on_peer_left;
+        _session.latency_changed += _on_latency;
+        _session.level_enter_requested += _on_level_enter;
+        _session.room_closed += _on_room_closed;
+        _session.log_line += _on_log_line;
+        if (_mode == "host")
+        {
+            _session.host(PROBE_PORT);
+        }
+        else
+        {
+            _session.join("127.0.0.1", PROBE_PORT);
+        }
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_session == null)
+        {
+            return;
+        }
+        _elapsed += delta;
+        if (_mode == "host" && !_sent_level && _elapsed >= HOST_ENTER_LEVEL_AT)
+        {
+            _sent_level = true;
+            var entry = new GodotDictionary
+            {
+                { "level", 1 },
+                { "level_id", "pvz:adventure_01_01" },
+                { "display_name", "探针关" },
+                { "scene_id", "day" },
+                { "flow_id", "pvz:normal" },
+                { "wave_count", 10 },
+            };
+            _session.request_enter_level(entry);
+            Log.Info("probe: 房主已广播进关");
+        }
+        if (_elapsed >= QUIT_AT)
+        {
+            Log.Info($"probe: 收工 mode={_mode} state={_session.get_state()}"
+                + $" peers={_session.get_peer_count()} latency={_session.get_latency()}");
+            _session.shutdown();
+            GetTree().Quit(0);
+        }
+    }
+
+    private void _on_state_changed(int state)
+    {
+        Log.Info($"probe: state={state}");
+    }
+
+    private void _on_peer_joined(int peer_id)
+    {
+        Log.Info($"probe: peer_joined={peer_id} name={_session.get_peer_name(peer_id)}");
+    }
+
+    private void _on_peer_left(int peer_id)
+    {
+        Log.Info($"probe: peer_left={peer_id}");
+    }
+
+    private void _on_latency(int msec)
+    {
+        Log.Info($"probe: latency={msec}");
+    }
+
+    private void _on_level_enter(GodotDictionary entry)
+    {
+        var level_id = entry.ContainsKey("level_id") ? entry["level_id"].AsString() : "";
+        Log.Info($"probe: level_enter={level_id}");
+    }
+
+    private void _on_room_closed()
+    {
+        Log.Info("probe: room_closed");
+    }
+
+    private void _on_log_line(string text)
+    {
+        Log.Info($"probe: log={text}");
+    }
+}

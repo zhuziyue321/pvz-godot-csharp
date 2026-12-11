@@ -40,6 +40,9 @@ public static class CommandTable
     /// <summary>
     /// 纯本地界面类指令：不改世界状态、反馈也不广播，所以联机客户端照常可用
     /// （加一条本地指令时，除了 `_builtin_commands()` / `_run()`，这里也要登记）
+    ///
+    /// 外部模组登记的指令不写死在这张表里：登记时带 `local = true`
+    /// （`CommandApi.CommandSpec.local()`），本表只放内置的。
     /// </summary>
     public static readonly string[] LOCAL_COMMANDS = { "cls" };
     /// <summary>倍速指令的取值范围（超过 8 倍时帧步长会粗到出怪判定失真）</summary>
@@ -211,7 +214,7 @@ public static class CommandTable
             args.Add(parts[i]);
         }
         // 联机时客户端不许改世界；`LOCAL_COMMANDS` 那些只动本机界面，客户端照常可用
-        if (Array.IndexOf(LOCAL_COMMANDS, name) < 0 && _is_remote_client(chat))
+        if (!_is_local_command(name) && _is_remote_client(chat))
         {
             _reply(chat, "联机时指令只在房主那台机器上生效", true);
             return true;
@@ -391,6 +394,8 @@ public static class CommandTable
             { "desc", row.ContainsKey("desc") ? row["desc"].AsString() : "" },
             { "owner", owner },
             { "handler", handler },
+            // 只动本机的指令：联机客户端也放行（`_is_local_command()` 读这个键）
+            { "local", row.ContainsKey("local") && row["local"].AsBool() },
         };
         Log.Info($"指令模组: 模组 [{owner}] 登记了指令 /{name}");
         return true;
@@ -810,6 +815,26 @@ public static class CommandTable
             return false;
         }
         return !mp.IsServer();
+    }
+
+    /// <summary>
+    /// 这条指令是不是「只动本机」的：内置看 `LOCAL_COMMANDS`，外部登记看条目里的 `local`
+    ///
+    /// 联机客户端只放行这一类（见 `parse_and_execute`）；`/room` 就是外部登记的一个例子 ——
+    /// 它改的是本机连接，不是世界状态，客户端必须能用。
+    /// </summary>
+    private static bool _is_local_command(string name)
+    {
+        if (Array.IndexOf(LOCAL_COMMANDS, name) >= 0)
+        {
+            return true;
+        }
+        if (_external.TryGetValue(name, out var value))
+        {
+            var row = value.AsGodotDictionary();
+            return row.ContainsKey("local") && row["local"].AsBool();
+        }
+        return false;
     }
 
     /// <summary>

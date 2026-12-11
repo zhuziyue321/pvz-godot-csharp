@@ -156,6 +156,18 @@ public partial class CommandApi : RefCounted
             return this;
         }
 
+        /// <summary>
+        /// 标成「只动本机」的指令：联机客户端也放行（世界仍归房主，别拿它改战斗）
+        ///
+        /// 例：联机模组的 `/room` 改的是本机连接，客户端必须能敲；不标的话会被
+        /// 「联机时指令只在房主那台机器上生效」挡掉。
+        /// </summary>
+        public CommandSpec local(bool is_local = true)
+        {
+            _row["local"] = is_local;
+            return this;
+        }
+
         /// <summary>处理函数：`void (Array args, Node chat, Callable reply)`</summary>
         public CommandSpec handle(Callable handler)
         {

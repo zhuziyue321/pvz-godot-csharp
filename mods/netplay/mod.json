@@ -1,0 +1,13 @@
+{
+	"id": "netplay",
+	"name": "联机",
+	"version": "0.1.0",
+	"entry": "Main.cs",
+	"author": "PVZ-Dream-Refactor",
+	"description": "设置面板单开一页「联机」：开房 / 加入 / 退出、房主进哪关客户端跟着进（阶段一：房间 + 跟随；战斗同步见 docs/模块/联机.md）。",
+	"enabled": true,
+	"dependencies": [
+		{ "id": "chat", "optional": true },
+		{ "id": "command", "optional": true }
+	]
+}
