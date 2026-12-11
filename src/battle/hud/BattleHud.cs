@@ -245,6 +245,11 @@ public partial class BattleHud : Control
 	public const int WAVES_PER_FLAG = 10;
 
 	/// <summary>
+	/// 一面旗在 `_flags` 里的两个部件键（旗杆 / 旗面都要收，见 `_rebuild_flags()`）
+	/// </summary>
+	private static readonly string[] FLAG_PARTS = { "pole", "flag" };
+
+	/// <summary>
 	/// 插旗那一波旗子升起用多久（原版 `FLAG_RAISE_TIME` = 100 tick）
 	/// </summary>
 	public const float FLAG_RAISE_SECONDS = 1.0f;
@@ -460,6 +465,12 @@ public partial class BattleHud : Control
 	/// 本关进度条画不画旗（宿主给；原版 `ProgressMeterHasFlags()`，1-1 首周目不画）
 	/// </summary>
 	private bool _flags_enabled = true;
+
+	/// <summary>
+	/// 进度条右端的小僵尸头画不画（原版 `DrawProgressMeter()`：画文字那几支画完就 return，
+	/// 僵王关整段跳过；其余关卡都画。由 `set_meter_text()` 按「有没有文字」维护）
+	/// </summary>
+	private bool _head_visible = true;
 
 	/// <summary>
 	/// 大字（来袭 / 最后一波）的补间，出场时要先掐掉
@@ -1078,8 +1089,11 @@ public partial class BattleHud : Control
 	}
 
 	/// <summary>
-	/// 进度条上的文字（原版 `DrawProgressMeter()` 的 `%d/%d SUN` 一支，比如水族馆「250/1000 阳光」）
-	/// 传空串 = 不显示
+	/// 进度条上的文字（原版 `DrawProgressMeter()` 的 `%d/%d SUN` 一支，比如水族馆「250/1000 阳光」、
+	/// 拉霸「1250/2000 太阳」）
+	///
+	/// 传空串 = 不显示。**有文字就不画小僵尸头**：原版 `DrawProgressMeter()` 里这几支
+	/// （僵尸迷阵 / 观星 / 拉霸 / 水族馆 / 我是僵尸）画完文字就直接 `return`，走不到画头那一段。
 	/// </summary>
 	public void set_meter_text(string text)
 	{
@@ -1088,12 +1102,18 @@ public partial class BattleHud : Control
 			return;
 		}
 		var value = text ?? "";
-		if (_meter_label.Text == value)
+		var head_visible = value.Length == 0;
+		if (_meter_label.Text == value && _head_visible == head_visible)
 		{
 			return;
 		}
 		_meter_label.Text = value;
 		_meter_label.Visible = value.Length > 0;
+		_head_visible = head_visible;
+		if (_progress.Visible)
+		{
+			_refresh_progress();
+		}
 	}
 
 	/// <summary>进度条文字（探针 / 回归用）</summary>
@@ -1109,8 +1129,28 @@ public partial class BattleHud : Control
 	}
 
 	/// <summary>
-	/// 建进度条文字：挂在 `ProgressMeter` 里，跟着整条一起显隐；位置照原版基线 y=589
-	/// （底板顶 575 → 本地 14，字框顶 2、高 18，居中后基线大约落在 589）
+	/// 进度条右端的小僵尸头现在画不画（探针 / 回归用；原版文字口径 / 僵王关不画头）
+	/// </summary>
+	public bool is_meter_head_visible()
+	{
+		return _progress_head != null && IsInstanceValid(_progress_head) && _progress_head.Visible;
+	}
+
+	/// <summary>
+	/// 进度条上现在挂着几个旗子部件（探针 / 回归用；「不画旗」的关必须是 0）
+	/// </summary>
+	public int get_flag_part_count()
+	{
+		return _flag_layer != null && IsInstanceValid(_flag_layer) ? _flag_layer.GetChildCount() : -1;
+	}
+
+	/// <summary>
+	/// 建进度条文字：挂在 `ProgressMeter` 里，跟着整条一起显隐
+	///
+	/// 字框取整条的上半截（`0..16`，Dream `flag_progress_bar.tscn` 的 `ProgressText` 同口径）：
+	/// 底条内部只有中间那条 8px 绿进度段（`FlagMeter.png` 第二帧 y=9..17），字框压得太低就会
+	/// 让金棕字整个骑在绿段上糊掉；原版基线 589（本地 14）用本工程的 12 号中文字会溢出到绿段上，
+	/// 所以按 Dream 抬高 3px，落在深色内框里。
 	/// </summary>
 	private void _create_meter_label()
 	{
@@ -1128,9 +1168,9 @@ public partial class BattleHud : Control
 		};
 		_meter_label.SetAnchorsPreset(Control.LayoutPreset.TopWide);
 		_meter_label.OffsetLeft = 0.0f;
-		_meter_label.OffsetTop = 2.0f;
+		_meter_label.OffsetTop = 0.0f;
 		_meter_label.OffsetRight = 0.0f;
-		_meter_label.OffsetBottom = 20.0f;
+		_meter_label.OffsetBottom = 16.0f;
 		var font = _level_label != null ? _level_label.GetThemeFont("font") : null;
 		if (font != null)
 		{
@@ -1138,8 +1178,9 @@ public partial class BattleHud : Control
 		}
 		_meter_label.AddThemeFontSizeOverride("font_size", METER_TEXT_SIZE);
 		_meter_label.AddThemeColorOverride("font_color", METER_TEXT_COLOR);
-		_meter_label.AddThemeColorOverride("font_outline_color", new Color(0.14f, 0.09f, 0.05f, 1.0f));
-		_meter_label.AddThemeConstantOverride("outline_size", 2);
+		// 原版是 `TodDrawString()` 一行金棕字、**没有描边**。这里也别加：12 号中文字笔画只有 1px，
+		// 描 1px 就把笔画整个吃掉（拉霸「1250/2000 太阳」实机变成一团深色疙瘩），
+		// 压在绿色进度段上时靠色相差分辨，和原版一样。
 		_progress.AddChild(_meter_label);
 		_meter_label.Visible = false;
 	}
@@ -1228,6 +1269,8 @@ public partial class BattleHud : Control
 		{
 			return;
 		}
+		// 文字口径（僵尸迷阵 / 观星 / 拉霸 / 水族馆）不画小僵尸头，见 `set_meter_text()`
+		_progress_head.Visible = _head_visible;
 		_progress_head.Position = new Vector2(Mathf.Lerp(METER_HEAD_RIGHT, METER_HEAD_LEFT, ratio),
 			_progress_head.Position.Y);
 		_apply_flag_heights();
@@ -1254,12 +1297,17 @@ public partial class BattleHud : Control
 	/// </summary>
 	public void _rebuild_flags()
 	{
+		// 清上一批：旗杆和旗面**都要收**（只收杆会把旗面留在场上——拉霸 / 1-1 这类
+		// 「不画旗」的关第一次 `set_wave` 已经按默认建过一批，关掉旗后就会剩一排红脑旗挂在条上）
 		foreach (var entry in _flags)
 		{
-			var pole = entry["pole"].As<Node>();
-			if (IsInstanceValid(pole))
+			foreach (var key in FLAG_PARTS)
 			{
-				pole.QueueFree();
+				var part = entry[key].As<Node>();
+				if (IsInstanceValid(part))
+				{
+					part.QueueFree();
+				}
 			}
 		}
 		_flags.Clear();
