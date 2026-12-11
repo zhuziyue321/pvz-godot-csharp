@@ -77,6 +77,16 @@ public partial class AwardScreen : Control
 	public const string CREDITS_SCENE = "res://src/menus/credits_screen/credits_screen.tscn";
 
 	/// <summary>
+	/// 商店（原版 `ShowStoreScreen()`；25 / 35 / 42 关按「继续」先进店，关掉再续打下一关）
+	/// </summary>
+	public const string STORE_SCENE = "res://src/menus/store_screen/store_screen.tscn";
+
+	/// <summary>
+	/// 禅境花园（原版 45 关 `PreNewGame(GAMEMODE_CHALLENGE_ZEN_GARDEN)` + `SetupForZenTutorial()`）
+	/// </summary>
+	public const string ZEN_GARDEN_SCENE = "res://src/menus/zen_garden/zen_garden_screen.tscn";
+
+	/// <summary>
 	/// 标题 / 奖励名的**基线**（原版 `DrawBottom()` 的 `TodDrawString(..., 400, 58)` / `(..., 400, 326)`；
 	/// `ImageFont::DrawStringEx` 的 y 是基线 —— 文字从 `基线 - ascent` 起画，不是顶着 y 画）
 	/// </summary>
@@ -741,6 +751,23 @@ public partial class AwardScreen : Control
 		if (_adventure && _next_level == 15 && !_has_finished_adventure())
 		{
 			_open_almanac_then_next();
+			return;
+		}
+		// 原版 25 / 35 / 42：先进商店（`ShowStoreScreen()->SetupForIntro()`），关掉商店再续打这一关
+		if (_adventure && (_next_level == 25 || _next_level == 35 || _next_level == 42))
+		{
+			StoreScreen.award_next_level = _next_level;
+			GardenDefs.store_return_scene = "";
+			_closing = true;
+			GlobalUtils.Instance.change_scene(STORE_SCENE);
+			return;
+		}
+		// 原版 45：`PreNewGame(GAMEMODE_CHALLENGE_ZEN_GARDEN)` + `SetupForZenTutorial()`，
+		// 首访教程在花园里走完；离开花园回主菜单，再从冒险续打 5-5
+		if (_adventure && _next_level == 45)
+		{
+			_closing = true;
+			GlobalUtils.Instance.change_scene(ZEN_GARDEN_SCENE);
 			return;
 		}
 		if (_adventure && _next_level > 0)

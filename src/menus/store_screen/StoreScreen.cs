@@ -204,6 +204,14 @@ public partial class StoreScreen : Control
     private Label _coin_label;
     private TextureRect _sign;
 
+    /// <summary>
+    /// 颁奖屏（25 / 35 / 42 关）进店时寄存的「下一关」：按返回键直接续打这一关。
+    /// 0 = 普通进店（返回回主菜单 / 花园，见 `GardenDefs.store_return_scene`）。
+    /// 原版 `AwardScreen::StartButtonPressed()` 在 `aLevel == 25/35/42` 时
+    /// `ShowStoreScreen() → SetupForIntro() → WaitForResult()`，关掉商店后 `PreNewGame(ADVENTURE)` 续打。
+    /// </summary>
+    public static int award_next_level = 0;
+
     /// <summary>当前页在本作「有商品的页」列表里的下标</summary>
     private int _page = 0;
 
@@ -251,6 +259,11 @@ public partial class StoreScreen : Control
         _play_sign_intro();
         _refresh_page();
         _unlock_after_intro();
+        // 颁奖屏进店（原版 `SetupForIntro()`）：返回键变成「下一关」，关掉商店就续打下一关
+        if (award_next_level > 0)
+        {
+            _set_back_label("下一关");
+        }
         var profile = UserManager.Instance.get_current_profile();
         Log.Info($"商店：进店（{STORE_CATALOG.Length} 件商品 / {_pages.Count} 页，金币 {(profile != null ? BattleHud.format_money(profile.coins) : "$0")}）");
     }
@@ -1115,9 +1128,34 @@ public partial class StoreScreen : Control
         _refresh_page();
     }
 
+    /// <summary>返回键上的文字（原版 `mBackButton->mLabel`：普通「主菜单」/ 颁奖屏进店「下一关」）</summary>
+    private void _set_back_label(string text)
+    {
+        var label = _back_button.GetNodeOrNull<Label>("Label");
+        if (label != null)
+        {
+            label.Text = text;
+        }
+    }
+
     private void _on_back_pressed()
     {
         _play_sfx(SFX_GRAVEBUTTON);
+        // 颁奖屏进店：关掉商店续打下一关（原版 `PreNewGame(GAMEMODE_ADVENTURE)`）
+        if (award_next_level > 0)
+        {
+            var level = award_next_level;
+            award_next_level = 0;
+            GardenDefs.store_return_scene = "";
+            var entry = AdventureProgress.build_entry(level);
+            if (entry.Count > 0 && BattleLauncher.enter(entry))
+            {
+                return;
+            }
+            Log.Error($"商店：颁奖屏后第 {level} 关进不去，回主菜单");
+            GlobalUtils.Instance.change_scene(START_MENU_SCENE);
+            return;
+        }
         var back = GardenDefs.store_return_scene;
         GardenDefs.store_return_scene = "";
         GlobalUtils.Instance.change_scene(string.IsNullOrEmpty(back) ? START_MENU_SCENE : back);
