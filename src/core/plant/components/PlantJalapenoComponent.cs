@@ -53,10 +53,7 @@ public partial class PlantJalapenoComponent : PlantBombComponent
 		}
 		_exploded = true;
 		// 抖动收掉，免得铺火的起点跟着偏
-		if (plant != null && plant.animator != null)
-		{
-			plant.animator.Position = Vector2.Zero;
-		}
+		_clear_shake();
 		_play_sound(IGNITE_SOUND);
 		_play_sound(JUICY_SOUND);
 		_burn_row();

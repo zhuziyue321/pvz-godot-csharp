@@ -582,6 +582,9 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// 引信抖动：原版 `Plant::Animate()` 每 tick 把 `mShakeOffsetX/Y` 随机成 `RandRangeFloat(-1, 1)`，
 	/// `Draw()` 再叠到本体上 —— 樱桃炸弹在烧的 1 秒里整株一直在抖。
 	///
+	/// 原版是 `aOffsetX += mShakeOffsetX` / `aOffsetY += mShakeOffsetY`，**叠在**基础绘制高度上；
+	/// 这里 Y 走 `set_extra_draw_offset_y()` 叠加（莲叶 +25 / 花盆 −5 / 水池浮动都还在），
+	/// 不能整个覆盖 `animator.Position`，否则种在莲叶上的樱桃会先往上跳 25 px。
 	/// 只挪动画层（影子留在原地，原版抖的也只有 reanim 本体）；`Animator` 是植物的子节点，偏移不会影响落格。
 	/// </summary>
 	public void _shake_body()
@@ -590,9 +593,23 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 		{
 			return;
 		}
-		plant.animator.Position = new Vector2(
-				(float)GD.RandRange(-SHAKE_PIXELS, SHAKE_PIXELS),
-				(float)GD.RandRange(-SHAKE_PIXELS, SHAKE_PIXELS));
+		float shake_x = (float)GD.RandRange(-SHAKE_PIXELS, SHAKE_PIXELS);
+		float shake_y = (float)GD.RandRange(-SHAKE_PIXELS, SHAKE_PIXELS);
+		plant.animator.Position = new Vector2(shake_x, plant.animator.Position.Y);
+		plant.set_extra_draw_offset_y(shake_y);
+	}
+
+	/// <summary>
+	/// 收掉引信抖动（X 回 0、临时偏移回 0，绘制高度交回 `_update_draw_offset()`）
+	/// </summary>
+	protected void _clear_shake()
+	{
+		if (plant == null || plant.animator == null)
+		{
+			return;
+		}
+		plant.animator.Position = new Vector2(0.0f, plant.animator.Position.Y);
+		plant.set_extra_draw_offset_y(0.0f);
 	}
 
 	/// <summary>
@@ -940,11 +957,8 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 			return;
 		}
 		_exploded = true;
-		// 抖动收掉，免得炸完的粒子原点跟着偏
-		if (plant != null && plant.animator != null)
-		{
-			plant.animator.Position = Vector2.Zero;
-		}
+		// 抖动收掉，免得炸完的粒子原点跟着偏（X 与临时偏移一起清，缩放高度交回基础档）
+		_clear_shake();
 		var center = plant.Position + _center_offset;
 		int hits = 0;
 		int damage_flags = _mode == Mode.TIMED ? CHERRY_DAMAGE_FLAGS : MINE_DAMAGE_FLAGS;
