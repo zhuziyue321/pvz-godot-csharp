@@ -153,8 +153,14 @@ public static class ZombiquariumConst
 
     #region 点击与提示
 
-    /// <summary>点鱼缸造脑子的范围：`Challenge.cpp:3362`</summary>
+    /// <summary>点鱼缸造脑子的范围：`Challenge.cpp` `ZombiquariumMouseDown`（80~720 / 90~430）</summary>
     public static readonly Rect2 CLICK_AREA = new Rect2(80.0f, 90.0f, 640.0f, 340.0f);
+
+    /// <summary>
+    /// 提示条停留时长：原版 `MESSAGE_STYLE_HINT_TALL_FAST` 的 `mDuration = 500` tick（5 秒），
+    /// 到点自己收起；原版每 tick 重发的句子（「就要成功了」）会一直续着
+    /// </summary>
+    public const float ADVICE_SECONDS = 5.0f;
 
     public const string ADVICE_CLICK_TO_FEED = "点击鱼缸给僵尸喂食";
 

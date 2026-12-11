@@ -1,7 +1,7 @@
 [gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://src/battle/maps/BattleMap.cs" id="1_map"]
-[ext_resource type="Texture2D" path="res://pak/images/aquarium1.jpg" id="2_bg"]
+[ext_resource type="Texture2D" path="res://assets/image/background/aquarium1_wide.png" id="2_bg"]
 
 [node name="Zombiquarium" type="Control"]
 anchor_right = 1.0
@@ -12,12 +12,13 @@ mouse_filter = 2
 script = ExtResource("1_map")
 
 [node name="Background" type="TextureRect" parent="."]
-offset_right = 800.0
+offset_right = 1066.0
 offset_bottom = 600.0
 mouse_filter = 2
 expand_mode = 1
 stretch_mode = 0
 texture = ExtResource("2_bg")
+metadata/background_centered = true
 
 [node name="Terrain" type="Control" parent="."]
 mouse_filter = 2

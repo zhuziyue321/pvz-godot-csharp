@@ -35,6 +35,12 @@ public partial class ZombiquariumProbe : Node2D
 			{
 				_fail("level is_zombiquarium false");
 			}
+			// 非滚动过场：镜头一进关就停在草坪（缺了它镜头会停在 ENTRY，把整口缸推出画面）
+			Log.Info($"probe: camera_init_x={level.camera_init_x} has={level.has_camera_init_x()}");
+			if (!level.has_camera_init_x() || level.camera_init_x != BattleCamera.CAM_POS_ORI)
+			{
+				_fail("zombiquarium camera_init_x wrong");
+			}
 			var cards = level.get_starting_cards(registries);
 			string ids = "";
 			foreach (var card in cards)
@@ -62,6 +68,21 @@ public partial class ZombiquariumProbe : Node2D
 		{
 			Log.Info($"probe: scene id={scene.id} map={scene.map_scene}");
 		}
+
+		// 16:9 底图按棋盘中心对齐：1066x600 视口里底图左上角 (0,0)、整屏铺满
+		var map_packed = GD.Load<PackedScene>(BattleScenes.find(registries, BattleScenes.ZOMBIQUARIUM).map_scene);
+		var probe_map = map_packed.Instantiate<BattleMap>();
+		AddChild(probe_map);
+		probe_map.Size = new Vector2(1066.0f, 600.0f);
+		probe_map.relayout();
+		var probe_bg = probe_map.FindChild("Background", true, false) as TextureRect;
+		Log.Info($"probe: bg rect={(probe_bg != null ? probe_bg.Position + " " + probe_bg.Size : "?")}");
+		if (probe_bg == null || probe_bg.Position != Vector2.Zero
+			|| probe_bg.Size != new Vector2(1066.0f, 600.0f))
+		{
+			_fail("zombiquarium 16:9 background layout wrong");
+		}
+		probe_map.QueueFree();
 
 		var pet = new ZombiquariumPet { Name = "ProbePet" };
 		AddChild(pet);
@@ -138,6 +159,14 @@ public partial class ZombiquariumProbe : Node2D
 		if (bank.get_count() != 2 || mode.get_pets().Count != 2 || mode.get_sun_value() != 50)
 		{
 			_fail("battle initial state wrong");
+		}
+		// 玩法节点钉在棋盘原点（底图 / 点击 / 游动都用同一套 800x600 坐标）
+		var map = screen.get_battle_map();
+		var origin = map != null ? map.get_battle_origin() : Vector2.Zero;
+		Log.Info($"probe: origin={origin} mode_pos={mode.Position} map_size={(map != null ? map.Size : Vector2.Zero)} screen_size={screen.Size} viewport={GetViewport().GetVisibleRect().Size}");
+		if (map == null || origin.X <= 0.0f || mode.Position != origin)
+		{
+			_fail("zombiquarium mode not on board origin");
 		}
 		var hud = screen.get_battle_hud();
 		for (int i = 0; i < 60 && (hud == null || hud.get_meter_text().Length == 0); i++)

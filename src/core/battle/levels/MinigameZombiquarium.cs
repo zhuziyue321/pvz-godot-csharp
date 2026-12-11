@@ -29,6 +29,9 @@ public partial class MinigameZombiquarium : BattleLevel
         show_shovel = false;
         has_lawn_mowers = false;
         drop_sky_sun = false;
+        // 非滚动过场：一进关镜头就停在棋盘上（原版水族馆没有拍房子 / 看僵尸那两段，
+        // 否则镜头会停在 ENTRY 把整口缸推到画面外）
+        camera_init_x = BattleCamera.CAM_POS_ORI;
         starting_sun = ZombiquariumConst.SUN_START;
         is_zombiquarium = true;
         starting_cards = new Godot.Collections.Array<StringName> { "pvz:snorkel" };

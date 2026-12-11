@@ -1926,8 +1926,18 @@ public partial class BattleMap : Control
 	}
 
 	/// <summary>
+	/// 底图节点的元数据键：置 true 时底图按**棋盘中心**对齐（见 [method relayout]）。
+	/// 用于水族馆这种「16:9 整屏底图、原版 800x600 内容正好在中央」的非草坪场景。
+	/// </summary>
+	public const string META_BACKGROUND_CENTERED = "background_centered";
+
+	/// <summary>
 	/// 重算棋盘原点：800x600 在视口里居中（4:3 = (0,0)，16:9 的 1066x600 = (133,0)），
-	/// 底图按 1:1 画在棋盘左沿再往左 [constant BACKGROUND_OFFSET_X]
+	/// 底图按 1:1 画在棋盘左沿再往左 [constant BACKGROUND_OFFSET_X]。
+	///
+	/// 底图带 [constant META_BACKGROUND_CENTERED] 时改成**按棋盘中心对齐**：
+	/// 1066x600 的水族馆底图正好整屏铺满，其中央 800x600 原版画面压在棋盘上，
+	/// 换 4:3 两边各裁 133px，棋盘坐标不必动（原版 `Board::Draw` 水族馆底图也是画在棋盘原点）。
 	/// </summary>
 	public void relayout()
 	{
@@ -1939,12 +1949,14 @@ public partial class BattleMap : Control
 		_origin = new Vector2((view.X - BOARD_SIZE.X) * 0.5f, (view.Y - BOARD_SIZE.Y) * 0.5f);
 		if (background != null)
 		{
-			background.Position = _origin - new Vector2(BACKGROUND_OFFSET_X, 0.0f);
 			Texture2D texture = background.Texture;
-			if (texture != null)
-			{
-				background.Size = texture.GetSize();
-			}
+			Vector2 background_size = texture != null ? texture.GetSize() : BOARD_SIZE;
+			bool centered = background.HasMeta(META_BACKGROUND_CENTERED)
+				&& background.GetMeta(META_BACKGROUND_CENTERED).AsBool();
+			background.Position = centered
+				? _origin - (background_size - BOARD_SIZE) * 0.5f
+				: _origin - new Vector2(BACKGROUND_OFFSET_X, 0.0f);
+			background.Size = background_size;
 		}
 		_place_layer(terrain);
 		_place_layer(lawn);

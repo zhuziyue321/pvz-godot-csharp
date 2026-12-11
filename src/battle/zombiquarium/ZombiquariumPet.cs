@@ -7,16 +7,18 @@ namespace Pvz;
 /// <summary>
 /// 僵尸水族馆里养着的潜水僵尸（原版「宠物」）。
 ///
-/// 行为照搬原版 `Zombie::UpdateZombiquarium` / `Zombie::ZombiquariumFindClosestBrain`
-/// （`../stabledecompile-master/Lawn/Zombie.cpp:3070-3260`）：
+/// 行为逐条照 `../stabledecompile-master/Lawn/Zombie.cpp` 的
+/// `Zombie::UpdateZombiquarium` / `Zombie::ZombiquariumFindClosestBrain`：
 ///   · 四态：DRIFT / ACCEL / BACK_AND_FORTH / BITE；
-///   · 速度每 tick +0.01，上限随状态 0.5 / 0.3 / 0.05，出界按 0.3 倍减速；
-///   · 血量 200 起、上限 300、每 100 tick 掉 10；≤150 才找脑子，吃一个 +200；
-///   · 吐阳光：开局 200~400 tick 一次，之后 1000~1500 tick 一次，25 阳光，从嘴部冒出；
-///   · 血量 <100 发绿；血量归零播死亡动画，动画放完离场。
+///   · 速度每 tick +0.01，上限随状态 0.5 / 0.3 / 0.05，出界按 0.3 倍减速并把阶段计时压到 ≤100；
+///   · 血量 200 起、上限 300、每 100 tick 掉 10；>150 不找脑子，≤150 找最近一颗，50 像素内吃掉回 200；
+///   · 吐阳光：开局 200~400 tick 一次，之后 1000~1500 tick 一次，25 阳光，从 mPos + (50,40) 冒出；
+///   · 血量 <100 发绿（原版 color override + 同色 additive）；血量归零播死亡动画，动画放完离场。
 ///
 /// 本节点 `Position` 就是原版 `mPos`，动画根节点也摆在同一原点（导出的 R2GA 场景
 /// 已经把 `BodyCorrect` 的偏移烘进轨道；原版嘴部锚点 mPos + (50,40) 正好落在头/躯干上）。
+/// 原版「往后游」的朝向判断是 `mVelZ < π/2 || mVelZ > 3π/2` 且 `mVelZ != 0`
+/// （`Zombie::IsWalkingBackwards()`），本类照抄，包括 mVelZ 正好为 0 时不翻面这一拍。
 /// </summary>
 public partial class ZombiquariumPet : Node2D
 {
@@ -55,6 +57,7 @@ public partial class ZombiquariumPet : Node2D
     private int _summon_counter = 0;
     private int _flash_ticks = 0;
     private float _last_flash = -1.0f;
+    private Color _last_tint = Colors.White;
     private double _tick_accumulator = 0.0;
     private bool _is_dead = false;
     private bool _death_finished = false;
@@ -74,7 +77,7 @@ public partial class ZombiquariumPet : Node2D
         health = ZombiquariumConst.PET_HEALTH_INIT;
         _summon_counter = _rng.RandiRange(ZombiquariumConst.PET_SUMMON_INIT_RANGE.X,
             ZombiquariumConst.PET_SUMMON_INIT_RANGE.Y);
-        _refresh_tint();
+        _refresh_visual();
     }
 
     private void _create_zombie()
@@ -115,6 +118,7 @@ public partial class ZombiquariumPet : Node2D
         }
     }
 
+    /// <summary>一 tick（原版 `Zombie::UpdateZombiquarium` 一次；`mZombieAge` 先加再判）</summary>
     private void _tick()
     {
         _age += 1;
@@ -160,6 +164,7 @@ public partial class ZombiquariumPet : Node2D
             {
                 continue;
             }
+            // 原版 `mGridItemCounter >= 15` 才参选
             if (brain.get_alive_tick() < ZombiquariumConst.BRAIN_EAT_DELAY_TICK)
             {
                 continue;
@@ -192,17 +197,21 @@ public partial class ZombiquariumPet : Node2D
 
     private void _eat_brain(ZombiquariumBrain brain)
     {
-        brain.be_eaten();
+        if (brain != null && GodotObject.IsInstanceValid(brain))
+        {
+            brain.be_eaten();
+        }
         health = Mathf.Min(health + ZombiquariumConst.PET_EAT_HEAL, ZombiquariumConst.PET_HEALTH_MAX);
-        _refresh_tint();
+        _refresh_visual();
+        _play_sfx(ZombiquariumConst.SOUND_SLURP);
         _play_anim(ZombiquariumConst.ANIM_BITE, false, ZombiquariumConst.ANIM_RATE_BITE);
         phase = Phase.Bite;
         _phase_counter = ZombiquariumConst.PHASE_TICKS_BITE;
-        _play_sfx(ZombiquariumConst.SOUND_SLURP);
     }
 
     private void _pick_random_phase()
     {
+        // 原版 `Rand(7)`：0~4 加速乱窜，5 向右来回，6 向左来回
         int hit = _rng.RandiRange(0, 6);
         _phase_counter = _rng.RandiRange(ZombiquariumConst.PHASE_TICKS_RANDOM.X,
             ZombiquariumConst.PHASE_TICKS_RANDOM.Y);
@@ -244,6 +253,7 @@ public partial class ZombiquariumPet : Node2D
         float max_speed = ZombiquariumConst.SPEED_ACCEL;
         if (is_out_of_bounds)
         {
+            // 原版：`aMaxSpeed = mVelX * 0.3f`（用加速前的速度），阶段计时压到 ≤100
             max_speed = _speed * ZombiquariumConst.SPEED_OUT_OF_BOUNDS_SCALE;
             _phase_counter = Mathf.Min(100, _phase_counter);
         }
@@ -258,7 +268,7 @@ public partial class ZombiquariumPet : Node2D
                 _vel_z = 0.0f;
             }
             // 照反编译字面：`if (mPosX > 550.0f || aVelX > 0.0f) mVelZ = PI;`
-            // （注意第二个条件没有带位置，往右走的下一拍就会折回）
+            // （第二个条件没有带位置，往右走的下一拍就会折回）
             if (Position.X > ZombiquariumConst.PET_TURN_X.Y || dir_x > 0.0f)
             {
                 _vel_z = Mathf.Pi;
@@ -299,7 +309,8 @@ public partial class ZombiquariumPet : Node2D
     }
 
     /// <summary>
-    /// 白闪：原版 `mJustGotShotCounter`（0~30，additive 灰度 = 计数 × 10）
+    /// 白闪：原版 `mJustGotShotCounter`（0~30，additive 灰度 = 计数 × 10）。
+    /// 低血绿光是「color override + 同色 additive」两层，这里 additive 那层用 hit_flash 近似。
     /// </summary>
     private void _update_flash()
     {
@@ -308,8 +319,6 @@ public partial class ZombiquariumPet : Node2D
             return;
         }
         float white = Mathf.Clamp(_flash_ticks * 10.0f / 255.0f, 0.0f, 1.0f);
-        // 原版低血是「tint + 同色 additive」两层；additive 那层用 hit_flash 近似，
-        // 底色已经被 body_tint 染绿，所以加亮出来仍是绿的
         float glow = health < ZombiquariumConst.PET_GREEN_HEALTH ? 0.5f : 0.0f;
         float amount = Mathf.Max(white, glow);
         if (Mathf.Abs(amount - _last_flash) > 0.001f)
@@ -334,7 +343,7 @@ public partial class ZombiquariumPet : Node2D
             return;
         }
         health -= ZombiquariumConst.PET_DAMAGE_VALUE;
-        _refresh_tint();
+        _refresh_visual();
         if (health <= 0)
         {
             die();
@@ -372,8 +381,9 @@ public partial class ZombiquariumPet : Node2D
         }
         _is_dead = true;
         health = 0;
+        _phase_counter = 0;
         _death_timeout = 3.0;
-        _refresh_tint();
+        _refresh_visual();
         _play_anim(ZombiquariumConst.ANIM_DEATH, false, ZombiquariumConst.ANIM_RATE_DEATH);
         _play_sfx(ZombiquariumConst.SOUND_DIE);
     }
@@ -402,22 +412,30 @@ public partial class ZombiquariumPet : Node2D
         }
         if (anim_name == ZombiquariumConst.ANIM_BITE && !_is_dead)
         {
+            // 原版 BITE 态看到 `mLoopCount > 0`：换回游泳（随机 8~10），phase=DRIFT，counter=100
             _play_swim_anim();
             phase = Phase.Drift;
             _phase_counter = ZombiquariumConst.PHASE_TICKS_DRIFT_AFTER_BITE;
         }
     }
 
-    private void _refresh_tint()
+    private void _refresh_visual()
     {
-        if (_animator == null || !GodotObject.IsInstanceValid(_animator))
+        float glow = health < ZombiquariumConst.PET_GREEN_HEALTH ? 0.5f : 0.0f;
+        _last_flash = glow;
+        if (_animator != null && GodotObject.IsInstanceValid(_animator))
         {
-            return;
+            // 原版 `mBodyReanim->mColorOverride`（`Zombie.cpp:6572`）：只染身体，不算进整体 modulate
+            Color tint = health < ZombiquariumConst.PET_GREEN_HEALTH
+                ? ZombiquariumConst.PET_GREEN_COLOR
+                : Colors.White;
+            if (tint != _last_tint)
+            {
+                _last_tint = tint;
+                _animator.set_body_tint(tint);
+            }
+            _animator.set_hit_flash(glow, 0.0f, 0.0f);
         }
-        // 原版 `mBodyReanim->mColorOverride`（`Zombie.cpp:6572`）：只染身体，不算进整体 modulate
-        _animator.set_body_tint(health < ZombiquariumConst.PET_GREEN_HEALTH
-            ? ZombiquariumConst.PET_GREEN_COLOR
-            : Colors.White);
     }
 
     private void _update_facing()
@@ -426,9 +444,10 @@ public partial class ZombiquariumPet : Node2D
         {
             return;
         }
-        // 原画朝左：往右游（速度角不在 [π/2, 3π/2]）时整只镜像
-        bool is_moving_right = _vel_z < Mathf.Pi / 2.0f || _vel_z > Mathf.Pi * 1.5f;
-        _animator.set_facing_left(is_moving_right);
+        // 原版 `IsWalkingBackwards()`：原画朝左，往右游（速度角不在 [π/2, 3π/2]）时整只镜像；
+        // mVelZ 正好 0 的那一拍原版不翻面，这里也保留
+        bool walking_backwards = (_vel_z < Mathf.Pi / 2.0f || _vel_z > Mathf.Pi * 1.5f) && _vel_z != 0.0f;
+        _animator.set_facing_left(walking_backwards);
     }
 
     private void _play_swim_anim()
