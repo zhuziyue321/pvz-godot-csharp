@@ -11,7 +11,8 @@ namespace Pvz;
 /// 点开战利品、棋盘淡出之后盖上来的一整屏：新植物卡 / 奖杯 / 铁铲 / 年鉴 / 车钥匙 /
 /// 玉米卷 / 洒水壶 / 僵尸纸条 / 银·金向日葵，各有各的版面（原版 `AwardScreen::Draw()` 的分支）。
 ///
-/// 版面按原版 800x600 板坐标摆，整块在窗口里居中（16:9 两侧露深棕底，4:3 铺满、逐像素同原版）。
+/// 版面按原版 800x600 板坐标摆，内容层在视口里居中（宽屏时把多出来的宽度均分到颁奖板左右两块空白纸面，
+/// 见 `_layout_wide()`；4:3 铺满、逐像素同原版）。
 /// 文案一律照原版中文 LawnStrings 的键（`[NEW_PLANT]` / `[GOT_TROPHY]` / `[FOUND_NOTE]` …；
 /// 字符串表在原版 `properties/LawnStrings.txt`），改字先查那张表，别自己写。
 /// 例外只有两处：`MONEY_BAG` 这一屏原版没有、奖杯第三行的模式判定没接，注释里都标了。
@@ -49,6 +50,13 @@ public partial class AwardScreen : Control
 	public static readonly Color BACKDROP_COLOR = new Color(0.149f, 0.086f, 0.047f);
 
 	public const string BACK_TEXTURE = "res://pak/images/AwardScreen_Back.jpg";
+
+	/// <summary>
+	/// 宽屏抽条的 x：左右各一条，落在颁奖板两侧的空白纸面上（避开 228~568 的奖品框和 120~680 的标题横幅）
+	/// </summary>
+	public const int BACK_CUT_LEFT = 60;
+
+	public const int BACK_CUT_RIGHT = 740;
 
 	/// <summary>
 	/// 纸条底纸：`pak/images/ZombieNote.jpg`（颜色）+ `ZombieNote_.png`（alphagrid）烘成的 RGBA，
@@ -215,7 +223,30 @@ public partial class AwardScreen : Control
 	/// </summary>
 	private Control _panel = null;
 
-	private TextureRect _back = null;
+	/// <summary>
+	/// 800x600 的内容层：宽屏时整体右移（视口宽 − 800）/ 2，里面的坐标仍是原版 800 板坐标
+	/// </summary>
+	private Control _content = null;
+
+	/// <summary>
+	/// 颁奖板底图的五截：左截 / 左抽条 / 中段 / 右抽条 / 右截
+	///
+	/// 原版底图 800 宽，中间的奖品框正好在正中，不能像图鉴那样从中间抽条（会把绿窗拉宽）。
+	/// 宽屏时把多出来的宽度均分到左右两块空白纸面上：两条抽条落在 60 / 740（都避开奖品框与标题横幅），
+	/// 奖品框、标题横幅 1:1 保持不动、跟着内容层整体居中。
+	/// </summary>
+	private TextureRect _back_left = null;
+
+	private TextureRect _back_strip_left = null;
+
+	private TextureRect _back_mid = null;
+
+	private TextureRect _back_strip_right = null;
+
+	private TextureRect _back_right = null;
+
+	/// <summary>视口比 800 宽出来的像素（16:9 = 266）</summary>
+	private float _extra = 0.0f;
 
 	private TextureRect _note_back = null;
 
@@ -277,8 +308,7 @@ public partial class AwardScreen : Control
 		var letterbox = new ColorRect
 		{
 			Name = "Backdrop",
-			// 16:9 时 800 面板两侧露出来的底色：原版只有 4:3，这里取面板外框的深棕，
-			// 让颁奖板像放在深色桌面上（4:3 面板铺满，看不到这层）
+			// 兜底色：现在宽屏由底板左右抽条铺满，这层只在加载瞬间 / 比例异常时露出来
 			Color = BACKDROP_COLOR,
 			MouseFilter = MouseFilterEnum.Ignore,
 		};
@@ -292,13 +322,12 @@ public partial class AwardScreen : Control
 		};
 		AddChild(_panel);
 		_panel.Size = BOARD_SIZE;
-		_center_panel();
-		Resized += _center_panel;
 
-		_back = _texture_rect(BACK_TEXTURE);
-		_back.Name = "Back";
-		_back.Size = BOARD_SIZE;
-		_panel.AddChild(_back);
+		_back_left = _back_slice(0, BACK_CUT_LEFT);
+		_back_strip_left = _back_slice(BACK_CUT_LEFT, 1);
+		_back_mid = _back_slice(BACK_CUT_LEFT + 1, BACK_CUT_RIGHT - BACK_CUT_LEFT - 1);
+		_back_strip_right = _back_slice(BACK_CUT_RIGHT, 1);
+		_back_right = _back_slice(BACK_CUT_RIGHT + 1, (int)BOARD_SIZE.X - BACK_CUT_RIGHT - 1);
 
 		_note_back = _texture_rect("");
 		_note_back.Name = "NoteBack";
@@ -306,30 +335,39 @@ public partial class AwardScreen : Control
 		_note_back.Visible = false;
 		_panel.AddChild(_note_back);
 
+		// 内容层保持原版 800x600 坐标，宽屏时整层右移，里面的落点一个都不用改
+		_content = new Control
+		{
+			Name = "Content",
+			MouseFilter = MouseFilterEnum.Ignore,
+		};
+		_panel.AddChild(_content);
+		_content.Size = BOARD_SIZE;
+
 		_note_paper = _texture_rect(NOTE_PAPER_TEXTURE);
 		_note_paper.Name = "NotePaper";
 		_note_paper.Position = new Vector2(75.0f, 60.0f);
 		_note_paper.Visible = false;
-		_panel.AddChild(_note_paper);
+		_content.AddChild(_note_paper);
 
 		_note_art = _texture_rect("");
 		_note_art.Name = "NoteArt";
 		_note_art.Visible = false;
-		_panel.AddChild(_note_art);
+		_content.AddChild(_note_art);
 
 		_title = UiStyle.label("", TITLE_FONT_SIZE, GOLD_COLOR);
 		_title.Name = "Title";
 		_title.HorizontalAlignment = HorizontalAlignment.Center;
 		_place_on_baseline(_title, TITLE_FONT_SIZE, TITLE_BASELINE);
 		_add_outline(_title, TITLE_OUTLINE, TITLE_OUTLINE_SIZE);
-		_panel.AddChild(_title);
+		_content.AddChild(_title);
 
 		_award = UiStyle.label("", AWARD_FONT_SIZE, GOLD_COLOR);
 		_award.Name = "Award";
 		_award.HorizontalAlignment = HorizontalAlignment.Center;
 		_place_on_baseline(_award, AWARD_FONT_SIZE, AWARD_BASELINE);
 		_add_outline(_award, AWARD_OUTLINE, AWARD_OUTLINE_SIZE);
-		_panel.AddChild(_award);
+		_content.AddChild(_award);
 
 		_message = UiStyle.label("", MESSAGE_FONT_SIZE, MESSAGE_COLOR);
 		_message.Name = "Message";
@@ -338,18 +376,18 @@ public partial class AwardScreen : Control
 		_message.HorizontalAlignment = HorizontalAlignment.Center;
 		_message.VerticalAlignment = VerticalAlignment.Center;
 		_message.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-		_panel.AddChild(_message);
+		_content.AddChild(_message);
 
 		_art = _texture_rect("");
 		_art.Name = "Art";
 		_art.Visible = false;
-		_panel.AddChild(_art);
+		_content.AddChild(_art);
 
 		_start = _make_button(START_RECT, BUTTON_TEXTURE, BUTTON_GLOW_TEXTURE);
 		_start.Name = "StartButton";
 		_start.Pressed += () => EmitSignal(SignalName.start_pressed);
 		_start_label = _start.GetNode<Label>("Label");
-		_panel.AddChild(_start);
+		_content.AddChild(_start);
 
 		_menu = _make_button(MENU_RECT, BUTTON2_TEXTURE, BUTTON2_GLOW_TEXTURE);
 		_menu.Name = "MenuButton";
@@ -369,6 +407,9 @@ public partial class AwardScreen : Control
 		};
 		_fade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 		AddChild(_fade);
+
+		_layout_wide();
+		Resized += _layout_wide;
 	}
 
 	/// <summary>
@@ -405,7 +446,7 @@ public partial class AwardScreen : Control
 		{
 			return;
 		}
-		_back.Visible = _kind != (int)LootDef.Award.NOTE && _kind != (int)LootDef.Award.CREDITS_NOTE;
+		_show_board_back(_kind != (int)LootDef.Award.NOTE && _kind != (int)LootDef.Award.CREDITS_NOTE);
 		_note_back.Visible = false;
 		_note_paper.Visible = false;
 		_note_art.Visible = false;
@@ -509,7 +550,7 @@ public partial class AwardScreen : Control
 		_packet.Name = "Packet";
 		_packet.Position = new Vector2(350.0f, 129.0f);
 		_packet.Scale = new Vector2(2.0f, 2.0f);
-		_panel.AddChild(_packet);
+		_content.AddChild(_packet);
 		var widget = _packet as SeedPacketWidget;
 		if (widget != null && plant != null)
 		{
@@ -535,7 +576,7 @@ public partial class AwardScreen : Control
 		_note_index = Mathf.Clamp(_note_index, 1, 5);
 		_note_back.Texture = AssetRegistry.get_texture(
 			_note_index % 2 == 0 ? "res://pak/images/background2.jpg" : "res://pak/images/background1.jpg");
-		_note_back.Size = BOARD_SIZE;
+		_note_back.Size = new Vector2(_panel.Size.X, BOARD_SIZE.Y);
 		_note_paper.Position = new Vector2(80.0f, 80.0f);
 		// 正文图同样是烘过的 RGBA（颜色 = `ZombieNote*Black`，alpha = 同名的白字幕版）；
 		// pak 里 `ZombieNoteN.png` 只是**蒙版**（白字黑底），直接当贴图会铺一块黑底
@@ -558,7 +599,7 @@ public partial class AwardScreen : Control
 		_note_paper.Visible = true;
 		_note_art.Visible = true;
 		_note_back.Texture = AssetRegistry.get_texture("res://pak/images/background6boss.jpg");
-		_note_back.Size = BOARD_SIZE;
+		_note_back.Size = new Vector2(_panel.Size.X, BOARD_SIZE.Y);
 		_note_paper.Position = new Vector2(75.0f, 60.0f);
 		// 制作名单也是颜色 + alphagrid 两张（`Credits_ZombieNoteBlack` / `Credits_ZombieNote`），已烘成 RGBA
 		_note_art.Texture = AssetRegistry.get_texture(
@@ -866,15 +907,72 @@ public partial class AwardScreen : Control
 	#region 内部
 
 	/// <summary>
-	/// 800x600 版面在窗口里居中（超宽屏两边留黑边；窗口尺寸变了跟着挪）
+	/// 颁奖板在视口里铺满：底图左右两截 1:1 贴两沿，中间两段纸面各抽 1px 竖条横向拉开；
+	/// 800x600 内容层（奖品框 / 标题 / 按钮）整体右移 `extra / 2` 保持居中，右上角「主菜单」贴右沿。
+	/// 4:3（800）时位移为 0、抽条宽 1，逐像素回到原版。
 	/// </summary>
-	public void _center_panel()
+	public void _layout_wide()
 	{
-		if (_panel == null)
+		if (_panel == null || _content == null)
 		{
 			return;
 		}
-		_panel.Position = ((Size - BOARD_SIZE) * 0.5f).Round();
+		var width = GetViewportRect().Size.X;
+		if (width <= 0.0f)
+		{
+			width = Size.X;
+		}
+		width = Mathf.Max(width, BOARD_SIZE.X);
+		_extra = width - BOARD_SIZE.X;
+		var add = _extra * 0.5f;
+		_panel.Position = Vector2.Zero;
+		_panel.Size = new Vector2(width, BOARD_SIZE.Y);
+		_content.Position = new Vector2(add, 0.0f);
+		_menu.Position = new Vector2(MENU_RECT.Position.X + _extra, MENU_RECT.Position.Y);
+		_note_back.Size = new Vector2(width, BOARD_SIZE.Y);
+		_layout_board_back(add);
+	}
+
+	/// <summary>底图五截的落点（左截 / 左抽条 / 中段 / 右抽条 / 右截）</summary>
+	private void _layout_board_back(float add)
+	{
+		var c1 = (float)BACK_CUT_LEFT;
+		var c2 = (float)BACK_CUT_RIGHT;
+		_back_left.Position = Vector2.Zero;
+		_back_left.Size = new Vector2(c1, BOARD_SIZE.Y);
+		_back_strip_left.Position = new Vector2(c1, 0.0f);
+		_back_strip_left.Size = new Vector2(1.0f + add, BOARD_SIZE.Y);
+		_back_mid.Position = new Vector2(c1 + 1.0f + add, 0.0f);
+		_back_mid.Size = new Vector2(c2 - c1 - 1.0f, BOARD_SIZE.Y);
+		_back_strip_right.Position = new Vector2(c2 + add, 0.0f);
+		_back_strip_right.Size = new Vector2(1.0f + add, BOARD_SIZE.Y);
+		_back_right.Position = new Vector2(c2 + 1.0f + add * 2.0f, 0.0f);
+		_back_right.Size = new Vector2(BOARD_SIZE.X - c2 - 1.0f, BOARD_SIZE.Y);
+	}
+
+	/// <summary>颁奖板底图的一块（AtlasTexture 切原图，不产新素材）</summary>
+	private TextureRect _back_slice(int x, int width)
+	{
+		var rect = _texture_rect(BACK_TEXTURE);
+		rect.Name = $"Back{x}";
+		rect.Texture = new AtlasTexture
+		{
+			Atlas = AssetRegistry.get_texture(BACK_TEXTURE),
+			Region = new Rect2(x, 0.0f, width, BOARD_SIZE.Y),
+		};
+		rect.Size = new Vector2(width, BOARD_SIZE.Y);
+		_panel.AddChild(rect);
+		return rect;
+	}
+
+	/// <summary>整块纸底板（道具 / 奖杯屏）的显隐；纸条屏用 `NoteBack`</summary>
+	private void _show_board_back(bool visible)
+	{
+		_back_left.Visible = visible;
+		_back_strip_left.Visible = visible;
+		_back_mid.Visible = visible;
+		_back_strip_right.Visible = visible;
+		_back_right.Visible = visible;
 	}
 
 	/// <summary>
