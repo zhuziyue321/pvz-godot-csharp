@@ -121,6 +121,17 @@ public partial class SeedPacketWidget : Control
 	public const float READY_FLASH_SECONDS = 0.1f;
 
 	/// <summary>
+	/// 烘焙好的卡面贴图目录：50x70 透明底、植物 / 僵尸已按
+	/// `THUMBNAIL_TABLE` / 僵尸缓存画布摆好位置，运行时直接贴图，不再实例化动画器。
+	///
+	/// 由 `powershell -ExecutionPolicy Bypass -File tools/bake_card_faces.ps1` 生成
+	/// （探针 `test/CardFaceBakeProbe.cs` 逐卡离屏渲染），目录在 `assets/image/` 下，
+	/// 启动时被「图片总表」阶段一并读进 `AssetRegistry`，选卡 / 卡槽 / 图鉴只用缓存里的贴图。
+	/// 缺图（模组新加植物、没重跑烘焙）自动回落动画器，行为与以前一致。
+	/// </summary>
+	public const string BAKED_FACE_DIR = "res://assets/image/card_faces";
+
+	/// <summary>
 	/// 僵尸卡面缓存画布里的锚点（原版 `ReanimatorCache::MakeCachedZombieFrame()` 把 reanim 画在
 	/// 256x256 画布的 `(40,40)`；巨人系 `aPosY = 60`、冰车 `aPosX = 140`，那一档记在
 	/// `CardDef.zombie_thumbnail_canvas` 里）
@@ -224,6 +235,11 @@ public partial class SeedPacketWidget : Control
 	private int _slot_prize_style = 0;
 
 	private PlantAnimator _animator = null;
+
+	/// <summary>
+	/// 烘焙卡面的贴图节点（有烘焙图时用它顶替动画器，见 [constant BAKED_FACE_DIR]）
+	/// </summary>
+	private TextureRect _baked_face = null;
 
 	/// <summary>
 	/// 卡面在等动画场景读进来（见 [method ensure_thumbnail]）：挂起期间每帧问一次缓存
@@ -392,7 +408,21 @@ public partial class SeedPacketWidget : Control
 	{
 		return (_animator != null && IsInstanceValid(_animator))
 			|| (_zombie_animator != null && IsInstanceValid(_zombie_animator))
+			|| (_baked_face != null && IsInstanceValid(_baked_face))
 			|| _plant_layer.GetNodeOrNull<Control>("SeedBody") != null;
+	}
+
+	/// <summary>卡面现在贴的是烘焙图（工具 / 自检用）</summary>
+	public bool has_baked_face()
+	{
+		return _baked_face != null && IsInstanceValid(_baked_face);
+	}
+
+	/// <summary>卡面现在建的是动画器（烘焙图缺失时的回落路径，工具 / 自检用）</summary>
+	public bool has_animator()
+	{
+		return (_animator != null && IsInstanceValid(_animator))
+			|| (_zombie_animator != null && IsInstanceValid(_zombie_animator));
 	}
 
 	/// <summary>
@@ -400,6 +430,11 @@ public partial class SeedPacketWidget : Control
 	/// </summary>
 	private bool _thumbnail_ready_to_build()
 	{
+		// 有烘焙图就不用等场景：卡面已经在「图片总表」阶段进缓存了
+		if (_baked_face_texture(card) != null)
+		{
+			return true;
+		}
 		var path = _thumbnail_scene_path(card);
 		return string.IsNullOrEmpty(path) || AssetRegistry.is_cached(path);
 	}
@@ -441,6 +476,11 @@ public partial class SeedPacketWidget : Control
 		{
 			_animator.QueueFree();
 			_animator = null;
+		}
+		if (_baked_face != null && IsInstanceValid(_baked_face))
+		{
+			_baked_face.QueueFree();
+			_baked_face = null;
 		}
 		if (_zombie_animator != null && IsInstanceValid(_zombie_animator))
 		{
@@ -489,6 +529,10 @@ public partial class SeedPacketWidget : Control
 		{
 			_animator.Visible = false;
 		}
+		if (_baked_face != null && IsInstanceValid(_baked_face))
+		{
+			_baked_face.Visible = false;
+		}
 		if (_zombie_animator != null && IsInstanceValid(_zombie_animator))
 		{
 			_zombie_animator.Visible = false;
@@ -532,6 +576,10 @@ public partial class SeedPacketWidget : Control
 		if (_animator != null && IsInstanceValid(_animator))
 		{
 			_animator.Visible = false;
+		}
+		if (_baked_face != null && IsInstanceValid(_baked_face))
+		{
+			_baked_face.Visible = false;
 		}
 		if (_zombie_animator != null && IsInstanceValid(_zombie_animator))
 		{
@@ -754,6 +802,11 @@ public partial class SeedPacketWidget : Control
 		{
 			body.QueueFree();
 		}
+		if (_baked_face != null && IsInstanceValid(_baked_face))
+		{
+			_baked_face.QueueFree();
+		}
+		_baked_face = null;
 		if (_animator != null && IsInstanceValid(_animator))
 		{
 			_animator.QueueFree();
@@ -805,8 +858,12 @@ public partial class SeedPacketWidget : Control
 		return new GodotArray { THUMBNAIL_DEFAULT_SCALE, THUMBNAIL_DEFAULT_OFFSET };
 	}
 
-	public void _spawn_thumbnail(CardDef def)
+	public void _spawn_thumbnail(CardDef def, bool allow_baked = true)
 	{
+		if (def == null)
+		{
+			return;
+		}
 		if (def.hide_thumbnail)
 		{
 			// 水族馆的蓝色卡：底板里已经画好脸 / 奖杯，不再叠动画
@@ -834,6 +891,12 @@ public partial class SeedPacketWidget : Control
 				MouseFilter = MouseFilterEnum.Ignore,
 			};
 			_plant_layer.AddChild(body_rect);
+			return;
+		}
+		// 有烘焙卡面就直接贴图：这是启动「图片总表」阶段已经读进缓存的那张 50x70，
+		// 卡槽 / 选卡 / 图鉴一次开几十张也只剩建 TextureRect（见 [constant BAKED_FACE_DIR]）
+		if (allow_baked && _spawn_baked_face(def))
+		{
 			return;
 		}
 		if (string.IsNullOrEmpty(def.source_scene))
@@ -880,26 +943,105 @@ public partial class SeedPacketWidget : Control
 		_animator.Name = "Thumbnail";
 		_animator.Scale = new Vector2(thumbnail_scale, thumbnail_scale);
 		_animator.Position = thumbnail_offset;
-		// 坚果保龄球的爆炸坚果：原版卡面是烘缓存图时就乘了 `Color(255, 64, 64)`，卡面同样要红
-		if (def.plant_id == Plant.EXPLODE_O_NUT_ID)
-		{
-			_animator.Modulate = Plant.EXPLODE_O_NUT_TINT;
-		}
-		// 模仿者的复制卡：原版卡面按 `FILTERVARIATION_WASHED_OUT` 洗淡
-		// （迷糊菇 / 窝瓜 / 土豆雷 / 大蒜 / 莲叶按 `LESS_WASHED_OUT` 轻一档）
-		if (def.is_imitater_copy)
-		{
-			_animator.Modulate = Plant.IMITATER_WASHED_TINT;
-			if (Plant.IMITATER_LESS_WASHED_IDS.Contains(def.plant_id))
-			{
-				_animator.Modulate = Plant.IMITATER_LESS_WASHED_TINT;
-			}
-		}
+		// 叠色（爆炸坚果红 / 模仿者洗淡）与烘焙贴图共用一份口径，保证两条路画面一致
+		_animator.Modulate = thumbnail_tint(def);
 		_plant_layer.AddChild(_animator);
 		// 原版卡面是静态缓存图：播到该动作首帧后定格（默认 `anim_idle`；
 		// 土豆地雷是 `anim_armed`；豌豆系要 head_idle 一起，`def.thumbnail_animation` 已经优先取 `full_idle`，
 		// 没有 `full_idle` 的机枪 / 双向 / 三线由 `PlantAnimator.play_static()` 补头层）
 		_animator.play_static(def.thumbnail_animation);
+	}
+
+	/// <summary>
+	/// 这张卡的烘焙卡面路径（工具与运行时同一口径）；没有可烘焙的动画卡面时返回空串
+	///
+	/// 单图卡面（墓碑）与 `hide_thumbnail` 不烘 —— 它们本来就不建动画器。
+	/// </summary>
+	public static string baked_face_path(CardDef def)
+	{
+		if (def == null || def.hide_thumbnail || !string.IsNullOrEmpty(def.seed_body_texture))
+		{
+			return "";
+		}
+		if (def.is_zombie())
+		{
+			return def.zombie_id == "" ? "" : $"{BAKED_FACE_DIR}/zombie_{_local_id(def.zombie_id)}.png";
+		}
+		if (def.plant_id == "" || string.IsNullOrEmpty(def.source_scene))
+		{
+			return "";
+		}
+		return $"{BAKED_FACE_DIR}/plant_{_local_id(def.plant_id)}.png";
+	}
+
+	/// <summary>烘焙卡面的贴图（没有 / 没导入时返回 null）</summary>
+	private static Texture2D _baked_face_texture(CardDef def)
+	{
+		var path = baked_face_path(def);
+		if (path == "" || !ResourceLoader.Exists(path))
+		{
+			return null;
+		}
+		return AssetRegistry.get_texture(path);
+	}
+
+	/// <summary>卡面叠色（爆炸坚果红 / 模仿者洗淡）：动画器与烘焙贴图共用，保证两条路画面一致</summary>
+	public static Color thumbnail_tint(CardDef def)
+	{
+		if (def == null || def.is_zombie())
+		{
+			return Colors.White;
+		}
+		// 坚果保龄球的爆炸坚果：原版卡面是烘缓存图时就乘了 `Color(255, 64, 64)`
+		if (def.plant_id == Plant.EXPLODE_O_NUT_ID)
+		{
+			return Plant.EXPLODE_O_NUT_TINT;
+		}
+		// 模仿者的复制卡：原版卡面按 `FILTERVARIATION_WASHED_OUT` 洗淡
+		// （迷糊菇 / 窝瓜 / 土豆雷 / 大蒜 / 莲叶按 `LESS_WASHED_OUT` 轻一档）
+		if (def.is_imitater_copy)
+		{
+			return Plant.IMITATER_LESS_WASHED_IDS.Contains(def.plant_id)
+				? Plant.IMITATER_LESS_WASHED_TINT
+				: Plant.IMITATER_WASHED_TINT;
+		}
+		return Colors.White;
+	}
+
+	/// <summary>id 去掉命名空间并转成文件名安全的形式（`pvz:tall_nut` → `tall_nut`）</summary>
+	private static string _local_id(StringName id)
+	{
+		var raw = id.ToString();
+		var colon = raw.IndexOf(':');
+		return (colon >= 0 ? raw.Substring(colon + 1) : raw).Replace('/', '_');
+	}
+
+	/// <summary>
+	/// 有烘焙卡面就贴一张 TextureRect（贴图已在启动「图片总表」里读过，这里不再碰磁盘）
+	///
+	/// 烘焙图按原版 `ReanimatorCache` 的口径画在整张 50x70 上（植物按 `THUMBNAIL_TABLE` 摆好，
+	/// 僵尸按缓存画布摆好），所以这里不需要再缩放 / 偏移，叠色照旧走 [method thumbnail_tint]。
+	/// </summary>
+	private bool _spawn_baked_face(CardDef def)
+	{
+		var texture = _baked_face_texture(def);
+		if (texture == null)
+		{
+			return false;
+		}
+		_baked_face = new TextureRect
+		{
+			Name = "BakedFace",
+			Texture = texture,
+			Position = Vector2.Zero,
+			Size = CARD_SIZE,
+			ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+			StretchMode = TextureRect.StretchModeEnum.Scale,
+			MouseFilter = MouseFilterEnum.Ignore,
+			Modulate = thumbnail_tint(def),
+		};
+		_plant_layer.AddChild(_baked_face);
+		return true;
 	}
 
 	/// <summary>

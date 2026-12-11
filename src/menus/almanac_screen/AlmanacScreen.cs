@@ -297,6 +297,17 @@ public partial class AlmanacScreen : Control
     private bool _plant_grid_built = false;
     private bool _zombie_grid_built = false;
 
+    /// <summary>僵尸窗口格每帧补建几格（见 [method _build_zombie_grid]）</summary>
+    private const int ZOMBIE_CELLS_PER_FRAME = 2;
+
+    /// <summary>
+    /// 还没建出来的僵尸窗口格（分帧建，避免 26 只动画器同时装配卡住一帧）
+    /// </summary>
+    private readonly Queue<int> _zombie_pending = new();
+
+    /// <summary>建僵尸格时用的档（进页那一刻取一次，和 [method _build_zombie_grid] 同源）</summary>
+    private PlayerProfile _zombie_profile = null;
+
     /// <summary>下标 → 格子节点 / 可点区域（悬停高亮与命中测试用）</summary>
     private readonly Dictionary<int, Rect2> _seed_rects = new();
     private readonly Dictionary<int, Control> _zombie_cells = new();
@@ -400,6 +411,7 @@ public partial class AlmanacScreen : Control
     /// <summary>每帧做格子悬停：原版 `SeedHitTest()` / `ZombieHitTest()` 每帧算一次</summary>
     public override void _Process(double delta)
     {
+        _build_pending_zombie_cells(ZOMBIE_CELLS_PER_FRAME);
         _advance_zombie_scroll();
         _advance_pool_water((float)delta);
         var mouse = _stage.GetLocalMousePosition();
@@ -934,6 +946,9 @@ public partial class AlmanacScreen : Control
 
     //region 僵尸页
     /// <summary>按原版 enum 顺序摆 26 个窗口；没解锁的格子画空白图，不可点</summary>
+    ///
+    /// 分帧建：每格要实例化一份僵尸场景 + 装配动画器（8~15 ms），一口气建 26 格是
+    /// 250~500 ms 的单帧冻结。先建首格让页面立刻有东西，其余在 [_Process] 里每帧补 [constant ZOMBIE_CELLS_PER_FRAME] 格。
     private void _build_zombie_grid()
     {
         if (_zombie_grid_built)
@@ -941,11 +956,22 @@ public partial class AlmanacScreen : Control
             return;
         }
         _zombie_grid_built = true;
-        var profile = UserManager.Instance.get_current_profile();
+        _zombie_profile = UserManager.Instance.get_current_profile();
+        _zombie_pending.Clear();
         for (int index = 0; index < ALMANAC_ZOMBIES.Length; index++)
         {
-            var zombie_id = ALMANAC_ZOMBIES[index];
-            var cell = _create_zombie_cell(index, zombie_id, profile);
+            _zombie_pending.Enqueue(index);
+        }
+        _build_pending_zombie_cells(ZOMBIE_CELLS_PER_FRAME);
+    }
+
+    /// <summary>把队列里的僵尸窗口格补建一批（见 [method _build_zombie_grid]）</summary>
+    private void _build_pending_zombie_cells(int limit)
+    {
+        for (int n = 0; n < limit && _zombie_pending.Count > 0; n++)
+        {
+            var index = _zombie_pending.Dequeue();
+            var cell = _create_zombie_cell(index, ALMANAC_ZOMBIES[index], _zombie_profile);
             if (cell != null)
             {
                 _zombie_cells[index] = cell;
