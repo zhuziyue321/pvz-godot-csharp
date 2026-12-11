@@ -175,13 +175,58 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	public const int MUSHROOM_DAMAGE_FLAGS = (DamageRangeFlags.GROUND | DamageRangeFlags.DOG);
 
 	/// <summary>
-	/// 大喷菇的气泡（`FumeCloud.xml`）：一团 puff 贴图沿行往前飘，寿命 0.5~0.6 秒
+	/// 大喷菇的气雾（`FumeCloud.xml` 逐字段翻译）：40 tick 里补满 40 颗 puff，铺满行前 20~300 px
 	///
-	/// 原版是持续发射器（40 tick 里补到 40 颗、X 方向 20~300 的 Position 场），
-	/// 这里折成**开火那一拍撒一把**、初速 120~300 px/s，视觉上同样是一股气往前推；
-	/// 差异记在 `docs/模块/植物.md`。
+	/// 原版只有**一台**持续发射器，观感是一整片雾幕往前罩，而不是一颗颗子弹式地射出去：
+	///   · `SpawnMinActive 0 40,40` + `SpawnMaxLaunched 40`：0.4 秒内把存活数补到 40 颗（每 tick 补几个）；
+	///   · `Field Position X 0 [20 300],60 [25 310]`：每颗从出气口出发，到 60% 寿命时飘到随机 20~300 px
+	///     （雾幕正好铺满 `attack_width` 340 px 的攻击框），末尾再漂 5~10 px；
+	///   · `Field Position Y [-5 5] [-20 20]`：纵向从 ±5 px 散到 ±20 px；
+	///   · `ParticleAlpha .9,80 0` / `SystemAlpha .9,80 0`：0.9 不透明保持到 80% 寿命再淡出；
+	///   · `EmitterOffsetX 21 / Y -2`：相对 `(mX + 85, mY + 31)` 再偏 21 / -2。
+	/// 之前折成「开火那一拍撒 10~14 颗、120~300 px/s 往前飞」，少了 Position 场，雾只飞半程就散，
+	/// 和大喷菇 3 格多的判定范围对不上 —— 这里按原版轨道还原。
 	/// </summary>
 	public static readonly GodotDictionary FUME_CLOUD = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/particles/PuffShroom_puff1.png" },
+		{ (Variant)"cols", (Variant)1 },
+		{ (Variant)"rows", (Variant)1 },
+		{ (Variant)"row", (Variant)0 },
+		{ (Variant)"frames", (Variant)1 },
+		/* `SpawnMinActive 0 40,40`：系统寿命的 40% 里从 0 补到 40 颗；`SpawnMaxLaunched 40` 封顶 */
+		{ (Variant)"spawn_min_active_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)40.0f, (Variant)0.4f } } },
+		{ (Variant)"max_launched", (Variant)40 },
+		{ (Variant)"duration", (Variant)50.0f },
+		{ (Variant)"duration_max", (Variant)60.0f },
+		{ (Variant)"system_duration", (Variant)100 },
+		/* `EmitterOffsetX 21` / `EmitterOffsetY -2` */
+		{ (Variant)"offset_x", (Variant)21.0f },
+		{ (Variant)"offset_y", (Variant)(-2.0f) },
+		/* `ParticleScale [.7 1.1]`：出生缩放到死不变 */
+		{ (Variant)"scale_min", (Variant)0.7f },
+		{ (Variant)"scale_max", (Variant)1.1f },
+		/* `ParticleAlpha .9,80 0`：0.9 保持到 80% 寿命，再线性淡到 0 */
+		{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.9f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.9f, (Variant)0.8f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
+		/* `SystemAlpha .9,80 0` */
+		{ (Variant)"alpha", (Variant)0.9f },
+		{ (Variant)"alpha_fade_from", (Variant)0.8f },
+		/* `Field Position X 0 [20 300],60 [25 310]`：60% 寿命飘到随机 20~300 px 外 */
+		{ (Variant)"pos_x_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f, (Variant)0.0f, (Variant)"linear" }, (Variant)new GodotArray { (Variant)20.0f, (Variant)300.0f, (Variant)0.6f }, (Variant)new GodotArray { (Variant)25.0f, (Variant)310.0f, (Variant)1.0f } } },
+		/* `Field Position Y [-5 5] [-20 20]` */
+		{ (Variant)"pos_y_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)(-5.0f), (Variant)5.0f, (Variant)0.0f, (Variant)"linear" }, (Variant)new GodotArray { (Variant)(-20.0f), (Variant)20.0f, (Variant)1.0f } } },
+		/* `Field Shake X 1 0 / Y 1 0`：出生 ±1 px 抖动，随寿命收到 0 */
+		{ (Variant)"shake_x", (Variant)1.0f },
+		{ (Variant)"shake_y", (Variant)1.0f },
+	};
+
+	/// <summary>
+	/// 多嘴小蘑菇四向浓烟的基础参数（`GloomCloud.xml` 的八向发射器折成四向各一把）
+	///
+	/// 原版每向 5 颗、寿命 0.2~0.3 秒；这里沿用旧的近似写法（一把 10~14 颗、120~300 px/s），
+	/// 只把角度按 [constant GLOOM_CLOUD_ANGLES] 转开，避免动到大喷菇那条已还原的轨道。
+	/// </summary>
+	public static readonly GodotDictionary GLOOM_CLOUD = new GodotDictionary
 	{
 		{ (Variant)"texture", (Variant)"res://pak/particles/PuffShroom_puff1.png" },
 		{ (Variant)"cols", (Variant)1 },
@@ -206,7 +251,7 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	};
 
 	/// <summary>
-	/// 多嘴小蘑菇四向浓烟的朝向（`FUME_CLOUD` 的 82~98° 各转一份）
+	/// 多嘴小蘑菇四向浓烟的朝向（`GLOOM_CLOUD` 的 82~98° 各转一份）
 	/// </summary>
 	public static readonly Godot.Collections.Array<float> GLOOM_CLOUD_ANGLES = new Godot.Collections.Array<float> { 0.0f, 90.0f, 180.0f, -90.0f };
 
@@ -1320,17 +1365,15 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	}
 
 	/// <summary>
-	/// 四向浓烟：`FumeCloud.xml` 只有「向右 82~98°」一条，这里转四个方向各撒一把
+	/// 四向浓烟：原版 `GloomCloud.xml` 是八台小发射器，这里按四向各撒一把
 	/// </summary>
 	public void _spawn_gloom_clouds(Node parent, Vector2 muzzle)
 	{
 		foreach (float base_angle in GLOOM_CLOUD_ANGLES)
 		{
-			var data = FUME_CLOUD.Duplicate();
-			data["angle_min"] = FUME_CLOUD["angle_min"].AsSingle() + base_angle;
-			data["angle_max"] = FUME_CLOUD["angle_max"].AsSingle() + base_angle;
-			data["box_x"] = new GodotArray { (Variant)(-10.0f), (Variant)10.0f };
-			data["box_y"] = new GodotArray { (Variant)(-10.0f), (Variant)10.0f };
+			var data = GLOOM_CLOUD.Duplicate();
+			data["angle_min"] = GLOOM_CLOUD["angle_min"].AsSingle() + base_angle;
+			data["angle_max"] = GLOOM_CLOUD["angle_max"].AsSingle() + base_angle;
 			TodParticle.spawn(parent, muzzle, data);
 		}
 	}
