@@ -344,6 +344,19 @@ public partial class Zombie : Entity
 	public static readonly Godot.Collections.Array<StringName> NEWSPAPER_NORMAL_ARMS = new Godot.Collections.Array<StringName> { "Zombie_paper_leftarm_lower" };
 
 	/// <summary>
+	/// 铁网门 / 垃圾桶在持盾期被**强制显示**的部件（`ZombieDef.shown_prefixes` 的同一份）
+	///
+	/// 遮罩里 `shown` 压过 `hidden`，所以摘盾时必须把这三条**全部**撤掉；
+	/// 只撤 `Anim_screendoor` 的话两条门手臂会一直亮着，再放回普通手臂就是「四只手」。
+	/// </summary>
+	public static readonly Godot.Collections.Array<StringName> DOOR_SHOWN = new Godot.Collections.Array<StringName>
+	{
+		"Anim_screendoor",
+		"Zombie_innerarm_screendoor",
+		"Zombie_outerarm_screendoor",
+	};
+
+	/// <summary>
 	/// 铁网门掉了要藏的门 / 门手臂（原版 `DetachShield()` → `ShowDoorArms(false)`）
 	/// </summary>
 	public static readonly Godot.Collections.Array<StringName> DOOR_HIDDEN = new Godot.Collections.Array<StringName>
@@ -2987,7 +3000,10 @@ public partial class Zombie : Entity
 		{
 			return;
 		}
-		zombie_animator.remove_shown_prefix("Anim_screendoor");
+		foreach (StringName prefix in DOOR_SHOWN)
+		{
+			zombie_animator.remove_shown_prefix(prefix);
+		}
 		zombie_animator.add_hidden_prefixes(DOOR_HIDDEN);
 		foreach (StringName prefix in DOOR_NORMAL_ARMS)
 		{
@@ -5633,7 +5649,10 @@ public partial class Zombie : Entity
 			}
 			else if (kind == "door" || kind == "trashcan")
 			{
-				zombie_animator.remove_shown_prefix("Anim_screendoor");
+				foreach (StringName prefix in DOOR_SHOWN)
+				{
+					zombie_animator.remove_shown_prefix(prefix);
+				}
 				zombie_animator.add_hidden_prefixes(DOOR_HIDDEN);
 				foreach (StringName prefix in DOOR_NORMAL_ARMS)
 				{
