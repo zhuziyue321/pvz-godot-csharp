@@ -33,9 +33,20 @@ public partial class IzombieDirector : BattleMode
 	public const int RIGHT_ONLY_COLUMNS = 3;
 
 	/// <summary>
-	/// 纸板剪影的棕褐色（原版 `IZombieDrawPlant()` 的四层剪影，这里用 `modulate` 近似）
+	/// 种植红线贴图：与保龄球 / 对战同一张 `IMAGE_WALLNUT_BOWLINGSTRIPE`
 	/// </summary>
-	public static readonly Color PAPER_TINT = new Color(0.88f, 0.74f, 0.56f, 1.0f);
+	public const string LINE_TEXTURE = "res://pak/images/Wallnut_bowlingstripe.png";
+
+	/// <summary>
+	/// 红线的竖直位置（原版 `Challenge::Draw()` 的 I 僵尸分支写死 73）
+	/// </summary>
+	public const float LINE_Y = 73.0f;
+
+	/// <summary>
+	/// 红线左沿比「植物列边界」再往左 8px（原版 4 列 352 / 5 列 432 / 6 列 512，
+	/// 正好是 `GridToPixelX(columns) - 8`）
+	/// </summary>
+	public const float LINE_X_INSET = 8.0f;
 
 	/// <summary>
 	/// 向日葵每掉 40 血掉一颗阳光（原版 `IZombiePlantDropRemainingSun()`）
@@ -58,6 +69,11 @@ public partial class IzombieDirector : BattleMode
 	/// 纸板植物：实例 id → true（伤害 / 死亡回调只认这些）
 	/// </summary>
 	private GodotDictionary _paper = new GodotDictionary {  };
+
+	/// <summary>
+	/// 种植红线（挂草坪层最底下，随地图一起平移；换轮清场不清它）
+	/// </summary>
+	private TextureRect _red_line = null;
 
 	public bool setup(BattleManager battle_manager, Node host_node, BattleLevel level_def)
 	{
@@ -94,9 +110,10 @@ public partial class IzombieDirector : BattleMode
 	/// 原版解谜没有波次、没有小推车：僵尸走进房子不判负，只从场上消失（见
 	/// `BattleManager._on_zombie_reached_house()`），输只有一种可能——阳光花光且一只僵尸都放不出。
 	/// </summary>
-	public async void run_battle(bool endless = false)
+	public async Task run_battle(bool endless = false)
 	{
 		start_flow_if_idle();
+		_build_red_line();
 		var stage = 0;
 		while (true)
 		{
@@ -229,6 +246,8 @@ public partial class IzombieDirector : BattleMode
 			return false;
 		}
 		clear_field();
+		// 原版 `IZombieInitLevel()` 每轮 `mChallengeScore = 0`：进度条和「N/5」跟着回零
+		manager.reset_brains_eaten();
 		_place_layout(level.get_izombie_layout(stage));
 		for (var lane = 0; lane < manager.get_row_count(); lane++)
 		{
@@ -241,13 +260,51 @@ public partial class IzombieDirector : BattleMode
 	}
 
 	/// <summary>
+	/// 画种植红线（植物区 / 放僵尸区的分界）
+	///
+	/// 原版画在 `Challenge::Draw()` 里：4 列 352 / 5 列 432 / 6 列 512、y = 73，
+	/// 贴图是 `IMAGE_WALLNUT_BOWLINGSTRIPE`。摆法和保龄球 / 对战同一条：挂在草坪层、
+	/// `ZIndex = -1`、移到第 0 个孩子，随地图一起平移，也不会盖住植物。
+	/// </summary>
+	public void _build_red_line()
+	{
+		if (_red_line != null && IsInstanceValid(_red_line))
+		{
+			return;
+		}
+		var map = manager != null ? manager.get_map() : null;
+		var lawn = map != null ? map.get_lawn() : null;
+		if (lawn == null)
+		{
+			Log.Warn("我是僵尸：拿不到草坪层，种植红线不画");
+			return;
+		}
+		var texture = AssetRegistry.get_texture(LINE_TEXTURE);
+		if (texture == null)
+		{
+			Log.Error($"我是僵尸：种植红线贴图缺失（{LINE_TEXTURE}）");
+			return;
+		}
+		var columns = manager.get_izombie_plant_columns();
+		_red_line = new TextureRect
+		{
+			Name = "IzombieRedLine",
+			Texture = texture,
+			Position = new Vector2(map.grid_to_pixel(columns, 0).X - LINE_X_INSET, LINE_Y),
+			Size = texture.GetSize(),
+			MouseFilter = Control.MouseFilterEnum.Ignore,
+			ZIndex = -1,
+		};
+		lawn.AddChild(_red_line);
+		lawn.MoveChild(_red_line, 0);
+	}
+
+	/// <summary>
 	/// 这一轮是否吃完（脑子全没了）
 	/// </summary>
 	public bool is_round_cleared()
 	{
 		return manager == null || manager.get_brain_count() <= 0;
-		// 原版 `IZombieInitLevel()` 每轮 `mChallengeScore = 0`：进度条和「N/5」跟着回零
-		manager.reset_brains_eaten();
 	}
 
 	/// <summary>
@@ -545,7 +602,8 @@ public partial class IzombieDirector : BattleMode
 	}
 
 	/// <summary>
-	/// 摆一株「纸板植物」：原版 `IZombieDrawPlant()` 的棕褐剪影，不产阳光
+	/// 摆一株「纸板植物」：原版 `IZombieDrawPlant()` 的四遍棕褐剪影（走 `ReanimAnimator`
+	/// 的纸板 shader，不是 `Modulate` 染暗），不产阳光
 	/// </summary>
 	public Plant _spawn_paper_plant(StringName plant_id, int lane, int col)
 	{
@@ -556,7 +614,7 @@ public partial class IzombieDirector : BattleMode
 		}
 		if (plant.animator != null)
 		{
-			plant.animator.Modulate = PAPER_TINT;
+			plant.animator.set_paper_filter(true);
 		}
 		plant.paper_plant = true;
 		_paper[plant.GetInstanceId()] = true;

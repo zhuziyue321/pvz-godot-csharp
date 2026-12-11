@@ -30,6 +30,19 @@ public partial class BattleEventIZombieBattle : BattleTimelineEvent
 		}
 		if (screen.is_flow_cancelled())
 			return;
-		screen.run_izombie_battle(endless);
-		await wait_seconds(host, 0.0f);	}
+		// 必须等整关打完（源版 `await host.run_izombie_battle(...)`）：不等就往下走，
+		// `BattleEventGain` 会在进关那一帧掉奖杯并把关卡结算掉——「一进去就获胜」。
+		await screen.run_izombie_battle(endless);
+		// 兜底：导演异常提前返回（脑子没铺出来 / 场景装配失败）时流程还在 BATTLE，
+		// 继续陪到分出胜负，别让空场被当成「已通关」。
+		await wait_until(host, Callable.From(() =>
+		{
+			if (!GodotObject.IsInstanceValid(screen) || screen.is_flow_cancelled())
+			{
+				return true;
+			}
+			var flow = screen.get_battle_flow();
+			return flow == null || flow.is_finished();
+		}));
+	}
 }

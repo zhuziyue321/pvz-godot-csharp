@@ -81,6 +81,66 @@ void fragment() {
 	public static readonly StringName FLASH_PARAM = "hit_flash";
 
 	/// <summary>
+	/// 纸板剪影 shader（我是僵尸的植物盘）：原版 `Challenge::IZombieDrawPlant()`
+	/// （`Lawn/Challenge.cpp` 5307 起）把同一株按
+	/// `(+4,+4)` 深棕 / `(+2,+2)` 中棕 / `(-2,-2)` 中棕 / 原位亮米 画四遍。
+	///
+	/// 原版是 `SetColorizeImages(true)` + `SetColor(...)`：**只保留 alpha**、整块换成固定色，
+	/// 所以不能拿 `Modulate` 乘色代替（那只是把原图染暗，明暗和花纹还在）。这里在单遍里
+	/// 按同样的先后做四次采样 + over 合成，得到硬纸板剪出来的效果。
+	///
+	/// `hit_flash` 与白闪共用：纸板植物被啃时只把底色往白推，不会把材质换回原图。
+	/// </summary>
+	public const string CARDBOARD_SHADER = @"
+shader_type canvas_item;
+// 原版 `SetColor(Color(122, 86, 58))` 等三档，色调写死（122/86/58 → 0.478/0.337/0.227）
+uniform vec4 shade_color : source_color = vec4(0.478431, 0.337255, 0.227451, 1.0);
+uniform vec4 mid_color : source_color = vec4(0.670588, 0.529412, 0.419608, 1.0);
+uniform vec4 fill_color : source_color = vec4(1.0, 0.788235, 0.627451, 1.0);
+uniform vec2 shade_offset = vec2(4.0, 4.0);
+uniform vec2 mid_offset = vec2(2.0, 2.0);
+uniform float hit_flash : hint_range(0.0, 1.0) = 0.0;
+
+// 直线 alpha 的 src-over-dst
+vec4 over(vec4 dst, vec3 rgb, float src_a)
+{
+	float a = src_a + dst.a * (1.0 - src_a);
+	vec3 premul = rgb * src_a + dst.rgb * dst.a * (1.0 - src_a);
+	return vec4(a > 0.0001 ? premul / a : vec3(0.0), a);
+}
+
+void fragment()
+{
+	vec2 px = TEXTURE_PIXEL_SIZE;
+	vec4 c = vec4(0.0);
+	// 纹理外的采样按透明算，免得边缘被 clamp 拉出长条
+	vec2 uv_s = UV + shade_offset * px;
+	vec2 uv_p = UV + mid_offset * px;
+	vec2 uv_n = UV - mid_offset * px;
+	vec4 s = vec4(0.0);
+	if (uv_s.x >= 0.0 && uv_s.x <= 1.0 && uv_s.y >= 0.0 && uv_s.y <= 1.0) {
+		s = texture(TEXTURE, uv_s);
+	}
+	c = over(c, shade_color.rgb, s.a);
+	if (uv_p.x >= 0.0 && uv_p.x <= 1.0 && uv_p.y >= 0.0 && uv_p.y <= 1.0) {
+		s = texture(TEXTURE, uv_p);
+	} else {
+		s = vec4(0.0);
+	}
+	c = over(c, mid_color.rgb, s.a);
+	if (uv_n.x >= 0.0 && uv_n.x <= 1.0 && uv_n.y >= 0.0 && uv_n.y <= 1.0) {
+		s = texture(TEXTURE, uv_n);
+	} else {
+		s = vec4(0.0);
+	}
+	c = over(c, mid_color.rgb, s.a);
+	c = over(c, fill_color.rgb, texture(TEXTURE, UV).a);
+	COLOR.rgb = mix(c.rgb, vec3(1.0), hit_flash);
+	COLOR.a = c.a * COLOR.a;
+}
+";
+
+	/// <summary>
 	/// 整株绘制倍率的缩放锚点（reanim 坐标 = 格子左上起算；取格子底边中点）
 	///
 	/// 原版没有绘制倍率这一档（`Plant::Draw()` 1:1 画 reanim），倍率只给「原版贴图搬过来
@@ -208,6 +268,21 @@ void fragment() {
 	/// 整层共用的闪白材质（植物 / 子弹一路够用；僵尸按身体 / 头盔 / 盾分三路，见子类）
 	/// </summary>
 	private ShaderMaterial _flash_layer_material = null;
+
+	/// <summary>
+	/// 纸板剪影材质（我是僵尸）：第一次转成纸板时才建，整层共用一份
+	/// </summary>
+	private ShaderMaterial _paper_material = null;
+
+	/// <summary>
+	/// 当前是否处在纸板剪影状态（影响 `set_flash()` 往哪份材质写参数）
+	/// </summary>
+	private bool _paper_on = false;
+
+	/// <summary>
+	/// 纸板 shader 本体（全进程共用一份，别给每株植物各编一遍）
+	/// </summary>
+	private static Shader _paper_shader = null;
 
 	/// <summary>
 	/// 整株绘制倍率（1.0 = 按 reanim 原尺寸，见 `DRAW_SCALE_PIVOT`）
@@ -910,6 +985,12 @@ void fragment() {
 	public virtual void set_flash(float amount)
 	{
 		_flash = Mathf.Clamp(amount, 0.0f, 1.0f);
+		// 纸板剪影自带 shader：白闪写进它自己的参数，别再把材质换回原图
+		if (_paper_on && _paper_material != null)
+		{
+			_paper_material.SetShaderParameter(FLASH_PARAM, _flash);
+			return;
+		}
 		if (_flash_layer_material == null)
 		{
 			if (_sprites.Count == 0)
@@ -924,6 +1005,47 @@ void fragment() {
 			}
 		}
 		_flash_layer_material.SetShaderParameter(FLASH_PARAM, _flash);
+	}
+
+	/// <summary>
+	/// 纸板剪影开关（我是僵尸的植物盘）
+	///
+	/// 原版 `Challenge::IZombieDrawPlant()` 不换贴图，而是在同一株上连画四遍纯色剪影
+	/// （+4 深棕 / +2 中棕 / -2 中棕 / 原位亮米）。这里给每个 sprite 换一份做四遍采样的
+	/// `CARDBOARD_SHADER`，`Modulate` 不再参与——那只是把原图染暗，纸板要的是「只剩轮廓」。
+	///
+	/// 关闭时把材质还给闪白材质（没有就清空），不会留下一层纸板色。
+	/// </summary>
+	public virtual void set_paper_filter(bool on)
+	{
+		_paper_on = on;
+		if (_sprites.Count == 0)
+		{
+			return;
+		}
+		if (!on)
+		{
+			foreach (Sprite2D sprite in _sprites)
+			{
+				sprite.Material = _flash_layer_material;
+			}
+			return;
+		}
+		if (_paper_material == null)
+		{
+			if (_paper_shader == null)
+			{
+				_paper_shader = new Shader();
+				_paper_shader.Code = CARDBOARD_SHADER;
+			}
+			_paper_material = new ShaderMaterial();
+			_paper_material.Shader = _paper_shader;
+		}
+		_paper_material.SetShaderParameter(FLASH_PARAM, _flash);
+		foreach (Sprite2D sprite in _sprites)
+		{
+			sprite.Material = _paper_material;
+		}
 	}
 
 	#region 子类扩展

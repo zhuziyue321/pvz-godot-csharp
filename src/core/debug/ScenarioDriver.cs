@@ -108,6 +108,7 @@ public partial class ScenarioDriver : Node
                 _kind = Kind.Challenge;
                 _index = ReadInt(parts, 1, -1);
                 _frames = ReadInt(parts, 2, DEFAULT_FRAMES);
+                _do_plant = HasToken(parts, "plant");
                 if (_index < 0)
                 {
                     _kind = Kind.Bad;
@@ -163,6 +164,13 @@ public partial class ScenarioDriver : Node
             Log.Warn("SCENARIO_ACTION 拿不到战斗管理器，落地动作跳过");
             return;
         }
+        // 我是僵尸：卡槽里全是僵尸卡，走 `BattleScreen.command_place_plant()` 验放怪路径，
+        // 顺带确认红线左侧被拒（普通关没有僵尸卡，这一段不会进）
+        if (_manager.is_izombie_level() && GetTree().CurrentScene is BattleScreen izombie_screen)
+        {
+            RunIzombieAction(izombie_screen);
+            return;
+        }
         var bank = _manager.get_seed_bank();
         var planted = "none";
         if (bank != null)
@@ -189,6 +197,69 @@ public partial class ScenarioDriver : Node
         var zombie = _manager.spawn_zombie(new StringName("pvz:normal"), 2, 0.0f, 1);
         _action_log = $"plant={planted} zombie={(zombie != null ? "ok" : "null")}"
             + $" plants={_manager.get_plants().Count} zombies={_manager.get_living_zombie_count()}";
+        Log.Info($"SCENARIO_ACTION {_action_log}");
+    }
+
+    /// <summary>
+    /// 我是僵尸的落地动作：挑一张僵尸卡，在红线右侧放一只、在红线左侧试放一只（应被拒）
+    ///
+    /// 与普通关一样只走公开入口，不模拟鼠标：`command_place_plant()` 内部会重做
+    /// 阳光 / 冷却 / 红线判定，再落到 `IzombieDirector.place_card()`。
+    /// </summary>
+    private void RunIzombieAction(BattleScreen screen)
+    {
+        var bank = _manager.get_seed_bank();
+        if (bank == null)
+        {
+            _action_log = "izombie=no-bank";
+            Log.Warn("SCENARIO_ACTION 我是僵尸：拿不到卡槽");
+            return;
+        }
+        int lane = Mathf.Max(0, _manager.get_row_count() / 2);
+        int line = _manager.get_izombie_plant_columns();
+        int card_index = -1;
+        var card = (CardDef)null;
+        for (int i = 0; i < bank.get_count(); i++)
+        {
+            var candidate = bank.get_card(i);
+            if (candidate != null && candidate.is_zombie())
+            {
+                card_index = i;
+                card = candidate;
+                break;
+            }
+        }
+        if (card == null)
+        {
+            _action_log = "izombie=no-zombie-card";
+            Log.Warn("SCENARIO_ACTION 我是僵尸：卡槽里没有僵尸卡");
+            return;
+        }
+        bool right_ok = screen.command_place_plant(card_index, card.id, lane, line, out string right_reject);
+        // 左侧试放：蹦极本来就能投植物区，换一张不能投的卡再试
+        string left_reason = "";
+        bool left_tried = false;
+        for (int i = 0; i < bank.get_count(); i++)
+        {
+            var probe = bank.get_card(i);
+            if (probe == null || !probe.is_zombie())
+            {
+                continue;
+            }
+            var def = ZombieRegistry.find(ModLoader.Instance.registries, probe.zombie_id);
+            if (def == null || def.is_bungee())
+            {
+                continue;
+            }
+            screen.command_place_plant(i, probe.id, lane, Mathf.Max(line - 1, 0), out left_reason);
+            left_tried = true;
+            break;
+        }
+        int brains = _manager.get_brain_count();
+        int alive = _manager.get_living_zombie_count();
+        string left = !left_tried ? "no-card" : (left_reason.Length == 0 ? "BAD-ok" : "rejected");
+        _action_log = $"izombie card={card.id} right={(right_ok ? "ok" : right_reject)}"
+            + $" left={left} brains={brains} zombies={alive}";
         Log.Info($"SCENARIO_ACTION {_action_log}");
     }
 
@@ -261,6 +332,15 @@ public partial class ScenarioDriver : Node
                 data["plants"] = _manager.get_plants().Count;
                 data["zombies"] = _manager.get_living_zombie_count();
                 data["mowers"] = _manager.count_untriggered_mowers();
+                if (_manager.is_izombie_level())
+                {
+                    data["brains"] = _manager.get_brain_count();
+                    data["izombie_columns"] = _manager.get_izombie_plant_columns();
+                    var map = _manager.get_map();
+                    var lawn = map != null ? map.get_lawn() : null;
+                    data["red_line"] = lawn != null && lawn.GetNodeOrNull("IzombieRedLine") != null;
+                    data["paper_shader"] = lawn != null && _has_paper_shader(lawn);
+                }
                 if (_do_plant)
                 {
                     data["action"] = _action_log;
@@ -268,6 +348,26 @@ public partial class ScenarioDriver : Node
             }
         }
         return data;
+    }
+
+    /// <summary>
+    /// 草坪子树里有没有挂上纸板 shader（我是僵尸的植物盘应当全是它）
+    /// </summary>
+    private static bool _has_paper_shader(Node node)
+    {
+        if (node is Sprite2D sprite && sprite.Material is ShaderMaterial material
+            && material.Shader != null && material.Shader.Code.Contains("shade_color"))
+        {
+            return true;
+        }
+        foreach (Node child in node.GetChildren())
+        {
+            if (_has_paper_shader(child))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void DumpAndQuit()
