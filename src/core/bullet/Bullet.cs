@@ -138,6 +138,14 @@ public partial class Bullet : Entity
 	public const float SHADOW_GROUND_OFFSET = 67.0f;
 
 	/// <summary>
+	/// 屋顶的影子再抬 12（原版 `Projectile::Projectile()` 的 `if (mBoard->StageHasRoof()) mShadowY -= 12.0f`）。
+	///
+	/// 别把它当成纯视觉：`mShadowY` 同时是「弹体离地高度」的基准，屋顶坡面挡弹的判定
+	/// （`_track_ground()`）就是拿它减弹体 y，抬不抬这 12 会差出半格射程。
+	/// </summary>
+	public const float ROOF_SHADOW_LIFT = 12.0f;
+
+	/// <summary>
 	/// 每类弹的光影偏移 / 缩放（原版 `Projectile::DrawShadow()` 的 switch；
 	/// 没列到的弹种走默认 `偏移 (0, 0) / 缩放 1`，原版同样如此）
 	/// </summary>
@@ -712,6 +720,11 @@ public partial class Bullet : Entity
 	public void _drive(float delta)
 	{
 		float ticks = delta * TICKS_PER_SECOND;
+		/* 原版 `UpdateMotion()` 的 `aOldY = GetPosYBasedOnRow(mPosX, mRow)`：坡度差与换行判定都用**推进前**的
+		   位置 / 行，免得星星果斜飞换行时按整行高度跳一下（原版也是传 `aOldRow`） */
+		float prev_x = Position.X;
+		float prev_y = Position.Y;
+		int prev_lane = lane;
 		StringName motion = get_motion();
 		if (motion == BulletDef.MOTION_LOBBED)
 		{
@@ -752,6 +765,83 @@ public partial class Bullet : Entity
 		{
 			Position += velocity * delta;
 		}
+		_track_ground(prev_x, prev_y, prev_lane);
+	}
+
+	/// <summary>
+	/// 地面线跟随 + 「坡面挡弹」（原版 `Projectile::UpdateMotion()` 的 `mShadowY += aSlopeHeightChange`
+	/// 与 `Projectile::CheckForHighGround()`）。
+	///
+	/// 屋顶的地面往右抬高（`BattleMap.get_ground_y()` 在 x &lt; 440 时按 0.25 px/px 收），
+	/// 平射弹的 y 不变、影子（= 地面线 `mShadowY`）却一路往上跟 —— 两者一旦差到门限以内，
+	/// 就算这发弹**撞在坡面上**：播撞击音 + 世界坐标溅痕，然后收场。
+	/// 平地这条差值是常数，永远触发不了；屋顶左边（第 0~4 列）的直射植物因此只有一格多的射程，
+	/// 这也是屋顶世界必须靠投手的原因（原版同）。
+	///
+	/// [param prev_x] / [param prev_y] / [param prev_lane]：这一帧推进前的位置与所在行
+	/// </summary>
+	private void _track_ground(float prev_x, float prev_y, int prev_lane)
+	{
+		StringName motion = get_motion();
+		if (motion == BulletDef.MOTION_LOBBED || motion == BulletDef.MOTION_COB)
+		{
+			/* 这两条自己管地面：抛物线把 mPosZ 抵回来（`_drive_lobbed`）、玉米炮按落点重算，
+			   原版对 COBBIG 也把 `aSlopeHeightChange` 写死成 0 —— 别再叠一次 */
+			return;
+		}
+		if (definition == null || !is_alive() || float.IsNaN(shadow_y))
+		{
+			return;
+		}
+		if (motion == BulletDef.MOTION_THREEPEATER || motion == BulletDef.MOTION_STAR)
+		{
+			/* 原版 `mShadowY += mVelY`：上下斜飞的弹影子跟着弹体一起升降，不按地面收
+			   （所以星星果斜下飞不会平白撞地，只有坡度才收得动它） */
+			shadow_y += Position.Y - prev_y;
+		}
+		BattleMap map = _find_battle_map();
+		if (map != null && prev_lane >= 0)
+		{
+			shadow_y += map.get_ground_y(Position.X, prev_lane) - map.get_ground_y(prev_x, prev_lane);
+		}
+		float limit = _ground_impact_limit();
+		if (!float.IsNaN(limit) && shadow_y - Position.Y < limit)
+		{
+			_impact_ground();
+		}
+	}
+
+	/// <summary>
+	/// 原版 `Projectile::CheckForHighGround()` 的 `aShadowDelta` 门限（`mShadowY - mPosY` 小于它就撞地）：
+	/// 豌豆 / 寒冰豌豆 / 火豌豆 / 仙人掌尖刺 28、孢子 0、星星 23；投手弹 / 篮球 / 僵尸豌豆原版不判。
+	/// 玉米炮在原版名单里，但它的坡度项被写死成 0（且走 `cob` 弹道，`_track_ground` 直接跳过）。
+	/// </summary>
+	private float _ground_impact_limit()
+	{
+		StringName id = definition.id;
+		if (id == "pvz:pea" || id == "pvz:snowpea" || id == "pvz:fireball" || id == "pvz:spike")
+		{
+			return 28.0f;
+		}
+		if (id == "pvz:puff")
+		{
+			return 0.0f;
+		}
+		if (id == "pvz:star")
+		{
+			return 23.0f;
+		}
+		return float.NaN;
+	}
+
+	/// <summary>
+	/// 弹体自己撞在坡面 / 地面上（原版 `DoImpact(nullptr)`）：没有被打中的僵尸，
+	/// 照样播撞击音与世界坐标溅痕，然后收场。
+	/// </summary>
+	private void _impact_ground()
+	{
+		BulletImpactEffect.play_ground(this);
+		die();
 	}
 
 	/// <summary>
@@ -1045,7 +1135,8 @@ public partial class Bullet : Entity
 	}
 
 	/// <summary>
-	/// 没显式传落点时按自己所在行现算（平地格高 100：行顶 + 67 就是原版 `mShadowY`）
+	/// 没显式传落点时按自己所在行现算（原版 `GridToPixelY(gridX, row) + 67`，屋顶再 -12）：
+	/// 取的是弹体当前 x 处的**地面线**，屋顶斜坡因此也能贴住
 	/// </summary>
 	public float _compute_shadow_y()
 	{
@@ -1054,8 +1145,12 @@ public partial class Bullet : Entity
 		{
 			return float.NaN;
 		}
-		Vector2 row_top = map.grid_to_pixel(0, lane);
-		return row_top.Y + SHADOW_GROUND_OFFSET;
+		float y = map.get_ground_y(Position.X, lane) + SHADOW_GROUND_OFFSET;
+		if (map.is_roof_stage())
+		{
+			y -= ROOF_SHADOW_LIFT;
+		}
+		return y;
 	}
 
 	/// <summary>往上找所在棋盘（`BattleMap`）；不在战场里（图鉴 / 预览）返回 null</summary>

@@ -2052,6 +2052,25 @@ public partial class BattleMap : Control
 	}
 
 	/// <summary>
+	/// 某一 x 处的「地面线」（原版 `Board::GetPosYBasedOnRow()`）：行顶 y，屋顶再按斜坡补。
+	///
+	/// 非屋顶 = `GridToPixelY(0, row)` 的定值；屋顶 = `GridToPixelY(8, row)` + `x &lt; 440` 时的
+	/// `(440 - x) * 0.25` —— 屋顶左边（第 0~4 列）比右边低，往右走地面一路抬高。
+	///
+	/// 这是**地平线**，不含僵尸 / 小推车的脚底偏移；要落位请用 `get_zombie_y()` / `get_mower_y()`。
+	/// 子弹拿它当原版 `Projectile::mShadowY` 的地面基准（见 `模块/子弹.md` §2）。
+	/// </summary>
+	public float get_ground_y(float pos_x, int row)
+	{
+		float y = grid_to_pixel(COLUMNS - 1, row).Y;
+		if (roof_slope && pos_x < ZOMBIE_SLOPE_X)
+		{
+			y += (ZOMBIE_SLOPE_X - pos_x) * ZOMBIE_SLOPE_FACTOR;
+		}
+		return y;
+	}
+
+	/// <summary>
 	/// 僵尸脚底 y（原版 `Zombie::GetPosYBasedOnRow()` = `Board::GetPosYBasedOnRow(mPosX + 40, row) - 30`）
 	///
 	/// 非屋顶 = 行顶 - 30；屋顶用末列 y（已含 -10），并按 `mPosX + 40 &lt; 440` 补斜坡。
@@ -2059,16 +2078,7 @@ public partial class BattleMap : Control
 	/// </summary>
 	public float get_zombie_y(float pos_x, int row)
 	{
-		float y = grid_to_pixel(COLUMNS - 1, row).Y - ZOMBIE_Y_OFFSET;
-		if (roof_slope)
-		{
-			float sample_x = pos_x + ZOMBIE_SAMPLE_OFFSET_X;
-			if (sample_x < ZOMBIE_SLOPE_X)
-			{
-				y += (ZOMBIE_SLOPE_X - sample_x) * ZOMBIE_SLOPE_FACTOR;
-			}
-		}
-		return y;
+		return get_ground_y(pos_x + ZOMBIE_SAMPLE_OFFSET_X, row) - ZOMBIE_Y_OFFSET;
 	}
 
 	/// <summary>

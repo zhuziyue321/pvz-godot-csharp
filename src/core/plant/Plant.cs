@@ -1631,7 +1631,13 @@ public partial class Plant : Entity
 			return float.NaN;
 		}
 		// 屋顶的影子要跟格子一起倾斜，所以列也要给真列
-		return map.grid_to_pixel(Mathf.Max(col, 0), target_row).Y + Bullet.SHADOW_GROUND_OFFSET;
+		float y = map.grid_to_pixel(Mathf.Max(col, 0), target_row).Y + Bullet.SHADOW_GROUND_OFFSET;
+		// 原版 `Projectile::Projectile()`：屋顶的 `mShadowY` 再减 12（坡面挡弹的判定基准跟着一起走）
+		if (map.is_roof_stage())
+		{
+			y -= Bullet.ROOF_SHADOW_LIFT;
+		}
+		return y;
 	}
 
 	/// <summary>

@@ -322,6 +322,61 @@ public partial class BulletImpactEffect : RefCounted
 	public const float FIRE_FALLBACK_SECONDS = 1.0f;
 
 	/// <summary>
+	/// 玉米炮落地（原版 `Projectile::DoImpact(nullptr)`）：没有「被命中的那只僵尸」，
+	/// 但 `PROJECTILE_COBBIG` 分支照样播爆炸粒子和 `SOUND_DOOMSHROOM`（`Projectile.cpp:1216`）。
+	///
+	/// 伤害不在这里结算：`KillAllZombiesInRadius(..., theBurn = true)` 已经走 `apply_burn()`。
+	/// </summary>
+	public static void play_cob(Bullet bullet)
+	{
+		if (bullet == null || !GodotObject.IsInstanceValid(bullet) || bullet.definition == null)
+		{
+			return;
+		}
+		_play_one(DOOM_FOLEY);
+		Node parent = bullet.GetParent();
+		if (parent == null || !GodotObject.IsInstanceValid(parent))
+		{
+			return;
+		}
+		Vector2 blast = bullet.get_cob_impact_center();
+		_spawn_system(parent, blast, _with_texture(BLAST_MARK, "res://pak/particles/BlastMark.png"));
+		_spawn_system(parent, blast, _with_texture(POPCORN_SPLASH, "res://pak/images/CobCannon_popcorn.png"));
+	}
+
+	/// <summary>
+	/// 弹体自己撞在坡面 / 地面上（原版 `Projectile::DoImpact(nullptr)`，屋顶斜坡最常见）：
+	/// 没有被打中的僵尸，所以
+	///   · 音效只播主样本（`PlayImpactSound(nullptr)` 没有头盔那一层）；
+	///   · 溅痕 / 碎屑按原版「没有僵尸」那一支 `AddTodParticle(aSplatPosX, aSplatPosY, ...)` 落**世界坐标**；
+	///   · 火豌豆照样喷火（`IsSplashDamage(nullptr)` 为真，走 `mPosX + 38, mPosY - 20` 那支）。
+	/// </summary>
+	public static void play_ground(Bullet bullet)
+	{
+		if (bullet == null || !GodotObject.IsInstanceValid(bullet) || bullet.definition == null)
+		{
+			return;
+		}
+		_play_one(_primary_foley(bullet.definition.id));
+		if (bullet.definition.id == "pvz:fireball")
+		{
+			_spawn_fire(bullet.GetParent(), bullet.Position + new Vector2(38.0f, -20.0f));
+			return;
+		}
+		StringName style = _style_for(bullet.definition.id);
+		Node parent = bullet.GetParent();
+		if (style == "" || parent == null || !GodotObject.IsInstanceValid(parent))
+		{
+			return;
+		}
+		Vector2 at = _world_offset(bullet, style, bullet.Position);
+		foreach (GodotDictionary emitter in _emitters(style))
+		{
+			_spawn_system(parent, at, emitter);
+		}
+	}
+
+	/// <summary>
 	/// 一次命中：撞击音 + 粒子 / 火焰（僵尸闪白由 `Zombie._on_damaged()` 那一路负责）
 	/// </summary>
 	public static void play(Zombie zombie, Bullet bullet)
@@ -368,30 +423,36 @@ public partial class BulletImpactEffect : RefCounted
 	}
 
 	/// <summary>
+	/// 主撞击音（不含头盔那一层）：原版 `PlayImpactSound()` 按弹种选样本
+	/// </summary>
+	public static GodotArray _primary_foley(StringName bullet_id)
+	{
+		if (bullet_id == "pvz:kernel")
+		{
+			return KERNEL_FOLEY;
+		}
+		if (bullet_id == "pvz:butter")
+		{
+			return BUTTER_FOLEY;
+		}
+		if (bullet_id == "pvz:fireball")
+		{
+			return IGNITE_FOLEY;
+		}
+		if (bullet_id == "pvz:melon" || bullet_id == "pvz:wintermelon")
+		{
+			return MELON_FOLEY;
+		}
+		return SPLAT_FOLEY;
+	}
+
+	/// <summary>
 	/// 原版 `PlayImpactSound()`：主音效按弹种选，头盔再叠一层金属 / 塑料
 	/// </summary>
 	public static void _play_sound(Zombie zombie, StringName bullet_id)
 	{
-		GodotArray primary = SPLAT_FOLEY;
-		bool use_helmet = true;
-		if (bullet_id == "pvz:kernel")
-		{
-			primary = KERNEL_FOLEY;
-			use_helmet = false;
-		}
-		else if (bullet_id == "pvz:butter")
-		{
-			primary = BUTTER_FOLEY;
-		}
-		else if (bullet_id == "pvz:fireball")
-		{
-			primary = IGNITE_FOLEY;
-			use_helmet = false;
-		}
-		else if (bullet_id == "pvz:melon" || bullet_id == "pvz:wintermelon")
-		{
-			primary = MELON_FOLEY;
-		}
+		/* 路障 / 铁桶这类「打在身上」的弹种不叠头盔音；橄榄球 / 挖矿者的头盔也算路障那一档（见 `_helmet_kind`） */
+		bool use_helmet = bullet_id != "pvz:kernel" && bullet_id != "pvz:fireball";
 		if (use_helmet)
 		{
 			StringName helmet = _helmet_kind(zombie);
@@ -409,7 +470,7 @@ public partial class BulletImpactEffect : RefCounted
 				_play_one(PLASTIC_FOLEY);
 			}
 		}
-		_play_one(primary);
+		_play_one(_primary_foley(bullet_id));
 		if (bullet_id == "pvz:cobbig")
 		{
 			/* 原版 `DoImpact()` 额外 `PlaySample(SOUND_DOOMSHROOM)` */
