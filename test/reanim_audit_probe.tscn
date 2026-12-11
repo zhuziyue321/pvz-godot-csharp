@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://r8p6ds7y1nb5"]
+
+[ext_resource type="Script" path="res://test/ReanimAuditProbe.cs" id="1_audit"]
+
+[node name="ReanimAuditProbe" type="Node"]
+script = ExtResource("1_audit")

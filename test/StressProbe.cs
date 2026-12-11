@@ -54,6 +54,7 @@ public partial class StressProbe : Node2D
 		public double free_queue_ms;
 		public double free_done_ms;
 		public long nodes;
+		public long draw_calls;
 		public double memory_mb;
 	}
 
@@ -267,6 +268,7 @@ public partial class StressProbe : Node2D
 		await Measure(scenario);
 
 		scenario.nodes = (long)Performance.GetMonitor(Performance.Monitor.ObjectNodeCount);
+		scenario.draw_calls = (long)Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame);
 		scenario.memory_mb = Performance.GetMonitor(Performance.Monitor.MemoryStatic) / (1024.0 * 1024.0);
 
 		_clock.Restart();
@@ -295,7 +297,7 @@ public partial class StressProbe : Node2D
 				+ $"；帧间隔 均 {scenario.frame_avg_ms:F2} / 中位 {scenario.frame_median_ms:F2}"
 				+ $" / p95 {scenario.frame_p95_ms:F2} / 最大 {scenario.frame_max_ms:F2} ms");
 		Log.Info($"[Stress][{tag}] 销毁 排队 {scenario.free_queue_ms:F1} ms，回收完成 {scenario.free_done_ms:F1} ms"
-				+ $"；节点 {scenario.nodes}，静态内存 {scenario.memory_mb:F1} MB");
+				+ $"；节点 {scenario.nodes}，绘制调用 {scenario.draw_calls}，静态内存 {scenario.memory_mb:F1} MB");
 		return scenario;
 	}
 
