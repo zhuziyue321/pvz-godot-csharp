@@ -1500,8 +1500,9 @@ public partial class ZombieParticles : RefCounted
 		}
 		Vector2 at = zombie.Position + VEHICLE_EXPLOSION_OFFSET;
 		int z = zombie.ZIndex + 1;
-		// 冰车的云偏黄、投石车的云偏红（`ParticleRGB` 轨道取两端的中间值）
-		Color tint = zamboni ? new Color(0.75f, 0.55f, 0.2f) : new Color(0.45f, 0.2f, 0.1f);
+		// 云色 = 原版 `ParticleRed/Green/Blue` 的首值（`ParticleRGB` 是一条往黑收的斜坡，
+		// 这里只取出生那一段的色相：冰车 `.5 .8 1` 偏蓝、投石车 `.55 .3 .2` 偏红棕）
+		Color tint = zamboni ? new Color(0.5f, 0.8f, 1.0f) : new Color(0.55f, 0.3f, 0.2f);
 		foreach (GodotDictionary definition in new GodotDictionary[] { VEHICLE_CLOUD_SMALL, VEHICLE_CLOUD_BIG })
 		{
 			GodotDictionary cloud = (GodotDictionary)definition.Duplicate();
