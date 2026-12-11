@@ -19,8 +19,8 @@ namespace Pvz;
 ///     僵尸 = `ZombieDef.starting_level` + 是否击败过（`PlayerProfile.defeated_zombies`），
 ///     雪人按 `CanSpawnYetis()` 决定「剪影 / 完整」。
 ///
-/// 坐标照 C++：
-///   · 底图整屏；植物格 8 列 × 52、78 行距，起点 `(26,92)`；模仿者贴图 `(20,23)` 34x43；
+/// 坐标照 C++（画布 800x600；比例变了只补底图，整块正片按屏幕正中摆，元素相对位置一律不动）：
+///   · 底图铺满画布；植物格 8 列 × 52、78 行距，起点 `(26,92)`；模仿者贴图 `(20,23)` 34x43；
 ///   · 僵尸格 5 列 × 85、80 行距，起点 `(22,86)`；僵王单独 `(192,486)`；
 ///   · 植物页：地面 `(521,107)`、卡片 `(459,86)`、名字 `(617,288)`、描述 `(485,309,258,230)`、
 ///     花费 `(485,520)`、冷却 `(600,520)`；植物本体 `(578,140)` + 按类型微调；
@@ -63,6 +63,17 @@ public partial class AlmanacScreen : Control
     public const int PAGE_INDEX = 0;
     public const int PAGE_PLANTS = 1;
     public const int PAGE_ZOMBIES = 2;
+
+    /// <summary>
+    /// 原版画布（`BOARD_WIDTH / BOARD_HEIGHT`）：800x600 的坐标一律不动，整块搬到屏幕正中，
+    /// 视口多出来的宽度由底图两侧各拉一条 1px 竖条补满（见 `_apply_wide_layout()`）；
+    /// 4:3 时补边宽 0，逐像素同原版。
+    /// </summary>
+    public const float DESIGN_WIDTH = 800.0f;
+    public const float DESIGN_HEIGHT = 600.0f;
+
+    /// <summary>标题的原版 x（宽 720，正好居中于 800 画布）</summary>
+    private const float TITLE_X = 40.0f;
 
     /// <summary>原版 `NUM_ALMANAC_SEEDS`（0~48，模仿者收尾；花园幼苗 / 保龄球坚果不进图鉴）</summary>
     public const int SEED_COUNT = 49;
@@ -224,7 +235,10 @@ public partial class AlmanacScreen : Control
     public const float THUMB_SCALE = 0.5f;
 
     private Control _stage;
-    private TextureRect _back;
+    private TextureRect _back_page;
+    private TextureRect _back_band_left;
+    private TextureRect _back_band_right;
+
     private Label _title;
     private Control _index_layer;
     private Control _plant_spot;
@@ -233,6 +247,7 @@ public partial class AlmanacScreen : Control
     private BaseButton _zombie_tab;
     private Control _plant_layer;
     private Control _plant_grid;
+    private Control _plant_detail;
     private TextureRect _flash;
     private TextureRect _plant_ground;
     private Control _plant_character;
@@ -242,6 +257,7 @@ public partial class AlmanacScreen : Control
     private Label _plant_recharge;
     private Control _zombie_layer;
     private Control _zombie_grid;
+    private Control _zombie_detail;
     private TextureRect _zombie_ground;
     private Control _zombie_clip;
     private Label _zombie_name;
@@ -327,7 +343,9 @@ public partial class AlmanacScreen : Control
             SoundManager.Instance.make_sure_music(MusicTracks.MUSIC_TUNE_CHOOSE_YOUR_SEEDS);
         }
         _stage = GetNode<Control>("Stage");
-        _back = GetNode<TextureRect>("Stage/Back");
+        _back_band_left = GetNode<TextureRect>("BackBandLeft");
+        _back_band_right = GetNode<TextureRect>("BackBandRight");
+        _back_page = GetNode<TextureRect>("Stage/BackPage");
         _title = GetNode<Label>("Stage/Title");
         _index_layer = GetNode<Control>("Stage/IndexLayer");
         _plant_spot = GetNode<Control>("Stage/IndexLayer/PlantSpot");
@@ -336,21 +354,23 @@ public partial class AlmanacScreen : Control
         _zombie_tab = GetNode<BaseButton>("Stage/IndexLayer/ZombieButton");
         _plant_layer = GetNode<Control>("Stage/PlantLayer");
         _plant_grid = GetNode<Control>("Stage/PlantLayer/Grid");
+        _plant_detail = GetNode<Control>("Stage/PlantLayer/Detail");
         _flash = GetNode<TextureRect>("Stage/PlantLayer/Flash");
-        _plant_ground = GetNode<TextureRect>("Stage/PlantLayer/Ground");
-        _plant_character = GetNode<Control>("Stage/PlantLayer/Character");
-        _plant_name = GetNode<Label>("Stage/PlantLayer/Name");
-        _plant_desc = GetNode<RichTextLabel>("Stage/PlantLayer/DescScroll/Desc");
-        _plant_cost = GetNode<Label>("Stage/PlantLayer/Cost");
-        _plant_recharge = GetNode<Label>("Stage/PlantLayer/Recharge");
+        _plant_ground = GetNode<TextureRect>("Stage/PlantLayer/Detail/Ground");
+        _plant_character = GetNode<Control>("Stage/PlantLayer/Detail/Character");
+        _plant_name = GetNode<Label>("Stage/PlantLayer/Detail/Name");
+        _plant_desc = GetNode<RichTextLabel>("Stage/PlantLayer/Detail/DescScroll/Desc");
+        _plant_cost = GetNode<Label>("Stage/PlantLayer/Detail/Cost");
+        _plant_recharge = GetNode<Label>("Stage/PlantLayer/Detail/Recharge");
         _zombie_layer = GetNode<Control>("Stage/ZombieLayer");
         _zombie_grid = GetNode<Control>("Stage/ZombieLayer/Grid");
-        _zombie_ground = GetNode<TextureRect>("Stage/ZombieLayer/Ground");
-        _zombie_clip = GetNode<Control>("Stage/ZombieLayer/CharacterClip");
-        _zombie_name = GetNode<Label>("Stage/ZombieLayer/Name");
-        _zombie_header = GetNode<Label>("Stage/ZombieLayer/Header");
-        _zombie_body = GetNode<RichTextLabel>("Stage/ZombieLayer/BodyScroll/Body");
-        _zombie_body_clip = GetNode<Control>("Stage/ZombieLayer/BodyScroll");
+        _zombie_detail = GetNode<Control>("Stage/ZombieLayer/Detail");
+        _zombie_ground = GetNode<TextureRect>("Stage/ZombieLayer/Detail/Ground");
+        _zombie_clip = GetNode<Control>("Stage/ZombieLayer/Detail/CharacterClip");
+        _zombie_name = GetNode<Label>("Stage/ZombieLayer/Detail/Name");
+        _zombie_header = GetNode<Label>("Stage/ZombieLayer/Detail/Header");
+        _zombie_body = GetNode<RichTextLabel>("Stage/ZombieLayer/Detail/BodyScroll/Body");
+        _zombie_body_clip = GetNode<Control>("Stage/ZombieLayer/Detail/BodyScroll");
         _close_button = GetNode<TextureButton>("Stage/CloseButton");
         _index_button = GetNode<TextureButton>("Stage/IndexButton");
 
@@ -369,6 +389,8 @@ public partial class AlmanacScreen : Control
             button.MouseEntered += () => _play_sfx(SFX_BLEEP);
         }
         _build_index_previews();
+        // 视口宽度变了（换比例 / 全屏）就把正片重新居中、重算底图补边
+        Resized += _apply_wide_layout;
         _show_page(PAGE_INDEX);
         _open_initial_page();
         var profile = UserManager.Instance.get_current_profile();
@@ -438,8 +460,7 @@ public partial class AlmanacScreen : Control
         _page = page;
         var zombie_page = page == PAGE_ZOMBIES;
         var index_page = page == PAGE_INDEX;
-        _back.Texture = AssetRegistry.get_texture(
-            index_page ? INDEX_BACK : zombie_page ? ZOMBIE_BACK : PLANT_BACK);
+        _set_back(page);
         // 标题文案 / 字号 / 落点照原版：`[SUBURBAN_ALMANAC_*]`，
         // 索引 HouseOfTerror28 @y=60、植物 20 @y=48、僵尸 DwarvenTodCraft24 @y=54（y 是文字顶端）
         _title.Text = AlmanacStrings.title(page);
@@ -448,8 +469,11 @@ public partial class AlmanacScreen : Control
             : zombie_page ? new Color(0.0f, 0.77f, 0.0f)
             : new Color(0.84f, 0.62f, 0.17f));
         _title.AddThemeFontSizeOverride("font_size", index_page ? 28 : zombie_page ? 24 : 20);
-        _title.Position = new Vector2(40.0f, index_page ? 60.0f : zombie_page ? 54.0f : 48.0f);
+        // 标题压在石头横幅上：横幅跟着正片 1:1 居中，标题只按原版落点摆，不做二次偏移
+        _title.Position = new Vector2(
+            TITLE_X, index_page ? 60.0f : zombie_page ? 54.0f : 48.0f);
         _title.Size = new Vector2(720.0f, 40.0f);
+        _apply_wide_layout();
         _set_layer_active(_index_layer, index_page);
         _set_layer_active(_plant_layer, !index_page && !zombie_page);
         _set_layer_active(_zombie_layer, zombie_page);
@@ -479,6 +503,62 @@ public partial class AlmanacScreen : Control
         layer.Visible = active;
         layer.ProcessMode = active ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
     }
+
+    //region 宽屏
+    /// <summary>切页换底图：书页用整张原图 1:1，左右补边各取原图最外 1px 竖条（`AtlasTexture`，不产新素材）</summary>
+    private void _set_back(int page)
+    {
+        var path = page == PAGE_INDEX ? INDEX_BACK : page == PAGE_ZOMBIES ? ZOMBIE_BACK : PLANT_BACK;
+        var tex = AssetRegistry.get_texture(path);
+        _back_page.Texture = tex;
+        _back_band_left.Texture = _slice(tex, 0, 1);
+        _back_band_right.Texture = _slice(tex, (int)DESIGN_WIDTH - 1, 1);
+        _apply_wide_layout();
+    }
+
+    /// <summary>从原图切一块竖条（原版 800x600 的坐标口径）</summary>
+    private static AtlasTexture _slice(Texture2D tex, int x, int width)
+    {
+        return new AtlasTexture
+        {
+            Atlas = tex,
+            Region = new Rect2(x, 0.0f, width, DESIGN_HEIGHT),
+        };
+    }
+
+    /// <summary>
+    /// 比例变了只动底图：800x600 的正片（格子 / 卡片 / 详情 / 关闭键 / 标题……）整块按屏幕正中摆，
+    /// 元素之间的相对位置一个都不改；视口多出来的宽度左右各取一半，由底图最外那条 1px 竖条横向拉伸补满。
+    /// 书页本身始终 1:1 贴着正片 —— 植物 / 僵尸页底图的虚线格子与卡片格必须逐像素对齐，不能缩放。
+    /// 高度恒 600（`window/stretch/aspect = keep_height`），纵向不补边。
+    /// </summary>
+    private void _apply_wide_layout()
+    {
+        if (_stage == null || _back_page == null)
+        {
+            return;
+        }
+        var size = GetViewportRect().Size;
+        if (size.X <= 0.0f && DisplaySettings.Instance != null)
+        {
+            size = DisplaySettings.Instance.get_viewport_size();
+        }
+        // 视口比 800 宽出来的部分左右各分一半，补边挂在屏幕坐标系（Stage 的兄弟节点）上
+        var side = Mathf.Max(size.X - DESIGN_WIDTH, 0.0f) * 0.5f;
+        // 正片整块居中：锚点全压到左上角，位置直接算屏幕中央，子节点坐标仍是原版 800x600 口径
+        _stage.AnchorRight = 0.0f;
+        _stage.AnchorBottom = 0.0f;
+        _stage.Position = new Vector2(side, Mathf.Max((size.Y - DESIGN_HEIGHT) * 0.5f, 0.0f));
+        _stage.Size = new Vector2(DESIGN_WIDTH, DESIGN_HEIGHT);
+        // 底图：书页 1:1 贴住正片，两侧补边用 1px 竖条拉出来
+        _back_page.Position = Vector2.Zero;
+        _back_page.Size = new Vector2(DESIGN_WIDTH, DESIGN_HEIGHT);
+        _back_band_left.Position = Vector2.Zero;
+        _back_band_left.Size = new Vector2(side, DESIGN_HEIGHT);
+        _back_band_right.Position = new Vector2(side + DESIGN_WIDTH, 0.0f);
+        _back_band_right.Size = new Vector2(size.X - side - DESIGN_WIDTH, DESIGN_HEIGHT);
+    }
+    //endregion
 
     private void _on_plant_tab_pressed()
     {
@@ -741,9 +821,9 @@ public partial class AlmanacScreen : Control
         material.SetShaderParameter("pool_ticks", 0.0f);
         water.Material = material;
         clip.AddChild(water);
-        _plant_layer.AddChild(clip);
-        // 压在植物下面、地面之上（原版先画地面，再画水，再画植物）
-        _plant_layer.MoveChild(clip, _plant_character.GetIndex());
+        _plant_detail.AddChild(clip);
+        // 压在植物下面、地面之上（原版先画地面，再画水，再画植物）；水面跟着详情页一起右移
+        _plant_detail.MoveChild(clip, _plant_character.GetIndex());
         _plant_water = clip;
         _plant_water_material = material;
         _plant_pool_ticks = 0.0f;
@@ -921,6 +1001,12 @@ public partial class AlmanacScreen : Control
             animator.Position = _thumb_position(zombie_id);
             _apply_thumbnail_pose(animator, zombie_id);
             _play_static(animator, def);
+            // 植物僵尸：图鉴只建 animator，植物头得手动挂（原版图鉴建的是真 `Zombie`）；
+            // 剪影（还没解锁）不挂，否则黑身上顶着一颗彩色的头
+            if (def != null && !_zombie_is_silhouette(zombie_id, profile))
+            {
+                ZombiePreview.attach_zombotany_head(clip, animator, def);
+            }
             if (_zombie_is_silhouette(zombie_id, profile))
             {
                 animator.set_body_tint(new Color(0.0f, 0.0f, 0.0f, 0.157f));
@@ -1119,6 +1205,11 @@ public partial class AlmanacScreen : Control
             _zombie_clip.AddChild(animator);
             animator.Position = _zombie_detail_position(zombie_id);
             _play_zombie_detail(animator, def);
+            // 植物僵尸：同上，大头像页也要挂植物头
+            if (def != null && !silhouette)
+            {
+                ZombiePreview.attach_zombotany_head(_zombie_clip, animator, def);
+            }
             if (silhouette)
             {
                 animator.set_body_tint(new Color(0.0f, 0.0f, 0.0f, 0.157f));

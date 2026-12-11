@@ -32,22 +32,32 @@ grow_vertical = 2
 mouse_filter = 2
 color = Color(0, 0, 0, 1)
 
+[node name="BackBandLeft" type="TextureRect" parent="."]
+offset_right = 1.0
+offset_bottom = 600.0
+mouse_filter = 2
+expand_mode = 1
+texture = ExtResource("3_index_back")
+
+[node name="BackBandRight" type="TextureRect" parent="."]
+offset_left = 800.0
+offset_right = 801.0
+offset_bottom = 600.0
+mouse_filter = 2
+expand_mode = 1
+texture = ExtResource("3_index_back")
+
 [node name="Stage" type="Control" parent="."]
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -400.0
-offset_top = -300.0
-offset_right = 400.0
-offset_bottom = 300.0
+anchor_right = 1.0
+anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="Back" type="TextureRect" parent="Stage"]
+[node name="BackPage" type="TextureRect" parent="Stage"]
 offset_right = 800.0
 offset_bottom = 600.0
 mouse_filter = 2
+expand_mode = 1
 texture = ExtResource("3_index_back")
 
 [node name="Title" type="Label" parent="Stage"]
@@ -130,7 +140,12 @@ mouse_filter = 2
 texture = ExtResource("16_flash")
 visible = false
 
-[node name="Ground" type="TextureRect" parent="Stage/PlantLayer"]
+[node name="Detail" type="Control" parent="Stage/PlantLayer"]
+offset_right = 800.0
+offset_bottom = 600.0
+mouse_filter = 2
+
+[node name="Ground" type="TextureRect" parent="Stage/PlantLayer/Detail"]
 offset_left = 521.0
 offset_top = 107.0
 offset_right = 721.0
@@ -138,12 +153,12 @@ offset_bottom = 307.0
 mouse_filter = 2
 texture = ExtResource("15_ground")
 
-[node name="Character" type="Control" parent="Stage/PlantLayer"]
+[node name="Character" type="Control" parent="Stage/PlantLayer/Detail"]
 offset_right = 800.0
 offset_bottom = 600.0
 mouse_filter = 2
 
-[node name="Card" type="TextureRect" parent="Stage/PlantLayer"]
+[node name="Card" type="TextureRect" parent="Stage/PlantLayer/Detail"]
 offset_left = 459.0
 offset_top = 86.0
 offset_right = 783.0
@@ -151,7 +166,7 @@ offset_bottom = 570.0
 mouse_filter = 2
 texture = ExtResource("13_plant_card")
 
-[node name="Name" type="Label" parent="Stage/PlantLayer"]
+[node name="Name" type="Label" parent="Stage/PlantLayer/Detail"]
 offset_left = 459.0
 offset_top = 276.0
 offset_right = 783.0
@@ -164,7 +179,7 @@ theme_override_font_sizes/font_size = 18
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="DescScroll" type="Control" parent="Stage/PlantLayer"]
+[node name="DescScroll" type="Control" parent="Stage/PlantLayer/Detail"]
 clip_contents = true
 offset_left = 485.0
 offset_top = 309.0
@@ -172,7 +187,7 @@ offset_right = 743.0
 offset_bottom = 539.0
 mouse_filter = 2
 
-[node name="Desc" type="RichTextLabel" parent="Stage/PlantLayer/DescScroll"]
+[node name="Desc" type="RichTextLabel" parent="Stage/PlantLayer/Detail/DescScroll"]
 offset_right = 258.0
 offset_bottom = 230.0
 mouse_filter = 2
@@ -183,7 +198,7 @@ bbcode_enabled = true
 scroll_active = false
 autowrap_mode = 3
 
-[node name="Cost" type="Label" parent="Stage/PlantLayer"]
+[node name="Cost" type="Label" parent="Stage/PlantLayer/Detail"]
 offset_left = 485.0
 offset_top = 512.0
 offset_right = 625.0
@@ -194,7 +209,7 @@ theme_override_constants/outline_size = 0
 theme_override_fonts/font = ExtResource("2_font")
 theme_override_font_sizes/font_size = 13
 
-[node name="Recharge" type="Label" parent="Stage/PlantLayer"]
+[node name="Recharge" type="Label" parent="Stage/PlantLayer/Detail"]
 offset_left = 600.0
 offset_top = 512.0
 offset_right = 740.0
@@ -216,7 +231,12 @@ offset_right = 800.0
 offset_bottom = 600.0
 mouse_filter = 2
 
-[node name="Ground" type="TextureRect" parent="Stage/ZombieLayer"]
+[node name="Detail" type="Control" parent="Stage/ZombieLayer"]
+offset_right = 800.0
+offset_bottom = 600.0
+mouse_filter = 2
+
+[node name="Ground" type="TextureRect" parent="Stage/ZombieLayer/Detail"]
 offset_left = 518.0
 offset_top = 110.0
 offset_right = 718.0
@@ -224,7 +244,7 @@ offset_bottom = 310.0
 mouse_filter = 2
 texture = ExtResource("15_ground")
 
-[node name="CharacterClip" type="Control" parent="Stage/ZombieLayer"]
+[node name="CharacterClip" type="Control" parent="Stage/ZombieLayer/Detail"]
 clip_contents = true
 offset_left = 517.0
 offset_top = 124.0
@@ -232,7 +252,7 @@ offset_right = 714.0
 offset_bottom = 311.0
 mouse_filter = 2
 
-[node name="Card" type="TextureRect" parent="Stage/ZombieLayer"]
+[node name="Card" type="TextureRect" parent="Stage/ZombieLayer/Detail"]
 offset_left = 455.0
 offset_top = 78.0
 offset_right = 779.0
@@ -240,7 +260,7 @@ offset_bottom = 575.0
 mouse_filter = 2
 texture = ExtResource("14_zombie_card")
 
-[node name="Name" type="Label" parent="Stage/ZombieLayer"]
+[node name="Name" type="Label" parent="Stage/ZombieLayer/Detail"]
 offset_left = 455.0
 offset_top = 350.0
 offset_right = 779.0
@@ -253,7 +273,7 @@ theme_override_font_sizes/font_size = 18
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="Header" type="Label" parent="Stage/ZombieLayer"]
+[node name="Header" type="Label" parent="Stage/ZombieLayer/Detail"]
 offset_left = 484.0
 offset_top = 377.0
 offset_right = 742.0
@@ -264,7 +284,7 @@ theme_override_fonts/font = ExtResource("2_font")
 theme_override_font_sizes/font_size = 13
 autowrap_mode = 3
 
-[node name="BodyScroll" type="Control" parent="Stage/ZombieLayer"]
+[node name="BodyScroll" type="Control" parent="Stage/ZombieLayer/Detail"]
 clip_contents = true
 offset_left = 484.0
 offset_top = 377.0
@@ -272,7 +292,7 @@ offset_right = 746.0
 offset_bottom = 547.0
 mouse_filter = 1
 
-[node name="Body" type="RichTextLabel" parent="Stage/ZombieLayer/BodyScroll"]
+[node name="Body" type="RichTextLabel" parent="Stage/ZombieLayer/Detail/BodyScroll"]
 offset_right = 248.0
 offset_bottom = 170.0
 mouse_filter = 2
