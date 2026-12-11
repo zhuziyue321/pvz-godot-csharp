@@ -709,7 +709,7 @@ public partial class PlantData : RefCounted
 			{ (Variant)"subclass", (Variant)"shooter" },
 			{ (Variant)"launch_rate", (Variant)200 },
 			{ (Variant)"behavior", (Variant)"shooter" },
-			{ (Variant)"params", (Variant)new GodotDictionary { { (Variant)"fume", (Variant)true }, { (Variant)"gloom", (Variant)true }, { (Variant)"damage", (Variant)20 }, { (Variant)"damage_flags", (Variant)9 }, { (Variant)"gloom_rect", (Variant)new Rect2(-80.0f, -80.0f, 240.0f, 240.0f) }, { (Variant)"muzzle", (Variant)new Vector2(40.0f, 40.0f) }, { (Variant)"first_shot_ticks", (Variant)74 } } },
+			{ (Variant)"params", (Variant)new GodotDictionary { { (Variant)"fume", (Variant)true }, { (Variant)"gloom", (Variant)true }, { (Variant)"damage", (Variant)20 }, { (Variant)"damage_flags", (Variant)9 }, { (Variant)"gloom_rect", (Variant)new Rect2(-80.0f, -80.0f, 240.0f, 240.0f) }, { (Variant)"muzzle", (Variant)new Vector2(40.0f, 40.0f) }, { (Variant)"first_shot_ticks", (Variant)74 }, { (Variant)"shoot_fps", (Variant)14.0f } } },
 			{ (Variant)"reanim", (Variant)"GloomShroom" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/plants/gloom_shroom/GloomShroom.scn" },
 			{ (Variant)"animations", (Variant)new GodotArray { (Variant)"blink", (Variant)"idle", (Variant)"sleep", (Variant)"shooting", (Variant)"face" } },

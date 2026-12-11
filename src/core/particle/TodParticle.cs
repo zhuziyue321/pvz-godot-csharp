@@ -94,6 +94,9 @@ namespace Pvz;
 ///     每颗粒子抽一次 `interp`（`X 0 EaseOut [10 20]` = 随机漂 10~20 px）；
 ///     只写了 `[值, 时间]` 的旧参数表也认（高 = 低，时间读第 2 位）；
 ///   · `vel_x` / `vel_y`：`FieldType.Velocity`，每秒位移（`Velocity X 100` = 每秒右移 100 px）；
+///   · `away_x` / `away_y` 轨道：`FieldType.Away`，绕系统中心**径向**漂（`Away X 400 0`
+///     = 出生 400 px/秒、随寿命线性收到 0），`y` 那一项是「半径倍率」；`circle_x` / `circle_y`
+///     同理但取**切向**（`GloomCloud.xml` 的 `Circle X [-100 100]`）；
 ///   · `bounce_track` / `collision_spin_track`：`CollisionReflect` / `CollisionSpin` 的倍率轨道
 ///     （`CollisionReflect .3 .3,40 0,50` = 50% 寿命后不再反弹）；
 ///   · `die_fade_ticks`：`CrossFadeDuration` 的等价物 —— 寿命走完后再留这么多 tick 的
@@ -221,6 +224,17 @@ public partial class TodParticle : Node2D
 
 	private GodotArray _pos_y_track = null;
 
+	/// <summary>
+	/// `FieldType.Away` / `FieldType.Circle` 的径向 / 切向速度轨道（节点 `[低, 高, 时间, 曲线?]`）
+	/// </summary>
+	private GodotArray _away_x_track = null;
+
+	private GodotArray _away_y_track = null;
+
+	private GodotArray _circle_x_track = null;
+
+	private GodotArray _circle_y_track = null;
+
 	private GodotArray _bounce_track = null;
 
 	private GodotArray _collision_spin_track = null;
@@ -266,6 +280,10 @@ public partial class TodParticle : Node2D
 		_stretch_track = _get_array_or_null("stretch_track");
 		_pos_x_track = _get_array_or_null("pos_x_track");
 		_pos_y_track = _get_array_or_null("pos_y_track");
+		_away_x_track = _get_array_or_null("away_x_track");
+		_away_y_track = _get_array_or_null("away_y_track");
+		_circle_x_track = _get_array_or_null("circle_x_track");
+		_circle_y_track = _get_array_or_null("circle_y_track");
 		_bounce_track = _get_array_or_null("bounce_track");
 		_collision_spin_track = _get_array_or_null("collision_spin_track");
 		/* `Additive`：原版发光粒子（星爆 / 光线）走加色混合 */
@@ -639,6 +657,11 @@ public partial class TodParticle : Node2D
 			particle.offset += new Vector2(vel_x, vel_y) * delta;
 		}
 		particle.offset += particle.velocity * delta;
+		/* 原版 `FieldType.Away` / `FieldType.Circle`：绕系统中心往外 / 切向漂（`GloomCloud.xml`） */
+		if (_away_x_track != null || _away_y_track != null || _circle_x_track != null || _circle_y_track != null)
+		{
+			_apply_radial_fields(particle, delta);
+		}
 		/* 原版 `FieldType.Position`：坐标加的是「轨道求值差量」，所以最终位移 = 轨道终点值 */
 		if (_pos_x_track != null || _pos_y_track != null)
 		{
@@ -712,6 +735,48 @@ public partial class TodParticle : Node2D
 		}
 		_apply_ground_constraint(particle);
 		return true;
+	}
+
+	/// <summary>
+	/// `FieldType.Away` / `FieldType.Circle`（`TodParticle.cpp` 550~567 的 `FIELD_CIRCLE` / `FIELD_AWAY`）
+	///
+	/// 两者都取 `mPosition - mSystemCenter`：Away 用归一化后的**径向**，Circle 用它的法向（切向），
+	/// 再乘 `0.01 * (x + 半径 * y)` 直接加进坐标 —— 是位移不是加速度，所以场值本身就是 px/秒。
+	/// 这里 `x` 走 `away_x_track` / `circle_x_track`，`y` 是「半径倍率」，缺省 0。
+	/// </summary>
+	private void _apply_radial_fields(Particle particle, float delta)
+	{
+		Vector2 radial = particle.offset;
+		float radius = radial.Length();
+		if (radius <= 0.0001f)
+		{
+			/* 正好压在被发射器偏移挪过的中心点上时没有方向，原版 `Normalize()` 也是零向量 */
+			return;
+		}
+		Vector2 outward = radial / radius;
+		if (_away_x_track != null || _away_y_track != null)
+		{
+			float away = (_away_x_track != null
+					? _track_eval_range(_away_x_track, particle.time_value, particle.pos_interp_x) : 0.0f)
+				+ radius * (_away_y_track != null
+					? _track_eval_range(_away_y_track, particle.time_value, particle.pos_interp_y) : 0.0f);
+			particle.offset += outward * away * delta;
+			radial = particle.offset;
+			radius = radial.Length();
+			if (radius <= 0.0001f)
+			{
+				return;
+			}
+			outward = radial / radius;
+		}
+		if (_circle_x_track != null || _circle_y_track != null)
+		{
+			float circle = (_circle_x_track != null
+					? _track_eval_range(_circle_x_track, particle.time_value, particle.pos_interp_x) : 0.0f)
+				+ radius * (_circle_y_track != null
+					? _track_eval_range(_circle_y_track, particle.time_value, particle.pos_interp_y) : 0.0f);
+			particle.offset += new Vector2(-outward.Y, outward.X) * circle * delta;
+		}
 	}
 
 	/// <summary>

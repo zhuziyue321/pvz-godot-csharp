@@ -221,39 +221,62 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	};
 
 	/// <summary>
-	/// 多嘴小蘑菇四向浓烟的基础参数（`GloomCloud.xml` 的八向发射器折成四向各一把）
+	/// 多嘴小蘑菇的一台浓烟发射器（`GloomCloud.xml` 八台共用同一套参数，只差 `EmitterOffsetX/Y`）
 	///
-	/// 原版每向 5 颗、寿命 0.2~0.3 秒；这里沿用旧的近似写法（一把 10~14 颗、120~300 px/s），
-	/// 只把角度按 [constant GLOOM_CLOUD_ANGLES] 转开，避免动到大喷菇那条已还原的轨道。
+	/// 逐字段照 `pak/particles/GloomCloud.xml`：
+	///   · `SpawnMinActive 0 5,20` + `SpawnMaxLaunched 5`：系统寿命前 20% 里把存活数补到 5 颗，
+	///     整台只发 5 颗（`spawn_min_active_track` 的进度是**系统**寿命）；
+	///   · `ParticleDuration [20 30]`（0.2~0.3 秒），系统没写 `SystemDuration`，原版回落 t=0 的 20 tick；
+	///   · `ParticleAlpha .9,80 0` / `SystemAlpha .9,80 0`：0.9 保持到 80% 再淡出；
+	///   · `ParticleScale [.7 1.1]`、`Field Shake 1 0`；
+	///   · `Field Away X 400 0`：径向 400 px/秒收到 0（每颗只飘 40~60 px）；`Field Circle X [-100 100]`：
+	///     再叠一点切向漂移。两个场都在 `TodParticle` 的 `away_*_track` / `circle_*_track` 里。
 	/// </summary>
-	public static readonly GodotDictionary GLOOM_CLOUD = new GodotDictionary
+	private static GodotDictionary _gloom_emitter(float offset_x, float offset_y)
 	{
-		{ (Variant)"texture", (Variant)"res://pak/particles/PuffShroom_puff1.png" },
-		{ (Variant)"cols", (Variant)1 },
-		{ (Variant)"rows", (Variant)1 },
-		{ (Variant)"row", (Variant)0 },
-		{ (Variant)"frames", (Variant)1 },
-		{ (Variant)"count_min", (Variant)10 },
-		{ (Variant)"count_max", (Variant)14 },
-		{ (Variant)"duration", (Variant)50.0f },
-		{ (Variant)"duration_max", (Variant)60.0f },
-		{ (Variant)"system_duration", (Variant)60 },
-		{ (Variant)"scale_min", (Variant)0.7f },
-		{ (Variant)"scale_max", (Variant)1.1f },
-		{ (Variant)"box_x", (Variant)new GodotArray { (Variant)(-4.0f), (Variant)12.0f } },
-		{ (Variant)"box_y", (Variant)new GodotArray { (Variant)(-20.0f), (Variant)20.0f } },
-		{ (Variant)"speed_min", (Variant)120.0f },
-		{ (Variant)"speed_max", (Variant)300.0f },
-		{ (Variant)"angle_min", (Variant)82.0f },
-		{ (Variant)"angle_max", (Variant)98.0f },
-		{ (Variant)"particle_alpha_fade_from", (Variant)0.8f },
-		{ (Variant)"alpha_fade_from", (Variant)0.9f },
-	};
+		return new GodotDictionary
+		{
+			{ (Variant)"texture", (Variant)"res://pak/particles/PuffShroom_puff1.png" },
+			{ (Variant)"cols", (Variant)1 },
+			{ (Variant)"rows", (Variant)1 },
+			{ (Variant)"row", (Variant)0 },
+			{ (Variant)"frames", (Variant)1 },
+			{ (Variant)"spawn_min_active_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0, (Variant)0.0f }, (Variant)new GodotArray { (Variant)5, (Variant)0.2f } } },
+			{ (Variant)"max_launched", (Variant)5 },
+			{ (Variant)"duration_min", (Variant)20.0f },
+			{ (Variant)"duration_max", (Variant)30.0f },
+			{ (Variant)"system_duration", (Variant)20 },
+			{ (Variant)"scale_min", (Variant)0.7f },
+			{ (Variant)"scale_max", (Variant)1.1f },
+			{ (Variant)"alpha", (Variant)0.9f },
+			{ (Variant)"alpha_fade_from", (Variant)0.8f },
+			{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.9f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)0.9f, (Variant)0.8f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
+			/* `Field Away X 400 0`：轨道 `[低, 高, 时间]`，400 → 0 */
+			{ (Variant)"away_x_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)400.0f, (Variant)400.0f, (Variant)0.0f, (Variant)"linear" }, (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f, (Variant)1.0f } } },
+			/* `Field Circle X [-100 100]`：每颗粒子抽一次区间里的常数 */
+			{ (Variant)"circle_x_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)(-100.0f), (Variant)100.0f, (Variant)0.0f } } },
+			{ (Variant)"shake_x", (Variant)1.0f },
+			{ (Variant)"shake_y", (Variant)1.0f },
+			{ (Variant)"offset_x", (Variant)offset_x },
+			{ (Variant)"offset_y", (Variant)offset_y },
+		};
+	}
 
 	/// <summary>
-	/// 多嘴小蘑菇四向浓烟的朝向（`GLOOM_CLOUD` 的 82~98° 各转一份）
+	/// 多嘴小蘑菇的八台浓烟发射器（东 / 南 / 北 / 西 + 四个斜向，偏移照 `GloomCloud.xml`）
 	/// </summary>
-	public static readonly Godot.Collections.Array<float> GLOOM_CLOUD_ANGLES = new Godot.Collections.Array<float> { 0.0f, 90.0f, 180.0f, -90.0f };
+	public static readonly Godot.Collections.Array<GodotDictionary> GLOOM_CLOUD_EMITTERS =
+		new Godot.Collections.Array<GodotDictionary>
+		{
+			_gloom_emitter(40.0f, -5.0f),   // Gloom_East
+			_gloom_emitter(0.0f, 28.0f),    // Gloom_South
+			_gloom_emitter(0.0f, -48.0f),   // Gloom_North
+			_gloom_emitter(-40.0f, -5.0f),  // Gloom_West
+			_gloom_emitter(28.0f, 17.0f),   // Gloom_SouthEast
+			_gloom_emitter(-28.0f, 17.0f),  // Gloom_SouthWest
+			_gloom_emitter(34.0f, -34.0f),  // Gloom_NorthEast
+			_gloom_emitter(-34.0f, -34.0f), // Gloom_NorthWest
+		};
 
 	/// <summary>
 	/// 多嘴小蘑菇一团四连击的出膛 tick（原版 `mShootingCounter` 200 倒数 126 / 98 / 70 / 42）
@@ -1388,11 +1411,14 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	}
 
 	/// <summary>
-	/// 多嘴小蘑菇开喷：四向浓烟 + 3x3 圈里每只 20（`2U` = 穿盾）
+	/// 多嘴小蘑菇开喷：3x3 圈里每只 20（`DoRowAreaDamage(20, 2U)`，穿盾）
+	///
+	/// 原版 `Fire()` 的这一支只做 `DoRowAreaDamage`，**不播 `FOLEY_FUME`**（那是大喷菇专有），
+	/// 浓烟由 `UpdateShooting()` 在伤害前 10 tick 另挂。
 	/// </summary>
 	public void _fire_gloom(Vector2 muzzle)
 	{
-		// 四向浓烟已由 `_spawn_fx()` 每团提前 10 tick 撒出，这一拍只结算伤害
+		// 八向浓烟已由 `_spawn_fx()` 每团提前 10 tick 撒出，这一拍只结算伤害
 		var rect = get_gloom_attack_rect();
 		foreach (Zombie zombie in get_zombies())
 		{
@@ -1404,26 +1430,24 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 			{
 				continue;
 			}
-			if (rect_overlap(rect, zombie.get_zombie_rect()) < 0.0f)
+			// 原版 `GetRectOverlap(...) > 0` 才算命中（贴边不算）
+			if (rect_overlap(rect, zombie.get_zombie_rect()) <= 0.0f)
 			{
 				continue;
 			}
 			zombie.take_damage(DamageKeys.create(_fume_damage, plant,
 					(int)Entity.DamageFlag.HITS_SHIELD_AND_BODY, DamageKeys.TYPE_NORMAL));
 		}
-		SoundManager.Instance.play_foley(AssetRegistry.get_audio(FUME_SOUND));
 	}
 
 	/// <summary>
-	/// 四向浓烟：原版 `GloomCloud.xml` 是八台小发射器，这里按四向各撒一把
+	/// 八台浓烟发射器：原版 `AddAttachedParticle(mX + 40, mY + 40, …, PARTICLE_GLOOMCLOUD)`，
+	/// 每台只负责一个方向的 `EmitterOffsetX/Y`（见 [constant GLOOM_CLOUD_EMITTERS]）
 	/// </summary>
 	public void _spawn_gloom_clouds(Node parent, Vector2 muzzle)
 	{
-		foreach (float base_angle in GLOOM_CLOUD_ANGLES)
+		foreach (GodotDictionary data in GLOOM_CLOUD_EMITTERS)
 		{
-			var data = GLOOM_CLOUD.Duplicate();
-			data["angle_min"] = GLOOM_CLOUD["angle_min"].AsSingle() + base_angle;
-			data["angle_max"] = GLOOM_CLOUD["angle_max"].AsSingle() + base_angle;
 			TodParticle.spawn(parent, muzzle, data);
 		}
 	}
