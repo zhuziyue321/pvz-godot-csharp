@@ -820,6 +820,11 @@ public partial class Plant : Entity
 		{
 			animator.Modulate = tint;
 		}
+		// 染色也照 `PropogateColorToAttachments()` 传给眨眼叠层（晚建的在 `_ensure_blink_layer()` 里补）
+		if (_blink_layer != null && IsInstanceValid(_blink_layer))
+		{
+			_blink_layer.Modulate = tint;
+		}
 	}
 
 	/// <summary>
@@ -1225,6 +1230,15 @@ public partial class Plant : Entity
 		layer.set_facing_left(facing != _native_facing());
 		layer.Connect("animation_finished", Callable.From<StringName>(_on_blink_finished));
 		AddChild(layer);
+		/* 原版 `PropogateColorToAttachments()`：眨眼 reanim 是挂在身体上的附件，继承主体的
+		   染色 / additive / 滤镜。叠层是懒建的，建的时候把当下已经在生效的那几样补一次
+		   （之后闪白每帧由 `_apply_flash()` 续写，染色走 `set_imitater_copy()`）。 */
+		layer.Modulate = animator.Modulate;
+		if (paper_plant)
+		{
+			layer.set_paper_filter(true);
+		}
+		layer.set_flash(_flash_amount_now());
 		layer.Position = new Vector2(0.0f, get_draw_offset_y());
 		layer.Hide();
 		_blink_layer = layer;
@@ -1353,7 +1367,24 @@ public partial class Plant : Entity
 	}
 
 	/// <summary>
+	/// 当前该有多亮：外部强度与被啃白闪取较大值（原版两份来源落在同一个 `mEatenFlashCountdown`）
+	/// </summary>
+	private float _flash_amount_now()
+	{
+		var eaten = Mathf.Clamp(_eaten_flash_ticks * EATEN_FLASH_GRAYNESS_PER_TICK / FLASH_FULL_GRAYNESS,
+				0.0f, 1.0f);
+		return Mathf.Max(_flash_amount, eaten);
+	}
+
+	/// <summary>
 	/// 实际写进动画层：产阳光的白闪与被啃的白闪取较大值
+	///
+	/// 原版本体只有一份 `mExtraAdditiveColor`，`Plant::Draw()` 末尾的
+	/// `PropogateColorToAttachments()`（→ `Attachment::PropogateColor()`）会把它连同
+	/// `mColorOverride` / 滤镜一起发给挂在上面的头 / 眨眼 reanim。
+	/// 分层实例由 `PlantAnimator.set_flash()` 自己铺到三层；单场景的眨眼叠层是本类另起的
+	/// 实例，这里必须跟着写 —— 否则泛白期间眨眼层会用**没提亮**的贴图盖住发亮的头
+	/// （向日葵冒阳光前那 1 秒正撞上 4~8 秒一次的眨眼，看着就是「发光和眨眼打架」）。
 	/// </summary>
 	public void _apply_flash()
 	{
@@ -1361,9 +1392,12 @@ public partial class Plant : Entity
 		{
 			return;
 		}
-		var eaten = Mathf.Clamp(_eaten_flash_ticks * EATEN_FLASH_GRAYNESS_PER_TICK / FLASH_FULL_GRAYNESS,
-				0.0f, 1.0f);
-		animator.set_flash(Mathf.Max(_flash_amount, eaten));
+		float amount = _flash_amount_now();
+		animator.set_flash(amount);
+		if (_blink_layer != null && IsInstanceValid(_blink_layer))
+		{
+			_blink_layer.set_flash(amount);
+		}
 	}
 
 	#endregion
