@@ -54,6 +54,9 @@ public partial class Plant : Entity
 
 	/// <summary>
 	/// 被啃后待机动画定住多久（原版 `Zombie::EatPlant()` 的 `mRecentlyEatenCountdown = 50`）
+	///
+	/// 只有坚果一族真的会定住 —— 原版唯一读这个计数去压 `mAnimRate` 的是 `Plant::AnimateNuts()`，
+	/// 见 [method freezes_anim_when_eaten]。
 	/// </summary>
 	public const float EATEN_FREEZE_SECONDS = 0.5f;
 
@@ -286,7 +289,7 @@ public partial class Plant : Entity
 	private float _eaten_flash_ticks = 0.0f;
 
 	/// <summary>
-	/// 被啃停摆剩余秒数（原版 `mRecentlyEatenCountdown`）
+	/// 被啃停摆剩余秒数（原版 `mRecentlyEatenCountdown`；只有坚果一族真的会因此定帧）
 	/// </summary>
 	private float _eaten_freeze_left = 0.0f;
 
@@ -923,18 +926,45 @@ public partial class Plant : Entity
 	}
 
 	/// <summary>
-	/// 被僵尸咬一口：整株 additive 闪一下白 + 待机动画定住 0.5 秒
+	/// 被僵尸咬一口：整株 additive 闪一下白；**只有坚果一族**顺带把待机动画定住 0.5 秒
 	///
 	/// 原版两个计数在两个函数里一起被顶满：`Zombie::AnimateChewEffect()` 把
-	/// `mEatenFlashCountdown` 顶到 25，`Zombie::EatPlant()` 把 `mRecentlyEatenCountdown` 置 50；
-	/// `Plant::Animate()` 见后者 &gt; 0 就 `mAnimRate = 0` —— 于是被啃的植物「僵住不晃、每口闪白」。
+	/// `mEatenFlashCountdown` 顶到 25（所有植物都闪）、`Zombie::EatPlant()` 把
+	/// `mRecentlyEatenCountdown` 置 50；但读这个计数去 `mAnimRate = 0` 的只有
+	/// `Plant::AnimateNuts()` —— 坚果墙 / 高坚果 / 爆炸坚果 / 巨型坚果被啃时不再摇晃，
+	/// 其余植物（向日葵、豌豆、大嘴花…）照常播待机、照常出手，只闪白。
 	/// 由 `ZombieChewEffect` 每口调一次。
-	/// 被啃白闪（原版 `Zombie::AnimateChewEffect()`，跟**咬合音效**的两个相位走，约 2 次/秒）
 	/// </summary>
 	public void note_eaten()
 	{
 		flash_eaten();
-		keep_eaten_freeze();
+		if (freezes_anim_when_eaten())
+		{
+			keep_eaten_freeze();
+		}
+	}
+
+	/// <summary>
+	/// 被啃时会定住待机动画的四种坚果（原版 `Plant::AnimateNuts()` 的
+	/// `SEED_WALLNUT / SEED_TALLNUT / SEED_EXPLODE_O_NUT / SEED_GIANT_WALLNUT`）
+	///
+	/// 不能直接用 `is_nut_family()`：那一份是「冒碎屑 / 坚果过敏」口径，不含爆炸坚果（它不是防守卡）。
+	/// </summary>
+	public static readonly Godot.Collections.Array<StringName> EATEN_FREEZE_IDS = new Godot.Collections.Array<StringName>
+	{
+		"pvz:wall_nut",
+		"pvz:tall_nut",
+		"pvz:explode_o_nut",
+		"pvz:giant_wall_nut",
+	};
+
+	/// <summary>
+	/// 被啃时要不要把待机动画定住：原版只有 `Plant::AnimateNuts()` 那四个坚果；
+	/// 甜薯 / 花生 / 铁榴莲不在本作，南瓜壳走 `AnimatePumpkin()`、也不定帧。
+	/// </summary>
+	public bool freezes_anim_when_eaten()
+	{
+		return definition != null && EATEN_FREEZE_IDS.Contains(definition.id);
 	}
 
 	/// <summary>
@@ -942,7 +972,7 @@ public partial class Plant : Entity
 	///
 	/// 两个调用方：僵尸豌豆 / 投石车篮球打中植物（`Projectile::CheckForCollision()`，
 	/// 原版**只**顶闪白计数，不动 `mRecentlyEatenCountdown`——植物照样晃）；
-	/// 被啃那一路走 `note_eaten()` 再叠定身。
+	/// 被啃那一路走 `note_eaten()`（坚果一族才再叠定身）。
 	/// </summary>
 	public void flash_eaten()
 	{
@@ -953,10 +983,16 @@ public partial class Plant : Entity
 	/// <summary>
 	/// 被啃定身续期（原版 `Zombie::EatPlant()`：**每一口** 4 tick 都把 `mRecentlyEatenCountdown` 顶回 50）
 	///
-	/// 被啃期间动画是持续定住的，不能只靠咬合音效那两拍续 —— 两口之间会漏出 0.1 秒的晃动。
+	/// 只对坚果一族生效（见 [method freezes_anim_when_eaten]）：原版 `Plant::AnimateNuts()`
+	/// 每帧见计数 &gt; 0 就压 `mAnimRate = 0`，所以被啃期间要**每口**续期，不能只靠咬合音效那两拍 ——
+	/// 两口之间会漏出 0.1 秒的晃动。其它植物被啃时根本不解帧，这里直接返回。
 	/// </summary>
 	public void keep_eaten_freeze()
 	{
+		if (!freezes_anim_when_eaten())
+		{
+			return;
+		}
 		_eaten_freeze_left = EATEN_FREEZE_SECONDS;
 		if (animator != null && !animator.is_frozen())
 		{

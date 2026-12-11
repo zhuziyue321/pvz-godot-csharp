@@ -22,8 +22,9 @@ namespace Pvz;
 /// 原版 Foley 表第二列是 `mPitchRange`（随机变调半音），**不是音量**；`FOLEY_CHOMP_SOFT` 那个
 /// 4 就是变调范围，音量取样本本身。
 ///
-/// 被啃的植物每口都会 additive 闪一下白、并定住待机动画 0.5 秒（原版 `AnimateChewEffect()` 的
-/// `mEatenFlashCountdown` 与 `EatPlant()` 的 `mRecentlyEatenCountdown`），落到 `Plant.note_eaten()`
+/// 被啃的植物每口都会 additive 闪一下白（原版 `AnimateChewEffect()` 的 `mEatenFlashCountdown`）；
+/// 只有坚果一族会被 `EatPlant()` 的 `mRecentlyEatenCountdown` 顺带定住待机动画 0.5 秒
+/// （原版 `Plant::AnimateNuts()`，其余植物照常晃），落到 `Plant.note_eaten()`
 /// （白闪与产阳光的那份取大值，见 `模块/植物.md` §4）。
 ///
 /// 碎屑落点照原版 `mPosX + 37` / `mPosY + 40`（`aDrawPos.mBodyY` 是绘制偏移，本项目没有，按 0），

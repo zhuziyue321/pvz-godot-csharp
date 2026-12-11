@@ -249,8 +249,10 @@ public partial class ZombieEatComponent : Node
 			target = null;
 			return false;
 		}
-		// 原版 `EatPlant()` 每口都把 `mRecentlyEatenCountdown` 顶回 50：被啃期间植物**全程**定住，
-		// 不能只在咬合音效那两拍续（中间会漏出晃动）。白闪仍归 `ZombieChewEffect`。
+		// 原版 `EatPlant()` 每口都把 `mRecentlyEatenCountdown` 顶回 50，但真正拿它压动画的只有
+		// `Plant::AnimateNuts()`：**坚果一族**被啃期间全程定帧（不能只在咬合音效那两拍续，
+		// 中间会漏出晃动），其余植物照常播待机。是否定帧由 `Plant.freezes_anim_when_eaten()` 判。
+		// 白闪仍归 `ZombieChewEffect`。
 		target.keep_eaten_freeze();
 		return false;
 	}
