@@ -8,7 +8,7 @@ namespace Pvz;
 ///
 /// 移植自 `src/core/autoload/settings_panel.gd`。为什么是 autoload 而不是场景：
 /// `GlobalUtils.change_scene()` 会把 `current_scene` 整棵换掉，挂在场景里的面板会随之销毁；
-/// 做成常驻层才能在任何界面（默认点右上角按钮）呼出、关掉后回到原状态。
+/// 做成常驻层才能在任何界面（默认点右下角按钮）呼出、关掉后回到原状态。
 ///
 /// 分工：
 ///   · 本文件 —— 生命周期、层号、输入拦截（开关 / 面板开着时吃掉按键）

@@ -12,7 +12,7 @@ namespace Pvz;
 /// 所有快捷键都在运行时注册成 InputMap 动作；存档在 `user://settings.cfg` 的 [keybindings] 段。
 ///
 /// 除键位外还管「按钮」：某个动作可以绑成 <see cref="BUTTON_KEYCODE"/>，
-/// 此时 InputMap 里没有事件（键盘不响），右上角会出现一个同名按钮，点它 = 按一次那个键
+/// 此时 InputMap 里没有事件（键盘不响），右下角会出现一个同名按钮，点它 = 按一次那个键
 /// （交互入口在 `KeyBindingRow`：捕获中再点一下）。按钮列就挂在本次 autoload 自己身上，
 /// 换场景不丢。
 /// </summary>
@@ -30,7 +30,7 @@ public partial class KeyBindings : Node
     public const string MIGRATION_DEFAULT_BUTTON = "default_button_toggle";
 
     /// <summary>
-    /// 「按钮」这种绑定的键码：键盘上不存在这个键，只有右上角的屏幕按钮会合成它
+    /// 「按钮」这种绑定的键码：键盘上不存在这个键，只有右下角的屏幕按钮会合成它
     ///
     /// 绑定把它当成**一个普通的键值**：`keycode == BUTTON_KEYCODE` 就是「这个动作绑的是按钮」。
     /// 所以设成按钮时原来的键盘键直接被覆盖掉（不保存、不恢复），不会出现
@@ -45,13 +45,12 @@ public partial class KeyBindings : Node
     public const int SCREEN_LAYER = 127;
 
     /// <summary>
-    /// 屏幕按钮列离屏幕**右上角**的留白（像素）
+    /// 屏幕按钮列贴**右下角**的留白（像素）
     ///
-    /// 不放右下角：主菜单的「选项 / 帮助 / 退出」和图鉴的「关闭」都在右下角，
-    /// 会被这列按钮盖住、点不到（Dream 的 SHORTCUT_SCREEN 也是右上角）。
-    /// 上边距留 44：战斗中右上角的「菜单」按钮到 y≈36，别压它。
+    /// 固定右下角、不避让原 UI：和主菜单的「选项 / 帮助 / 退出」、图鉴的「关闭」重叠时就压在上面
+    /// （玩家要求；只在设置面板打开时整列藏起来，免得露在面板下方又点不到）。
     /// </summary>
-    public static readonly Vector2 SCREEN_MARGIN = new(24.0f, 44.0f);
+    public static readonly Vector2 SCREEN_MARGIN = new(24.0f, 20.0f);
 
     /// <summary>屏幕按钮之间的竖直间距</summary>
     private const int SCREEN_SEPARATION = 8;
@@ -81,7 +80,7 @@ public partial class KeyBindings : Node
     /// <summary>存档里的覆盖值（action → binding），注册时才合并进来</summary>
     private readonly System.Collections.Generic.Dictionary<string, GodotDictionary> _saved = new();
 
-    /// <summary>屏幕按钮那一列（右上角；只在有动作绑成「按钮」时才显示）</summary>
+    /// <summary>屏幕按钮那一列（右下角；只在有动作绑成「按钮」时才显示）</summary>
     private CanvasLayer _screenLayer;
     private VBoxContainer _screenButtons;
     /// <summary>本次启动是否把老存档的 Ctrl+M 迁成了「按钮」（迁过要在注册完动作后落盘）</summary>
@@ -103,7 +102,7 @@ public partial class KeyBindings : Node
     public override void _Ready()
     {
         ReadSaved();
-        // 默认快捷键：设置面板默认绑成「按钮」（右上角那个），不占键盘
+        // 默认快捷键：设置面板默认绑成「按钮」（右下角那个），不占键盘
         register_action(ACTION_TOGGLE_SETTINGS, "打开 / 关闭设置面板", BUTTON_KEYCODE);
         // 战斗快捷键：第 1~10 槽 = 数字 1~9、0；铲子 Q；暂停空格；游戏菜单 Esc
         for (var slot = 1; slot <= CARD_SLOT_COUNT; slot++)
@@ -114,7 +113,7 @@ public partial class KeyBindings : Node
         register_action(ACTION_PAUSE, "暂停 / 继续（战斗中）", (int)Key.Space);
         register_action(ACTION_MENU, "游戏菜单（战斗中）", (int)Key.Escape);
         register_action(ACTION_COLLECT, "一键收集掉落物（战斗中）", (int)Key.A);
-        // 屏幕按钮列：右上角，按钮绑定的动作在这里各占一格（没有就整列隐藏）
+        // 屏幕按钮列：右下角，按钮绑定的动作在这里各占一格（没有就整列隐藏）
         _build_screen_ui();
         if (_migrated_default_button)
         {
@@ -272,7 +271,7 @@ public partial class KeyBindings : Node
         }
         _bindings[action] = MakeBinding(keycode, ctrl, shift, alt);
         ApplyToInputMap(action);
-        // 绑定本身决定右上角有没有按钮：进 / 出按钮模式都要重排那一列
+        // 绑定本身决定右下角有没有按钮：进 / 出按钮模式都要重排那一列
         _refresh_screen_ui();
         Save();
         EmitSignal(SignalName.BindingChanged, action);
@@ -337,7 +336,7 @@ public partial class KeyBindings : Node
         return set_binding(action, on ? BUTTON_KEYCODE : 0, false, false, false);
     }
 
-    /// <summary>某个动作现在绑的是不是「按钮」（= 右上角有没有它的屏幕按钮）</summary>
+    /// <summary>某个动作现在绑的是不是「按钮」（= 右下角有没有它的屏幕按钮）</summary>
     public bool is_screen_button_on(StringName action)
     {
         return _bindings.TryGetValue(action, out var binding)
@@ -374,10 +373,10 @@ public partial class KeyBindings : Node
 
     //endregion
 
-    //region 屏幕按钮（右上角）
+    //region 屏幕按钮（右下角）
 
     /// <summary>
-    /// 模拟按一下绑成「按钮」的动作（点右上角那个按钮走这里）
+    /// 模拟按一下绑成「按钮」的动作（点右下角那个按钮走这里）
     ///
     /// `Input.ActionPress()` 不行：它只改动作状态、不产生 `InputEventKey`，而全工程的快捷键
     /// 都挂在 `_input` 里判 `event.IsActionPressed(...)`，收不到事件就等于没按。
@@ -414,7 +413,7 @@ public partial class KeyBindings : Node
         ApplyToInputMap(action);
     }
 
-    /// <summary>建右上角那一列（`KeyBindings` 是 autoload，换场景不丢）</summary>
+    /// <summary>建右下角那一列（`KeyBindings` 是 autoload，换场景不丢）</summary>
     private void _build_screen_ui()
     {
         _screenLayer = new CanvasLayer
@@ -432,7 +431,7 @@ public partial class KeyBindings : Node
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
         margin.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
-        margin.AddThemeConstantOverride("margin_top", (int)SCREEN_MARGIN.Y);
+        margin.AddThemeConstantOverride("margin_bottom", (int)SCREEN_MARGIN.Y);
         margin.AddThemeConstantOverride("margin_right", (int)SCREEN_MARGIN.X);
         _screenLayer.AddChild(margin);
 
@@ -440,8 +439,8 @@ public partial class KeyBindings : Node
         {
             Name = "Buttons",
             MouseFilter = Control.MouseFilterEnum.Ignore,
-            // 整列贴右上角，往下排
-            Alignment = BoxContainer.AlignmentMode.Begin,
+            // 整列贴右下角，往上排
+            Alignment = BoxContainer.AlignmentMode.End,
         };
         _screenButtons.AddThemeConstantOverride("separation", SCREEN_SEPARATION);
         margin.AddChild(_screenButtons);
@@ -603,7 +602,7 @@ public partial class KeyBindings : Node
     }
 
     /// <summary>
-    /// 老存档迁移：设置面板的默认快捷键从 Ctrl+M 改成「按钮」（右上角）
+    /// 老存档迁移：设置面板的默认快捷键从 Ctrl+M 改成「按钮」（右下角）
     ///
     /// 只在 `[meta]` 里没有标记时跑一次：存档里仍是**旧默认**（Ctrl+M）= 玩家没改过，换成按钮；
     /// 玩家自己改过的键一律不动。标记由 `Save()` 写，迁完之后再把键改回 Ctrl+M 也不会被改。

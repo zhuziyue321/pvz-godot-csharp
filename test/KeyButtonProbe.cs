@@ -9,7 +9,7 @@ namespace Pvz;
 ///
 /// 验四件事：
 ///   1. 绑成按钮后 InputMap 里没有事件（键盘按原键不响）；
-///   2. 右上角那一列里出现这个动作的按钮；
+///   2. 右下角那一列里出现这个动作的按钮；
 ///   3. `trigger_action()` 合成的按键能被 `_input` 里的 `IsActionPressed()` 认到；
 ///   4. 收掉按钮后回到「未设置」，InputMap 仍然没有事件。
 ///
@@ -33,7 +33,7 @@ public partial class KeyButtonProbe : Node
         Check(InputMap.ActionGetEvents(_action).Count == 0, "按钮模式不挂键盘事件");
         var button = bindings.GetNodeOrNull<Button>(
             $"ScreenShortcuts/Margin/Buttons/ScreenButton_{ButtonName()}");
-        Check(button != null, "右上角出现按钮");
+        Check(button != null, "右下角出现按钮");
         if (button != null)
         {
             Check(button.Text == bindings.get_label(_action), "按钮文字 = 动作名");

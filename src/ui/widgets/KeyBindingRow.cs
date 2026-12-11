@@ -10,7 +10,7 @@ namespace Pvz;
 ///   · **点一下** → 进入捕获态（文字变「按任意键…（再点=按钮）」），下一次按键即新绑定，Esc 取消；
 ///     捕获期间所有按键都被这一行吞掉，不会触发面板开关或穿透到下层界面；
 ///   · **捕获中再点一下** → 不设键，改成「屏幕按钮」：绑定变成
-///     `KeyBindings.BUTTON_KEYCODE`，屏幕右上角出现这个动作的按钮，由它代替键盘
+///     `KeyBindings.BUTTON_KEYCODE`，屏幕右下角出现这个动作的按钮，由它代替键盘
 ///     （键盘按原键不响）。再点一次收掉，绑定回到「未设置」。
 ///
 /// 本组件不写数据，只发信号：
@@ -28,7 +28,7 @@ public partial class KeyBindingRow : SettingsRow
     public const string TEXT_CAPTURING = "按任意键…（再点=按钮）";
     public const float KEY_BUTTON_WIDTH = 240.0f;
     public const string KEY_BUTTON_TOOLTIP = "点一下：按下任意键设置\n"
-        + "捕获中再点一下：改用屏幕按钮（右上角；按钮代替键盘）\n"
+        + "捕获中再点一下：改用屏幕按钮（右下角；按钮代替键盘）\n"
         + "Esc：取消";
 
     /// <summary>这个行对应的动作 id（宿主按它回写）</summary>
@@ -99,7 +99,7 @@ public partial class KeyBindingRow : SettingsRow
     /// <summary>
     /// 捕获中再点一下：不设键，改成 / 收掉「屏幕按钮」
     ///
-    /// 开 = 绑定变 `BUTTON_KEYCODE`，右上角出现这个动作的按钮（键盘按原键不响）；
+    /// 开 = 绑定变 `BUTTON_KEYCODE`，右下角出现这个动作的按钮（键盘按原键不响）；
     /// 关 = 变成未绑定，等玩家按一个新键（不把旧键捡回来）。
     /// </summary>
     private void _toggle_screen_button()
