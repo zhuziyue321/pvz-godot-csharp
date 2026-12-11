@@ -1,0 +1,144 @@
+using Godot;
+using GodotArray = Godot.Collections.Array;
+using GodotDictionary = Godot.Collections.Dictionary;
+
+namespace Pvz.Mods.Pvp;
+
+/// <summary>
+/// 电视版对战扩展僵尸：本作冒险（本体）里没有这两只，数据和表现都归对战模组。
+///
+/// | id | 来源 | 要点 |
+/// | -- | ---- | ---- |
+/// | `pvp:super_fan_imp` | 电视版 `ZOMBIE_SUPER_FAN_IMP` | 外形借 `Zombie_imp`；进对战前装自爆组件（[PvpSuperFanImpComponent]） |
+/// | `pvp:trash_can` | 电视版 `ZOMBIE_TRASHCAN` | 普通僵尸 + 2200 点 screendoor 槽位护盾，三档贴图在 `mods/pvp/assets/reanim/` |
+///
+/// 登记只在 [Main.on_load] 里做一次；卡池 / 配平表见 [PvpRules]、[PvpDraftRules]。
+/// </summary>
+public static class PvpExtraZombies
+{
+    /// <summary>爆炸小鬼（原版 `ZOMBIE_SUPER_FAN_IMP`）</summary>
+    public static readonly StringName SUPER_FAN_IMP = new("pvp:super_fan_imp");
+
+    /// <summary>垃圾桶僵尸（原版 `ZOMBIE_TRASHCAN`）</summary>
+    public static readonly StringName TRASH_CAN = new("pvp:trash_can");
+
+    /// <summary>护盾种类：挂在 `anim_screendoor` 槽位（和铁网门同一根轨道）</summary>
+    public const string TRASHCAN_GEAR = "trashcan";
+
+    /// <summary>
+    /// 垃圾桶三档贴图（原版 `IMAGE_REANIM_ZOMBIE_TRASHCAN1/2/3`）：PC 素材包里没有，
+    /// 从电视版 pak 补进模组自己的 `assets/`。
+    /// </summary>
+    public static readonly string[] TRASHCAN_TEXTURES =
+    {
+        "res://mods/pvp/assets/reanim/Zombie_trashcan1.png",
+        "res://mods/pvp/assets/reanim/Zombie_trashcan2.png",
+        "res://mods/pvp/assets/reanim/Zombie_trashcan3.png",
+    };
+
+    /// <summary>
+    /// 两只扩展僵尸的 `ZombieDef` 数据（字段口径同 `ZombieData`）。
+    ///
+    /// `weight` 都写 0：电视版那 4000 只服务于它自己的对战 / 砸罐子列表，
+    /// 本作冒险波次按 weight 抽，照抄会满地扩展僵尸；对战里由选卡点名，不靠权重。
+    /// </summary>
+    public static readonly GodotDictionary[] ZOMBIES =
+    {
+        new GodotDictionary
+        {
+            { (Variant)"id", (Variant)"pvp:super_fan_imp" },
+            { (Variant)"name", (Variant)"爆炸小鬼" },
+            { (Variant)"reanim", (Variant)"Zombie_imp" },
+            { (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie_imp/Zombie_imp.scn" },
+            { (Variant)"animations", (Variant)new GodotArray { (Variant)"land", (Variant)"thrown", (Variant)"walk", (Variant)"eat", (Variant)"death", (Variant)"head1", (Variant)"head2" } },
+            { (Variant)"value", (Variant)1 },
+            { (Variant)"level", (Variant)99 },
+            { (Variant)"wave", (Variant)1 },
+            { (Variant)"weight", (Variant)0 },
+            { (Variant)"health", (Variant)270 },
+            { (Variant)"eat_rate", (Variant)20.0f },
+            // is_imp = 复用核心的小鬼抛物线 / 落地（原版 `IsImp()` 也把这只算进来）；
+            // is_super_fan_imp = 对战模组自己的标记，进对战时装自爆组件
+            { (Variant)"flags", (Variant)new GodotDictionary { { (Variant)"is_imp", (Variant)true }, { (Variant)"is_super_fan_imp", (Variant)true } } },
+            { (Variant)"hidden", (Variant)new GodotArray { (Variant)"Anim_cone", (Variant)"Anim_bucket", (Variant)"Anim_screendoor", (Variant)"Zombie_flaghand", (Variant)"Zombie_duckytube", (Variant)"Anim_tongue", (Variant)"Zombie_mustache", (Variant)"Zombie_innerarm_screendoor", (Variant)"Zombie_outerarm_screendoor" } },
+            { (Variant)"shown", (Variant)new GodotArray {  } },
+        },
+        new GodotDictionary
+        {
+            { (Variant)"id", (Variant)"pvp:trash_can" },
+            { (Variant)"name", (Variant)"垃圾桶僵尸" },
+            { (Variant)"reanim", (Variant)"Zombie" },
+            { (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie/Zombie.scn" },
+            { (Variant)"animations", (Variant)new GodotArray { (Variant)"superlongdeath", (Variant)"swim", (Variant)"death2", (Variant)"death", (Variant)"walk2", (Variant)"walk", (Variant)"idle2", (Variant)"idle", (Variant)"eat", (Variant)"waterdeath", (Variant)"dance", (Variant)"innerarm3", (Variant)"innerarm2", (Variant)"innerarm1", (Variant)"head1", (Variant)"head2", (Variant)"tongue", (Variant)"screendoor", (Variant)"hair", (Variant)"cone", (Variant)"bucket" } },
+            { (Variant)"value", (Variant)1 },
+            { (Variant)"level", (Variant)99 },
+            { (Variant)"wave", (Variant)1 },
+            { (Variant)"weight", (Variant)0 },
+            { (Variant)"health", (Variant)270 },
+            { (Variant)"shield", (Variant)"trashcan" },
+            { (Variant)"shield_health", (Variant)2200 },
+            { (Variant)"attack_rect", (Variant)new GodotArray { (Variant)20, (Variant)0, (Variant)50, (Variant)115 } },
+            // falls_like_normal：倒地相位走普通系三档（核心数据字段，不再写死 id）
+            { (Variant)"falls_like_normal", (Variant)true },
+            { (Variant)"flags", (Variant)new GodotDictionary { { (Variant)"is_trashcan", (Variant)true } } },
+            { (Variant)"hidden", (Variant)new GodotArray { (Variant)"Anim_cone", (Variant)"Anim_bucket", (Variant)"Anim_screendoor", (Variant)"Zombie_flaghand", (Variant)"Zombie_duckytube", (Variant)"Anim_tongue", (Variant)"Zombie_mustache", (Variant)"Zombie_innerarm_screendoor", (Variant)"Zombie_outerarm_screendoor", (Variant)"Zombie_outerarm_hand", (Variant)"Zombie_outerarm_lower", (Variant)"Zombie_outerarm_upper", (Variant)"Anim_innerarm" } },
+            { (Variant)"shown", (Variant)new GodotArray { (Variant)"Anim_screendoor", (Variant)"Zombie_innerarm_screendoor", (Variant)"Zombie_outerarm_screendoor" } },
+        },
+    };
+
+    /// <summary>
+    /// 两只扩展僵尸的卡面行：`[阳光价, 缩放, 落点]`（与 `ZombieCardData` 同口径）。
+    ///
+    /// 放在模组里而不是本体卡表：本体卡表只登记冒险 / 我是僵尸用得上的卡，
+    /// 对战卡由 [PvpRules.make_zombie_spec] 现拼。
+    /// </summary>
+    public static readonly GodotDictionary CARD_ROWS = new()
+    {
+        { (Variant)SUPER_FAN_IMP, (Variant)new GodotArray { (Variant)50, (Variant)0.40f, (Variant)new Vector2(-12.0f, -17.0f) } },
+        { (Variant)TRASH_CAN, (Variant)new GodotArray { (Variant)50, (Variant)0.35f, (Variant)new Vector2(-3.0f, -10.0f) } },
+    };
+
+    /// <summary>某个 id 的卡面行（不是扩展僵尸返回 null）</summary>
+    public static GodotArray find_card_row(StringName zombie_id)
+    {
+        return CARD_ROWS.ContainsKey(zombie_id) ? CARD_ROWS[zombie_id].AsGodotArray() : null;
+    }
+
+    /// <summary>把两只僵尸与垃圾桶护盾登记进注册表（`on_load()` 里调）</summary>
+    public static void register_into(Main mod)
+    {
+        if (mod == null)
+        {
+            return;
+        }
+        foreach (GodotDictionary data in ZOMBIES)
+        {
+            ZombieDef definition = ZombieDef.from_dict(data);
+            if (!mod.register(ZombieRegistry.TABLE, _local_id(definition.id), definition))
+            {
+                Log.Error($"[{mod.id}] 扩展僵尸登记失败：{definition.id}");
+            }
+        }
+        ZombieParticles.register_gear(
+            TRASHCAN_GEAR,
+            TRASHCAN_TEXTURES,
+            "Anim_screendoor",
+            screen_shield: true,
+            equip_at_spawn: true,
+            particle_kind: "door");
+    }
+
+    /// <summary>撤销护盾登记（`on_unload()` 里调；僵尸 / 关卡由注册表统一清）</summary>
+    public static void unregister_from(Main mod)
+    {
+        ZombieParticles.unregister_gear(TRASHCAN_GEAR);
+    }
+
+    /// <summary>`pvp:trash_can` → `trash_can`（`register()` 自己会补 `pvp:` 前缀）</summary>
+    private static string _local_id(StringName zombie_id)
+    {
+        string text = zombie_id.ToString();
+        int colon = text.IndexOf(':');
+        return colon >= 0 ? text[(colon + 1)..] : text;
+    }
+}

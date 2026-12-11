@@ -227,8 +227,8 @@ public partial class PvpProbe : Node2D
             ("pvz:bungee", 125, 30.0f),
             ("pvz:gargantuar", 200, 60.0f),
             ("pvz:snorkel", 25, 15.0f),
-            ("pvz:trash_can", 25, 30.0f),
-            ("pvz:super_fan_imp", 25, 15.0f),
+            ("pvp:trash_can", 25, 30.0f),
+            ("pvp:super_fan_imp", 25, 15.0f),
             ("pvz:flag", 175, 30.0f),
             ("pvz:newspaper", 50, 15.0f),
             ("pvz:pogo", 125, 60.0f),
@@ -264,8 +264,8 @@ public partial class PvpProbe : Node2D
             ("pvz:pole_vaulter", 100, 30.0f),
             ("pvz:football", 150, 30.0f),
             ("pvz:gargantuar", 250, 60.0f),
-            ("pvz:trash_can", 50, 30.0f),
-            ("pvz:super_fan_imp", 50, 7.5f),
+            ("pvp:trash_can", 50, 30.0f),
+            ("pvp:super_fan_imp", 50, 7.5f),
             ("pvz:flag", 300, 30.0f),
             ("pvz:newspaper", 50, 15.0f),
             ("pvz:pogo", 225, 60.0f),
@@ -452,7 +452,7 @@ public partial class PvpProbe : Node2D
             {
                 "pvp:gravestone",
                 "pvz:normal",
-                "pvz:trash_can",
+                "pvp:trash_can",
                 "pvz:cone",
                 "pvz:pole_vaulter",
                 "pvz:bucket",
@@ -479,7 +479,7 @@ public partial class PvpProbe : Node2D
         }
 
         // 裁掉的七只不许再出现（池子 4 行摆满 19 格）
-        foreach (var gone in new[] { "pvz:yeti", "pvz:bobsled", "pvz:snorkel", "pvz:dolphin_rider", "pvz:imp", "pvz:balloon", "pvz:super_fan_imp" })
+        foreach (var gone in new[] { "pvz:yeti", "pvz:bobsled", "pvz:snorkel", "pvz:dolphin_rider", "pvz:imp", "pvz:balloon", "pvp:super_fan_imp" })
         {
             if (zombie_pool.Contains(new StringName(gone)))
             {
@@ -499,7 +499,7 @@ public partial class PvpProbe : Node2D
                 ) == null
             )
             {
-                _fail($"僵尸池里的 {id} 没有卡面数据（`ZombieCardData.CARDS` 缺行）");
+                _fail($"僵尸池里的 {id} 没有卡面数据（本体 ZombieCardData / 模组卡面行缺行）");
             }
         }
 
@@ -1786,7 +1786,7 @@ public partial class PvpProbe : Node2D
         }
 
         var can = manager.spawn_summoned_zombie(
-            new StringName("pvz:trash_can"),
+            new StringName("pvp:trash_can"),
             1,
             new Vector2(760.0f, 0.0f),
             0
@@ -1880,7 +1880,7 @@ public partial class PvpProbe : Node2D
         }
 
         var fan = manager.spawn_summoned_zombie(
-            new StringName("pvz:super_fan_imp"),
+            new StringName("pvp:super_fan_imp"),
             2,
             new Vector2(760.0f, 0.0f),
             0
@@ -1900,9 +1900,18 @@ public partial class PvpProbe : Node2D
             return;
         }
 
-        Log.Info($"probe: super_fan_imp armed_before={fan.imp.is_pop_armed()}");
+        var fan_pop = PvpSuperFanImpComponent.of(fan);
 
-        if (fan.imp.is_pop_armed())
+        if (fan_pop == null)
+        {
+            _fail("爆炸小鬼出生后没挂上自爆组件（`battle.zombie_spawned` 监听）");
+
+            return;
+        }
+
+        Log.Info($"probe: super_fan_imp armed_before={fan_pop.is_pop_armed()}");
+
+        if (fan_pop.is_pop_armed())
         {
             _fail("爆炸小鬼没进对战前不该已经装好自爆");
         }
@@ -1910,19 +1919,19 @@ public partial class PvpProbe : Node2D
         PvpRules.apply_vs_zombie_balance(fan, PvpRules.BalanceMode.TvBalanced);
 
         Log.Info(
-            $"probe: super_fan_imp armed={fan.imp.is_pop_armed()} "
-                + $"damage={ZombieImpComponent.POP_DAMAGE} radius={ZombieImpComponent.POP_PLANT_RADIUS}"
+            $"probe: super_fan_imp armed={fan_pop.is_pop_armed()} "
+                + $"damage={PvpSuperFanImpComponent.POP_DAMAGE} radius={PvpSuperFanImpComponent.POP_PLANT_RADIUS}"
         );
 
-        if (!fan.imp.is_pop_armed())
+        if (!fan_pop.is_pop_armed())
         {
             _fail("对战爆炸小鬼应开自爆（`DoSpecial()` 的 SUPER_FAN_IMP 分支）");
         }
 
         if (
-            ZombieImpComponent.POP_DAMAGE != 301
-            || !Mathf.IsEqualApprox(ZombieImpComponent.POP_PLANT_RADIUS, 40.0f)
-            || !Mathf.IsEqualApprox(ZombieImpComponent.POP_ZOMBIE_RADIUS, 40.0f)
+            PvpSuperFanImpComponent.POP_DAMAGE != 301
+            || !Mathf.IsEqualApprox(PvpSuperFanImpComponent.POP_PLANT_RADIUS, 40.0f)
+            || !Mathf.IsEqualApprox(PvpSuperFanImpComponent.POP_ZOMBIE_RADIUS, 40.0f)
         )
         {
             _fail("爆炸小鬼口径应为「打植物 301 / 植物半径 40 / 僵尸半径 40」");

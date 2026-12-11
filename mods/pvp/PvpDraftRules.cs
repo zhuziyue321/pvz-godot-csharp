@@ -66,7 +66,8 @@ public static class PvpDraftRules
     /// 爆炸小鬼；伴舞（舞王召唤出来的那只）本来就不是种子，池里没有它。
     /// 裁掉的卡在 `PvpRules` 的配平表里还留着行，将来放回池子就能直接用。
     ///
-    /// 工程里 `ZombieCardData.CARDS` 登记了的僵尸才在这儿（[method build_zombie_pool] 会再过滤一遍）。
+    /// 工程里登记了卡面行的僵尸才在这儿（本体 `ZombieCardData.CARDS` + 模组 `PvpExtraZombies.CARD_ROWS`；
+    /// [method build_zombie_pool] 会再过滤一遍）。
     /// 气球 / 矿工那种「飞过 / 地下绕」的实际表现在 `docs/模块/对战.md` 的差异表里。
     /// </summary>
     public static readonly StringName[] ZOMBIE_POOL_ORDER =
@@ -74,7 +75,7 @@ public static class PvpDraftRules
         // 第 1 行
         PvpRules.GRAVE_KEY,
         "pvz:normal",
-        "pvz:trash_can",
+        "pvp:trash_can",
         "pvz:cone",
         "pvz:pole_vaulter",
         // 第 2 行

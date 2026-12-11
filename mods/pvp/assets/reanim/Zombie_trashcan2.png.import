@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://4jtlshpfv0l3"
-path="res://.godot/imported/Zombie_trashcan2.png-8d726f3e7aadaf4320abe810bcb8ecad.ctex"
+uid="uid://sbwm6kiq8efa"
+path="res://.godot/imported/Zombie_trashcan2.png-3d91d3b8dad5288ab357b7d0bc738362.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/reanim/zombies/zombie/Zombie_trashcan2.png"
-dest_files=["res://.godot/imported/Zombie_trashcan2.png-8d726f3e7aadaf4320abe810bcb8ecad.ctex"]
+source_file="res://mods/pvp/assets/reanim/Zombie_trashcan2.png"
+dest_files=["res://.godot/imported/Zombie_trashcan2.png-3d91d3b8dad5288ab357b7d0bc738362.ctex"]
 
 [params]
 

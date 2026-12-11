@@ -564,45 +564,6 @@ public partial class ZombieData : RefCounted
 		},
 		new GodotDictionary
 		{
-			{ (Variant)"id", (Variant)"pvz:super_fan_imp" },
-			{ (Variant)"name", (Variant)"爆炸小鬼" },
-			{ (Variant)"reanim", (Variant)"Zombie_imp" },
-			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie_imp/Zombie_imp.scn" },
-			{ (Variant)"animations", (Variant)new GodotArray { (Variant)"land", (Variant)"thrown", (Variant)"walk", (Variant)"eat", (Variant)"death", (Variant)"head1", (Variant)"head2" } },
-			{ (Variant)"value", (Variant)1 },
-			{ (Variant)"level", (Variant)16 },
-			{ (Variant)"wave", (Variant)1 },
-			// 电视版定义是 weight 4000，但它只在电视版自己的「对战 / 砸罐子」列表里被点名取用；
-			// 本作冒险波次按 weight 抽，照抄会从 16 关起满地爆炸小鬼，所以按「不进池」写 0
-			{ (Variant)"weight", (Variant)0 },
-			{ (Variant)"health", (Variant)270 },
-			{ (Variant)"eat_rate", (Variant)20.0f },
-			{ (Variant)"flags", (Variant)new GodotDictionary { { (Variant)"is_super_fan_imp", (Variant)true } } },
-			{ (Variant)"hidden", (Variant)new GodotArray { (Variant)"Anim_cone", (Variant)"Anim_bucket", (Variant)"Anim_screendoor", (Variant)"Zombie_flaghand", (Variant)"Zombie_duckytube", (Variant)"Anim_tongue", (Variant)"Zombie_mustache", (Variant)"Zombie_innerarm_screendoor", (Variant)"Zombie_outerarm_screendoor" } },
-			{ (Variant)"shown", (Variant)new GodotArray {  } },
-		},
-		new GodotDictionary
-		{
-			{ (Variant)"id", (Variant)"pvz:trash_can" },
-			{ (Variant)"name", (Variant)"垃圾桶僵尸" },
-			{ (Variant)"reanim", (Variant)"Zombie" },
-			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie/Zombie.scn" },
-			{ (Variant)"animations", (Variant)new GodotArray { (Variant)"superlongdeath", (Variant)"swim", (Variant)"death2", (Variant)"death", (Variant)"walk2", (Variant)"walk", (Variant)"idle2", (Variant)"idle", (Variant)"eat", (Variant)"waterdeath", (Variant)"dance", (Variant)"innerarm3", (Variant)"innerarm2", (Variant)"innerarm1", (Variant)"head1", (Variant)"head2", (Variant)"tongue", (Variant)"screendoor", (Variant)"hair", (Variant)"cone", (Variant)"bucket" } },
-			{ (Variant)"value", (Variant)1 },
-			{ (Variant)"level", (Variant)99 },
-			{ (Variant)"wave", (Variant)1 },
-			// 同上：电视版 weight 4000 只服务于对战选卡，本作改 0 免得混进冒险波次
-			{ (Variant)"weight", (Variant)0 },
-			{ (Variant)"health", (Variant)270 },
-			{ (Variant)"shield", (Variant)"trashcan" },
-			{ (Variant)"shield_health", (Variant)2200 },
-			{ (Variant)"attack_rect", (Variant)new GodotArray { (Variant)20, (Variant)0, (Variant)50, (Variant)115 } },
-			{ (Variant)"flags", (Variant)new GodotDictionary { { (Variant)"is_trashcan", (Variant)true } } },
-			{ (Variant)"hidden", (Variant)new GodotArray { (Variant)"Anim_cone", (Variant)"Anim_bucket", (Variant)"Anim_screendoor", (Variant)"Zombie_flaghand", (Variant)"Zombie_duckytube", (Variant)"Anim_tongue", (Variant)"Zombie_mustache", (Variant)"Zombie_innerarm_screendoor", (Variant)"Zombie_outerarm_screendoor", (Variant)"Zombie_outerarm_hand", (Variant)"Zombie_outerarm_lower", (Variant)"Zombie_outerarm_upper", (Variant)"Anim_innerarm" } },
-			{ (Variant)"shown", (Variant)new GodotArray { (Variant)"Anim_screendoor", (Variant)"Zombie_innerarm_screendoor", (Variant)"Zombie_outerarm_screendoor" } },
-		},
-		new GodotDictionary
-		{
 			{ (Variant)"id", (Variant)"pvz:boss" },
 			{ (Variant)"name", (Variant)"僵王博士" },
 			{ (Variant)"reanim", (Variant)"Zombie_boss" },

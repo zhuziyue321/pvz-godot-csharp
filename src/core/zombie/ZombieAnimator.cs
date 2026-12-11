@@ -169,14 +169,9 @@ public partial class ZombieAnimator : ReanimAnimator
 		_mask_shown = new List<string>(_to_text_list(def.shown_prefixes));
 		set_visibility_mask(_mask_hidden.ToArray(), _mask_shown.ToArray());
 		_setup_hit_flash();
-		// 垃圾桶僵尸：原版 `ZOMBIE_TRASHCAN` 出生就 `SetImageOverride("anim_screendoor", TRASHCAN1)`。
-		// 放在动画器装配里而不是 `Zombie.setup()`：预览 / 图鉴 / 卡面只建 animator，不建真 `Zombie`，
-		// 否则那些地方会露出 `anim_screendoor` 的默认铁网门贴图。
-		if (def.shield_kind == "trashcan")
-		{
-			set_texture_override("Anim_screendoor",
-				AssetRegistry.get_texture(ZombieParticles.get_gear_texture("trashcan", 0)));
-		}
+		// 护盾出生贴图：模组可以给自己的盾种登记「装配时就套第 1 档」（如电视版垃圾桶）。
+		// 放在动画器装配里而不是 `Zombie.setup()`：预览 / 图鉴 / 卡面只建 animator，不建真 `Zombie`。
+		ZombieParticles.apply_spawn_gear(this, def.shield_kind);
 		return true;
 	}
 
@@ -787,12 +782,8 @@ public partial class ZombieAnimator : ReanimAnimator
 		}
 		_hit_flash_shader = new Shader();
 		_hit_flash_shader.Code = HIT_FLASH_SHADER;
-		string helmet_track = ZombieParticles.TRACKS.ContainsKey(definition.helmet_kind)
-			? ZombieParticles.TRACKS[definition.helmet_kind].AsString()
-			: "";
-		string shield_track = ZombieParticles.TRACKS.ContainsKey(definition.shield_kind)
-			? ZombieParticles.TRACKS[definition.shield_kind].AsString()
-			: "";
+		string helmet_track = Zombie.get_gear_track(definition.helmet_kind).ToString();
+		string shield_track = Zombie.get_gear_track(definition.shield_kind).ToString();
 		foreach (Sprite2D sprite in sprites)
 		{
 			string name_text = sprite.Name.ToString();

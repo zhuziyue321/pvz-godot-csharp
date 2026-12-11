@@ -10,12 +10,12 @@ namespace Pvz;
 ///
 /// 数据来源：
 ///   · 阳光价 —— 原版 `Plant::GetSeedCost()` 的 `SEED_ZOMBIE_*` 分支；PC 版没有对战卡的扩展僵尸
-///     （读报 / 跳跳 / 冰车 / 投石车 / 小丑 / 雪人 / 雪橇 / 海豚 / 垃圾桶）取电视版
+///     （读报 / 跳跳 / 冰车 / 投石车 / 小丑 / 雪人 / 雪橇 / 海豚）取电视版
 ///     `GetVSCostLegacy` 的档，`GetVSCost` 有专门数的按新表；
 ///   · 卡面缩放 / 落点 —— 原版 `DrawSeedPacket()` 的 `switch (aSeedType)`（僵尸卡用
 ///     `MakeCachedZombieFrame()` 的 idle 首帧，再按这张表缩放进 50x70 的卡面）。
 ///
-/// 两只僵尸共用一份 `Zombie.reanim` 的（普通 / 旗帜 / 路障 / 铁桶 / 铁门 / 垃圾桶）靠 `ZombieData`
+/// 两只僵尸共用一份 `Zombie.reanim` 的（普通 / 旗帜 / 路障 / 铁桶 / 铁门）靠 `ZombieData`
 /// 的 hidden / shown 分层；只有伴舞（舞王召唤）没有卡 —— 它在原版里不是 MP 种子（`SEED_BACKUP_DANCER`
 /// 不在选卡池里），进不了对战池。
 /// 卡 id 与僵尸 id 同源（`pvz:normal`），与植物卡在同一张 `card` 注册表里但 id 不冲突。
@@ -48,10 +48,6 @@ public partial class ZombieCardData : RefCounted
 		{ (Variant)"pvz:football", (Variant)new GodotArray { (Variant)175, (Variant)0.33f, (Variant)new Vector2(-7.0f, -9.0f) } },
 		{ (Variant)"pvz:dancer", (Variant)new GodotArray { (Variant)350, (Variant)0.35f, (Variant)new Vector2(-3.0f, -7.0f) } },
 		{ (Variant)"pvz:imp", (Variant)new GodotArray { (Variant)50, (Variant)0.40f, (Variant)new Vector2(-12.0f, -17.0f) } },
-		// 电视版 VS 池里的扩展僵尸（PC 版没有对应对战卡）：卡面缩放 / 落点照电视版
-		// `SeedPacket.cpp` 的分组，画布锚点照电视版 `ReanimatorCache::MakeCachedZombieFrame()`
-		{ (Variant)"pvz:super_fan_imp", (Variant)new GodotArray { (Variant)50, (Variant)0.40f, (Variant)new Vector2(-12.0f, -17.0f) } },
-		{ (Variant)"pvz:trash_can", (Variant)new GodotArray { (Variant)50, (Variant)0.35f, (Variant)new Vector2(-3.0f, -10.0f) } },
 		// 读报：和普通僵尸同档（`SEED_ZOMBIE_NEWSPAPER` 落在 494-506 那一组）
 		{ (Variant)"pvz:newspaper", (Variant)new GodotArray { (Variant)50, (Variant)0.35f, (Variant)new Vector2(-3.0f, -7.0f) } },
 		// 跳跳：卡面定格取 `anim_pogo`（`MakeCachedZombieFrame()` 的 `aTrackName` 特例），不是待机首帧；

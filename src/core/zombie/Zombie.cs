@@ -323,13 +323,23 @@ public partial class Zombie : Entity
 		{ (Variant)"cone", (Variant)"Anim_cone" },
 		{ (Variant)"bucket", (Variant)"Anim_bucket" },
 		{ (Variant)"door", (Variant)"Anim_screendoor" },
-		// 垃圾桶和铁网门共用 `anim_screendoor` 槽位（原版 `AttachShield()` 的 SHIELDTYPE_TRASHCAN 分支）；
-		// 少了这条，护盾破到 2/3、1/3 时 `_take_shield_damage()` 找不到 track，贴图永远停在第 1 档
-		{ (Variant)"trashcan", (Variant)"Anim_screendoor" },
 		{ (Variant)"football", (Variant)"Zombie_football_helmet" },
 		{ (Variant)"newspaper", (Variant)"Zombie_paper_paper" },
 		{ (Variant)"digger_hardhat", (Variant)"Zombie_digger_hardhat" },
 	};
+
+	/// <summary>
+	/// 头盔 / 护盾种类 → 部件 track：先查本体表，再查模组通过
+	/// `ZombieParticles.register_gear()` 登记的扩展件（如电视版垃圾桶）；都没有返回空。
+	/// </summary>
+	public static StringName get_gear_track(StringName kind)
+	{
+		if (GEAR_TRACKS.ContainsKey(kind))
+		{
+			return GEAR_TRACKS[kind].AsStringName();
+		}
+		return ZombieParticles.get_gear_track(kind);
+	}
 
 	/// <summary>
 	/// 读报僵尸的报纸破了：藏报纸 / 报纸手，放回被报纸挡住的左小臂（原版 `DetachShield()`）
@@ -1313,8 +1323,8 @@ public partial class Zombie : Entity
 			set_faction(Faction.ZOMBIE);
 			_setup_behavior();
 			_apply_head_override(false);
-			// 垃圾桶僵尸的第一档贴图由 `ZombieAnimator.setup()` 统一套（预览 / 图鉴也走那条），
-			// 换档由 `_take_shield_damage()` 按 `GEAR_TRACKS["trashcan"]` 轮换。
+			// 护盾的出生贴图（如电视版垃圾桶第 1 档）由模组登记后、`ZombieAnimator.setup()` 统一套；
+			// 换档走 `_take_shield_damage()` → `get_gear_track()` 找 track（预览 / 图鉴同样生效）。
 			// 原版 `mGroanCounter = RandRangeInt(300, 400)`（3~4 秒），之后每次播完再抽 500~1500
 			_groan_left = (float)GD.RandRange(300.0, 400.0) / LOGIC_TICKS_PER_SECOND;
 			// 原版初始化末尾：`if (mVariant) ReanimShowPrefix("anim_tongue", RENDER_GROUP_NORMAL)`
@@ -2911,7 +2921,7 @@ public partial class Zombie : Entity
 		{
 			kind = definition.helmet_kind;
 			index = _damage_index(helmet_health, helmet_max_health);
-			track = GEAR_TRACKS.ContainsKey(kind) ? GEAR_TRACKS[kind].AsStringName() : "";
+			track = get_gear_track(kind);
 			helmet_health = 0;
 			at = _gear_global_position(track);
 			_strip_helm_visual(track);
@@ -2962,12 +2972,12 @@ public partial class Zombie : Entity
 	}
 
 	/// <summary>
-	/// 挂在 `anim_screendoor` 槽位上的整块护盾：铁网门 / 垃圾桶（原版 `SHIELDTYPE_DOOR` /
-	/// `SHIELDTYPE_TRASHCAN` 共用一根轨道和同一套门手臂）
+	/// 挂在 `anim_screendoor` 槽位上的整块护盾：铁网门（原版 `SHIELDTYPE_DOOR`），以及
+	/// 模组登记为同类槽位的扩展护盾（`ZombieParticles.register_gear(..., screen_shield: true)`）
 	/// </summary>
 	public bool _is_screen_shield_kind(StringName kind)
 	{
-		return kind == "door" || kind == "trashcan";
+		return kind == "door" || ZombieParticles.is_screen_shield_gear(kind);
 	}
 
 	/// <summary>
@@ -3905,7 +3915,7 @@ public partial class Zombie : Entity
 			_drop_shield(shield_index);
 		}
 		if (helmet_health > 0 && definition.helmet_kind != ""
-			&& (definition.is_nut_helmet() || GEAR_TRACKS.ContainsKey(definition.helmet_kind)))
+			&& (definition.is_nut_helmet() || get_gear_track(definition.helmet_kind) != ""))
 		{
 			// 雪橇车的 `bobsled` 盔原版走 `BobsledCrash()`（拆队），不是普通的藏件 + 粒子，
 			// 那条机制还没接；这里先跳过，别把雪橇盔当普通头盔摘掉。
@@ -5529,9 +5539,7 @@ public partial class Zombie : Entity
 			if (after != before)
 			{
 				_apply_gear_texture(
-					GEAR_TRACKS.ContainsKey(definition.shield_kind)
-						? GEAR_TRACKS[definition.shield_kind].AsStringName()
-						: "",
+					get_gear_track(definition.shield_kind),
 					ZombieParticles.get_gear_texture(definition.shield_kind, after));
 			}
 		}
@@ -5560,9 +5568,7 @@ public partial class Zombie : Entity
 			if (after != before)
 			{
 				_apply_gear_texture(
-					GEAR_TRACKS.ContainsKey(definition.helmet_kind)
-						? GEAR_TRACKS[definition.helmet_kind].AsStringName()
-						: "",
+					get_gear_track(definition.helmet_kind),
 					ZombieParticles.get_gear_texture(definition.helmet_kind, after));
 			}
 		}
@@ -5607,7 +5613,7 @@ public partial class Zombie : Entity
 			}
 			return;
 		}
-		StringName track = GEAR_TRACKS.ContainsKey(kind) ? GEAR_TRACKS[kind].AsStringName() : "";
+		StringName track = get_gear_track(kind);
 		var zombie_animator = animator as ZombieAnimator;
 		if (zombie_animator != null)
 		{
@@ -5647,7 +5653,7 @@ public partial class Zombie : Entity
 				}
 				zombie_animator.set_texture_override("Zombie_paper_paper", null);
 			}
-			else if (kind == "door" || kind == "trashcan")
+			else if (_is_screen_shield_kind(kind))
 			{
 				foreach (StringName prefix in DOOR_SHOWN)
 				{
@@ -5936,6 +5942,10 @@ public partial class Zombie : Entity
 		{
 			return -1.0f;
 		}
+		if (definition.falls_like_normal)
+		{
+			return _normal_fall_phase();
+		}
 		switch (definition.id.ToString())
 		{
 			case "pvz:normal":
@@ -5951,15 +5961,7 @@ public partial class Zombie : Entity
 			case "pvz:gatling_head":
 			case "pvz:squash_head":
 			case "pvz:ducky_tube":
-				if (anim_state != null && anim_state.is_in_state(ANIM_DIE_LONG))
-				{
-					return SUPERLONG_FALL_PHASE;
-				}
-				if (anim_state != null && anim_state.is_in_state(ANIM_DIE_2))
-				{
-					return DEATH_2_FALL_PHASE;
-				}
-				return DEATH_FALL_PHASE;
+				return _normal_fall_phase();
 			case "pvz:pole_vaulter":
 				return 0.68f;
 			case "pvz:football":
@@ -5992,6 +5994,20 @@ public partial class Zombie : Entity
 			default:
 				return -1.0f;
 		}
+	}
+
+	/// <summary>普通系三档倒地相位（`anim_superlongdeath` / `anim_death2` / 其余）</summary>
+	private float _normal_fall_phase()
+	{
+		if (anim_state != null && anim_state.is_in_state(ANIM_DIE_LONG))
+		{
+			return SUPERLONG_FALL_PHASE;
+		}
+		if (anim_state != null && anim_state.is_in_state(ANIM_DIE_2))
+		{
+			return DEATH_2_FALL_PHASE;
+		}
+		return DEATH_FALL_PHASE;
 	}
 
 	/// <summary>

@@ -31,8 +31,26 @@ public partial class Main : ModBase
     public override void on_load()
     {
         PvpSettings.load();
+        PvpExtraZombies.register_into(this);
         _register_level();
+        // 扩展僵尸出生就挂对战专属组件（爆炸小鬼的自爆计时；见 PvpSuperFanImpComponent）
+        listen(CoreEvents.BATTLE_ZOMBIE_SPAWNED, _on_zombie_spawned);
         set_settings_builder(Callable.From<SettingsPage>(_build_settings));
+    }
+
+    public override void on_unload()
+    {
+        PvpExtraZombies.unregister_from(this);
+    }
+
+    /// <summary>爆炸小鬼一出生就挂组件；只有对战配平（`apply_vs_zombie_balance()`）才会打开计时</summary>
+    private void _on_zombie_spawned(GodotDictionary payload)
+    {
+        if (payload["zombie"].AsGodotObject() is Zombie zombie && zombie.definition != null
+            && zombie.definition.has_flag("is_super_fan_imp"))
+        {
+            PvpSuperFanImpComponent.attach(zombie);
+        }
     }
 
     /// <summary>

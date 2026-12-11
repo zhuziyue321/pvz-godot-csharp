@@ -394,6 +394,14 @@ public partial class ZombieDef : RefCounted
 	/// </summary>
 	public StringName zombotany_head = "";
 
+	/// <summary>
+	/// 倒地时按「普通系」三档相位走（原版 `Zombie::UpdateDeath()` 的普通分支）：
+	/// `anim_superlongdeath` 0.788 / `anim_death2` 0.71 / 其余 0.77。
+	///
+	/// 给扩展类型用：数据里写 `"falls_like_normal": true`，核心不再按具体 id 认类型。
+	/// </summary>
+	public bool falls_like_normal = false;
+
 	public static ZombieDef from_dict(GodotDictionary data)
 	{
 		var def = new ZombieDef();
@@ -446,6 +454,7 @@ public partial class ZombieDef : RefCounted
 		def.head_override_damaged = _str(data, "head_override_damaged", "");
 		def.zombotany_head = new StringName(_str(data, "zombotany", ""));
 		def.walk_role = new StringName(_str(data, "walk_role", ""));
+		def.falls_like_normal = _bool(data, "falls_like_normal", false);
 		return def;
 	}
 
@@ -603,30 +612,24 @@ public partial class ZombieDef : RefCounted
 
 	/// <summary>
 	/// 小鬼僵尸（原版 `ZOMBIE_IMP`）：被巨人扔出后落地行走。
-	/// 电视版的爆炸小鬼（`ZOMBIE_SUPER_FAN_IMP`）在源码里与小鬼同一支 `UpdateZombieImp()`，
-	/// 也走 `IsImp()`（抛物线 / `anim_land` 同一套），所以一并算进来。
+	///
+	/// 扩展类型里凡是要走同一套抛物线 / `anim_land` 的（例如电视版爆炸小鬼），数据里给
+	/// `flags.is_imp = true` 即可，核心不认具体类型名。
 	/// </summary>
 	public bool is_imp()
 	{
-		return id == "pvz:imp" || id == "pvz:super_fan_imp";
+		return id == "pvz:imp" || has_flag("is_imp");
 	}
 
 	/// <summary>
-	/// 爆炸小鬼（原版扩展类型 `ZOMBIE_SUPER_FAN_IMP`）：落地啃食一段时间后自爆，
-	/// 半径 40 内僵尸清场、植物吃 `SUPER_FAN_IMP_POP_DAMAGE`（301）
+	/// 任意布尔标记（`flags` 里的键）；没写 / 值为假都返回 false
+	///
+	/// 给模组扩展类型用：核心只认通用行为开关（`is_imp` / `has_flag_pole` …），
+	/// 具体是哪一只扩展僵尸由模组数据自己标记。
 	/// </summary>
-	public bool is_super_fan_imp()
+	public bool has_flag(StringName flag)
 	{
-		return flags.ContainsKey("is_super_fan_imp") && flags["is_super_fan_imp"].AsBool();
-	}
-
-	/// <summary>
-	/// 垃圾桶僵尸（原版扩展类型 `ZOMBIE_TRASHCAN`）：普通僵尸贴图 + 2200 点垃圾桶护盾，
-	/// 护盾挂在 `anim_screendoor` 槽位（与原版 `SetImageOverride("anim_screendoor", ...)` 同一条）
-	/// </summary>
-	public bool is_trashcan()
-	{
-		return id == "pvz:trash_can" || (flags.ContainsKey("is_trashcan") && flags["is_trashcan"].AsBool());
+		return flags.ContainsKey(flag) && flags[flag].AsBool();
 	}
 
 	/// <summary>

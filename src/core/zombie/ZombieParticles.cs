@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Collections.Generic;
 
 namespace Pvz;
 
@@ -619,10 +620,6 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"cone", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_cone1.png", (Variant)"res://pak/reanim/Zombie_cone2.png", (Variant)"res://pak/reanim/Zombie_cone3.png" } },
 		{ (Variant)"bucket", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_bucket1.png", (Variant)"res://pak/reanim/Zombie_bucket2.png", (Variant)"res://pak/reanim/Zombie_bucket3.png" } },
 		{ (Variant)"door", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_screendoor1.png", (Variant)"res://pak/reanim/Zombie_screendoor2.png", (Variant)"res://pak/reanim/Zombie_screendoor3.png" } },
-		/* 垃圾桶：原版 `IMAGE_REANIM_ZOMBIE_TRASHCAN1/2/3` 三档，PC 素材包里没有这三张图，
-		   从电视版 pak（`reanim/zombie_trashcan1/2/3.png`，66×115，与铁网门同画布）补进 `assets/`。
-		   见 `docs/模块/僵尸.md` §4 垃圾桶 */
-		{ (Variant)"trashcan", (Variant)new GodotArray { (Variant)"res://assets/reanim/zombies/zombie/Zombie_trashcan1.png", (Variant)"res://assets/reanim/zombies/zombie/Zombie_trashcan2.png", (Variant)"res://assets/reanim/zombies/zombie/Zombie_trashcan3.png" } },
 		{ (Variant)"football", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_football_helmet.png", (Variant)"res://pak/reanim/Zombie_football_helmet2.png", (Variant)"res://pak/reanim/Zombie_football_helmet3.png" } },
 		{ (Variant)"newspaper", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_paper_paper1.png", (Variant)"res://pak/reanim/Zombie_paper_paper2.png", (Variant)"res://pak/reanim/Zombie_paper_paper3.png" } },
 		{ (Variant)"pole", (Variant)new GodotArray { (Variant)"res://pak/reanim/Zombie_polevaulter_pole.png" } },
@@ -640,8 +637,6 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"cone", (Variant)"Anim_cone" },
 		{ (Variant)"bucket", (Variant)"Anim_bucket" },
 		{ (Variant)"door", (Variant)"Anim_screendoor" },
-		/* 垃圾桶与原版一样挂在铁网门那根槽位上（`SetImageOverride("anim_screendoor", ...)`） */
-		{ (Variant)"trashcan", (Variant)"Anim_screendoor" },
 		{ (Variant)"football", (Variant)"Zombie_football_helmet" },
 		{ (Variant)"newspaper", (Variant)"Zombie_paper_paper" },
 		{ (Variant)"pole", (Variant)"Zombie_polevaulter_pole" },
@@ -649,6 +644,102 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"pogo", (Variant)"Zombie_pogo_stick" },
 		{ (Variant)"pickaxe", (Variant)"Zombie_digger_pickaxe" },
 	};
+
+	/// <summary>
+	/// 模组扩展的「头盔 / 护盾件」：贴图三档、部件 track、掉落粒子借用哪一档参数、
+	/// 以及是不是整块挡在身前的 `anim_screendoor` 类护盾。
+	/// </summary>
+	public sealed class GearSpec
+	{
+		/// <summary>三档贴图（0 完好 / 1 一档破 / 2 二档破），至少一张</summary>
+		public string[] textures = Array.Empty<string>();
+
+		/// <summary>挂在哪根 reanim 轨道上（如 `Anim_screendoor`）</summary>
+		public StringName track = "";
+
+		/// <summary>按整块护盾处理（摘盾要撤门手臂、磁力菇能吸、不许掉胳膊）</summary>
+		public bool screen_shield;
+
+		/// <summary>装配动画器时就套第 1 档贴图（预览 / 图鉴 / 卡面也生效）</summary>
+		public bool equip_at_spawn;
+
+		/// <summary>掉落粒子借用哪种件的参数（`door` / `newspaper` / …；空 = 用 kind 自己）</summary>
+		public StringName particle_kind = "";
+	}
+
+	/// <summary>模组登记的扩展件：kind → GearSpec（本体表 `REANIM_TEXTURES` / `TRACKS` 不动）</summary>
+	private static readonly Dictionary<string, GearSpec> _extra_gears = new();
+
+	/// <summary>
+	/// 登记一件模组自带的头盔 / 护盾（如电视版垃圾桶）：贴图、轨道与掉落参数都走数据，
+	/// 核心不再写死具体盾种。
+	/// </summary>
+	public static void register_gear(StringName kind, string[] textures, StringName track,
+		bool screen_shield = false, bool equip_at_spawn = false, StringName particle_kind = default)
+	{
+		if (kind == "" || textures == null || textures.Length == 0)
+		{
+			Log.Error($"ZombieParticles：扩展件 {kind} 的贴图为空，登记被拒");
+			return;
+		}
+		_extra_gears[kind.ToString()] = new GearSpec
+		{
+			textures = textures,
+			track = track,
+			screen_shield = screen_shield,
+			equip_at_spawn = equip_at_spawn,
+			particle_kind = particle_kind,
+		};
+	}
+
+	/// <summary>撤销一件扩展件登记（模组卸载用）</summary>
+	public static void unregister_gear(StringName kind)
+	{
+		_extra_gears.Remove(kind.ToString());
+	}
+
+	/// <summary>这个盾种是不是「整块挡在身前」的 screendoor 类护盾（模组登记的看 `screen_shield`）</summary>
+	public static bool is_screen_shield_gear(StringName kind)
+	{
+		return _extra_gears.TryGetValue(kind.ToString(), out var spec) && spec.screen_shield;
+	}
+
+	/// <summary>扩展件的 track；没登记返回空（本体件不走这里）</summary>
+	public static StringName get_gear_track(StringName kind)
+	{
+		return _extra_gears.TryGetValue(kind.ToString(), out var spec) ? spec.track : "";
+	}
+
+	/// <summary>装配动画器时套的出生贴图（track + 第 1 档贴图）；没登记 / 不需要返回空字典</summary>
+	public static GodotDictionary get_spawn_gear(StringName kind)
+	{
+		if (!_extra_gears.TryGetValue(kind.ToString(), out var spec) || !spec.equip_at_spawn
+			|| spec.track == "" || spec.textures.Length == 0)
+		{
+			return new GodotDictionary();
+		}
+		return new GodotDictionary
+		{
+			{ "track", (Variant)spec.track },
+			{ "texture", (Variant)spec.textures[0] },
+		};
+	}
+
+	/// <summary>给动画器套上「出生自带护盾贴图」（`get_spawn_gear()` 为空时什么都不做）</summary>
+	public static void apply_spawn_gear(ZombieAnimator animator, StringName kind)
+	{
+		if (animator == null)
+		{
+			return;
+		}
+		GodotDictionary gear = get_spawn_gear(kind);
+		if (gear.Count == 0)
+		{
+			return;
+		}
+		animator.set_texture_override(gear["track"].AsStringName(),
+			AssetRegistry.get_texture(gear["texture"].AsString()));
+	}
 
 	/// <summary>
 	/// 头盔掉落：按破损档取 `cone1/2/3`、`bucket1/2/3`（原版 `DropHelm()` 的 `OverrideImage`）
@@ -665,7 +756,7 @@ public partial class ZombieParticles : RefCounted
 		{
 			return;
 		}
-		_spawn(zombie, definition, TRACKS.ContainsKey(kind) ? TRACKS[kind].AsStringName() : "", Vector2.Zero, "");
+		_spawn(zombie, definition, Zombie.get_gear_track(kind), Vector2.Zero, "");
 	}
 
 	/// <summary>
@@ -795,6 +886,10 @@ public partial class ZombieParticles : RefCounted
 	/// </summary>
 	public static string get_gear_texture(StringName kind, int damage_index)
 	{
+		if (_extra_gears.TryGetValue(kind.ToString(), out var spec) && spec.textures.Length > 0)
+		{
+			return spec.textures[Mathf.Clamp(damage_index, 0, spec.textures.Length - 1)];
+		}
 		GodotArray list = REANIM_TEXTURES.ContainsKey(kind) ? REANIM_TEXTURES[kind].AsGodotArray() : new GodotArray();
 		if (list.Count == 0)
 		{
@@ -803,18 +898,28 @@ public partial class ZombieParticles : RefCounted
 		return list[Mathf.Clamp(damage_index, 0, list.Count - 1)].AsString();
 	}
 
+	/// <summary>掉落粒子借用哪一种件的参数：模组件可点名（垃圾桶借 `door`），其余用 kind 自己</summary>
+	private static string _gear_particle_kind(StringName kind)
+	{
+		if (_extra_gears.TryGetValue(kind.ToString(), out var spec) && spec.particle_kind != "")
+		{
+			return spec.particle_kind.ToString();
+		}
+		return kind.ToString();
+	}
+
 	/// <summary>
 	/// 三种掉落粒子的差异（逐字段照 `pak/particles/Zombie*.xml`）
 	/// </summary>
 	public static GodotDictionary _gear_definition(StringName kind, int damage_index)
 	{
-		if (!REANIM_TEXTURES.ContainsKey(kind) || kind == "pole")
+		if (get_gear_texture(kind, 0) == "" || kind == "pole")
 		{
 			return new GodotDictionary();
 		}
 		GodotDictionary definition = (GodotDictionary)GEAR.Duplicate();
 		definition["texture"] = get_gear_texture(kind, damage_index);
-		switch (kind.ToString())
+		switch (_gear_particle_kind(kind))
 		{
 			case "cone":
 				definition["angle_min"] = 100.0f;
@@ -831,9 +936,7 @@ public partial class ZombieParticles : RefCounted
 				definition["ground_y"] = 90.0f;
 				break;
 			case "door":
-			case "trashcan":
-				// 原版垃圾桶掉落也走 `PARTICLE_ZOMBIE_DOOR`（`Zombie.cpp` DropShield 的 TRASHCAN 分支），
-				// 只有 `OverrideImage` 换成 `IMAGE_REANIM_ZOMBIE_TRASHCAN*`
+				// 铁网门 / 模组登记的 screendoor 类护盾（如电视版垃圾桶，粒子参数借这一档）
 				definition["angle_min"] = 120.0f;
 				definition["angle_max"] = 180.0f;
 				definition["system_duration"] = 40;

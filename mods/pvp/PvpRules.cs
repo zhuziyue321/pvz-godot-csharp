@@ -243,7 +243,7 @@ public static class PvpRules
     ///
     /// 价 / 冷却按 `BalanceMode` 取电视版两张表之一：
     /// `TvBalanced`（默认）= `GetVSCost` / `GetVSRefreshTime`，`Legacy` = `GetVSCostLegacy` /
-    /// `GetVSRefreshTimeLegacy`。卡面缩放 / 落点始终从 `ZombieCardData.CARDS` 读（美术口径只有一份）。
+    /// `GetVSRefreshTimeLegacy`。卡面缩放 / 落点始终从本体 `ZombieCardData.CARDS`（或模组卡面行）读，美术口径只有一份。
     ///
     /// [param zombie_ids] 为空 = 没走 BP（固定卡组兜底）：墓碑 + [member DEFAULT_ZOMBIE_IDS]，
     /// 与电视版「随机对战」那张默认牌面同序。
@@ -457,7 +457,7 @@ public static class PvpRules
         var row = _zombie_row(zombie_id);
         if (row == null)
         {
-            Log.Warn($"[pvp] ZombieCardData 里没有 {zombie_id}，对战卡槽里少一张");
+            Log.Warn($"[pvp] {zombie_id} 没有卡面行（本体 ZombieCardData / 模组 PvpExtraZombies 都没登记），对战卡槽里少一张");
             return null;
         }
         var cost = row[0].AsInt32();
@@ -468,7 +468,8 @@ public static class PvpRules
             cost = tv.Cost;
             cooldown = tv.Cooldown;
         }
-        // 卡面口径整行走 `ZombieCardData.CARDS` 那一行：`[阳光价, 缩放, 落点, 可选画布锚点, 可选定格动作]`
+        // 卡面口径整行走卡面行（本体 `ZombieCardData.CARDS` / 模组 `PvpExtraZombies.CARD_ROWS`）：
+        // `[阳光价, 缩放, 落点, 可选画布锚点, 可选定格动作]`
         // （撑杆跳 `anim_walk`、跳跳 `anim_pogo`、冰车 `drive` + 画布 x=140、巨人画布 y=60 —— 全在原版
         // `MakeCachedZombieFrame()` 的特例里）。只取前三项会让这些僵尸退回默认 idle / (40,40) 画布。
         var canvas = row.Count > 3 ? row[3].AsVector2() : Vector2.Zero;
@@ -485,9 +486,14 @@ public static class PvpRules
         };
     }
 
-    /// <summary>`ZombieCardData.CARDS` 里某个僵尸那一行（`[阳光价, 卡面缩放, 卡面落点]`）</summary>
+    /// <summary>僵尸的卡面行：先查对战模组自带的扩展僵尸（`PvpExtraZombies.CARD_ROWS`），再查本体卡表</summary>
     private static GodotArray _zombie_row(StringName zombie_id)
     {
+        GodotArray extra = PvpExtraZombies.find_card_row(zombie_id);
+        if (extra != null)
+        {
+            return extra;
+        }
         foreach (Variant key in ZombieCardData.CARDS.Keys)
         {
             if (key.AsStringName() == zombie_id)
@@ -550,7 +556,7 @@ public static class PvpRules
         new StringName("pvz:peanut"),
         new StringName("pvz:endurian"),
         // 僵尸方的盾：原作单独判 `SEED_ZOMBIE_TRASHCAN` / `SEED_ZOMBIE_SCREEN_DOOR`
-        new StringName("pvz:trash_can"),
+        new StringName("pvp:trash_can"),
         new StringName("pvz:screen_door"),
     };
 
@@ -670,8 +676,8 @@ public static class PvpRules
             { new StringName("pvz:bungee"), (125, 30.0f) },      // 旧表 125；3000
             { new StringName("pvz:gargantuar"), (200, 60.0f) },  // 250 → 200；6000
             { new StringName("pvz:snorkel"), (25, 15.0f) },      // 125 → 25；1500（7.5 → 15）
-            { new StringName("pvz:trash_can"), (25, 30.0f) },    // 50 → 25；未列入新表，落旧表 3000
-            { new StringName("pvz:super_fan_imp"), (25, 15.0f) }, // 与小鬼同档 25；1500（7.5 → 15）
+            { PvpExtraZombies.TRASH_CAN, (25, 30.0f) },    // 50 → 25；未列入新表，落旧表 3000
+            { PvpExtraZombies.SUPER_FAN_IMP, (25, 15.0f) }, // 与小鬼同档 25；1500（7.5 → 15）
             { new StringName("pvz:flag"), (175, 30.0f) },        // 300 → 175；新表没列 FLAG，落旧表 3000
             // ── 电视版 VS 池补的六只（新表 2926 `GetVSCost` / 3061 `GetVSRefreshTime`）──
             { new StringName("pvz:newspaper"), (50, 15.0f) },    // 新表没列价 / 冷却 → 落旧表 50 / 1500（7.5 → 15）
@@ -706,8 +712,8 @@ public static class PvpRules
             { new StringName("pvz:bungee"), (125, 30.0f) },
             { new StringName("pvz:gargantuar"), (250, 60.0f) },
             { new StringName("pvz:snorkel"), (100, 7.5f) },      // 旧表未列 → 卡面 100 / 750
-            { new StringName("pvz:trash_can"), (50, 30.0f) },    // 旧表 50；旧表 3000
-            { new StringName("pvz:super_fan_imp"), (50, 7.5f) }, // 旧表未列 → 卡面 50 / 750
+            { PvpExtraZombies.TRASH_CAN, (50, 30.0f) },    // 旧表 50；旧表 3000
+            { PvpExtraZombies.SUPER_FAN_IMP, (50, 7.5f) }, // 旧表未列 → 卡面 50 / 750
             { new StringName("pvz:flag"), (300, 30.0f) },        // 旧表 300；旧表 3000
             // ── 电视版 VS 池补的六只（旧表 2833 `GetVSCostLegacy` / 2880 `GetVSRefreshTimeLegacy`）──
             { new StringName("pvz:newspaper"), (50, 15.0f) },    // 旧表 50；1500
@@ -849,15 +855,15 @@ public static class PvpRules
         {
             zombie.zombotany.set_vs_mode(true);
         }
-        // 垃圾桶僵尸：原作 `Zombie::Update()` 里 `IsVSMode() && ZOMBIE_TRASHCAN` 时移速 ×0.2
-        if (zombie.definition.is_trashcan() && zombie.walk != null)
+        // 垃圾桶僵尸（模组扩展）：原作 `Zombie::Update()` 里 `IsVSMode() && ZOMBIE_TRASHCAN` 时移速 ×0.2
+        if (zombie.definition.id == PvpExtraZombies.TRASH_CAN && zombie.walk != null)
         {
             zombie.set_walk_speed(zombie.walk.speed * VS_TRASHCAN_SPEED_SCALE);
         }
-        // 爆炸小鬼：`DoSpecial()` 的 `SUPER_FAN_IMP` 分支（半径 40 清僵尸 + 打植物 301）
-        if (zombie.definition.is_super_fan_imp() && zombie.imp != null)
+        // 爆炸小鬼（模组扩展）：`DoSpecial()` 的 `SUPER_FAN_IMP` 分支（半径 40 清僵尸 + 打植物 301）
+        if (zombie.definition.id == PvpExtraZombies.SUPER_FAN_IMP)
         {
-            zombie.imp.set_pop();
+            PvpSuperFanImpComponent.arm_on(zombie);
         }
         // 玩偶匣（小丑）：VS 下不再是「走到点就炸」—— 新平衡啃非防守植物会顶回倒计时、
         // 到点还得身边 90 px 内有植物才炸；旧表只在啃食时炸（`Zombie.cpp` 2880-2916）
