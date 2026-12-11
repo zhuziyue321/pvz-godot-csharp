@@ -457,18 +457,18 @@ mouse_filter = 2
 
 [node name="LeavesLeft1" type="TextureRect" parent="BG_Right/Leaf" unique_id=1838956614]
 layout_mode = 0
-offset_left = -232.0
+offset_left = -192.0
 offset_top = 9.0
-offset_right = 8.0
+offset_right = 48.0
 offset_bottom = 71.0
 mouse_filter = 2
 texture = ExtResource("38_leaves")
 
 [node name="LeavesLeft2" type="TextureRect" parent="BG_Right/Leaf" unique_id=1838956615]
 layout_mode = 0
-offset_left = -472.0
+offset_left = -432.0
 offset_top = 9.0
-offset_right = -232.0
+offset_right = -192.0
 offset_bottom = 71.0
 mouse_filter = 2
 texture = ExtResource("38_leaves")
