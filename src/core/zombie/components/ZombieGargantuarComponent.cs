@@ -209,7 +209,8 @@ public partial class ZombieGargantuarComponent : Node
 		{
 			return new Vector2I(-1, -1);
 		}
-		return map.get_cell_at(_zombie.Position);
+		// `_zombie.Position` 是棋盘点（僵尸挂在草坪层下）：`get_cell_at()` 吃画布点，走 `cell_at_board()`
+		return map.cell_at_board(_zombie.Position);
 	}
 
 	public bool _can_throw()
