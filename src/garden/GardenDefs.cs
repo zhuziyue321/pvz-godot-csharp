@@ -206,6 +206,13 @@ public static class GardenDefs
     /// </summary>
     public static string store_return_scene = "";
 
+    /// <summary>
+    /// 这次从商店回花园是教程流程里的一圈（原版 board 不销毁，`mTutorialState` 自己就在）。
+    /// 花园和商店是两场景，只能靠这个 in-process 标记区分「商店回来」和「退出后重进」。
+    /// `ZenGardenScreen::_setup_tutorial()` 读后清空。
+    /// </summary>
+    public static bool zen_store_return = false;
+
     //region 查询
 
     /// <summary>某个花园页的格位表（智慧树没有花盆，返回空数组）</summary>

@@ -27,9 +27,11 @@ namespace Pvz;
 ///
 /// 与原版的差异（也写进 `docs/模块/禅境花园.md`）：
 ///   · 智慧树用 `treeofWisdom.reanim` 烘出来的 51 档生长动画（树顶云 / 7~15 秒唠叨 / 点树说话同原版）；
-///   · 首访教程用「弹窗 + 底部 advice + 戴夫气泡」合并，没有原版 2100~2104 的对话状态机与台词表；
+///   · 戴夫教程按 `ZenGarden::SetupForZenTutorial()` 复刻：2100~2104 五句、点花园任意处推进、
+///     2102 送两盆（feedings=3）、点掉 2104 才出箭头并同帧离场；教程状态存 `garden.json`
+///     （原版挂在 Board 上，本作花园 / 商店是两场景，去商店那一圈必须带过去）；
 ///   · 翻页 / 离开花园时地上没点的钱直接丢掉（原版 `LeaveGarden()` 的 `Die()`），只有飞行中的入账；
-///   · 盆栽来源：首访送 2 盆金盏花、商店金盏花、战斗掉落的礼盒。
+///   · 盆栽来源：教程 2102 送 2 盆金盏花、商店金盏花、战斗掉落的礼盒。
 ///
 /// 移植自 `src/menus/zen_garden/zen_garden_screen.gd`（`extends Control`）。
 /// 商店路径只认常量 `STORE_SCENE`（同批 E1 落地的 `StoreScreen`），不依赖它的类。
@@ -57,6 +59,49 @@ public partial class ZenGardenScreen : Control
     public const string DAVE_ENTER = "CrazyDave_enter";
     public const string DAVE_LEAVE = "CrazyDave_leave";
     public const string DAVE_IDLE = "CrazyDave_idle";
+    public const string DAVE_SMALLTALK = "CrazyDave_smalltalk";
+    public const string DAVE_MEDIUMTALK = "CrazyDave_mediumtalk";
+    public const string DAVE_BLAHBLAH = "CrazyDave_blahblah";
+
+    /// <summary>reanim 烘帧 fps；原版 `mAnimRate` 是帧/秒，Godot 倍速 = 原版速率 / 24</summary>
+    public const float REANIM_FPS = 24.0f;
+    /// <summary>原版 `CrazyDaveEnter()` / `CrazyDaveLeave()` 都是 24 fps，即倍速 1</summary>
+    public const float RATE_DAVE_ENTER = 24.0f;
+    /// <summary>原版说话 / 待机都是 12 fps，即倍速 0.5</summary>
+    public const float RATE_DAVE_TALK = 12.0f;
+    /// <summary>原版眨眼 `RATE_BLINK = 15`</summary>
+    public const float RATE_DAVE_BLINK = 15.0f;
+    public const float DAVE_BLINK_MIN = 4.0f;
+    public const float DAVE_BLINK_MAX = 8.0f;
+    /// <summary>原版 `PlayReanim(..., theBlendTime = 50)` ≈ 0.5 秒；出场 / 离场 / 说完转待机是 20 tick ≈ 0.2 秒</summary>
+    public const float DAVE_TALK_BLEND = 0.5f;
+    public const float DAVE_IDLE_BLEND = 0.2f;
+    /// <summary>原版字数档：&lt; 23 smalltalk / &lt; 52 mediumtalk / 其余 blahblah</summary>
+    public const int DAVE_MEDIUM_CHARS = 23;
+    public const int DAVE_LONG_CHARS = 52;
+    /// <summary>戴夫台词专用的 foley 声道（原版 `CrazyDaveStopSound()` 每次换句先停掉上一句）</summary>
+    public const string DAVE_VOICE_CHANNEL = "crazy_dave_voice";
+
+    /// <summary>
+    /// 戴夫气泡：原版 `LawnApp::DrawCrazyDave()` 固定画在 `(285, 20)`，先画气泡再画戴夫；
+    /// 文字框 `(aPosX + 25, aPosY + 6, 233, 144)`，「点击继续」居中在 `(aPosX + 139, aPosY + 140)`。
+    /// </summary>
+    public static readonly Vector2 DAVE_BUBBLE_POS = new(285.0f, 20.0f);
+    public const string DAVE_CLICK_TEXT = "点击继续";
+    public const float DAVE_CLICK_CENTER_X = 139.0f;
+    public const float DAVE_CLICK_TOP = 140.0f;
+
+    /// <summary>
+    /// 教程状态：原版 `Board::mTutorialState` 的花园六态（`TUTORIAL_ZEN_GARDEN_*`）。
+    /// 0 = `TUTORIAL_OFF`；其余与 `GardenSave.tutorial_state` 落盘值一一对应。
+    /// </summary>
+    public const int TUT_OFF = 0;
+    public const int TUT_PICKUP_WATER = 1;
+    public const int TUT_WATER_PLANT = 2;
+    public const int TUT_KEEP_WATERING = 3;
+    public const int TUT_VISIT_STORE = 4;
+    public const int TUT_FERTILIZE = 5;
+    public const int TUT_COMPLETED = 6;
 
     public const string SFX_TAP = "res://pak/sounds/tap.ogg";
     public const string SFX_BLEEP = "res://pak/sounds/bleep.ogg";
@@ -128,6 +173,19 @@ public partial class ZenGardenScreen : Control
     /// <summary>底部提示条（`MESSAGE_STYLE_ZEN_GARDEN_LONG`：`aPosY = 514`、`aRectHeight = 55`、文字 -4）</summary>
     public static readonly Rect2 ADVICE_BAR = new(0.0f, 514.0f, 800.0f, 55.0f);
     public const float ADVICE_TEXT_LIFT = -4.0f;
+
+    /// <summary>
+    /// `MESSAGE_STYLE_HINT_TALL_LONG` / `_FAST`（`MessageWidget` 的 y = 476、高 100）：
+    /// 原版「去商店」「继续冒险」「肥料不够」这三句用的不是花园底条，而是这条更高的提示。
+    /// </summary>
+    public static readonly Rect2 ADVICE_BAR_TALL = new(0.0f, 476.0f, 800.0f, 100.0f);
+
+    /// <summary>
+    /// 提示条停留时间（原版 tick / 100 = 秒）：`ZEN_GARDEN_LONG` 与 `HINT_TALL_LONG` 都是 1500 tick，
+    /// `HINT_TALL_FAST` 是 500 tick。
+    /// </summary>
+    public const float ADVICE_SECONDS_LONG = 15.0f;
+    public const float ADVICE_SECONDS_FAST = 5.0f;
 
     /// <summary>主菜单石按钮（`Board` 构造：`mMenuButton->Resize(628, -10, 163, 46)`，上半截在画布外）</summary>
     public static readonly Vector2 MENU_POS = new(628.0f, -10.0f);
@@ -237,15 +295,22 @@ public partial class ZenGardenScreen : Control
     private GardenStinky _stinky = null;
     private GardenTree _tree = null;
 
-    /// <summary>首访教程期间的戴夫（`_save.tutorial_done` 之后不再出场）</summary>
-    private Node2D _dave = null;
+    /// <summary>教程里的戴夫（原版 `CrazyDaveEnter()` 的那只 reanim；对话期间才在场）</summary>
+    private BattleCrazyDave.DaveAnimator _dave = null;
     private Node2D _dave_bubble = null;
     private Label _dave_label = null;
-    private float _dave_bubble_left = 0.0f;
     private bool _dave_leaving = false;
 
-    /// <summary>戴夫说到第几句（0 = 没开口；1~4 对应 `[CRAZY_DAVE_2101..2104]`）</summary>
+    /// <summary>对话是否正开着（2100~2104 这一段；原版靠 `mCrazyDaveMessageIndex != -1` 判）</summary>
+    private bool _dave_dialog_open = false;
+
+    /// <summary>戴夫当前这条动画的名字（用来丢掉「上一句的尾巴」完成回调）</summary>
+    private StringName _dave_anim_name = "";
+    /// <summary>戴夫当前念到第几句（2100~2104；0 = 没开口）</summary>
     private int _dave_line = 0;
+
+    /// <summary>闪烁计时（`GetFlashingColor(mMainCounter, 75)`：0.75 秒一个来回，灰度 55~255）</summary>
+    private float _flash_clock = 0.0f;
 
     /// <summary>
     /// 教程箭头（原版 `Board::TutorialArrowShow()` 指水壶那一下，粒子 `PARTICLE_SEED_PACKET_PICK`）。
@@ -351,9 +416,9 @@ public partial class ZenGardenScreen : Control
         _build_stage();
         _build_ui();
         _build_dialog();
-        _grant_first_visit();
         _area = _owned_areas.Count > 0 ? (GardenDefs.Area)_owned_areas[0] : GardenDefs.Area.GREENHOUSE;
         _page = 0;
+        _setup_tutorial();
         _rebuild_area();
         _refresh_toolbar();
         _refresh_money();
@@ -640,7 +705,7 @@ public partial class ZenGardenScreen : Control
         _hide_tutorial_arrow();
         _cell_rects.Clear();
         _bg.Texture = AssetRegistry.get_texture(GardenDefs.AREA_BACKGROUNDS[(int)_area]);
-        // 顶栏三件（商店 / 主菜单 / 翻页箭头）：原版常驻，见 `_refresh_top_buttons()`
+        // 顶栏三件（商店 / 主菜单 / 翻页箭头）：教程期间按状态藏，见 `_refresh_top_buttons()`
         _refresh_top_buttons();
         _tool = -1;
         _update_cursor();
@@ -696,7 +761,7 @@ public partial class ZenGardenScreen : Control
         }
         _dave = null;
         _dave_leaving = false;
-        _dave_bubble_left = 0.0f;
+        _dave_dialog_open = false;
         _dave_line = 0;
     }
 
@@ -749,90 +814,175 @@ public partial class ZenGardenScreen : Control
     }
 
     /// <summary>
-    /// 首访教程的戴夫：原版 `ZenGarden::SetupForZenTutorial()` 里 `CrazyDaveEnter()` +
-    /// `CrazyDaveTalkIndex(2100)`，进场后停在 `anim_idle`，教程走完 `CrazyDaveLeave()`。
-    /// 台词表 `[TREE_OF_WISDOM_*]` / Dave 文本不在 `pak` 里，这里用项目自己的中文提示，
-    /// 并把底部 advice 的那句话同步进戴夫的气泡。
+    /// 教程里的戴夫：原版 `ZenGarden::SetupForZenTutorial()` → `CrazyDaveEnter()`（先铺
+    /// `anim_idle_handing` 底再播 `anim_enter`）+ `CrazyDaveTalkIndex(2100)`。
+    ///
+    /// 用战斗那套 `DaveAnimator`（同一只角色，手动推进才能把眨眼 / 嘴型覆盖压在动画写入之后），
+    /// 说话动作按原版字数档挑 smalltalk / mediumtalk / blahblah，说完回 `anim_idle`。
+    /// 气泡固定画在 `(285, 20)`，`_dave_dialog_open` 期间遮住整个花园的点击（只用来推进对话）。
     /// </summary>
-    private async void _build_dave()
+    private void _build_dave()
     {
-        if (_save.tutorial_done || _dave != null)
+        if (_save.tutorial_done || !_dave_dialog_open || _dave != null)
         {
             return;
         }
-        var scene = AssetRegistry.instantiate(DAVE_SCENE) as Node2D;
-        if (scene == null)
+        var animator = new BattleCrazyDave.DaveAnimator { Name = "DaveBody", ZIndex = 30 };
+        _world.AddChild(animator);
+        if (!animator.setup_scene(DAVE_SCENE, "花园戴夫", true))
         {
-            Log.Warn("花园：戴夫场景实例化失败，教程只用底部提示");
+            Log.Warn("花园：戴夫角色建不起来，教程只用底部提示");
+            animator.QueueFree();
+            _dave_dialog_open = false;
+            _refresh_top_buttons();
+            _refresh_toolbar();
             return;
         }
-        scene.Name = "CrazyDave";
-        scene.ZIndex = 30;
-        _world.AddChild(scene);
-        _dave = scene;
-        var enter = scene.GetNodeOrNull<AnimationPlayer>($"Anim_{DAVE_ENTER}");
-        if (enter != null)
-        {
-            enter.AnimationFinished += _on_dave_anim_finished;
-            enter.Play(DAVE_ENTER);
-        }
-        else
-        {
-            _play_dave_idle();
-        }
-        // 等一帧让 idle / enter 的可见性轨道落地，再量包围盒摆气泡
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        if (!IsInstanceValid(_dave))
-        {
-            return;
-        }
+        _dave = animator;
+        animator.animation_finished += _on_dave_anim_finished;
+        animator.setup_blink(RATE_DAVE_BLINK / REANIM_FPS,
+            (float)GD.RandRange(DAVE_BLINK_MIN, DAVE_BLINK_MAX));
+        // 出场 / 离场期间不眨眼（原版只在 IDLING / TALKING 数眨眼计时）
+        animator.sleeping = true;
+        // 原版 `CrazyDaveEnter()`：`SetBasePoseFromAnim("anim_idle_handing")`
+        animator.set_base_pose("CrazyDave_idle_handing");
+        animator.play(DAVE_ENTER, false, RATE_DAVE_ENTER / REANIM_FPS);
         _build_dave_bubble();
-        _dave_advance();
+        // 原版紧接着 `CrazyDaveTalkIndex(2100)`：说话动作会顶掉出场动画，第一句当场就念
+        _dave_line = 2100;
+        _dave_say_line(2100);
+        _refresh_top_buttons();
     }
 
     /// <summary>
-    /// 原版 `ZenGarden::AdvanceCrazyDaveDialog()`：点一下说下一句，
-    /// 2101「花园是你的了」→ 2102「先送你两盆花苗」→ 2103「培育大」→ 2104「玩得愉快」→ 走人。
+    /// 原版 `ZenGarden::AdvanceCrazyDaveDialog()`：
+    /// 2100→2101→2102（切到 2102 时送两盆）→2103→2104；点掉 2104 那一下先出箭头，
+    /// `AdvanceCrazyDaveText()` 找不到 2105，同帧 `CrazyDaveLeave()`。
     /// </summary>
     private void _dave_advance()
     {
-        if (_dave == null || !IsInstanceValid(_dave) || _dave_leaving
-            || _dave_bubble == null || !IsInstanceValid(_dave_bubble))
+        if (!_dave_dialog_open || _dave == null || !IsInstanceValid(_dave) || _dave_leaving)
         {
             return;
         }
-        if (_dave_line >= 4)
+        if (_dave_line >= 2104)
         {
+            // 先指水壶（原版 `ShowTutorialArrowOnWateringCan()` 在 `AdvanceCrazyDaveText()` 之前）
+            _show_tutorial_arrow_on_watering_can();
             _dave_leave();
             return;
         }
         _dave_line += 1;
-        _dave_say(LawnStrings.get($"CRAZY_DAVE_{2100 + _dave_line}"), 0.0f);
-        // 原版 `AdvanceCrazyDaveDialog()`：说到 2104 这一句时把箭头指到水壶上
-        if (_dave_line == 4)
+        _dave_say_line(_dave_line);
+        // 原版判的是「推进后 index == 2102 且一盆都没有」——也就是 2102 这句话露出来的这一拍
+        if (_dave_line == 2102 && _save.count_plants() == 0)
         {
-            _show_tutorial_arrow_on_watering_can();
+            _give_tutorial_marigolds();
         }
     }
 
-    /// <summary>点没点在戴夫身上（气泡也算）</summary>
-    private bool _dave_contains(Vector2 point)
+    /// <summary>念一句：换文字、挑说话动作、放语音（原版 `CrazyDaveTalkMessage()`）</summary>
+    private void _dave_say_line(int index)
+    {
+        if (_dave_bubble == null || !IsInstanceValid(_dave_bubble) || _dave_label == null)
+        {
+            return;
+        }
+        var text = LawnStrings.get($"CRAZY_DAVE_{index}");
+        _dave_label.Text = text;
+        _dave_bubble.Visible = true;
+        var count = 0;
+        foreach (var ch in text)
+        {
+            if (!char.IsWhiteSpace(ch))
+            {
+                count += 1;
+            }
+        }
+        _play_dave_talk(count);
+        _play_dave_voice(count);
+    }
+
+    /// <summary>原版按字数挑动作，都是「播一次停在末帧」+ 50 tick 混合</summary>
+    private void _play_dave_talk(int count)
     {
         if (_dave == null || !IsInstanceValid(_dave))
         {
-            return false;
+            return;
         }
-        return _dave_bounds().Grow(20.0f).HasPoint(point);
+        _dave.sleeping = false;
+        var anim = count < DAVE_MEDIUM_CHARS
+            ? DAVE_SMALLTALK
+            : (count < DAVE_LONG_CHARS ? DAVE_MEDIUMTALK : DAVE_BLAHBLAH);
+        _dave_anim_name = anim;
+        _dave.play(anim, false, RATE_DAVE_TALK / REANIM_FPS, 0.0f, DAVE_TALK_BLEND);
     }
 
+    /// <summary>
+    /// 语音：原版 `FOLEY_CRAZY_DAVE_SHORT / LONG / EXTRALONG` 各三条随机一条；
+    /// 每句开头先停掉上一句（命名声道天然「新句顶旧句」）。
+    /// </summary>
+    private void _play_dave_voice(int count)
+    {
+        SoundManager.Instance.stop_sfx_channel(DAVE_VOICE_CHANNEL);
+        var folder = count < DAVE_MEDIUM_CHARS
+            ? "short"
+            : (count < DAVE_LONG_CHARS ? "long" : "extralong");
+        var stream = AssetRegistry.get_audio($"res://pak/sounds/crazydave{folder}{GD.RandRange(1, 3)}.ogg");
+        if (stream != null)
+        {
+            SoundManager.Instance.play_sfx_channel(DAVE_VOICE_CHANNEL, stream);
+        }
+    }
+
+    /// <summary>
+    /// 送两盆金盏花（原版 `InitializePottedPlant(MARIGOLD)` + `mFeedingsPerGrow = 3`
+    /// + `AddPottedPlant()` 带 `DoPlantingEffects()`）。本作只按原版固定 3 次，不带花色随机。
+    /// </summary>
+    private void _give_tutorial_marigolds()
+    {
+        if (_save.first_visit)
+        {
+            return;
+        }
+        var placed = 0;
+        for (var cell = 0; cell < GardenDefs.get_cell_count(GardenDefs.Area.GREENHOUSE) && placed < 2; cell++)
+        {
+            if (_save.has_plant(GardenDefs.Area.GREENHOUSE, cell))
+            {
+                continue;
+            }
+            var data = GardenSave.make_new_plant("pvz:marigold", 3);
+            _save.set_plant(GardenDefs.Area.GREENHOUSE, cell, data);
+            if (_area == GardenDefs.Area.GREENHOUSE)
+            {
+                _spawn_plant(cell, data);
+            }
+            _play_sfx(SFX_PLANT);
+            placed += 1;
+        }
+        _save.first_visit = true;
+        _save.save();
+        _refresh_toolbar();
+    }
+
+    /// <summary>
+    /// 原版 `UpdateCrazyDave()`：说话播完 → `anim_idle`（20 tick 混合）；离场播完就收节点。
+    /// 出场被第一句的说话动作顶掉了，正常情况下不会收到 `enter` 的完成。
+    /// </summary>
     private void _on_dave_anim_finished(StringName anim_name)
     {
-        if (anim_name == DAVE_ENTER)
+        // 已经换到下一句了：上一句 / 出场动画的完成回调不要再来改状态
+        if (_dave == null || !IsInstanceValid(_dave) || anim_name != _dave_anim_name)
+        {
+            return;
+        }
+        if (anim_name == DAVE_SMALLTALK || anim_name == DAVE_MEDIUMTALK || anim_name == DAVE_BLAHBLAH)
         {
             _play_dave_idle();
             return;
         }
-        if (anim_name == DAVE_LEAVE && _dave != null && IsInstanceValid(_dave))
+        if (anim_name == DAVE_LEAVE)
         {
             _dave.QueueFree();
             _dave = null;
@@ -845,30 +995,21 @@ public partial class ZenGardenScreen : Control
         {
             return;
         }
-        var player = _dave.GetNodeOrNull<AnimationPlayer>($"Anim_{DAVE_IDLE}");
-        if (player == null)
-        {
-            return;
-        }
-        var anim = player.GetAnimation(DAVE_IDLE);
-        if (anim != null)
-        {
-            anim.LoopMode = Animation.LoopModeEnum.Linear;
-        }
-        player.Play(DAVE_IDLE);
+        _dave_anim_name = DAVE_IDLE;
+        _dave.play(DAVE_IDLE, true, RATE_DAVE_TALK / REANIM_FPS, 0.0f, DAVE_IDLE_BLEND);
     }
 
-    /// <summary>气泡挂在戴夫右上方（`Store_SpeechBubble2`，同树页）</summary>
+    /// <summary>
+    /// 戴夫气泡：原版固定 `(285, 20)`、280x183 原尺寸，文字框 `(+25, +6)` 233x144，
+    /// 底下居中一行「点击继续」。原版先画气泡、最后画戴夫，所以气泡的层要压在戴夫下面。
+    /// </summary>
     private void _build_dave_bubble()
     {
-        var bounds = _dave_bounds();
         _dave_bubble = new Node2D
         {
             Name = "DaveBubble",
-            ZIndex = 40,
-            Position = new Vector2(
-                Mathf.Clamp(bounds.End.X - 40.0f, 0.0f, 800.0f - 270.0f),
-                Mathf.Max(bounds.Position.Y - 10.0f, 4.0f)),
+            ZIndex = 25,
+            Position = DAVE_BUBBLE_POS,
         };
         var sprite = new Sprite2D
         {
@@ -887,44 +1028,27 @@ public partial class ZenGardenScreen : Control
         _dave_label.AddThemeFontOverride("font", AssetRegistry.get_font(UI_FONT));
         _dave_label.AddThemeFontSizeOverride("font_size", 16);
         _dave_label.AddThemeColorOverride("font_color", Colors.Black);
+        _dave_label.AddThemeConstantOverride("outline_size", 0);
         _dave_bubble.AddChild(_dave_label);
+
+        // `TodDrawString(_S("click to continue"), aPosX + 139, aPosY + 140, FONT_PICO129, ...)`
+        var click = new Label
+        {
+            Text = DAVE_CLICK_TEXT,
+            Position = new Vector2(DAVE_CLICK_CENTER_X - 50.0f, DAVE_CLICK_TOP - 6.0f),
+            Size = new Vector2(100.0f, 16.0f),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        click.AddThemeFontOverride("font", AssetRegistry.get_font(UI_FONT));
+        click.AddThemeFontSizeOverride("font_size", 12);
+        click.AddThemeColorOverride("font_color", Colors.Black);
+        click.AddThemeConstantOverride("outline_size", 0);
+        _dave_bubble.AddChild(click);
+
         _dave_bubble.Visible = false;
         _world.AddChild(_dave_bubble);
-    }
-
-    /// <summary>戴夫可见部件的包围盒（板坐标；用来摆气泡）</summary>
-    private Rect2 _dave_bounds()
-    {
-        var rect = new Rect2();
-        var has = false;
-        if (_dave == null || !IsInstanceValid(_dave))
-        {
-            return new Rect2(60.0f, 260.0f, 200.0f, 280.0f);
-        }
-        foreach (var child in _dave.GetChildren())
-        {
-            if (child is not Sprite2D sprite || sprite.Texture == null || !sprite.Visible)
-            {
-                continue;
-            }
-            var size = sprite.Texture.GetSize() * sprite.GlobalScale.Abs();
-            var piece = new Rect2(sprite.GlobalPosition - size * 0.5f, size);
-            rect = has ? rect.Merge(piece) : piece;
-            has = true;
-        }
-        return has ? rect : new Rect2(60.0f, 260.0f, 200.0f, 280.0f);
-    }
-
-    /// <summary>戴夫气泡；`seconds <= 0` 表示不自动收（等玩家点下一句）</summary>
-    private void _dave_say(string text, float seconds = 6.0f)
-    {
-        if (_dave_bubble == null || !IsInstanceValid(_dave_bubble) || _dave_label == null)
-        {
-            return;
-        }
-        _dave_label.Text = text;
-        _dave_bubble.Visible = true;
-        _dave_bubble_left = seconds;
     }
 
     private void _dave_leave()
@@ -934,17 +1058,19 @@ public partial class ZenGardenScreen : Control
             return;
         }
         _dave_leaving = true;
+        _dave_dialog_open = false;
+        SoundManager.Instance.stop_sfx_channel(DAVE_VOICE_CHANNEL);
         if (_dave_bubble != null && IsInstanceValid(_dave_bubble))
         {
             _dave_bubble.QueueFree();
         }
         _dave_bubble = null;
         _dave_label = null;
-        var player = _dave.GetNodeOrNull<AnimationPlayer>($"Anim_{DAVE_LEAVE}");
-        if (player != null)
+        _dave.sleeping = true;
+        _refresh_toolbar();
+        _refresh_top_buttons();
+        if (_dave.play(DAVE_LEAVE, false, RATE_DAVE_ENTER / REANIM_FPS, 0.0f, DAVE_IDLE_BLEND))
         {
-            player.AnimationFinished += _on_dave_anim_finished;
-            player.Play(DAVE_LEAVE);
             return;
         }
         _dave.QueueFree();
@@ -988,6 +1114,23 @@ public partial class ZenGardenScreen : Control
 
     //region 输入
 
+    public override void _Input(InputEvent @event)
+    {
+        // 原版 `Board::MouseDown()` 最先就把点击交给 `Challenge::MouseDown()`：戴夫对话期间
+        // 连落在工具格 / 顶栏那些 Control 上的左键也只推进对话。放在 `_Input`（GUI 之前）
+        // 才能盖住 Control 的命中，`_UnhandledInput` 那层已经晚了。
+        if (!_dave_dialog_open)
+        {
+            return;
+        }
+        if (@event is InputEventMouseButton mouse && mouse.Pressed
+            && mouse.ButtonIndex == MouseButton.Left)
+        {
+            _dave_advance();
+            GetViewport().SetInputAsHandled();
+        }
+    }
+
     public override void _UnhandledInput(InputEvent @event)
     {
         // 退出键：原版 `Board::KeyDown(KEYCODE_ESCAPE)` 的花园 / 智慧树分支
@@ -1028,7 +1171,7 @@ public partial class ZenGardenScreen : Control
     /// 原版这条**不看**手上有没有工具、不弹确认、也不放音效（`SOUND_GRAVEBUTTON` 是
     /// `Board::MouseDown` 里点 `mMenuButton` 那一下的事，`MouseUp` 才 `BOARDRESULT_QUIT` → `DoBackToMain`），
     /// 所以这里不经过 `_on_back_pressed()`。
-    /// 原版花园里没有弹窗；首访 / 卖盆弹窗是本作自拟的，开着时 `Esc` 先当「取消」用。
+    /// 原版花园里没有弹窗；卖盆确认是本作自拟的，开着时 `Esc` 先当「取消」用。
     /// </summary>
     private void _on_escape_pressed()
     {
@@ -1056,14 +1199,7 @@ public partial class ZenGardenScreen : Control
             _save_now();
         }
         _tutorial_watch_fertilizer();
-        if (_dave_bubble_left > 0.0f)
-        {
-            _dave_bubble_left -= d;
-            if (_dave_bubble_left <= 0.0f && _dave_bubble != null && IsInstanceValid(_dave_bubble))
-            {
-                _dave_bubble.Visible = false;
-            }
-        }
+        _tick_tutorial_flash(d);
         if (_money_dirty)
         {
             _money_dirty = false;
@@ -1102,10 +1238,10 @@ public partial class ZenGardenScreen : Control
 
     private void _handle_left_click(Vector2 point)
     {
-        // 原版教程里点是点戴夫推进对话（`AdvanceCrazyDaveDialog`）
-        if (_dave_contains(point))
+        // 原版 `ZenGarden::MouseDownZenGarden()`：`mCrazyDaveMessageIndex != -1` 时，
+        // 点花园任何位置都只推进对话（钱 / 植物 / 空地一概点不动），这里照同一口径
+        if (_dave_dialog_open)
         {
-            _play_sfx(SFX_TAP);
             _dave_advance();
             return;
         }
@@ -1319,6 +1455,11 @@ public partial class ZenGardenScreen : Control
 
     private void _on_tool_slot_pressed(int tool)
     {
+        // 对话期间整排工具都被戴夫盖住（原版 `Challenge::MouseDown` 在 `Board::MouseDown` 最前面就 return）
+        if (_dave_dialog_open)
+        {
+            return;
+        }
         _play_sfx(SFX_TAP);
         if (!_tool_available(tool))
         {
@@ -1341,10 +1482,17 @@ public partial class ZenGardenScreen : Control
     private void _set_tool(int tool)
     {
         _tool = tool;
-        // 原版拿起水壶就收箭头（`TUTORIAL_ZEN_GARDEN_PICKUP_WATER → WATER_PLANT` 时 `TutorialArrowRemove()`）
+        // 原版拿起水壶就收箭头（`TUTORIAL_ZEN_GARDEN_PICKUP_WATER → WATER_PLANT` 时 `TutorialArrowRemove()`），
+        // 底部提示同时换成「点击一株幼苗」
         if (tool == (int)GardenDefs.Tool.WATERING_CAN || tool == (int)GardenDefs.Tool.GOLD_WATERING_CAN)
         {
             _hide_tutorial_arrow();
+            if (_save.tutorial_state == TUT_PICKUP_WATER && !_save.tutorial_done)
+            {
+                _set_tut(TUT_WATER_PLANT);
+                _save_advice(LawnStrings.get("ADVICE_ZEN_GARDEN_WATER_PLANT"), ADVICE_SECONDS_LONG);
+                _save.save();
+            }
         }
         // 原版光标感知：拿着巧克力时蜗牛会停步 / 藏 Zzz
         if (_stinky != null && IsInstanceValid(_stinky))
@@ -1501,6 +1649,8 @@ public partial class ZenGardenScreen : Control
             slot.icon.Position = TOOL_ICON_OFFSET.GetValueOrDefault(tool, Vector2.Zero);
             slot.icon.Size = texture.GetSize();
             slot.icon.Visible = tool != _tool;
+            // 戴夫对话期间工具格不接点击（原版连工具都点不动，只推进对话）
+            slot.button.Disabled = _dave_dialog_open;
             // 只剩 0 个的消耗品按 `SetColorizeImages(Color(128,128,128))` 压灰（只有树肥料会走到）
             var charges = tool == (int)GardenDefs.Tool.FERTILIZER || tool == (int)GardenDefs.Tool.BUG_SPRAY
                 || tool == (int)GardenDefs.Tool.CHOCOLATE || tool == (int)GardenDefs.Tool.TREE_FOOD;
@@ -1797,18 +1947,12 @@ public partial class ZenGardenScreen : Control
             return;
         }
         _save.use_tool_num(tool);
-        // 原版教程阶段肥料用光会自动补 5 袋（`Board::DoFeedingTool` 的 tutorial 分支）
-        if (tool == GardenDefs.Tool.FERTILIZER && !_save.tutorial_done
-            && _save.get_tool_num(GardenDefs.Tool.FERTILIZER) <= 0)
-        {
-            _save.add_tool_num(GardenDefs.Tool.FERTILIZER, 5);
-            _save_advice(LawnStrings.get("ADVICE_ZEN_GARDEN_NEED_MORE_FERTILIZER"));
-        }
         _play_sfx(sfx);
         _refresh_toolbar();
         _save_now();
         if (tool == GardenDefs.Tool.FERTILIZER)
         {
+            // 原版 `ZenGarden::DoFeedingTool()` 末尾的教程分支：全出苗 → 完成；否则肥料用光 → 补 5 袋
             _tutorial_on_fertilizer();
         }
     }
@@ -2125,7 +2269,8 @@ public partial class ZenGardenScreen : Control
 
     private void _on_next_pressed()
     {
-        if (_owned_areas.Count <= 1)
+        // 对话期间翻页箭头不画、也不接（原版 `DrawZenButtons` 挂在 `mMenuButton->mDisabled` 上）
+        if (_owned_areas.Count <= 1 || _dave_dialog_open)
         {
             return;
         }
@@ -2144,6 +2289,14 @@ public partial class ZenGardenScreen : Control
     private void _on_store_pressed()
     {
         _play_sfx(SFX_TAP);
+        // 原版 `ZenGarden::OpenStore()`：`VISIT_STORE` 时 `mPurchases[FERTILIZER] = OFFSET + 5`
+        // （白送 5 袋，不是加购），然后进商店；回来由 `_setup_tutorial()` 接到 `FERTILIZE_PLANTS`
+        if (_save.tutorial_state == TUT_VISIT_STORE && !_save.tutorial_done)
+        {
+            _save.add_tool_num(GardenDefs.Tool.FERTILIZER, ZEN_TUTORIAL_FERTILIZER);
+            _refresh_toolbar();
+        }
+        GardenDefs.zen_store_return = true;
         _save_now();
         GardenDefs.store_return_scene = SELF_SCENE;
         GlobalUtils.Instance.change_scene(STORE_SCENE);
@@ -2151,8 +2304,45 @@ public partial class ZenGardenScreen : Control
 
     private void _on_back_pressed()
     {
+        // 原版 `COMPLETED` 时主菜单按钮的标签是「继续」，点它走 `FinishZenGardenToturial()`：
+        // 存档 → 直接进冒险下一关（不是回主菜单）
+        if (_save != null && !_save.tutorial_done && _save.tutorial_state == TUT_COMPLETED)
+        {
+            _play_sfx(SFX_GRAVE);
+            _finish_tutorial_to_adventure();
+            return;
+        }
         _play_sfx(SFX_GRAVE);
         _leave_garden();
+    }
+
+    /// <summary>
+    /// 原版 `LawnApp::FinishZenGardenToturial()`：`TryToSaveGame()` → board result WON →
+    /// `KillBoard()` → `PreNewGame(GAMEMODE_ADVENTURE)`，也就是回冒险存档的下一关。
+    /// </summary>
+    private void _finish_tutorial_to_adventure()
+    {
+        if (_leaving)
+        {
+            return;
+        }
+        _leaving = true;
+        _save.tutorial_done = true;
+        _set_tut(TUT_OFF);
+        if (_carried.Count > 0)
+        {
+            _return_carried();
+        }
+        _save_plant_nodes();
+        _discard_ground_coins();
+        _save_now();
+        var entry = AdventureProgress.build_entry();
+        if (entry.Count > 0 && BattleLauncher.enter(entry))
+        {
+            return;
+        }
+        Log.Error("花园：教程完成后进不了冒险下一关，回主菜单");
+        GlobalUtils.Instance.change_scene(START_MENU_SCENE);
     }
 
     private void _leave_garden()
@@ -2226,60 +2416,115 @@ public partial class ZenGardenScreen : Control
 
     //region 新手引导 / 提示
 
-    private void _grant_first_visit()
+    /// <summary>
+    /// 教程入口判定 + 跨场景续接（原版 `GameSelector::ShouldDoZenTuturialBeforeAdventure()` /
+    /// `ZenGarden::SetupForZenTutorial()`）。
+    ///
+    /// 触发条件照 GameSelector 那条：**没通关冒险、正好停在 45 关、一盆都没有**。
+    /// 本作的花园入口就是主菜单那枚按钮，等价于 `GameSelector_ZenGarden` 的分支；
+    /// 45 关颁奖后自动进园那条入口本作还没有（`AwardScreen` 那段未接，见文档 §8）。
+    ///
+    /// 状态清理：原版 `mTutorialState` 挂在 Board 上，退出花园就没了，重进是一个全新的
+    /// `TUTORIAL_OFF`；本作只有「去商店 → 回来」这一圈必须续上（`GardenDefs.zen_store_return`），
+    /// 其余中途退出（拿了水壶没浇、浇了没去商店……）一律按原版丢掉。
+    /// </summary>
+    private void _setup_tutorial()
     {
-        if (_save.first_visit)
+        var st = _save.tutorial_state;
+        if (_save.tutorial_done)
         {
-            if (!_save.tutorial_done)
+            if (st != TUT_OFF)
             {
-                _save_advice(LawnStrings.get("ADVICE_ZEN_GARDEN_PICK_UP_WATER"));
+                _set_tut(TUT_OFF);
+                _save.save();
             }
             return;
         }
-        var free_left = 2;
-        for (var cell = 0; cell < 32; cell++)
+        // 上次停在「继续」还没点就退出：原版新 board 不会再演，直接按已完成收尾
+        if (st == TUT_COMPLETED)
         {
-            if (free_left <= 0)
-            {
-                break;
-            }
-            if (!_save.has_plant(GardenDefs.Area.GREENHOUSE, cell))
-            {
-                _save.set_plant(GardenDefs.Area.GREENHOUSE, cell, GardenSave.make_new_plant("pvz:marigold"));
-                free_left -= 1;
-            }
+            _save.tutorial_done = true;
+            _set_tut(TUT_OFF);
+            _save.save();
+            return;
         }
-        _save.first_visit = true;
-        _save.save();
-        _show_message("欢迎来到禅境花园！",
-            "这两盆金盏花送给你。\n先拿左上角的水壶给它们浇水，\n等它们想要肥料时，去商店买一包肥料。\n\n成熟以后，它们会自己掉钱。");
-        _refresh_top_buttons();
+        var returning_from_store = GardenDefs.zen_store_return;
+        GardenDefs.zen_store_return = false;
+        if (st == TUT_VISIT_STORE)
+        {
+            // 商店那一圈回来（肥料已到手）→ 转施肥；原版 `AddStinky()` 在这一步白送臭臭
+            _set_tut(TUT_FERTILIZE);
+            if (!_save.is_tool_bought(GardenDefs.Tool.SNAIL))
+            {
+                _save.buy_tool(GardenDefs.Tool.SNAIL);
+            }
+            _save.save();
+            _save_advice(LawnStrings.get("ADVICE_ZEN_GARDEN_FERTILIZE"), ADVICE_SECONDS_LONG);
+            return;
+        }
+        if (returning_from_store && st == TUT_FERTILIZE)
+        {
+            // 教程里又进了一次商店：原版只在 `VISIT_STORE` 那一刻给提示，这次不重复
+            return;
+        }
+        if (st != TUT_OFF)
+        {
+            Log.Info($"花园：教程停在第 {st} 步后退出，重进按原版丢弃教程状态");
+            _set_tut(TUT_OFF);
+            _save.save();
+        }
+        _dave_dialog_open = _profile != null
+            && _profile.finished_adventure == 0
+            && _profile.level == 45
+            && _save.count_plants() == 0;
+        if (_dave_dialog_open)
+        {
+            Log.Info("花园：进入戴夫教程（2100~2104）");
+        }
+    }
+
+    /// <summary>写教程状态（`GardenSave.tutorial_state`，1~6 见 `TUT_*` 常量）</summary>
+    private void _set_tut(int state)
+    {
+        _save.tutorial_state = state;
     }
 
     /// <summary>
     /// 顶栏三件（商店木牌 / 主菜单石按钮 / 翻页箭头）的显隐与可用。
     ///
-    /// 原版这三件对花园是**常驻**的：`Board` 构造里就 `mMenuButton->Resize(628, -10, 163, 46)` /
-    /// `mStoreButton->Resize(678, 33, …)`，`DrawZenButtons` 里翻页箭头只在 `mMenuButton->mDisabled`
-    /// 时才不画。会把它们 `mDisabled / mBtnNoDraw` 的只有 `ZenGarden::SetupForZenTutorial()`，
-    /// 而这份反编译里那个函数**没有调用点**（教程分支是死的）—— 也就是说玩家看得见的花园里，
-    /// 这三件永远在、永远可点。
+    /// 原版口径（`ZenGarden::SetupForZenTutorial()`）：
+    ///   · 教程一开始就把商店 / 主菜单 `mDisabled + mBtnNoDraw`，主菜单标签改成 `CONTINUE_BUTTON`；
+    ///   · 翻页箭头在 `DrawZenButtons()` 里只在 `!mMenuButton->mDisabled` 时才画，所以教程期间也翻不了页；
+    ///   · 到 `VISIT_STORE` 才把商店放出来并闪烁（`GetFlashingColor(mMainCounter, 75)`）；
+    ///   · 到 `COMPLETED` 才把主菜单放出来（同样闪烁），点它 `FinishZenGardenToturial()` 直接回冒险。
     ///
-    /// 本作原先照 `SetupForZenTutorial()` 在自家教程期间把三件全藏起来（`_apply_tutorial_locks()`），
-    /// 结果教程一旦没走完（<c>tutorial_done</c> 假）就没有出口、也翻不了页，等于把一条死代码的门槛
-    /// 变成活的门槛。这里按「可观察到的原版」放开：教程只保留 advice / 箭头 / 戴夫这套演出。
-    /// 智慧树页仍不画商店（`StoreScreen` 没有「进店直接落到 zen2」的入口，见文档 §8）。
+    /// `SetupForZenTutorial()` 在这份反编译里**有**调用点：`GameSelector.cpp` 的两个入口
+    /// （冒险按钮 / 主菜单花园按钮，`ShouldDoZenTuturialBeforeAdventure()`）与 45 关颁奖后
+    /// （`AwardScreen.cpp`），不是死代码。
     /// </summary>
     private void _refresh_top_buttons()
     {
-        _store_button.Disabled = false;
-        _store_button.Visible = _area != GardenDefs.Area.TREE;
+        var st = _save != null ? _save.tutorial_state : TUT_OFF;
+        var tutorial = _save != null && !_save.tutorial_done && st != TUT_OFF;
+        var showing_dialog = _dave_dialog_open;
+
+        var store_visible = _area != GardenDefs.Area.TREE
+            && !showing_dialog
+            && (!tutorial || st >= TUT_VISIT_STORE);
+        _store_button.Visible = store_visible;
+        _store_button.Disabled = !store_visible;
+
+        var menu_visible = !showing_dialog && (!tutorial || st == TUT_COMPLETED);
         if (_menu_button != null)
         {
-            _menu_button.set_action_enabled(true);
-            _menu_button.Visible = true;
+            _menu_button.Visible = menu_visible;
+            _menu_button.set_action_enabled(menu_visible);
+            _menu_button.label_text = menu_visible && tutorial && st == TUT_COMPLETED
+                ? LawnStrings.get("CONTINUE_BUTTON")
+                : LawnStrings.get("MAIN_MENU_BUTTON");
         }
-        _next_button.Visible = _owned_areas.Count > 1;
+
+        _next_button.Visible = _owned_areas.Count > 1 && menu_visible;
     }
 
     /// <summary>
@@ -2355,7 +2600,7 @@ public partial class ZenGardenScreen : Control
 
     /// <summary>
     /// 原版 `ShowTutorialArrowOnWateringCan()`：箭头钉在 `GetZenButtonRect(WATERING_CAN)` 的
-    /// `(x + 10, y + 10)`，底部提示换成「拿起水壶」。
+    /// `(x + 10, y + 10)`，底部提示换成「点击并拾起喷壶」，并把教程状态推到 `PICKUP_WATER`。
     /// </summary>
     private void _show_tutorial_arrow_on_watering_can()
     {
@@ -2365,7 +2610,10 @@ public partial class ZenGardenScreen : Control
         }
         var slot = _tool_slots[(int)GardenDefs.Tool.WATERING_CAN];
         _tutorial_arrow.point_at_shovel(slot.root.Position + new Vector2(10.0f, 10.0f));
-        _save_advice(LawnStrings.get("ADVICE_ZEN_GARDEN_PICK_UP_WATER"));
+        _save_advice(LawnStrings.get("ADVICE_ZEN_GARDEN_PICK_UP_WATER"), ADVICE_SECONDS_LONG);
+        _set_tut(TUT_PICKUP_WATER);
+        _save.save();
+        _refresh_top_buttons();
     }
 
     /// <summary>收起教程箭头（原版 `Board::TutorialArrowRemove()`）</summary>
@@ -2377,24 +2625,28 @@ public partial class ZenGardenScreen : Control
         }
     }
 
+    /// <summary>
+    /// 原版 `ZenGarden::PlantWatered()`：第一次浇到（`WATER_PLANT`）转 `KEEP_WATERING` 并换提示；
+    /// 之后再浇不重复刷同一条（原版只在那一次判状态）。
+    /// </summary>
     private void _tutorial_on_water()
     {
-        if (_save.tutorial_done)
+        if (_save.tutorial_done || _save.tutorial_state != TUT_WATER_PLANT)
         {
             return;
         }
-        _save_advice(LawnStrings.get("ADVICE_ZEN_GARDEN_KEEP_WATERING"));
+        _set_tut(TUT_KEEP_WATERING);
+        _save_advice(LawnStrings.get("ADVICE_ZEN_GARDEN_KEEP_WATERING"), ADVICE_SECONDS_LONG);
+        _save.save();
     }
 
     /// <summary>
-    /// 教程「它开始想要肥料」那一刻的看守：原版 `TUTORIAL_ZEN_GARDEN_VISIT_STORE` 是**自动**打开商店
-    /// 并送 5 袋肥料（`ZenGarden::DoStoreScreen()` → `mPurchases[STORE_ITEM_FERTILIZER] = OFFSET + 5`），
-    /// 关掉后提示 `ADVICE_ZEN_GARDEN_FERTILIZE`。教程期间商店按钮是禁用的，这里直接把那 5 袋塞进背包，
-    /// 等价于「弹一次店、白拿 5 袋、回来接着施肥」，也避免手上 0 袋肥料被锁在花园里出不去。
+    /// 原版 `ZenGarden::Update()`：`KEEP_WATERING` 期间只要有盆开始要肥料，
+    /// 就把商店木牌放出来、提示「去商店」（`MESSAGE_STYLE_HINT_TALL_LONG`）。
     /// </summary>
     private void _tutorial_watch_fertilizer()
     {
-        if (_save.tutorial_done || _save.get_tool_num(GardenDefs.Tool.FERTILIZER) > 0)
+        if (_save.tutorial_done || _save.tutorial_state != TUT_KEEP_WATERING)
         {
             return;
         }
@@ -2402,37 +2654,71 @@ public partial class ZenGardenScreen : Control
         {
             if (IsInstanceValid(plant) && plant.get_need() == GardenDefs.Need.FERTILIZER)
             {
-                _tutorial_grant_fertilizer();
+                _set_tut(TUT_VISIT_STORE);
+                _save_advice(LawnStrings.get("ADVICE_ZEN_GARDEN_VISIT_STORE"), ADVICE_SECONDS_LONG, true);
+                _refresh_top_buttons();
+                _save.save();
                 return;
             }
         }
     }
 
-    private void _tutorial_grant_fertilizer()
-    {
-        if (_save.tutorial_done || _save.get_tool_num(GardenDefs.Tool.FERTILIZER) > 0)
-        {
-            return;
-        }
-        _save.add_tool_num(GardenDefs.Tool.FERTILIZER, ZEN_TUTORIAL_FERTILIZER);
-        _refresh_toolbar();
-        _save_now();
-        _save_advice(LawnStrings.get("ADVICE_ZEN_GARDEN_FERTILIZE"));
-    }
-
+    /// <summary>
+    /// 原版 `ZenGarden::DoFeedingTool()` 的教程分支（只在 `FERTILIZE_PLANTS` 且用的是肥料时）：
+    /// 所有盆都离开幼苗 → `COMPLETED` + 「继续冒险」；否则肥料用光就再补 5 袋 + 「肥料不够」。
+    /// 判定顺序与原版一致：先看全出苗，再看袋数。
+    /// </summary>
     private void _tutorial_on_fertilizer()
     {
-        if (_save.tutorial_done)
+        if (_save.tutorial_done || _save.tutorial_state != TUT_FERTILIZE)
         {
             return;
         }
-        _save.tutorial_done = true;
-        _save.save();
-        _dave_leave();
+        if (_all_tutorial_plants_grown())
+        {
+            _tutorial_complete();
+            return;
+        }
+        if (_save.get_tool_num(GardenDefs.Tool.FERTILIZER) <= 0)
+        {
+            _save.add_tool_num(GardenDefs.Tool.FERTILIZER, ZEN_TUTORIAL_FERTILIZER);
+            _save_advice(LawnStrings.get("ADVICE_ZEN_GARDEN_NEED_MORE_FERTILIZER"), ADVICE_SECONDS_FAST, true);
+            _refresh_toolbar();
+            _save.save();
+        }
+    }
+
+    /// <summary>原版 `AllPlantsHaveBeenFertilized()`：一盆幼苗都不剩（空园也算真，同原版空循环）</summary>
+    private bool _all_tutorial_plants_grown()
+    {
+        var count = GardenDefs.get_cell_count(GardenDefs.Area.GREENHOUSE);
+        for (var cell = 0; cell < count; cell++)
+        {
+            var data = _save.get_plant(GardenDefs.Area.GREENHOUSE, cell);
+            if (data.Count == 0)
+            {
+                continue;
+            }
+            if (data.GetValueOrDefault("stage", 0).AsInt32() == (int)GardenDefs.Stage.SPROUT)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// 原版 `TUTORIAL_ZEN_GARDEN_COMPLETED`：提示「现在你只能做这些了」、主菜单石按钮出现并闪烁、
+    /// 标签改成「继续」。`tutorial_done` 等玩家真点「继续」时才落（`_finish_tutorial_to_adventure`）。
+    /// </summary>
+    private void _tutorial_complete()
+    {
+        _set_tut(TUT_COMPLETED);
+        _save_advice(LawnStrings.get("ADVICE_ZEN_GARDEN_CONTINUE_ADVENTURE"), ADVICE_SECONDS_FAST, true);
         _hide_tutorial_arrow();
         _refresh_top_buttons();
-        _show_message("干得好！",
-            "这株植物长大了。\n继续照顾它，它会给你掉金币和钻石。\n花园里的钱点一下就能收进钱袋。");
+        _save.save();
+        Log.Info("花园：教程完成（等玩家点「继续」回冒险）");
     }
 
     private string _plant_status_text(GardenPlant plant)
@@ -2453,21 +2739,54 @@ public partial class ZenGardenScreen : Control
     }
 
     /// <summary>
-    /// 底部提示条说一句（原版 `Board::DisplayAdvice(..., MESSAGE_STYLE_ZEN_GARDEN_LONG)`：
-    /// 通栏半透明黑板 + 居中浅黄字，到时长自己收）
+    /// 提示条说一句（原版 `Board::DisplayAdvice(..., MESSAGE_STYLE_ZEN_GARDEN_LONG)`：
+    /// 通栏半透明黑板 + 居中浅黄字，到时长自己收）。
+    ///
+    /// `tall = true` 走 `MESSAGE_STYLE_HINT_TALL_LONG` / `_FAST`：`y = 476`、高 100 的另一条样式，
+    /// 教程的「去商店」「继续冒险」「肥料不够」三句用它；其余还是花园底条。
     /// </summary>
-    private void _save_advice(string text, float seconds = 6.0f)
+    private void _save_advice(string text, float seconds = ADVICE_SECONDS_LONG, bool tall = false)
     {
         if (string.IsNullOrEmpty(text))
         {
             return;
         }
+        var rect = tall ? ADVICE_BAR_TALL : ADVICE_BAR;
+        _advice_panel.Position = rect.Position;
+        _advice_panel.Size = rect.Size;
+        _advice_label.Position = rect.Position + new Vector2(12.0f, tall ? 0.0f : ADVICE_TEXT_LIFT);
+        _advice_label.Size = rect.Size + new Vector2(-24.0f, 0.0f);
         _advice_label.Text = text;
         _advice_panel.Visible = true;
         _advice_label.Visible = true;
         _advice_left = seconds;
         _advice_pulse = 0.0f;
         _apply_advice_alpha();
+    }
+
+    /// <summary>
+    /// 教程期按钮闪烁（原版 `Board::DrawTopRightUI()`：`VISIT_STORE` 闪商店、`COMPLETED` 闪主菜单，
+    /// 都是 `GetFlashingColor(mMainCounter, 75)` —— 0.75 秒一个来回，灰度 55~255）。
+    /// </summary>
+    private void _tick_tutorial_flash(float delta)
+    {
+        _flash_clock += delta;
+        var st = _save != null ? _save.tutorial_state : TUT_OFF;
+        var done = _save == null || _save.tutorial_done;
+        var flash_store = !done && st == TUT_VISIT_STORE;
+        var flash_menu = !done && st == TUT_COMPLETED;
+        _store_button.Modulate = flash_store ? _flashing_color() : Colors.White;
+        if (_menu_button != null)
+        {
+            _menu_button.Modulate = flash_menu ? _flashing_color() : Colors.White;
+        }
+    }
+
+    private Color _flashing_color()
+    {
+        var t = _flash_clock % 0.75f;
+        var gray = Mathf.Clamp(55.0f + 200.0f * Mathf.Abs(0.375f - t) / 0.375f, 0.0f, 255.0f) / 255.0f;
+        return new Color(gray, gray, gray, 1.0f);
     }
 
     /// <summary>`MessageWidget::Draw()` 的呼吸：`TodAnimateCurve(75, 0, counter % 75, 192, 255)`</summary>
@@ -2563,16 +2882,6 @@ public partial class ZenGardenScreen : Control
         label.HorizontalAlignment = HorizontalAlignment.Center;
         label.VerticalAlignment = VerticalAlignment.Center;
         return button;
-    }
-
-    private void _show_message(string title, string body)
-    {
-        _dialog_title.Text = title;
-        _dialog_body.Text = body;
-        _dialog_ok.Visible = true;
-        _dialog_yes.Visible = false;
-        _dialog_no.Visible = false;
-        _dialog.Visible = true;
     }
 
     private void _show_confirm(string title, string body, Action on_yes)

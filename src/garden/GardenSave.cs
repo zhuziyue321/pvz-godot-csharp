@@ -23,6 +23,7 @@ namespace Pvz;
 ///   `stinky_pos`     `[x, y]`
 ///   `first_visit`    bool（戴夫送的两盆金盏花只送一次）
 ///   `tutorial_done`  bool
+///   `tutorial_state` int（教程进行到哪一步，见字段注释；0 = 不在教程里）
 ///   `zen_earned`     int（花园累计收入，`ZenProfit` 成就用；老档缺省 0）
 ///
 /// 键名 / 默认值 / 结构照源版，**不要改名**：玩家花钱买的植物、买的工具都在这个文件里，
@@ -60,6 +61,17 @@ public partial class GardenSave : RefCounted
 
     public bool first_visit = false;
     public bool tutorial_done = false;
+
+    /// <summary>
+    /// 教程状态（原版 `Board::mTutorialState` 的花园那五态，压平成 1~6 存盘）：
+    /// 1 `PICKUP_WATER` / 2 `WATER_PLANT` / 3 `KEEP_WATERING` / 4 `VISIT_STORE` /
+    /// 5 `FERTILIZE_PLANTS` / 6 `COMPLETED`；0 = 没在教程里。
+    ///
+    /// 原版这个状态挂在 Board 上、退出花园就没了；本作花园和商店是两个场景，
+    /// 「去商店拿肥料 → 回来接着施肥」这一圈必须跨场景带着走，所以落盘。
+    /// 关卡 / 中途退出的清理见 `ZenGardenScreen::_setup_tutorial()`。
+    /// </summary>
+    public int tutorial_state = 0;
 
     /// <summary>
     /// 花园里累计赚到的钱（原版 `PlayerInfo::mEarnedFromZenGarden`）：<br/>
@@ -203,7 +215,7 @@ public partial class GardenSave : RefCounted
     }
 
     /// <summary>新建一株植物的初始数据（原版 `InitializePottedPlant`：3~5 次浇水长一阶）</summary>
-    public static GodotDictionary make_new_plant(StringName species)
+    public static GodotDictionary make_new_plant(StringName species, int feedings_per_grow = 0)
     {
         var aquatic = GardenDefs.is_aquatic(species);
         return new GodotDictionary
@@ -211,7 +223,7 @@ public partial class GardenSave : RefCounted
             { "species", species.ToString() },
             { "stage", (int)GardenDefs.Stage.SPROUT },
             { "times_fed", 0 },
-            { "feedings_per_grow", GD.RandRange(3, 5) },
+            { "feedings_per_grow", feedings_per_grow > 0 ? feedings_per_grow : GD.RandRange(3, 5) },
             { "daily_need", (int)GardenDefs.Need.NONE },
             { "last_watered", 0 },
             { "last_fulfilled", 0 },
@@ -226,6 +238,21 @@ public partial class GardenSave : RefCounted
     public bool has_empty_greenhouse()
     {
         return find_empty_cell(GardenDefs.Area.GREENHOUSE) >= 0;
+    }
+
+    /// <summary>所有花园里一共有几盆（原版 `mNumPottedPlants`；教程要不要演的判据之一）</summary>
+    public int count_plants()
+    {
+        var total = 0;
+        for (var area = 0; area < GardenDefs.AREA_CELL_COUNTS.Length; area++)
+        {
+            var raw = plants.GetValueOrDefault(AreaKey((GardenDefs.Area)area), new GodotDictionary());
+            if (raw.VariantType == Variant.Type.Dictionary)
+            {
+                total += raw.AsGodotDictionary().Count;
+            }
+        }
+        return total;
     }
 
     public GodotDictionary get_wheelbarrow()
@@ -450,6 +477,7 @@ public partial class GardenSave : RefCounted
             { "stinky_pos", new GodotArray { stinky_pos.X, stinky_pos.Y } },
             { "first_visit", first_visit },
             { "tutorial_done", tutorial_done },
+            { "tutorial_state", tutorial_state },
             { "zen_earned", zen_earned },
         };
     }
@@ -487,6 +515,7 @@ public partial class GardenSave : RefCounted
         }
         first_visit = gd_bool(data.GetValueOrDefault("first_visit", false));
         tutorial_done = gd_bool(data.GetValueOrDefault("tutorial_done", false));
+        tutorial_state = Math.Clamp(gd_int(data.GetValueOrDefault("tutorial_state", 0)), 0, 6);
         zen_earned = Math.Max(gd_int(data.GetValueOrDefault("zen_earned", 0)), 0);
         _normalize_plants();
     }
