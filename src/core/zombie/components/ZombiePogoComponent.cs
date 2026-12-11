@@ -22,8 +22,8 @@ namespace Pvz;
 ///     高跳 1 档且前面有植物 → 前跳 2 档，`mVelX = (mX - plantX + 60) / 80`；
 ///     其余情况 → 高跳 1 档、`mVelX = 0`（原地弹）；前面没植物 → 回普通弹跳并 `PickRandomSpeed()`。
 ///
-/// 水平位移仍交给 `ZombieWalkComponent`（原版 `mPosX -= mVelX` 那一支），
-/// 本组件只负责「这一程 `mVelX` 取多少」与高度 / 崩断。
+/// 水平位移照原版 `UpdateZombieWalking()` 的 `aSpeed = mVelX` 一支，由本组件按 `_vel_x` 自己推；
+/// `ZombieWalkComponent` 在弹跳期间被动（`passive = true`），崩断后立刻交回它按走路动画推进。
 /// 原版 `mFrame = ClampInt(3 - mAltitude / 3, 0, 3)` 是旧渲染器选身体帧用的，
 /// R2GA 里身体是一整段 reanim，没有对应通道，这里不接（高度只走 `set_visual_offset`）。
 /// 高地的 `HIGH_GROUND_HEIGHT` 在本作是地图整格上移（`BattleMap.HIGH_GROUND_HEIGHT`），
@@ -66,9 +66,20 @@ public partial class ZombiePogoComponent : Node
 	public const float BASE_HEIGHT = 9.0f;
 
 	/// <summary>
-	/// 原版 `aFallTime = 0.84`（高跷崩断后落地）
+	/// 原版 `PogoBreak()` 把 `mZombieHeight` 切成 `HEIGHT_FALLING`：每 tick `mAltitude -= 1`
+	/// （`UpdateZombieFalling()`），落到 0 为止 —— 匀速 1px/tick，不是定时缓动
 	/// </summary>
-	public const float BREAK_FALL_SECONDS = 0.84f;
+	public const float BREAK_FALL_SPEED = 1.0f;
+
+	/// <summary>
+	/// 原版 `PickRandomSpeed()` 的跳跳分支：`IsBouncingPogo()` 时固定 `mVelX = 0.45`
+	/// </summary>
+	public const float POGO_SPEED = 0.45f;
+
+	/// <summary>
+	/// 原版 `mPhaseCounter == 7`：本程第 7 tick 把 `anim_pogo` 的 `mAnimTime` 归零重播一次
+	/// </summary>
+	public const float TICK_ANIM_RESET = 7.0f;
 
 	/// <summary>
 	/// 前跳落点相对植物的身位（原版 `mVelX = (mX - plantX + 60) / 80`）
@@ -123,19 +134,20 @@ public partial class ZombiePogoComponent : Node
 
 	private bool _mid_bounce_checked = false;
 
-	private float _break_from = 0.0f;
-
-	private float _break_elapsed = 0.0f;
+	/// <summary>
+	/// 崩断后还剩多少 px 掉回地面（原版 `mAltitude`，每 tick -1）
+	/// </summary>
+	private float _break_left = 0.0f;
 
 	/// <summary>
-	/// 普通 / 高跳段的推进速度（px/tick，原版 `mVelX`）
+	/// 当前 mVelX（px/tick）：普通弹跳 0.45、高跳原地 0、前跳 `(mX - plantX + 60) / 80`
 	/// </summary>
-	private float _walk_speed = 0.45f;
+	private float _vel_x = POGO_SPEED;
 
 	/// <summary>
-	/// 前跳 2 档的速度（px/tick，原版 `mVelX = (mX - plantX + 60) / 80`）
+	/// 本程是否还欠一次「第 7 tick 重播 anim_pogo」（原版 `mAnimTime = 0` + PLAY_ONCE_AND_HOLD）
 	/// </summary>
-	private float _forward_speed = 0.0f;
+	private bool _anim_reset_pending = true;
 
 	private bool _started = false;
 
@@ -145,6 +157,8 @@ public partial class ZombiePogoComponent : Node
 		// 原版 `mPhaseCounter = Rand(POGO_BOUNCE_TIME) + 1`
 		_ticks_left = (float)((GD.Randi() % 80) + 1);
 		_phase = Phase.BOUNCING;
+		// 原版 `ZombieInitialize()` 末尾 `PickRandomSpeed()`：相位已是 POGO_BOUNCING → 固定 0.45
+		_vel_x = POGO_SPEED;
 	}
 
 	/// <summary>
@@ -177,10 +191,11 @@ public partial class ZombiePogoComponent : Node
 		if (_zombie.walk != null)
 		{
 			_zombie.walk.passive = true;
-			_walk_speed = _zombie.walk.speed;
+			_vel_x = POGO_SPEED;
 		}
-		_zombie.play_walk_as(ZombieDef.ROLE_POGO, 0.0f);
-		_play(SOUND_POGO);
+		// 原版 `PlayZombieReanim("anim_pogo", REANIM_PLAY_ONCE_AND_HOLD, 0, 40.0f)`
+		// + `mAnimTime = 1.0f`：出场就定格在弹跳动作后段，不从第 0 帧摆腿
+		_zombie.play_pogo_anim(1.0f);
 	}
 
 	public bool is_bouncing()
@@ -241,6 +256,13 @@ public partial class ZombiePogoComponent : Node
 		_zombie.set_visual_offset(-_bounce_height(progress, _phase_height()));
 		_advance_position(delta);
 
+		// 原版 `mPhaseCounter == 7`：本程把 `anim_pogo` 的 `mAnimTime` 归零重播一次
+		// （一次性播完停在末帧，下一程到这里再重播）
+		if (_anim_reset_pending && previous > TICK_ANIM_RESET && _ticks_left <= TICK_ANIM_RESET)
+		{
+			_anim_reset_pending = false;
+			_zombie.play_pogo_anim(0.0f);
+		}
 		// 原版 `mPhaseCounter == 5`：本程的一声高跷响
 		if (!_foley_played && previous > TICK_FOLEY && _ticks_left <= TICK_FOLEY)
 		{
@@ -278,17 +300,13 @@ public partial class ZombiePogoComponent : Node
 	}
 
 	/// <summary>
-	/// 本帧的水平位移（原版 `mPosX -= aSpeed`）：
-	/// 普通 / 高跳段 `aSpeed = mVelX`（冰冻 ×0.5）；前跳 2 档用 `(mX - plantX + 60) / 80`，冰冻不减
+	/// 本帧的水平位移（原版 `UpdateZombieWalking()` 的 `aSpeed = mVelX` 一支）：
+	/// 普通 / 高跳 / 前跳都走 `_vel_x`；冰冻 ×0.5，唯一例外是前跳 2 档（原版只有它不减半）
 	/// </summary>
 	public void _advance_position(float delta)
 	{
-		float per_tick = _walk_speed;
-		if (_phase == Phase.FORWARD_BOUNCE_2 || _phase == Phase.FORWARD_BOUNCE_7)
-		{
-			per_tick = _forward_speed;
-		}
-		else if (_zombie.is_chilled())
+		float per_tick = _vel_x;
+		if (_phase != Phase.FORWARD_BOUNCE_2 && _zombie.is_chilled())
 		{
 			per_tick *= 0.5f;
 		}
@@ -314,12 +332,10 @@ public partial class ZombiePogoComponent : Node
 		Plant plant = _find_plant_ahead();
 		if (plant == null)
 		{
+			// 原版：`mZombiePhase = PHASE_POGO_BOUNCING; PickRandomSpeed();`
+			// PickRandomSpeed 的跳跳分支固定 0.45，不是普通僵尸的 0.23~0.37
 			_phase = Phase.BOUNCING;
-			if (_zombie.walk != null)
-			{
-				_zombie.walk.roll_default_speed();
-				_walk_speed = _zombie.walk.speed;
-			}
+			_vel_x = POGO_SPEED;
 			_restart_cycle();
 			return;
 		}
@@ -327,13 +343,14 @@ public partial class ZombiePogoComponent : Node
 		{
 			_phase = Phase.FORWARD_BOUNCE_2;
 			// 原版 `mVelX = (mX - aPlant->mX + 60) / 80`（px/tick）
-			_forward_speed = (_zombie.Position.X - plant.Position.X + LEAP_MARGIN) / (BOUNCE_SECONDS * 100.0f);
+			_vel_x = (_zombie.Position.X - plant.Position.X + LEAP_MARGIN) / (BOUNCE_SECONDS * 100.0f);
 		}
 		else
 		{
+			// 原版：`PHASE_POGO_HIGH_BOUNCE_1; mVelX = 0.0f;`（原地高跳，不再前进）
 			_phase = Phase.HIGH_BOUNCE;
 			_bounce_tier = 1;
-			_forward_speed = 0.0f;
+			_vel_x = 0.0f;
 		}
 		_restart_cycle();
 	}
@@ -343,9 +360,7 @@ public partial class ZombiePogoComponent : Node
 		_ticks_left = BOUNCE_SECONDS * 100.0f;
 		_foley_played = false;
 		_mid_bounce_checked = false;
-		// 原版本程第 7 tick 会把 anim_pogo 的 `mAnimTime` 归零；这里直接在本程起点重播，
-		// 视觉上是同一件事（一程一次抬腿），也不必再记 `_anim_held`
-		_zombie.play_walk_as(ZombieDef.ROLE_POGO, 0.0f);
+		_anim_reset_pending = true;
 	}
 
 	/// <summary>
@@ -367,41 +382,72 @@ public partial class ZombiePogoComponent : Node
 	}
 
 	/// <summary>
-	/// 高跷崩断：掉棒、落地，之后按普通僵尸走
+	/// 高跷崩断（原版 `PogoBreak()`）：掉棒、切成普通行走、两个框改回普通尺寸，
+	/// 高度交给 `HEIGHT_FALLING`（每 tick 1px 落回地面），落地后按普通僵尸走
 	/// </summary>
 	public void _begin_break(bool with_particles)
 	{
+		if (_phase == Phase.BREAKING || _phase == Phase.WALKING)
+		{
+			return;
+		}
+		_break_left = _current_height();
 		_phase = Phase.BREAKING;
-		_break_from = _current_height();
-		_break_elapsed = 0.0f;
+		// 原版 `PogoBreak()` 里 `StartWalkAnim(0)` → `PickRandomSpeed()`：
+		// 相位已经是 PHASE_ZOMBIE_NORMAL，抽的是普通僵尸的 0.23~0.37，并且当场开始走
+		// （HEIGHT_FALLING 与 UpdateZombieWalking 并行，不是落地后才动）
 		_zombie.set_eat_blocked(false);
 		if (_zombie.walk != null)
 		{
-			_zombie.walk.passive = true;
+			_zombie.walk.passive = false;
+			_zombie.walk.roll_default_speed();
 		}
+		_zombie.set_zombie_rect_override(new Rect2(36.0f, 17.0f, 42.0f, 115.0f));
+		_zombie.set_attack_rect_override(new Rect2(20.0f, 17.0f, 50.0f, 115.0f));
 		_zombie.play_walk(0.0f);
 		if (with_particles)
 		{
-			ZombieParticles.pogo_break(_zombie);
+			ZombieParticles.pogo_break(_zombie, _break_left);
 		}
 	}
 
+	/// <summary>
+	/// 崩断后的下坠：原版 `UpdateZombieFalling()` 的 `mAltitude -= 1`（px/tick），
+	/// 水平位移仍由行走组件按新 `mVelX` 推进
+	/// </summary>
 	public void _advance_break(float delta)
 	{
-		_break_elapsed += delta;
-		float progress = Mathf.Clamp(_break_elapsed / BREAK_FALL_SECONDS, 0.0f, 1.0f);
-		_zombie.set_visual_offset(-_break_from * (1.0f - progress * progress));
-		if (progress < 1.0f)
+		_break_left = Mathf.Max(_break_left - BREAK_FALL_SPEED * Zombie.LOGIC_TICKS_PER_SECOND * delta, 0.0f);
+		_zombie.set_visual_offset(-_break_left);
+		if (_break_left > 0.0f)
 		{
 			return;
 		}
 		_phase = Phase.WALKING;
+	}
+
+	/// <summary>
+	/// 被小推车碾时的 `PogoBreak(0)`：框 / 速度 / 相位都切回普通僵尸（棒子由调用方喷粒子），
+	/// 不再走下落动画 —— 紧接着 `MowDown()` 就把相位改成 `MOWERED` 了
+	/// </summary>
+	public void break_for_mow()
+	{
+		if (!is_bouncing())
+		{
+			return;
+		}
+		_phase = Phase.WALKING;
+		_break_left = 0.0f;
 		_zombie.set_visual_offset(0.0f);
+		_zombie.set_eat_blocked(false);
 		if (_zombie.walk != null)
 		{
-			_zombie.walk.roll_default_speed();
 			_zombie.walk.passive = false;
+			_zombie.walk.roll_default_speed();
 		}
+		_zombie.set_zombie_rect_override(new Rect2(36.0f, 17.0f, 42.0f, 115.0f));
+		_zombie.set_attack_rect_override(new Rect2(20.0f, 17.0f, 50.0f, 115.0f));
+		_zombie.play_walk(0.0f);
 	}
 
 	/// <summary>

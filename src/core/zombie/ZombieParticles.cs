@@ -1244,14 +1244,26 @@ public partial class ZombieParticles : RefCounted
 
 	/// <summary>
 	/// 高跷崩断掉棒
+	///
+	/// 原版 `PogoBreak()` 取 `GetTrackPosition("Zombie_pogo_stick")` 的位置，再给粒子的
+	/// system center 加上 `mAltitude`（僵尸腾空高度）；这里直接从杆的轨道位置往上抬
+	/// [param altitude]，让碎片在僵尸脚下爆开，而不是留在地面。
 	/// </summary>
-	public static void pogo_break(Zombie zombie)
+	public static void pogo_break(Zombie zombie, float altitude = 0.0f)
 	{
 		if (zombie == null || !zombie.IsInsideTree())
 		{
 			return;
 		}
-		_spawn(zombie, POGO_STICK, "", new Vector2(20.0f, 80.0f), "");
+		Node parent = zombie.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		Vector2 at = zombie.Position
+			+ _track_offset(zombie, "Zombie_pogo_stick", new Vector2(20.0f, 80.0f))
+			+ new Vector2(0.0f, -altitude);
+		TodParticle.spawn(parent, at, POGO_STICK, "");
 	}
 
 	#endregion

@@ -119,6 +119,11 @@ public partial class Zombie : Entity
 	public const float REANIM_FPS = 12.0f;
 
 	/// <summary>
+	/// 跳跳的 `anim_pogo` 播放倍率：原版 `PlayZombieReanim("anim_pogo", ..., 40.0f)` 的 40 fps
+	/// </summary>
+	public const float POGO_ANIM_RATE = 40.0f / REANIM_FPS;
+
+	/// <summary>
 	/// 原版 `UpdateAnimSpeed()`：普通僵尸吃的时候 `ApplyAnimRate(36.0)`
 	/// </summary>
 	public const float EAT_ANIM_RATE = 36.0f;
@@ -1202,6 +1207,11 @@ public partial class Zombie : Entity
 	private Rect2 _zombie_rect_override = default;
 
 	/// <summary>
+	/// 按实例覆盖的啃食 / 判定框（原版可写的 `mZombieAttackRect`）：跳跳崩断后改成 `(20,17,50,115)`
+	/// </summary>
+	private Rect2 _attack_rect_override = default;
+
+	/// <summary>
 	/// 冰封剩余秒数（原版 `mIceTrapCounter`）：大于 0 时完全不动
 	/// </summary>
 	private float _freeze_left = 0.0f;
@@ -1775,7 +1785,9 @@ public partial class Zombie : Entity
 		}
 		if (definition != null && definition.is_pogo())
 		{
-			anim_state.register(ANIM_POGO, ZombieDef.ROLE_POGO, true, 40.0f / REANIM_FPS);
+			// 原版 `PlayZombieReanim("anim_pogo", REANIM_PLAY_ONCE_AND_HOLD, 0, 40.0f)`：
+			// 一次性播完停住，由 `ZombiePogoComponent` 每程第 7 tick 直连 `play_pogo_anim()` 重播
+			anim_state.register(ANIM_POGO, ZombieDef.ROLE_POGO, false, 40.0f / REANIM_FPS);
 		}
 		// 蹦极：drop 循环（原版出场就是 `StartWalkAnim` → 退 `drop`）、落地 idle @24、
 		// 抓 / 升空各播一次停住（grab @24、raise @36）
@@ -2237,6 +2249,39 @@ public partial class Zombie : Entity
 		_walk_role_override = role;
 		return play_state(ANIM_WALK, false, true, AnimationStateMachine.NO_SPEED,
 			blend_seconds);
+	}
+
+	/// <summary>
+	/// 播跳跳的 `anim_pogo`：原版 `PlayZombieReanim("anim_pogo", REANIM_PLAY_ONCE_AND_HOLD, 0, 40.0f)`
+	///
+	/// 一次性播完停在末帧，不循环：原版每程第 7 tick 才把 `mAnimTime` 归零重播一次
+	/// （`UpdateZombiePogo()`），平时定格。出场时原版直接把 `mAnimTime` 摆到 1.0 秒
+	/// （`ZombieInitialize()`），所以也支持起始相位。
+	/// </summary>
+	public bool play_pogo_anim(float start_time = 0.0f)
+	{
+		if (state == State.DIE)
+		{
+			return false;
+		}
+		state = State.WALK;
+		_walk_role_override = ZombieDef.ROLE_POGO;
+		if (anim_state != null)
+		{
+			anim_state.mark_external();
+		}
+		if (animator == null)
+		{
+			return false;
+		}
+		StringName anim_name = animator.resolve_role_name(ZombieDef.ROLE_POGO);
+		if (anim_name == "")
+		{
+			return false;
+		}
+		float length = animator.get_animation_length(anim_name);
+		float start = start_time > 0.0f && length > 0.0f ? Mathf.Min(start_time, length) : 0.0f;
+		return animator.play(anim_name, false, POGO_ANIM_RATE, start);
 	}
 
 	/// <summary>
@@ -3572,6 +3617,20 @@ public partial class Zombie : Entity
 		{
 			return new Rect2();
 		}
+		// 按实例写过的 `mZombieAttackRect`（跳跳崩断后 `(20,17,50,115)`）优先于数据表
+		if (_attack_rect_override.Size != Vector2.Zero)
+		{
+			Rect2 override_rect = _attack_rect_override;
+			if (is_walking_backwards())
+			{
+				override_rect.Position = new Vector2(
+					_body_width() - override_rect.Position.X - override_rect.Size.X,
+					override_rect.Position.Y);
+			}
+			override_rect.Position = new Vector2(override_rect.Position.X,
+				override_rect.Position.Y + _body_offset_y);
+			return override_rect;
+		}
 		Rect2 rect;
 		if (state == State.VAULT)
 		{
@@ -3828,10 +3887,8 @@ public partial class Zombie : Entity
 		{
 			return true;
 		}
-		if (pogo != null && pogo.is_bouncing())
-		{
-			return true;
-		}
+		// 原版 `MowDown()` 的 puff 名单里**没有** `IsBouncingPogo()`：跳跳被碾照样
+		// `PogoBreak(0U)` → `REANIM_LAWN_MOWERED_ZOMBIE` 翻滚（见 `_begin_mow()`）
 		if (bungee != null)
 		{
 			return true;
@@ -4008,7 +4065,10 @@ public partial class Zombie : Entity
 	}
 
 	/// <summary>
-	/// 弹簧棒崩断（原版 `PogoBreak(0)`）：被碾的跳跳不弹了，棒子脱脚飞出去
+	/// 弹簧棒崩断（原版 `MowDown()` 先 `PogoBreak(0)`）：被碾的跳跳不弹了，棒子脱脚飞出去
+	///
+	/// `PogoBreak()` 除了掉棒还会把相位切回普通行走、清掉 `mHasObject`、把两个框改回普通尺寸；
+	/// 随后 `MowDown()` 才把相位改成 `MOWERED`。这里照同一顺序走一次，别只停组件。
 	/// </summary>
 	public void _break_pogo_for_mow()
 	{
@@ -4016,7 +4076,7 @@ public partial class Zombie : Entity
 		{
 			return;
 		}
-		pogo.SetProcess(false);
+		pogo.break_for_mow();
 		ZombieParticles.pogo_break(this);
 	}
 
@@ -4347,6 +4407,11 @@ public partial class Zombie : Entity
 			return false;
 		}
 		if (bungee != null && !bungee.is_hittable())
+		{
+			return false;
+		}
+		// 原版 `CanBeFrozen()`：`IsBouncingPogo()` 直接 false（弹跳中不吃冰封）
+		if (pogo != null && pogo.is_bouncing())
 		{
 			return false;
 		}
@@ -5021,6 +5086,15 @@ public partial class Zombie : Entity
 	public void set_zombie_rect_override(Rect2 rect)
 	{
 		_zombie_rect_override = rect;
+	}
+
+	/// <summary>
+	/// 按实例改啃食 / 判定框（原版 `mZombieAttackRect` 是普通字段）：
+	/// 跳跳崩断那一帧改成 `(20,17,50,115)`，之后一直用它
+	/// </summary>
+	public void set_attack_rect_override(Rect2 rect)
+	{
+		_attack_rect_override = rect;
 	}
 
 	#endregion
