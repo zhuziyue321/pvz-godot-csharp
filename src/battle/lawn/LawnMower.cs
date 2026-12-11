@@ -203,10 +203,22 @@ public partial class LawnMower : Entity
 	public const float POOL_ANIM_SPEED = (35.0f / 12.0f);
 
 	/// <summary>
-	/// 清洁车待命 / 冲刺时的 reanim 落点：原版 `Draw()` 在 (6,18) 上再 `-33` / `(-10,-7)`
+	/// 清洁车待命 / 滚入时的 reanim 落点。
+	///
+	/// 原版待命这一档**不走 `Draw()` 里的 reanim 分支**，而是 `ReanimatorCache::DrawCachedMower()`：
+	/// 缓存图 90x100，里面按 0.8 把 `anim_land` 摆在 `(10, 25)`；外面 `Draw()` 已把画布平移到
+	/// `(mPosX + 6, mPosY - 33)`，又把整图摆到 `(-20, 19)` —— 合起来 reanim 原点落在
+	/// `(mPosX - 4, mPosY + 11)`，正好和 `MOWER_TRIGGERED` 那一支的 `(6 - 10, 18 - 7)` 重合
+	/// （缓存帧就是照触发帧的落点烘的，起车那一下不跳）。
+	///
+	/// 别按 reanim 分支的 `-33` 推成 `(6, -15)`：那样待命位整体高 26 px（车漂在水面之上、
+	/// 起车时又往下掉一截），泳池关一眼就能看出来。
 	/// </summary>
-	public static readonly Vector2 POOL_READY_OFFSET = new Vector2(6.0f, -15.0f);
+	public static readonly Vector2 POOL_READY_OFFSET = new Vector2(-4.0f, 11.0f);
 
+	/// <summary>
+	/// 清洁车触发后的 reanim 落点：原版 `Draw()` 在 `(6,18)` 上再 `(-10,-7)`
+	/// </summary>
 	public static readonly Vector2 POOL_TRIGGERED_OFFSET = new Vector2(-4.0f, 11.0f);
 
 	/// <summary>
