@@ -99,7 +99,7 @@ public partial class PlantAnimator : ReanimAnimator
 
 	/// <summary>
 	/// 锚点被剪枝后的替身：`anim_idle` 就等于茎上下两截的中点（逐帧对比原轨道差 ≤1 px），
-	/// 两根茎的位移均值还原同一条摆动，见 [method _collect_split_anchors]
+	/// 两根茎的位移均值还原同一条摆动，见 [method _collect_translation_anchors]
 	/// </summary>
 	public static readonly StringName STEM_BOTTOM_TRACK = "Stalk_bottom";
 
@@ -109,6 +109,18 @@ public partial class PlantAnimator : ReanimAnimator
 	/// 后脑（`SplitPea_head`）的贴图轨道：确认后脑层装的是对的那个场景
 	/// </summary>
 	public static readonly StringName BACK_HEAD_TRACK = "SplitPea_head";
+
+	/// <summary>
+	/// 豌豆系挂头的第二选择：原版 `Plant.cpp` 3653~3661 先找 `anim_stem`，
+	/// 没有就找 `anim_idle`（机枪射手只有 `anim_idle`）。两条都是没贴图的占位轨道。
+	/// </summary>
+	public static readonly StringName IDLE_ANCHOR_TRACK = "Anim_idle";
+
+	/// <summary>
+	/// 三重射手三个头各挂自己那根茎：身体里画茎的轨道叫 `&lt;Reanim&gt;_stem1..3`。
+	/// 原版的 `anim_head1..3` 就是这三根茎顶上的挂点（同样只有 x/y、没有贴图、已被重烘剪枝）。
+	/// </summary>
+	public const string MULTI_STEM_TRACK_FORMAT = "{0}_stem{1}";
 
 	/// <summary>
 	/// 本实例对应的植物定义（`setup()` / `setup_layered()` 成功后才有）
@@ -227,11 +239,38 @@ public partial class PlantAnimator : ReanimAnimator
 	private Transform2D _stem_base = Transform2D.Identity;
 
 	/// <summary>
-	/// 双向射手的挂点（`Anim_idle`；被剪枝后是茎上下两截）与其基准帧位置
+	/// 双向射手 / 机枪射手这类「挂点被剪枝」的替补：只取位移的几根锚点（茎上下两截、或原版标记，见 [method _collect_translation_anchors]）
+	/// 与其基准帧位置
 	/// </summary>
-	private Godot.Collections.Array<Sprite2D> _split_anchors = new Godot.Collections.Array<Sprite2D> {  };
+	private Godot.Collections.Array<Sprite2D> _anchor_sprites = new Godot.Collections.Array<Sprite2D> {  };
 
-	private Godot.Collections.Array<Vector2> _split_anchor_bases = new Godot.Collections.Array<Vector2> {  };
+	private Godot.Collections.Array<Vector2> _anchor_bases = new Godot.Collections.Array<Vector2> {  };
+
+	/// <summary>
+	/// 三重射手三个头的挂点：`Anim_headN` 还在就用它，被剪枝时退回那根茎（`&lt;Reanim&gt;_stemN`）
+	/// </summary>
+	private Godot.Collections.Array<Sprite2D> _head_anchors = new Godot.Collections.Array<Sprite2D> { null, null, null };
+
+	private Godot.Collections.Array<Sprite2D> _head_stems = new Godot.Collections.Array<Sprite2D> { null, null, null };
+
+	/// <summary>
+	/// 茎替换模型的输入：茎在基准帧的姿势、头脸基准点在茎局部空间的偏移，以及那个基准点本身
+	/// </summary>
+	private Godot.Collections.Array<Transform2D> _head_stem_bases = new Godot.Collections.Array<Transform2D>
+	{
+		Transform2D.Identity,
+		Transform2D.Identity,
+		Transform2D.Identity,
+	};
+
+	private Godot.Collections.Array<Vector2> _head_stem_locals = new Godot.Collections.Array<Vector2>
+	{
+		Vector2.Zero,
+		Vector2.Zero,
+		Vector2.Zero,
+	};
+
+	private Godot.Collections.Array<bool> _head_stem_local_ready = new Godot.Collections.Array<bool> { false, false, false };
 
 	private Transform2D _face_base = Transform2D.Identity;
 
@@ -383,7 +422,7 @@ public partial class PlantAnimator : ReanimAnimator
 	/// 豌豆口这类挂在茎上的点，按茎轨**当前**姿势换算（原版 `GetPeaHeadOffset()` 取 `mTransX/mTransY`）
 	///
 	/// [param point] 是茎轨在基准帧下的坐标（`PEA_MUZZLE` 那个常量）；
-	/// 单场景 / 没有茎轨时原样返回。
+	/// 茎轨被重烘剪枝（机枪射手）时只叠挂点的那份位移；单场景原样返回。
 	/// </summary>
 	public Vector2 map_through_stem(Vector2 point)
 	{
@@ -394,6 +433,10 @@ public partial class PlantAnimator : ReanimAnimator
 		var stem = _body_layer.get_sprite(_stem_track);
 		if (stem == null)
 		{
+			if (_anchor_delta(out Vector2 delta))
+			{
+				return point + delta;
+			}
 			return point;
 		}
 		return stem.Transform * _stem_base.AffineInverse() * point;
@@ -402,8 +445,9 @@ public partial class PlantAnimator : ReanimAnimator
 	/// <summary>
 	/// 分层装法：身体 + 头 + 眨眼三层叠播（原版豌豆系的三个 reanim 实例）
 	///
-	/// 没有 `idle` / `head_idle` / `shooting` / `blink` 四段动画、或场景里没有 `Anim_stem` /
-	/// `Anim_face` 两个挂点的植物，退回 `setup()` 的单场景播放（其它植物本来就不分层）。
+	/// 没有 `idle` / `head_idle` / `shooting` / `blink` 四段动画的植物退回 `setup()` 的单场景播放。
+	/// 挂点口径照原版：身体上先找 `anim_stem`、再找 `anim_idle`，两条都被重烘剪枝时用茎上下两截
+	/// 求中点（见 [method _setup_stem_anchor]）。
 	/// </summary>
 	public bool setup_layered(PlantDef def)
 	{
@@ -443,7 +487,7 @@ public partial class PlantAnimator : ReanimAnimator
 		_head_layer = _create_layer(HEAD_LAYER_NAME);
 		_blink_layer = _create_layer(BLINK_LAYER_NAME);
 		if (_body_layer == null || _head_layer == null || _blink_layer == null
-				|| _body_layer.get_sprite(STEM_TRACK) == null
+				|| !_setup_stem_anchor()
 				|| _head_layer.get_sprite(FACE_TRACK) == null)
 		{
 			Log.Warn($"PlantAnimator：{def.id} 的层挂点不全（Body/Head/Blink 或 Anim_stem/Anim_face 缺），退回单场景播放");
@@ -533,15 +577,12 @@ public partial class PlantAnimator : ReanimAnimator
 			_head_layers.Add(head);
 			_blink_layers.Add(blink);
 		}
-		foreach (StringName track in _head_tracks)
+		if (!_collect_multi_anchors())
 		{
-			if (_body_layer.get_sprite(track) == null)
-			{
-				Log.Warn($"PlantAnimator：{def.id} 的身体上没有 {track} 挂点，退回单场景播放");
-				_drop_layers();
-				_multi = false;
-				return setup(def);
-			}
+			Log.Warn($"PlantAnimator：{def.id} 的身体上三个头的挂点都不全，退回单场景播放");
+			_drop_layers();
+			_multi = false;
+			return setup(def);
 		}
 		_layered = true;
 		if (_rng == null)
@@ -600,7 +641,7 @@ public partial class PlantAnimator : ReanimAnimator
 		if (_body_layer == null || _head_layer == null || _back_layer == null || _blink_layer == null
 				|| _head_layer.get_sprite(FACE_TRACK) == null
 				|| _back_layer.get_sprite(BACK_HEAD_TRACK) == null
-				|| !_collect_split_anchors())
+				|| !_collect_translation_anchors(SPLIT_ANCHOR_TRACK))
 		{
 			Log.Warn($"PlantAnimator：{def.id} 的双向射手挂点不全，退回单场景播放");
 			_drop_layers();
@@ -664,13 +705,56 @@ public partial class PlantAnimator : ReanimAnimator
 
 	/// <summary>
 	/// 身体基准帧下三条头轨道的姿势（之后每帧用「当前 × 基准⁻¹」贴头）
+	///
+	/// 挂点被剪枝的头只记那根茎的基准姿势（替身模型见 [method _head_stem_offset]）。
 	/// </summary>
 	public void _read_head_bases()
 	{
 		for (int index = 0; index < 3; index++)
 		{
-			_head_bases[index] = _read_transform(_body_layer, _head_tracks[index]);
+			if (index < _head_anchors.Count && _head_anchors[index] != null)
+			{
+				_head_bases[index] = _head_anchors[index].Transform;
+				continue;
+			}
+			if (index < _head_stems.Count && _head_stems[index] != null)
+			{
+				_head_stem_bases[index] = _head_stems[index].Transform;
+				_head_stem_local_ready[index] = false;
+			}
 		}
+	}
+
+	/// <summary>
+	/// 收三个头的挂点：原版 `anim_head1..3` 还在就用它；被 `tools/rebake_prune.py` 剪枝的
+	/// 那几条退回同一根茎（`&lt;Reanim&gt;_stemN`）。三个头都凑不齐才判失败（调用方退回单场景）
+	/// </summary>
+	public bool _collect_multi_anchors()
+	{
+		_head_anchors.Clear();
+		_head_stems.Clear();
+		_head_stem_local_ready.Clear();
+		for (int index = 0; index < 3; index++)
+		{
+			int n = index + 1;
+			Sprite2D anchor = _body_layer.get_sprite(_head_tracks[index]);
+			Sprite2D stem = null;
+			if (anchor == null && definition != null)
+			{
+				stem = _body_layer.get_sprite(string.Format(MULTI_STEM_TRACK_FORMAT, definition.reanim_name, n));
+			}
+			if (anchor == null && stem == null)
+			{
+				Log.Warn($"PlantAnimator：{definition?.id} 的第 {n} 个头既没有 {_head_tracks[index]} 挂点也没有茎");
+				return false;
+			}
+			_head_anchors.Add(anchor);
+			_head_stems.Add(stem);
+			_head_stem_local_ready.Add(false);
+			_head_stem_bases[index] = Transform2D.Identity;
+			_head_stem_locals[index] = Vector2.Zero;
+		}
+		return true;
 	}
 
 	/// <summary>
@@ -1085,9 +1169,9 @@ public partial class PlantAnimator : ReanimAnimator
 			{
 				_read_head_bases();
 			}
-			else if (_split_pea)
+			else if (_split_pea || _stem_track == "")
 			{
-				_read_split_anchor_bases();
+				_read_anchor_bases();
 			}
 			else
 			{
@@ -1439,12 +1523,21 @@ public partial class PlantAnimator : ReanimAnimator
 			_update_split_pea_attachment();
 			return;
 		}
-		var stem = _body_layer.get_sprite(STEM_TRACK);
+		var stem = _body_layer.get_sprite(_stem_track);
+		Transform2D head_transform;
 		if (stem == null)
 		{
-			return;
+			// 茎轨被剪枝：只剩挂点那份位移（原版机枪射手就是挂 `anim_idle`）
+			if (!_anchor_delta(out Vector2 delta))
+			{
+				return;
+			}
+			head_transform = new Transform2D(0.0f, delta);
 		}
-		var head_transform = stem.Transform * _stem_base.AffineInverse();
+		else
+		{
+			head_transform = stem.Transform * _stem_base.AffineInverse();
+		}
 		_head_layer.Transform = head_transform;
 		var face = _head_layer.get_sprite(FACE_TRACK);
 		if (face == null)
@@ -1455,8 +1548,12 @@ public partial class PlantAnimator : ReanimAnimator
 	}
 
 	/// <summary>
-	/// 三头版本：三个头各自贴身体轨道，眨眼贴该头；身体 idle 里的静态头要藏掉
+	/// 三头版本：三个头各自贴身体挂点，眨眼贴该头；身体 idle 里的静态头要藏掉
 	/// （`head_idle` 自己会画头，静态头不藏就会两个头叠在一起）
+	///
+	/// 挂点口径：有 `Anim_headN`（原版标记轨道）就用它；被重烘剪枝时退回**那根茎**
+	/// （`&lt;Reanim&gt;_stemN`），按「茎的头是固定一点」的刚体模型还原——原版 `anim_headN`
+	/// 就是茎顶那个点，逐帧误差 ≤2.3 px（见 `docs/模块/植物-原版对照.md`）。
 	/// </summary>
 	public void _update_multi_attachment()
 	{
@@ -1464,20 +1561,33 @@ public partial class PlantAnimator : ReanimAnimator
 		{
 			return;
 		}
-		for (int index = 0; index < _head_tracks.Count; index++)
+		for (int index = 0; index < _head_layers.Count; index++)
 		{
-			var anchor = _body_layer.get_sprite(_head_tracks[index]);
-			if (anchor == null)
+			var head_layer = _head_layers[index];
+			if (head_layer == null)
 			{
 				continue;
 			}
-			// 静态头：`Anim_head1..3` 是身体 idle 画的整颗头
-			anchor.Visible = false;
-			var head_transform = anchor.Transform * _head_bases[index].AffineInverse();
-			var head_layer = _head_layers[index];
+			Transform2D head_transform;
+			Sprite2D anchor = index < _head_anchors.Count ? _head_anchors[index] : null;
+			if (anchor != null && IsInstanceValid(anchor))
+			{
+				// 静态头：`Anim_head1..3` 是身体 idle 画的整颗头
+				anchor.Visible = false;
+				head_transform = anchor.Transform * _head_bases[index].AffineInverse();
+			}
+			else
+			{
+				if (!_head_stem_offset(index, out Vector2 stem_point, out Vector2 anchor_point))
+				{
+					continue;
+				}
+				// 原版标记只有 x/y（纯位移），所以这里也只给平移
+				head_transform = new Transform2D(0.0f, stem_point - anchor_point);
+			}
 			head_layer.Transform = head_transform;
 			var face = head_layer.get_sprite(_face_tracks[index]);
-			if (face == null)
+			if (face == null || index >= _blink_layers.Count || _blink_layers[index] == null)
 			{
 				continue;
 			}
@@ -1487,32 +1597,49 @@ public partial class PlantAnimator : ReanimAnimator
 	}
 
 	/// <summary>
+	/// 头挂点被剪枝时的替身：把「头脸的基准点」当成茎上的一颗固定点，算它这一帧被茎带到哪
+	///
+	/// 局部偏移在头层第一次摆到基准帧后才拿得到（那时脸贴图才在基准位），之前返回 false、
+	/// 头先不跟着动（最多一帧）。
+	/// </summary>
+	public bool _head_stem_offset(int index, out Vector2 stem_point, out Vector2 anchor_point)
+	{
+		stem_point = Vector2.Zero;
+		anchor_point = Vector2.Zero;
+		if (index >= _head_stems.Count || _head_stems[index] == null || !IsInstanceValid(_head_stems[index]))
+		{
+			return false;
+		}
+		if (!_head_stem_local_ready[index])
+		{
+			if (index >= _head_face_base_ready.Count || !_head_face_base_ready[index])
+			{
+				return false;
+			}
+			anchor_point = _head_face_bases[index].Origin;
+			_head_stem_locals[index] = _head_stem_bases[index].AffineInverse() * anchor_point;
+			_head_stem_local_ready[index] = true;
+		}
+		Sprite2D stem = _head_stems[index];
+		/* 精灵坐标在层根里面（被 `draw_scale` 缩过），层根的平移不受那份缩放影响 */
+		stem_point = _body_layer.get_draw_scale() * (stem.Transform * _head_stem_locals[index]);
+		anchor_point = _body_layer.get_draw_scale() * _head_face_bases[index].Origin;
+		return true;
+	}
+
+	/// <summary>
 	/// 双向射手：前后两个头都贴身体的 `anim_idle`，眨眼再贴前脑的脸
 	///
 	/// 原版 `anim_idle` 只有 x/y 关键帧（没有旋转 / 缩放），挂上来的就是一条纯位移；
-	/// 锚点被剪枝时用茎上下两截的中点代替（见 [method _collect_split_anchors]）。
+	/// 锚点被剪枝时用茎上下两截的中点代替（见 [method _collect_translation_anchors]）。
 	/// </summary>
 	public void _update_split_pea_attachment()
 	{
 		if (_body_layer == null || _head_layer == null || _back_layer == null
-				|| _split_anchors.Count == 0 || _split_anchor_bases.Count != _split_anchors.Count)
+				|| !_anchor_delta(out Vector2 delta))
 		{
 			return;
 		}
-		Vector2 delta = Vector2.Zero;
-		for (int index = 0; index < _split_anchors.Count; index++)
-		{
-			Sprite2D anchor = _split_anchors[index];
-			if (anchor == null || !IsInstanceValid(anchor))
-			{
-				return;
-			}
-			delta += anchor.Position - _split_anchor_bases[index];
-		}
-		delta /= _split_anchors.Count;
-		/* 精灵坐标在层根里面（被 `draw_scale` 缩过），层根的平移不受那份缩放影响，
-		   乘回去才是和身体同一像素量的位移 */
-		delta *= _body_layer.get_draw_scale();
 		var head_transform = new Transform2D(0.0f, delta);
 		_head_layer.Transform = head_transform;
 		_back_layer.Transform = head_transform;
@@ -1525,26 +1652,60 @@ public partial class PlantAnimator : ReanimAnimator
 	}
 
 	/// <summary>
-	/// 收双向射手的挂点：优先原版那条 `Anim_idle`；被重烘剪枝时退回茎上下两截（求中点）
+	/// 只取位移的挂点位移量（几根锚点的平均位移，乘上层根的绘制倍率）
 	///
-	/// 原版两个头都挂 `anim_idle`（`Plant::PlantInitialize()` 的 `SEED_SPLITPEA` 分支）。
-	/// R2GA 的占位节点被 `tools/rebake_prune.py` 剪掉后场景里没有这条轨道了，
-	/// 而 `anim_idle` 的逐帧坐标正是 `stalk_bottom` 与 `stalk_top` 的中点（误差 ≤1 px），
+	/// 精灵坐标在层根里面（被 `draw_scale` 缩过），层根的平移不受那份缩放影响，
+	/// 乘回去才是和身体同一像素量的位移。
+	/// </summary>
+	public bool _anchor_delta(out Vector2 delta)
+	{
+		delta = Vector2.Zero;
+		if (_body_layer == null || _anchor_sprites.Count == 0
+				|| _anchor_bases.Count != _anchor_sprites.Count)
+		{
+			return false;
+		}
+		foreach (Sprite2D anchor in _anchor_sprites)
+		{
+			if (anchor == null || !IsInstanceValid(anchor))
+			{
+				return false;
+			}
+		}
+		for (int index = 0; index < _anchor_sprites.Count; index++)
+		{
+			delta += _anchor_sprites[index].Position - _anchor_bases[index];
+		}
+		delta /= _anchor_sprites.Count;
+		delta *= _body_layer.get_draw_scale();
+		return true;
+	}
+
+	/// <summary>
+	/// 收「只取位移」的挂点：优先原版那条标记轨道（`marker_track` 非空时）；
+	/// 标记被重烘剪枝就退回茎上下两截（求中点）
+	///
+	/// 原版双向射手的两个头、机枪射手的头都挂 `anim_idle`（`Plant.cpp` 的 `SEED_SPLITPEA`
+	/// 分支与 3658 行）。R2GA 的占位节点被 `tools/rebake_prune.py` 剪掉后场景里没有这条轨道了，
+	/// 而 `anim_idle` 的逐帧坐标正是 `stalk_bottom` 与 `stalk_top` 的中点（逐帧误差 ≤2 px），
 	/// 拿两根茎的平均位移继续还原同一条摆动。
 	/// </summary>
-	public bool _collect_split_anchors()
+	public bool _collect_translation_anchors(StringName marker_track)
 	{
-		_split_anchors.Clear();
-		_split_anchor_bases.Clear();
+		_anchor_sprites.Clear();
+		_anchor_bases.Clear();
 		if (_body_layer == null)
 		{
 			return false;
 		}
-		Sprite2D marker = _body_layer.get_sprite(SPLIT_ANCHOR_TRACK);
-		if (marker != null)
+		if (marker_track != "")
 		{
-			_split_anchors.Add(marker);
-			return true;
+			Sprite2D marker = _body_layer.get_sprite(marker_track);
+			if (marker != null)
+			{
+				_anchor_sprites.Add(marker);
+				return true;
+			}
 		}
 		Sprite2D bottom = _body_layer.get_sprite(STEM_BOTTOM_TRACK);
 		Sprite2D top = _body_layer.get_sprite(STEM_TOP_TRACK);
@@ -1552,20 +1713,38 @@ public partial class PlantAnimator : ReanimAnimator
 		{
 			return false;
 		}
-		_split_anchors.Add(bottom);
-		_split_anchors.Add(top);
+		_anchor_sprites.Add(bottom);
+		_anchor_sprites.Add(top);
 		return true;
+	}
+
+	/// <summary>
+	/// 选身体上的挂头轨道：照原版先 `anim_stem`、再 `anim_idle`（`Plant.cpp` 3653~3661）；
+	/// 两条都被重烘剪枝时把 `_stem_track` 留空，改用茎中点（见 [method _collect_translation_anchors]）
+	/// </summary>
+	public bool _setup_stem_anchor()
+	{
+		_stem_track = "";
+		foreach (StringName candidate in new Godot.Collections.Array<StringName> { STEM_TRACK, IDLE_ANCHOR_TRACK })
+		{
+			if (_body_layer.get_sprite(candidate) != null)
+			{
+				_stem_track = candidate;
+				return true;
+			}
+		}
+		return _collect_translation_anchors("");
 	}
 
 	/// <summary>
 	/// 记挂点在基准帧（身体 `idle` 第 0 帧）的位置；之后每帧只取位移，不整体平移一次
 	/// </summary>
-	public void _read_split_anchor_bases()
+	public void _read_anchor_bases()
 	{
-		_split_anchor_bases.Clear();
-		foreach (Sprite2D anchor in _split_anchors)
+		_anchor_bases.Clear();
+		foreach (Sprite2D anchor in _anchor_sprites)
 		{
-			_split_anchor_bases.Add(anchor != null && IsInstanceValid(anchor) ? anchor.Position : Vector2.Zero);
+			_anchor_bases.Add(anchor != null && IsInstanceValid(anchor) ? anchor.Position : Vector2.Zero);
 		}
 	}
 
@@ -1652,8 +1831,13 @@ public partial class PlantAnimator : ReanimAnimator
 		_head_face_bases = new Godot.Collections.Array<Transform2D> { Transform2D.Identity, Transform2D.Identity, Transform2D.Identity };
 		_head_face_base_ready = new Godot.Collections.Array<bool> { false, false, false };
 		_face_base_ready = false;
-		_split_anchors.Clear();
-		_split_anchor_bases.Clear();
+		_anchor_sprites.Clear();
+		_anchor_bases.Clear();
+		_head_anchors.Clear();
+		_head_stems.Clear();
+		_head_stem_bases = new Godot.Collections.Array<Transform2D> { Transform2D.Identity, Transform2D.Identity, Transform2D.Identity };
+		_head_stem_locals = new Godot.Collections.Array<Vector2> { Vector2.Zero, Vector2.Zero, Vector2.Zero };
+		_head_stem_local_ready = new Godot.Collections.Array<bool> { false, false, false };
 	}
 
 	public override void _Process(double delta)
