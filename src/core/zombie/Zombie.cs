@@ -574,11 +574,6 @@ public partial class Zombie : Entity
 	public const string BUTTER_FOLEY = "res://pak/sounds/butter.ogg";
 
 	/// <summary>
-	/// 黄油贴图相对头轨的偏移（原版按头部矩阵画，这里折成一个固定偏移）
-	/// </summary>
-	public static readonly Vector2 BUTTER_OFFSET = new Vector2(6.0f, -10.0f);
-
-	/// <summary>
 	/// 大蒜的「恶心」三拍：0.7 秒停下 / 1.7 秒换行 / 2.7 秒清掉（原版 70 / 170 / 270 tick）
 	/// </summary>
 	public const float GARLIC_STOP_SECONDS = 0.7f;
@@ -4627,7 +4622,8 @@ public partial class Zombie : Entity
 	}
 
 	/// <summary>
-	/// 头顶黄油：优先挂到头轨（跟着低头 / 转头走），没有头轨就退回僵尸节点
+	/// 头顶黄油（原版 `Zombie::DrawButter()`）：中心压在 `Anim_head1` 这一帧的贴图中心上，
+	/// 再按类型微调位置 / 倍率；跟着低头、前倾走，但不跟头一起转（原版也是横着画的）
 	/// </summary>
 	public void _show_butter(bool on)
 	{
@@ -4663,13 +4659,60 @@ public partial class Zombie : Entity
 		_butter_sprite = sprite;
 		if (animator is ZombieAnimator butter_animator)
 		{
-			butter_animator.attach_to_track(sprite, "Anim_head1", BUTTER_OFFSET);
+			Vector2 offset = butter_offset();
+			float scale = butter_scale();
+			// 原版 `DrawButter()` 按 `anim_head1` 的头轨落点画；这里钉在头轨贴图中心，
+			// 每帧由 `ZombieAnimator._sync_attachments()` 重算，低头 / 前倾都跟得上
+			butter_animator.attach_to_track_center(sprite, "Anim_head1", offset, scale);
 		}
 		else
 		{
 			AddChild(sprite);
 			sprite.Position = new Vector2(30.0f, -70.0f);
 		}
+	}
+
+	/// <summary>
+	/// 黄油相对头轨贴图中心的偏移（原版 `DrawButter()` 末尾那个按类型的 switch）
+	///
+	/// 普通僵尸 / 跳跳 / 巨人都在 `anim_head1` 上直接画；植物头僵尸（`zombotany_head`）
+	/// 仍然锚在 `anim_head1`，只是窝瓜 / 坚果 / 高坚果三种头各补一点。
+	/// </summary>
+	public Vector2 butter_offset()
+	{
+		switch (id.ToString())
+		{
+			case "pvz:pogo":
+				return new Vector2(0.0f, -5.0f);
+			case "pvz:gargantuar":
+			case "pvz:redeye_gargantuar":
+				return new Vector2(-5.0f, -15.0f);
+		}
+		if (definition != null && definition.is_zombotany())
+		{
+			switch (definition.zombotany_head.ToString())
+			{
+				case "squash":
+					return new Vector2(6.0f, -9.0f);
+				case "wallnut":
+					return new Vector2(-6.0f, -1.0f);
+				case "tallnut":
+					return new Vector2(-24.0f, -39.0f);
+			}
+		}
+		return Vector2.Zero;
+	}
+
+	/// <summary>
+	/// 黄油贴图倍率（原版 `DrawButter()` 的 `aScale`：巨人 1.2，其余 1.0）
+	/// </summary>
+	public float butter_scale()
+	{
+		if (definition != null && definition.is_gargantuar())
+		{
+			return 1.2f;
+		}
+		return 1.0f;
 	}
 
 	#endregion

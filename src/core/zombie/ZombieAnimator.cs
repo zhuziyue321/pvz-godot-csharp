@@ -394,6 +394,64 @@ public partial class ZombieAnimator : ReanimAnimator
 	}
 
 	/// <summary>
+	/// 把节点钉在某个 track 的**贴图中心**上（原版 `Zombie::DrawButter()` 用的 `GetTrackPosition()` 口径）
+	///
+	/// 原版 `GetTrackPosition()` 取的是 `轨道矩阵 * (cel 宽高 / 2)`，也就是这一帧这张 cel 的中心；
+	/// 黄油、冰封这类「整块盖上去」的附件都是横着画（`TodDrawImageScaledF`，不跟轨道旋转），
+	/// 所以这里只取中心点 + 固定偏移 / 固定缩放，每帧在 `_sync_attachments()` 里重算。
+	/// 绘制顺序排在 `Body` 最后一个子节点，等价原版 `DrawReanim()` 之后才画 `DrawButter()`。
+	/// </summary>
+	public void attach_to_track_center(Node2D node, StringName track, Vector2 offset, float scale = 1.0f)
+	{
+		Node2D body = _body_node();
+		if (node == null || body == null)
+		{
+			return;
+		}
+		// 不同僵尸的 reanim 大小写不统一（普通僵尸 `Anim_head1`、巨人 `anim_head1`），
+		// 挂之前先把真实节点名解析出来，`_sync_attachments()` 才找得到
+		Sprite2D target = _find_sprite_any_case(track.ToString());
+		string track_name = target != null ? target.Name.ToString() : track.ToString();
+		if (node.GetParent() != body)
+		{
+			body.AddChild(node);
+		}
+		// 原版 `Zombie::Draw()` 先 `DrawReanim()` 再 `DrawButter()`：黄油压在所有身体轨道之上，
+		// 不是塞在头轨后面（塞后面会被脑袋盖掉大半）
+		body.MoveChild(node, body.GetChildCount() - 1);
+		_attachments.Add(new GodotDictionary
+		{
+			{ "node", (Variant)node },
+			{ "track", (Variant)track_name },
+			{ "offset", (Variant)offset },
+			{ "scale", (Variant)scale },
+			{ "center", (Variant)true },
+		});
+		_sync_attachments();
+	}
+
+	/// <summary>
+	/// 某根 track 当前这一帧的贴图中心（`Body` 本地坐标 = reanim 坐标）
+	///
+	/// R2GA 烘出来的 `Sprite2D` 是 `centered = false`：`Position` 是 cel 左上角，
+	/// 中心要自己按 `Transform * (贴图尺寸 / 2)` 折算（原版 `GetTrackMatrix()` 里那句
+	/// `SexyMatrix3Translation(celW/2, celH/2)`）。缩放 / 旋转都跟着这一帧的轨道走。
+	/// </summary>
+	public Vector2 get_track_center(StringName track)
+	{
+		Sprite2D sprite = _find_sprite_any_case(track.ToString());
+		if (sprite == null || sprite.Texture == null)
+		{
+			return Vector2.Zero;
+		}
+		if (sprite.Centered)
+		{
+			return sprite.Transform.Origin;
+		}
+		return sprite.Transform * (sprite.Texture.GetSize() * 0.5f);
+	}
+
+	/// <summary>
 	/// 取某段动画**第 0 帧**里某根 track 的姿势（`position` / `rotation` / `scale` 三条轨道合起来）
 	///
 	/// 直接读 `Animation` 资源的关键帧，不去 `seek` 播放头——手动推进的实例在贴图写进来之前
@@ -789,6 +847,20 @@ public partial class ZombieAnimator : ReanimAnimator
 			{
 				continue;
 			}
+			// 钉在贴图中心的那一类（黄油）：中心 + 固定偏移，固定缩放，不跟旋转
+			if (entry.ContainsKey("center") && entry["center"].AsBool())
+			{
+				float center_scale = entry.ContainsKey("scale") ? entry["scale"].AsSingle() : 1.0f;
+				// 整只镜像时（`Body.scale.x < 0`）落点跟着镜像，但贴图本身不翻 ——
+				// 原版 `DrawButter()` 就是把图直接贴在镜像后的轨道位置上
+				Node2D center_body = _body_node();
+				float mirror = center_body != null && center_body.Scale.X < 0.0f ? -1.0f : 1.0f;
+				node.Position = get_track_center(entry["track"].AsStringName())
+					+ (entry.ContainsKey("offset") ? entry["offset"].AsVector2() : Vector2.Zero);
+				node.Rotation = 0.0f;
+				node.Scale = new Vector2(center_scale * mirror, center_scale);
+				continue;
+			}
 			Transform2D base_pose = entry.ContainsKey("base") ? entry["base"].AsTransform2D() : Transform2D.Identity;
 			// `mFrameBasePose = 0` 的挂件：基准姿势 = **当前这条动画**的第 0 帧轨道姿势，
 			// 换动作（walk2 → eat …）就跟着换，与原版 `GetTrackBasePoseMatrix()` 同口径
@@ -942,6 +1014,34 @@ public partial class ZombieAnimator : ReanimAnimator
 	private Sprite2D _cached_sprite(string node_name)
 	{
 		return _sprite_cache.ContainsKey(node_name) ? _sprite_cache[node_name].AsGodotObject() as Sprite2D : null;
+	}
+
+	/// <summary>
+	/// 先按名字精确取，取不到再做一次忽略大小写的匹配
+	///
+	/// 原版轨道名全是小写（`anim_head1`），R2GA 烘出来的节点名是首字母大写（`Anim_head1`），
+	/// 但巨人 / 蹦极这类不同 reanim 里有的是小写；黄油要挂头轨，不能因为大小写漏挂。
+	/// </summary>
+	private Sprite2D _find_sprite_any_case(string node_name)
+	{
+		Sprite2D exact = _cached_sprite(node_name);
+		if (exact != null)
+		{
+			return exact;
+		}
+		Node2D body = _body_node();
+		if (body == null)
+		{
+			return null;
+		}
+		foreach (Node child in body.GetChildren())
+		{
+			if (child is Sprite2D sprite && string.Equals(sprite.Name.ToString(), node_name, StringComparison.OrdinalIgnoreCase))
+			{
+				return sprite;
+			}
+		}
+		return null;
 	}
 
 	/// <summary>
