@@ -246,6 +246,17 @@ public partial class PlantAnimator : ReanimAnimator
 	private StringName _static_face_anim = "";
 
 	/// <summary>
+	/// 水线层节点名（缠绕水草 / 海蘑菇的 `anim_waterline`）：
+	/// 原版烘缓存图时整条隐藏，见 [method play_static] 的说明
+	/// </summary>
+	private const string WATERLINE_TRACK = "Anim_waterline";
+
+	/// <summary>
+	/// 静态卡面要不要每帧把水线层按回去（`AnimationPlayer` 会把 `visible` 写回来）
+	/// </summary>
+	private bool _static_hide_waterline = false;
+
+	/// <summary>
 	/// 实例化并挂上动画场景；失败返回 false（已打日志，调用方不必判空后再打）
 	/// </summary>
 	public bool setup(PlantDef def)
@@ -688,6 +699,7 @@ public partial class PlantAnimator : ReanimAnimator
 		{
 			// 真播动画时把卡面补出来的头层收掉，别让它们留在身上
 			_clear_static_face_layers();
+			_static_hide_waterline = false;
 			return base.play(anim_name, loop, speed, start_time, blend_seconds);
 		}
 		if (anim_name == _shoot_anim || (_multi && _shoot_anims.Contains(anim_name)))
@@ -719,6 +731,11 @@ public partial class PlantAnimator : ReanimAnimator
 	///
 	/// 只播 `idle`（茎叶那条）而植物又没有 `full_idle` 时，按原版
 	/// `ReanimatorCache::MakeCachedPlantFrame()` 再把头叠上来（见 [method get_static_face_suffixes]）。
+	///
+	/// 另外照原版 `ReanimatorCache::DrawReanimatorFrame()` 的
+	/// `AssignRenderGroupToTrack("anim_waterline", RENDER_GROUP_HIDDEN)`：烘缓存图时把水线层
+	/// 整条藏掉。水草 / 海蘑菇的 `idle` 自己会写「水线层可见」，藏一次会被下一帧写回来，
+	/// 所以记个标记在 [method _after_advance] 里每帧按回去；真播动画时由 [method play] 清掉。
 	/// </summary>
 	public override bool play_static(StringName anim_name)
 	{
@@ -731,8 +748,30 @@ public partial class PlantAnimator : ReanimAnimator
 		{
 			return false;
 		}
+		Sprite2D waterline = get_sprite(WATERLINE_TRACK);
+		_static_hide_waterline = waterline != null;
+		if (waterline != null)
+		{
+			waterline.Visible = false;
+		}
 		_build_static_face_layers(anim_name);
 		return true;
+	}
+
+	/// <summary>
+	/// 手动推进模式每帧的后处理：静态卡面把水线层按回不可见（原版缓存图口径）
+	/// </summary>
+	public override void _after_advance()
+	{
+		if (!_static_hide_waterline)
+		{
+			return;
+		}
+		Sprite2D waterline = get_sprite(WATERLINE_TRACK);
+		if (waterline != null)
+		{
+			waterline.Visible = false;
+		}
 	}
 
 	/// <summary>
@@ -938,6 +977,25 @@ public partial class PlantAnimator : ReanimAnimator
 			if (layer != null)
 			{
 				layer.set_flash(amount);
+			}
+		}
+	}
+
+	/// <summary>
+	/// 纸板剪影：分层实例要三层一起换（原版 I 僵尸是对整组 reanim 连画四遍，不是只染身体）
+	/// </summary>
+	public override void set_paper_filter(bool on)
+	{
+		base.set_paper_filter(on);
+		if (!_layered)
+		{
+			return;
+		}
+		foreach (ReanimAnimator layer in _all_layers())
+		{
+			if (layer != null)
+			{
+				layer.set_paper_filter(on);
 			}
 		}
 	}
