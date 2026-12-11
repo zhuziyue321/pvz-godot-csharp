@@ -1234,7 +1234,7 @@ public partial class BattleManager : Node
 		{
 			sprite.Position = map.get_plant_anchor(col, lane) + CRATER_OFFSET;
 		}
-		sprite.ZIndex = lane * 50 + 5;
+		sprite.ZIndex = RenderLayers.row(lane, RenderLayers.ROW_GROUND);
 		get_battlefield().AddChild(sprite);
 		_craters[key] = new GodotDictionary { { "left", seconds }, { "node", sprite } };
 	}
@@ -2468,7 +2468,7 @@ public partial class BattleManager : Node
 			Position = map.get_plant_anchor(col, lane) + GraveStone.DRAW_OFFSET + cel_offset,
 			cel_offset = cel_offset,
 			// 原版 RenderLayer::RENDER_LAYER_GROUND + 5：压在地面上、垫在植物(10)下面
-			ZIndex = lane * Entity.Z_INDEX_STEP + 5,
+			ZIndex = RenderLayers.row(lane, RenderLayers.ROW_GROUND),
 		};
 		get_battlefield().AddChild(grave);
 		// 原版 `mGridCelLook = Rand(20)`：列 = look % 5，行 = 顶行 1 / 特殊 0 / 其余 2 + look % 2。
