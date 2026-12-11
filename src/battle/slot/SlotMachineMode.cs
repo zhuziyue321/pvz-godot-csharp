@@ -792,7 +792,7 @@ public partial class SlotMachineMode : BattleMode
 		{
 			return;
 		}
-		var sun = _bank.get_available_sun();
+		var sun = _bank.sun;
 		if (sun >= level.slot_win_sun)
 		{
 			_win_reported = true;
@@ -963,6 +963,9 @@ public partial class SlotMachineMode : BattleMode
 		var stream = AssetRegistry.get_audio(path);
 		if (stream != null)
 		{
+	///
+	/// 判据是 `mSunMoney`（卡槽余额，不含飞行途中的阳光）：原版 `aSunMoney = ClampInt(mBoard->mSunMoney, ...)`，
+	/// 1900 的「就要成功了！」与 2000 的掉奖杯都按它算，这样进度条走满与判胜同一拍。
 			SoundManager.Instance.play_sfx_with_pool(stream);
 		}
 	}

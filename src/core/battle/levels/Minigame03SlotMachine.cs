@@ -137,12 +137,28 @@ public partial class Minigame03SlotMachine : BattleLevel
 
 	/// <summary>
 	/// 进度条改画「已收集阳光 / 2000」（原版 `mProgressMeterWidth` 拉霸分支）
+	///
+	/// 口径是 `mSunMoney`（卡槽里的余额 `SeedBank.sun`），**不含飞行途中的阳光**：
+	/// 原版 `TodAnimateCurve(0, SLOT_MACHINE_WINNING_SCORE, aSunMoney, ...)` 里 `aSunMoney`
+	/// 就是 `mSunMoney`，进度条与卡槽数字、文字三处必须同一个数。
 	/// </summary>
 	public override float get_progress_ratio_override()
 	{
 				if (_seed_bank == null || !GodotObject.IsInstanceValid(_seed_bank))
 			return 0.0f;
-		return Mathf.Clamp((float)_seed_bank.get_available_sun() / (float)Mathf.Max(slot_win_sun, 1), 0.0f, 1.0f);
+		return Mathf.Clamp((float)_seed_bank.sun / (float)Mathf.Max(slot_win_sun, 1), 0.0f, 1.0f);
+	}
+
+	/// <summary>
+	/// 进度条正中写「已收集阳光/2000 太阳」（原版 `DrawProgressMeter()` 的 SLOT_MACHINE 分支：
+	/// `%d/%d [SUN]`、`ClampInt(mSunMoney, 0, 2000)`）
+	/// </summary>
+	public override string get_progress_meter_text()
+	{
+				if (_seed_bank == null || !GodotObject.IsInstanceValid(_seed_bank))
+			return "";
+		int target = slot_win_sun > 0 ? slot_win_sun : 2000;
+		return $"{Mathf.Clamp(_seed_bank.sun, 0, target)}/{target} {LawnStrings.get("SUN", "太阳")}";
 	}
 
 	/// <summary>
