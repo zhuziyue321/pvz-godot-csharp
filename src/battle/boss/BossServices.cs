@@ -159,6 +159,7 @@ public partial class BossServices : BattleMode
 			{ "spawn_ball", Callable.From((bool fire, int lane) => spawn_ball(fire, lane)) },
 			{ "kill_all", Callable.From(burn_all_except_boss) },
 			{ "kill_balls", Callable.From(destroy_balls) },
+			{ "kill_fire_ball", Callable.From(destroy_fire_ball) },
 			{ "boss_explosion", Callable.From(boss_explosion) },
 			{ "boss_small_explosion", Callable.From(boss_small_explosion) },
 			{ "boss_shake", Callable.From(boss_shake) },
@@ -323,6 +324,33 @@ public partial class BossServices : BattleMode
 		{
 			_ball.QueueFree();
 		}
+		_ball = null;
+	}
+
+	/// <summary>
+	/// 销毁场上那颗火球（原版 `Zombie::BossDestroyFireball()`，只在受击 / 冰封 / 死亡时对**火球**做）
+	///
+	/// 冰球不在此列：原版 `BossDestroyFireball()` 先判 `mIsFireBall`，冰球会照常飞。
+	/// 收场时球心周围炸 6 团火（`REANIM_JALAPENO_FIRE`，角度 `2πi/6 + π/2`、半径 60）。
+	/// </summary>
+	public void destroy_fire_ball()
+	{
+		if (_ball == null || !IsInstanceValid(_ball) || !_ball.is_fire)
+		{
+			return;
+		}
+		var parent = manager.get_battlefield();
+		if (parent != null)
+		{
+			int z = _ball.ZIndex + 1;
+			for (int i = 0; i < 6; i++)
+			{
+				float angle = Mathf.Tau * i / 6.0f + Mathf.Pi / 2.0f;
+				var at = _ball.Position + new Vector2(Mathf.Sin(angle), Mathf.Cos(angle)) * 60.0f;
+				OneShotEffect.spawn_fire(parent, at, z, 0.5f, 1.0f);
+			}
+		}
+		_ball.QueueFree();
 		_ball = null;
 	}
 

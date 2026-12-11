@@ -90,7 +90,9 @@ public partial class Plant : Entity
 	public const float REANIM_FPS = 12.0f;
 
 	/// <summary>
-	/// 原版 `PARTICLE_MINDCONTROL`：20 颗光点向外散开（`MindControl.xml`）
+	/// 原版 `PARTICLE_MINDCONTROL`：20 颗光点从半径 30 的圆上均分一圈向外散开
+	/// （`MindControl.xml`：`CircleEvenSpacing` + `AlignLaunchSpin` + `ParticleSpinAngle 180`，
+	/// 缩放是 `[.3 .6] → [.4 .8] → [.3 .6]` 的随机区间）
 	/// </summary>
 	public static readonly GodotDictionary MIND_CONTROL_PARTICLE = new GodotDictionary
 	{
@@ -103,9 +105,10 @@ public partial class Plant : Entity
 		{ (Variant)"radius_max", (Variant)30.0f },
 		{ (Variant)"speed_min", (Variant)100.0f },
 		{ (Variant)"speed_max", (Variant)110.0f },
-		{ (Variant)"even_spacing", (Variant)true },
+		{ (Variant)"even_spacing", (Variant)20 },
+		{ (Variant)"align_launch_spin", (Variant)true },
 		{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f, (Variant)"linear" }, (Variant)new GodotArray { (Variant)0.7f, (Variant)0.1f }, (Variant)new GodotArray { (Variant)0.7f, (Variant)0.85f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
-		{ (Variant)"scale_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.3f, (Variant)0.0f, (Variant)"linear" }, (Variant)new GodotArray { (Variant)0.8f, (Variant)0.5f }, (Variant)new GodotArray { (Variant)0.3f, (Variant)1.0f } } },
+		{ (Variant)"scale_range_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.3f, (Variant)0.6f, (Variant)0.0f, (Variant)"linear" }, (Variant)new GodotArray { (Variant)0.4f, (Variant)0.8f, (Variant)0.5f }, (Variant)new GodotArray { (Variant)0.3f, (Variant)0.6f, (Variant)1.0f } } },
 		{ (Variant)"friction_x", (Variant)0.1f },
 		{ (Variant)"friction_y", (Variant)0.1f },
 		{ (Variant)"spin_start", (Variant)180.0f },
@@ -835,6 +838,10 @@ public partial class Plant : Entity
 	///
 	/// 压扁伤害由冰车等载具用 `DamageKeys.TYPE_SQUISH` 发；这一钩子把血条完全让开，
 	/// 只决定演出（原版 `Squish()` 根本不走 `TakeDamage`）。
+	///
+	/// 顺序照抄原版：`if (!mIsAsleep)` **只包住**「灰烬植物 / 已起身土豆雷先 `DoSpecial()`」这两条；
+	/// 睡着的蘑菇照样被压扁（只是不引爆），所以「醒着」这个条件必须收进这两个分支里，
+	/// 不能把 `mIsAsleep` 当成碾压免疫。
 	/// </summary>
 	public override int _modify_damage(GodotDictionary damage)
 	{
@@ -847,12 +854,8 @@ public partial class Plant : Entity
 		{
 			return 0;
 		}
-		// 睡着 / 窝瓜已起身：免疫（原版 `if (!mIsAsleep)` 与 `SEED_SQUASH && mState != NOTREADY` 直接 return）
-		if (_asleep)
-		{
-			return 0;
-		}
-		if (definition != null && SQUISH_EXPLOSIVE_IDS.Contains(definition.id))
+		// 原版 `if (!mIsAsleep) { 灰烬植物 → DoSpecial(); 已起身土豆雷 → DoSpecial(); }`
+		if (!_asleep && definition != null && SQUISH_EXPLOSIVE_IDS.Contains(definition.id))
 		{
 			// 灰烬植物被压先炸（原版 `DoSpecial()`）；冰菇 / 末日菇走 `PlantInstantComponent`
 			if (behavior is PlantBombComponent bomb)
@@ -865,16 +868,15 @@ public partial class Plant : Entity
 			}
 			return 0;
 		}
-		if (definition != null && definition.id == "pvz:potato_mine" && behavior is PlantBombComponent mine)
+		if (!_asleep && definition != null && definition.id == "pvz:potato_mine"
+				&& behavior is PlantBombComponent mine && mine.is_armed_mine())
 		{
 			// 原版：已起身的土豆雷被压先炸；还埋着的走普通压扁
-			if (mine.is_armed_mine())
-			{
-				mine.detonate();
-				return 0;
-			}
+			mine.detonate();
+			return 0;
 		}
-		else if (behavior is PlantSquashComponent squash && !squash.is_ready())
+		// 原版 `if (mSeedType == SEED_SQUASH && mState != STATE_NOTREADY) return;`：已起跳的窝瓜免疫
+		if (behavior is PlantSquashComponent squash && !squash.is_ready())
 		{
 			return 0;
 		}
@@ -1749,7 +1751,8 @@ public partial class Plant : Entity
 	///   · 醒着的灰烬 / 定时炸弹（樱桃、火爆辣椒）—— 反正马上要炸；
 	///   · 已经起身的土豆雷 —— 一碰就炸，咬不动；
 	///   · 还没就绪的窝瓜（`mState != NOTREADY`）—— 已经在起跳，压不到；
-	///   · 醒着的迷糊菇 —— 第一口咬合音里就策反，植物自己 `Die()`，从不受啃食伤害。
+	///   · 醒着的迷糊菇 —— 第一口咬合音里就策反，植物自己 `Die()`，从不受啃食伤害；
+	///   · 醒着的冰川菇 —— 咬到就 `DoSpecial()` 冻全场（见 `try_do_special_on_bite()`），同样不扣血。
 	/// 埋着的土豆雷 / 待命的窝瓜照常可以咬。
 	/// 另外刚种下 100 tick 内的花盆 / 莲叶（原版 `STATE_FLOWERPOT_INVULNERABLE` /
 	/// `STATE_LILYPAD_INVULNERABLE`）也咬不动：僵尸照样停在原地啃，只是不掉血。
@@ -1775,6 +1778,11 @@ public partial class Plant : Entity
 		if (definition != null && definition.behavior == PlantDef.BEHAVIOR_HYPNOSIS && !_asleep)
 		{
 			// 原版 `EatPlant()` 白名单：醒着的迷糊菇不掉血（策反在咬合音那一拍）
+			return false;
+		}
+		if (behavior is PlantInstantComponent instant && instant.is_freeze() && !_asleep)
+		{
+			// 原版 `EatPlant()` 白名单：醒着的冰川菇咬一口就 `DoSpecial()`，不扣血
 			return false;
 		}
 		return true;
@@ -1920,6 +1928,28 @@ public partial class Plant : Entity
 			}
 		}
 		return true;
+	}
+
+	/// <summary>
+	/// 被僵尸咬到的瞬间：醒着的冰川菇当场引爆（原版 `Zombie::EatPlant()` 的 `SEED_ICESHROOM` 分支）
+	///
+	/// 原版顺序：`StartEating()` → 灰烬 / 冰川菇这类在「咬了也不掉血」的白名单里先 `return`，
+	/// 紧接着 `SEED_ICESHROOM &amp;&amp; !mIsAsleep` 就把 `DoSpecial()` 叫起来 ——
+	/// 所以点到即冻全场，这一口不扣血。睡着的（白天 / 没咖啡豆）照样能被啃掉。
+	/// 返回 true = 已引爆，啃食组件这一口不要再扣血。
+	/// </summary>
+	public bool try_do_special_on_bite()
+	{
+		if (_asleep || !is_alive())
+		{
+			return false;
+		}
+		if (behavior is PlantInstantComponent instant && instant.is_freeze())
+		{
+			instant.detonate();
+			return true;
+		}
+		return false;
 	}
 
 	#endregion

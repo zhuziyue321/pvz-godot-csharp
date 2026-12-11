@@ -204,6 +204,59 @@ public partial class ZombieParticles : RefCounted
 	public static readonly Vector2 DUST_FOOT_OFFSET = new Vector2(81.0f, 106.0f);
 
 	/// <summary>
+	/// 化冻的碎冰：`particles/IceTrapRelease.xml`
+	///
+	/// 5~10 颗冰晶（`icetrap_particles.png` 4 帧）从脚下 60×80 的框里朝四周崩开
+	/// （速度 100~150、随机自转 ±600），50 tick 寿命；`Acceleration Y 0 15,40` 是 40 tick 内
+	/// 把下落加速度从 0 拉到 15，这里按常值 15 近似。
+	/// </summary>
+	public static readonly GodotDictionary ICE_TRAP_RELEASE = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/images/icetrap_particles.png" },
+		{ (Variant)"cols", (Variant)4 },
+		{ (Variant)"rows", (Variant)1 },
+		{ (Variant)"row", (Variant)0 },
+		{ (Variant)"frames", (Variant)4 },
+		{ (Variant)"count_min", (Variant)5 },
+		{ (Variant)"count_max", (Variant)10 },
+		{ (Variant)"duration", (Variant)50 },
+		{ (Variant)"system_duration", (Variant)100 },
+		{ (Variant)"box_x", (Variant)new GodotArray { (Variant)(-20.0f), (Variant)0.0f } },
+		{ (Variant)"box_y", (Variant)new GodotArray { (Variant)(-70.0f), (Variant)(-10.0f) } },
+		{ (Variant)"speed_min", (Variant)100.0f },
+		{ (Variant)"speed_max", (Variant)150.0f },
+		{ (Variant)"random_angle", (Variant)true },
+		{ (Variant)"accel_y", (Variant)15.0f },
+		{ (Variant)"scale_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.3f, (Variant)0.0f, (Variant)"linear" }, (Variant)new GodotArray { (Variant)1.5f, (Variant)0.1f }, (Variant)new GodotArray { (Variant)1.5f, (Variant)0.7f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
+		{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f, (Variant)"linear" }, (Variant)new GodotArray { (Variant)1.0f, (Variant)0.8f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
+		{ (Variant)"random_launch_spin", (Variant)true },
+		{ (Variant)"spin_min", (Variant)(-600.0f) },
+		{ (Variant)"spin_max", (Variant)600.0f },
+	};
+
+	/// <summary>
+	/// 化冻碎冰的出生点（原版 `AddAttachedParticle(75, 106, ...)`，相对僵尸原点）
+	/// </summary>
+	public static readonly Vector2 ICE_TRAP_RELEASE_OFFSET = new Vector2(75.0f, 106.0f);
+
+	/// <summary>
+	/// 冰封解除：在僵尸脚下撒一撮碎冰（原版 `PARTICLE_ICE_TRAP_RELEASE`）
+	/// </summary>
+	public static void ice_trap_release(Zombie zombie)
+	{
+		if (zombie == null || !zombie.IsInsideTree())
+		{
+			return;
+		}
+		Node parent = zombie.GetParent();
+		if (parent == null)
+		{
+			return;
+		}
+		TodParticle.spawn(parent, zombie.Position + ICE_TRAP_RELEASE_OFFSET, ICE_TRAP_RELEASE);
+	}
+
+	/// <summary>
 	/// 伴舞从地里升起：`particles/DancerRise.xml` 的「土块飞溅」一支
 	///
 	/// 原版同一系统里还有一簇大土块（`DIRTBIG`，2 秒后落定）；这里只保留飞溅那支，

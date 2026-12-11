@@ -170,9 +170,15 @@ public partial class Zombie : Entity
 	};
 
 	/// <summary>
-	/// 原版 `Zombie::ApplyChill(true)`：`mChilledCounter = 1000` tick = 10 秒
+	/// 普通减速：原版 `Zombie::ApplyChill(false)` 把 `mChilledCounter` 顶到 1000 tick = 10 秒
 	/// </summary>
 	public const float CHILL_SECONDS = 10.0f;
+
+	/// <summary>
+	/// 冰陷阱（冰川菇 / 冰面）附带的长减速：原版 `ApplyChill(true)` 顶的是 **2000 tick = 20 秒**
+	/// （比冰封本身长，化冻后还会再慢一段时间）
+	/// </summary>
+	public const float ICE_TRAP_CHILL_SECONDS = 20.0f;
 
 	/// <summary>
 	/// 僵王残血闪灰的血量门槛（原版 `BOSS_FLASH_HEALTH_FRACTION`：`&lt; 总量 / 10` 才闪）
@@ -2030,12 +2036,7 @@ public partial class Zombie : Entity
 			_freeze_left = Mathf.Max(_freeze_left - dt, 0.0f);
 			if (_freeze_left <= 0.0f)
 			{
-				if (animator != null)
-				{
-					animator.set_frozen(false);
-				}
-				_set_ice_tint(is_chilled());
-				_refresh_anim_speed();
+				_release_ice_trap();
 			}
 		}
 		if (_chill_left <= 0.0f)
@@ -4044,10 +4045,10 @@ public partial class Zombie : Entity
 	}
 
 	/// <summary>
-	/// 被冰川菇冰封（原版 `Zombie::HitIceTrap()`）：减速 + 冻住 4~6 秒 + 20 伤害
+	/// 被冰川菇冰封（原版 `Zombie::HitIceTrap()`）：长减速 + 冻住 4~6 秒 + 20 伤害
 	///
-	/// 原版：`ApplyChill(true)` → 已在减速中冻 300~400 tick，否则 400~600 tick；水里固定 300；
-	/// 然后 `TakeDamage(20, 1U)`（不经护盾）。
+	/// 原版：`ApplyChill(true)`（`mChilledCounter = max(2000, ...)`，即 20 秒）→ 已在减速中冻
+	/// 300~400 tick，否则 400~600 tick；水里固定 300；然后 `TakeDamage(20, 1U)`（不经护盾）。
 	/// </summary>
 	public void hit_ice_trap()
 	{
@@ -4056,7 +4057,7 @@ public partial class Zombie : Entity
 			return;
 		}
 		bool was_cold = is_chilled() || is_frozen();
-		apply_chill();
+		apply_chill(ICE_TRAP_CHILL_SECONDS);
 		if (!can_be_frozen())
 		{
 			return;
@@ -4098,7 +4099,7 @@ public partial class Zombie : Entity
 		{
 			return;
 		}
-		apply_chill();
+		apply_chill(ICE_TRAP_CHILL_SECONDS);
 		bool started = !is_frozen();
 		_freeze_left = Mathf.Max(seconds, 0.0f);
 		if (started && _freeze_left > 0.0f)
@@ -4110,6 +4111,21 @@ public partial class Zombie : Entity
 			_set_ice_tint(true);
 			_refresh_anim_speed();
 		}
+	}
+
+	/// <summary>
+	/// 冰封到点（原版 `RemoveIceTrap()` + `AddAttachedParticle(75, 106, PARTICLE_ICE_TRAP_RELEASE)`）：
+	/// 化冻、碎冰四溅，再恢复动画倍率；寒意没退就继续挂着蓝白染色
+	/// </summary>
+	public void _release_ice_trap()
+	{
+		ZombieParticles.ice_trap_release(this);
+		if (animator != null)
+		{
+			animator.set_frozen(false);
+		}
+		_set_ice_tint(is_chilled());
+		_refresh_anim_speed();
 	}
 
 	/// <summary>

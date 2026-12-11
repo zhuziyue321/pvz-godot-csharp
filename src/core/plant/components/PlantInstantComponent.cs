@@ -8,14 +8,19 @@ namespace Pvz;
 /// <summary>
 /// 一次性范围植物：冰川菇（`BEHAVIOR_FREEZE_BOMB`）与末日菇（`BEHAVIOR_DOOM`）。
 ///
-/// 共同点：种下就进入 `STATE_DOINGSPECIAL`，`mDoSpecialCountdown = 100`（1 秒）后结算，然后自己消失。
+/// 共同点：醒着的第一拍进入 `STATE_DOINGSPECIAL`，`mDoSpecialCountdown = 100`（1 秒）后结算，然后自己消失。
 ///   · 冰川菇（原版 `DoSpecial()` 的 `SEED_ICESHROOM`）：`FOLEY_FROZEN` + `IceZombies()` +
 ///     `PARTICLE_ICE_TRAP`（全屏白闪 + 40 颗雪花），每个僵尸 `HitIceTrap()`（冰冻 4~6 秒 + 20 伤害）。
 ///   · 末日菇（原版 `UpdateDoomShroom()` + `DoSpecial()`）：播 `anim_explode`（23 fps）+ 倒吸气音，
 ///     到点 `SOUND_DOOMSHROOM`、半径 250 / 上下各 3 行烧死、清掉本格其它植物、留 180 秒弹坑、
 ///     `PARTICLE_DOOM`、`ShakeBoard(3, -4)`。
 ///
-/// 弹坑记在 `BattleManager`（`add_crater()`）；本组件只负责发请求。
+/// 两条时序都照原版卡在「醒着的第一拍」：`UpdateDoomShroom()` / `UpdateIceShroom()` 开头就是
+/// `if (mIsAsleep) return`，所以白天种下的蘑菇**不会**先播倒吸气 / 膨胀动画再睡过去，而是等
+/// 咖啡豆叫醒之后才起手（100 tick 引信也从那一刻算）。
+///
+/// 弹坑记在 `BattleManager`（`add_crater()`）；管理器是地图的兄弟节点、不在植物父链上，
+/// 所以经地图转发（`BattleMap.note_crater()`），别在这里沿父链找管理器。
 ///
 /// 移植自 `src/core/plant/components/plant_instant_component.gd`（`extends PlantBehaviorComponent`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>
@@ -190,6 +195,16 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 
 	private float _countdown = FUSE_SECONDS;
 
+	/// <summary>
+	/// 引信已经起手（原版 `mState == STATE_DOINGSPECIAL`）
+	/// </summary>
+	private bool _started = false;
+
+	/// <summary>
+	/// 已经排了一拍延后起手（躲开宿主 `_ready()` 里延后的 `_apply_day_sleep()`）
+	/// </summary>
+	private bool _start_pending = false;
+
 	private bool _triggered = false;
 
 	private RandomNumberGenerator _rng;
@@ -207,13 +222,12 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 		_rng.Randomize();
 	}
 
-	public override void _Ready()
+	/// <summary>
+	/// 这颗是不是冰川菇（不是末日菇）：僵尸咬到醒着的冰川菇要当场引爆（原版 `EatPlant()`）
+	/// </summary>
+	public bool is_freeze()
 	{
-		if (_kind == Kind.DOOM)
-		{
-			SoundManager.Instance.play_foley(AssetRegistry.get_audio(REVERSE_EXPLOSION_SOUND));
-			Callable.From(_play_action).CallDeferred();
-		}
+		return _kind == Kind.FREEZE;
 	}
 
 	/// <summary>
@@ -226,6 +240,7 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 			return;
 		}
 		_triggered = true;
+		_started = true;
 		if (_kind == Kind.DOOM)
 		{
 			_do_doom();
@@ -238,8 +253,19 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 
 	public override void _Process(double delta)
 	{
-		if (!is_active() || _triggered)
+		if (_triggered || !is_active())
 		{
+			return;
+		}
+		if (!_started)
+		{
+			// 延后一拍起手：宿主 `_ready()` 里 `_apply_day_sleep()` 也是延后调，
+			// 同一帧里谁先谁后没保证，等这一拍过完再判「醒着没有」。
+			if (!_start_pending)
+			{
+				_start_pending = true;
+				Callable.From(_begin).CallDeferred();
+			}
 			return;
 		}
 		_countdown -= (float)delta;
@@ -259,9 +285,30 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 
 	#region 内部
 
+	/// <summary>
+	/// 原版 `UpdateDoomShroom()` / `UpdateIceShroom()` 的第一拍：醒着才进入 `STATE_DOINGSPECIAL`
+	///
+	/// 末日菇这一刻播 `anim_explode` + `FOLEY_REVERSE_EXPLOSION`；冰川菇不播动画。
+	/// 睡着的就什么都不做，下一拍再看（咖啡豆叫醒后才起手）。
+	/// </summary>
+	public void _begin()
+	{
+		_start_pending = false;
+		if (_started || _triggered || !is_active())
+		{
+			return;
+		}
+		_started = true;
+		if (_kind == Kind.DOOM)
+		{
+			SoundManager.Instance.play_foley(AssetRegistry.get_audio(REVERSE_EXPLOSION_SOUND));
+			_play_action();
+		}
+	}
+
 	public void _play_action()
 	{
-		if (!is_active() || plant.animator == null || definition == null)
+		if (plant.animator == null || definition == null)
 		{
 			return;
 		}
@@ -270,13 +317,11 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 		{
 			return;
 		}
-		float length = plant.animator.get_animation_length(anim_name);
-		float speed = DOOM_ANIM_FPS / REANIM_FPS;
-		if (length > 0.0f && _countdown > 0.0f)
-		{
-			speed = length / _countdown;
-		}
-		plant.play_animation(anim_name, false, speed);
+		// 原版 `aBodyReanim->mAnimRate = 23.0f`：固定 23 fps（12 fps 的 .tres → 1.9167 倍速），
+		// 不按引信长短拉速。这段 32 帧 / 2.667 秒按 23 fps 播要 1.39 秒，1 秒引信一到就 `Die()`，
+		// 尾巴本来就被切掉（原版同样切）；按引信压缩成 4 倍速反而整段提前放完。
+		plant.end_blink();
+		plant.play_animation(anim_name, false, DOOM_ANIM_FPS / REANIM_FPS);
 	}
 
 	/// <summary>
@@ -295,6 +340,14 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 		foreach (Zombie zombie in _all_zombies())
 		{
 			zombie.hit_ice_trap();
+		}
+		// 原版 `IceZombies()` 第二圈：僵王在飞的**火球**一起收掉（冰球照飞）
+		foreach (Zombie zombie in _all_zombies())
+		{
+			if (zombie.is_boss() && zombie.boss != null)
+			{
+				zombie.boss.destroy_fire_ball();
+			}
 		}
 		// 原版 `IceZombies()` 还写 `mBoard->mIceTrapCounter = 300`：冰冻这 3 秒里
 		//   ① 最后一波的池子 / 空投补怪整支跳过（`SpawnZombiesFromPool/Sky` 开头就 return）；
@@ -362,30 +415,18 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 	}
 
 	/// <summary>
-	/// 让管理器记一个 180 秒弹坑（管理器不在时静默跳过）
+	/// 让管理器记一个 180 秒弹坑（原版 `mBoard->AddACrater(mPlantCol, mRow)->mGridItemCounter = 18000`）
+	///
+	/// 管理器不在植物父链上（地图才是植物的祖先，管理器是地图的兄弟节点），
+	/// 所以照冰川菇那条路走地图转一手；不在战场里（图鉴 / 卡面）静默跳过。
 	/// </summary>
 	public void _request_crater()
 	{
-		var manager = _find_manager();
-		if (manager != null)
+		BattleMap map = plant != null ? plant.find_battle_map() : null;
+		if (map != null)
 		{
-			manager.add_crater(plant.lane, plant.col, CRATER_SECONDS);
+			map.note_crater(plant.lane, plant.col, CRATER_SECONDS);
 		}
-	}
-
-	/// <summary>往上找战斗管理器（植物挂在 `BattleMap.get_lawn()` 下）；不在战场里返回 null</summary>
-	public BattleManager _find_manager()
-	{
-		Node node = plant;
-		while (node != null)
-		{
-			if (node is BattleManager manager)
-			{
-				return manager;
-			}
-			node = node.GetParent();
-		}
-		return null;
 	}
 
 	/// <summary>

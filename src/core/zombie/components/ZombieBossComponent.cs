@@ -1016,6 +1016,15 @@ public partial class ZombieBossComponent : Node
 		_play_driver("laugh", true, DRIVER_REACT_SPEED);
 	}
 
+	/// <summary>
+	/// 冰川菇冻结全场时收掉已经在飞的**火球**（原版 `IceZombies()` 第二圈 `BossDestroyFireball()`）；
+	/// 冰球照飞
+	/// </summary>
+	public void destroy_fire_ball()
+	{
+		_call("kill_fire_ball", new GodotArray {  });
+	}
+
 	public void _start_head_idle_after()
 	{
 		_play("head_idle", true, _zombie.is_chilled() ? 0.5f : 1.0f);

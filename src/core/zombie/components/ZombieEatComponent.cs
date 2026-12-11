@@ -213,6 +213,12 @@ public partial class ZombieEatComponent : Node
 			target = null;
 			return true;
 		}
+		// 原版 `EatPlant()`：醒着的冰川菇咬到就当场 `DoSpecial()` 冻全场（这一口不扣血）
+		if (target.try_do_special_on_bite())
+		{
+			_zombie.start_eating();
+			return false;
+		}
 		// 原版 `EatPlant()` 的白名单：醒着的樱桃 / 辣椒、已起身的土豆雷、起跳中的窝瓜、
 		// 醒着的迷糊菇都咬不动，这一口直接 return（不扣血），植物自己的引信 / 起跳 / 策反照走
 		if (!target.accepts_zombie_bite(_zombie))
