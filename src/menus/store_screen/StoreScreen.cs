@@ -108,7 +108,10 @@ public partial class StoreScreen : Control
         ["garden_snail"] = ("res://pak/reanim/Stinky_turn3.png", new Vector2(58.0f, 58.0f), new Vector2(0.0f, 8.0f)),
         ["garden_tree"] = ("res://pak/images/Store_TreeOfWisdomIcon.png", new Vector2(62.0f, 62.0f), new Vector2(-1.0f, 5.0f)),
         ["garden_tree_food"] = ("res://pak/images/TreeFood.png", new Vector2(62.0f, 62.0f), new Vector2(-1.0f, 7.0f)),
-        ["garden_marigold"] = ("res://pak/reanim/Marigold_head.png", new Vector2(50.0f, 50.0f), new Vector2(2.0f, 12.0f)),
+        // 金盏花不是贴图：原版对 `STORE_ITEM_POTTED_MARIGOLD_*` 走 `DrawPottedPlantIcon()`，
+        // 画的是带盆的整棵幼苗（0.7 倍）。这里只占个 key —— 价格 / 售罄 / 购买仍按它判定，
+        // 图标由 `_add_marigold_icon()` 装配 `GardenPlant`。
+        ["garden_marigold"] = ("", Vector2.Zero, Vector2.Zero),
         ["garden_wheelbarrow"] = ("res://pak/images/Zen_WheelBarrow.png", new Vector2(70.0f, 56.0f), new Vector2(-6.0f, 10.0f)),
     };
 
@@ -122,6 +125,17 @@ public partial class StoreScreen : Control
 
     /// <summary>商品图标底图的透明度：原版 `SetColor(255,255,255,32)`（32/255）</summary>
     public const float ICON_ALPHA = 32.0f / 255.0f;
+
+    /// <summary>
+    /// 金盏花货位的盆栽缩放：原版 `ZenGarden::DrawPottedPlantIcon()` 写死 `DrawPottedPlant(..., 0.7f, true)`。
+    /// </summary>
+    public const float MARIGOLD_ICON_SCALE = 0.7f;
+
+    /// <summary>
+    /// 金盏花货位里盆栽原点（`GardenPlant` 的「格子左上角」）的落点：0.7 倍下盆底
+    /// = 18 + 72×0.7 ≈ 68，刚好压在价签上沿；横向把 75×0.7 的格子居中进 67 宽的货位。
+    /// </summary>
+    public static readonly Vector2 MARIGOLD_ICON_POSITION = new(7.0f, 18.0f);
 
     /// <summary>悬停高亮：原版再加一层 additive 96；这里用提高 alpha 近似</summary>
     public const float ICON_ALPHA_HOVER = 0.55f;
@@ -591,6 +605,14 @@ public partial class StoreScreen : Control
                 };
             }
         }
+        else if (_is_marigold(item_id))
+        {
+            // 原版 `StoreScreen::DrawItemIcon()`：`STORE_ITEM_POTTED_MARIGOLD_*` 不走贴图，
+            // 走 `mApp->mZenGarden->DrawPottedPlantIcon(g, aPosX, aPosY, &mPottedPlantSpecs)`，
+            // 即 `DrawPottedPlant(..., 0.7f, true)` —— 连盆画整棵幼苗。
+            icon.Visible = false;
+            _add_marigold_icon(root);
+        }
         else if (GARDEN_ICONS.TryGetValue(item_id.ToString(), out var garden))
         {
             // 花园道具：实色贴图，直接按原版图标大小画
@@ -691,6 +713,37 @@ public partial class StoreScreen : Control
         button.Pressed += () => _on_item_pressed(item, profile);
         root.AddChild(button);
         return root;
+    }
+
+    /// <summary>
+    /// 金盏花货位的图标：复用花园的 `GardenPlant`（花盆 + 幼苗同一套装配），缩到原版的 0.7 倍。
+    ///
+    /// 原版 `StoreScreen` 的 `mPottedPlantSpecs` 由 `InitializePottedPlant(SEED_MARIGOLD)` 初始化：
+    /// 幼苗（`PLANTAGE_SPROUT`）、朝向随机；`DrawPottedPlant` 对「金盏花 + 幼苗」不换成
+    /// `VARIATION_SPROUT_NO_FLOWER`，所以画出来是一株**带花的小芽**。这边没有颜色变体系统，
+    /// 直接用花园里那株幼苗。气泡 / 产币都不需要，`SetProcess(false)` 让它整帧静止。
+    /// </summary>
+    private static void _add_marigold_icon(Control root)
+    {
+        var potted = new GardenPlant
+        {
+            Name = "MarigoldPotted",
+            Position = MARIGOLD_ICON_POSITION,
+            Scale = new Vector2(MARIGOLD_ICON_SCALE, MARIGOLD_ICON_SCALE),
+            suppress_bubble = true,
+        };
+        root.AddChild(potted);
+        var data = GardenSave.make_new_plant("pvz:marigold");
+        // `GardenPlant.setup()` 里的 `_build()` 要 `GetTree()`，得等 root 进树后（与紫卡的 SeedPacketWidget 同理）
+        root.Ready += () =>
+        {
+            if (!GodotObject.IsInstanceValid(potted))
+            {
+                return;
+            }
+            potted.setup(GardenDefs.Area.GREENHOUSE, -1, data);
+            potted.SetProcess(false);
+        };
     }
 
     private Vector2 _slot_position(int index)
