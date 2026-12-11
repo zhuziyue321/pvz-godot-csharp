@@ -304,6 +304,12 @@ public partial class StoreScreen : Control
         }
 
         _build_pages();
+        // 花园 / 智慧树页进店：原版 `aStore->mPage = STORE_PAGE_ZEN1 / ZEN2`，直接落到那一页
+        if (GardenDefs.store_open_page >= 0)
+        {
+            _page = Mathf.Clamp(GardenDefs.store_open_page, 0, Mathf.Max(_pages.Count - 1, 0));
+            GardenDefs.store_open_page = -1;
+        }
         _prev_button.Pressed += _on_prev_pressed;
         _next_button.Pressed += _on_next_pressed;
         _back_button.Pressed += _on_back_pressed;
@@ -319,6 +325,11 @@ public partial class StoreScreen : Control
         if (award_next_level > 0)
         {
             _set_back_label("下一关");
+        }
+        // 花园 / 智慧树页进店：原版 `aStore->mBackButton->SetLabel(_S("[STORE_BACK_TO_GAME]"))`
+        else if (!string.IsNullOrEmpty(GardenDefs.store_return_scene) && LawnStrings.has("STORE_BACK_TO_GAME"))
+        {
+            _set_back_label(LawnStrings.get("STORE_BACK_TO_GAME"));
         }
         var profile = UserManager.Instance.get_current_profile();
         Log.Info($"商店：进店（{STORE_CATALOG.Length} 件商品 / {_pages.Count} 页，金币 {(profile != null ? BattleHud.format_money(profile.coins) : "$0")}）");

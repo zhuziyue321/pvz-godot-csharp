@@ -272,6 +272,10 @@ public partial class ZenGardenScreen : Control
     /// <summary>教程「去商店」那一步白送的肥料袋数（原版 `DoStoreScreen()` 的 `+5`）</summary>
     public const int ZEN_TUTORIAL_FERTILIZER = 5;
 
+    /// <summary>`StorePages::STORE_PAGE_ZEN1` / `_ZEN2` 在本作商店页列表里的下标（0/1 页是普通货，2/3 是花园两页）</summary>
+    public const int STORE_PAGE_ZEN1 = 2;
+    public const int STORE_PAGE_ZEN2 = 3;
+
     //endregion
 
     private Control _stage = null;
@@ -294,6 +298,9 @@ public partial class ZenGardenScreen : Control
     private readonly List<WateringAction> _watering = new();
     private GardenStinky _stinky = null;
     private GardenTree _tree = null;
+
+    /// <summary>上一帧树能不能喂（`TreeOfWisdomCanFeed()`）；树肥料格压灰只在它翻转时刷一次</summary>
+    private bool _tree_can_feed = true;
 
     /// <summary>教程里的戴夫（原版 `CrazyDaveEnter()` 的那只 reanim；对话期间才在场）</summary>
     private BattleCrazyDave.DaveAnimator _dave = null;
@@ -418,6 +425,17 @@ public partial class ZenGardenScreen : Control
         _build_dialog();
         _area = _owned_areas.Count > 0 ? (GardenDefs.Area)_owned_areas[0] : GardenDefs.Area.GREENHOUSE;
         _page = 0;
+        // 从花园 / 树页进的商店回来：原版 board 不销毁，回来还停在原来那一页
+        if (GardenDefs.store_return_area >= 0)
+        {
+            var restore = _owned_areas.IndexOf(GardenDefs.store_return_area);
+            if (restore >= 0)
+            {
+                _page = restore;
+                _area = (GardenDefs.Area)_owned_areas[restore];
+            }
+            GardenDefs.store_return_area = -1;
+        }
         _setup_tutorial();
         _rebuild_area();
         _refresh_toolbar();
@@ -699,9 +717,12 @@ public partial class ZenGardenScreen : Control
 
     private void _rebuild_area()
     {
+        // 原版 `TreeOfWisdomNextGarden()` 先 `TreeOfWisdomLeave()`：在途的那袋树肥料结算掉再走
+        _flush_tree();
         _discard_ground_coins();
         _clear_watering();
         _clear_area_nodes();
+        _tree_can_feed = true;
         _hide_tutorial_arrow();
         _cell_rects.Clear();
         _bg.Texture = AssetRegistry.get_texture(GardenDefs.AREA_BACKGROUNDS[(int)_area]);
@@ -1081,8 +1102,42 @@ public partial class ZenGardenScreen : Control
     {
         _tree = new GardenTree { Name = "TreeOfWisdom" };
         _tree.setup(_save.tree_height);
+        // 树肥料播完那一拍才真长高（原版 `TreeOfWisdomToolUpdate()`）：存档 / 音效 / 成就都跟着这一拍
+        _tree.grew += _on_tree_grew;
         _world.AddChild(_tree);
         _world.MoveChild(_tree, 0);
+    }
+
+    /// <summary>
+    /// 树长高 1 英尺（原版 `Challenge::TreeOfWisdomGrow()`）：落盘树高、播 `FOLEY_PLANTGROW`，
+    /// 长到 100 英尺那一锹发 `ToweringWisdom`（`aTreeSize == 100`，不是 ≥100）。
+    /// </summary>
+    private void _on_tree_grew(int feet)
+    {
+        if (_tree == null || !IsInstanceValid(_tree))
+        {
+            return;
+        }
+        _save.tree_height = _tree.height;
+        _play_sfx(SFX_GROW);
+        if (feet == TOWERING_WISDOM_HEIGHT)
+        {
+            _give_achievement(TOWERING_WISDOM_ACHIEVEMENT, $"天天向上（智慧树长到 {feet} 英尺）");
+        }
+        _refresh_toolbar();
+        _save_now();
+    }
+
+    /// <summary>
+    /// 原版 `TreeOfWisdomLeave()`：翻页 / 进商店 / 离园时，在途的那袋树肥料直接结算成长，
+    /// 不然那 1 英尺会跟着树节点一起被丢掉。
+    /// </summary>
+    private void _flush_tree()
+    {
+        if (_tree != null && IsInstanceValid(_tree))
+        {
+            _tree.flush_pending_feed();
+        }
     }
 
     /// <summary>蜗牛找钱用：只交还活着的钱币</summary>
@@ -1200,11 +1255,31 @@ public partial class ZenGardenScreen : Control
         }
         _tutorial_watch_fertilizer();
         _tick_tutorial_flash(d);
+        _tick_tree_feedable();
         if (_money_dirty)
         {
             _money_dirty = false;
             UserManager.Instance.save_users();
         }
+    }
+
+    /// <summary>
+    /// 树肥料格的压灰跟着 `TreeOfWisdomCanFeed()` 变（刚施肥那 4 秒、上一袋在播时压灰）——
+    /// 状态自己会走，工具栏不是每帧重排，所以这里只盯这一个布尔值，变了才刷一次。
+    /// </summary>
+    private void _tick_tree_feedable()
+    {
+        if (_area != GardenDefs.Area.TREE || _tree == null || !IsInstanceValid(_tree))
+        {
+            return;
+        }
+        var can_feed = _tree.can_feed();
+        if (can_feed == _tree_can_feed)
+        {
+            return;
+        }
+        _tree_can_feed = can_feed;
+        _refresh_toolbar();
     }
 
     private void _follow_cursor()
@@ -1428,20 +1503,20 @@ public partial class ZenGardenScreen : Control
         }
         if (_tool == (int)GardenDefs.Tool.TREE_FOOD)
         {
+            // 原版 `Board::MouseDown()` → `TreeOfWisdomTool()`：点完一律 `ClearCursor()`
+            _drop_feeding_tool();
             if (_save.get_tool_num(GardenDefs.Tool.TREE_FOOD) <= 0)
             {
                 _save_advice("没有树肥料了，去商店买一袋。");
                 return;
             }
-            _save.use_tool_num(GardenDefs.Tool.TREE_FOOD);
-            _tree.grow();
-            _save.tree_height = _tree.height;
-            // 原版 `Challenge::TreeOfWisdomFertilize()`：长到 100 英尺发 `ToweringWisdom`
-            if (_tree.height >= TOWERING_WISDOM_HEIGHT)
+            // `TreeOfWisdomCanFeed()`：刚施肥那 4 秒 / 上一袋还没播完都不接
+            if (!_tree.can_feed() || !_tree.feed())
             {
-                _give_achievement(TOWERING_WISDOM_ACHIEVEMENT, $"天天向上（智慧树长到 {_tree.height} 英尺）");
+                return;
             }
-            _play_sfx(SFX_GROW);
+            _save.use_tool_num(GardenDefs.Tool.TREE_FOOD);
+            _play_sfx(SFX_FERTILIZER);
             _refresh_toolbar();
             _save_now();
             return;
@@ -1651,12 +1726,16 @@ public partial class ZenGardenScreen : Control
             slot.icon.Visible = tool != _tool;
             // 戴夫对话期间工具格不接点击（原版连工具都点不动，只推进对话）
             slot.button.Disabled = _dave_dialog_open;
-            // 只剩 0 个的消耗品按 `SetColorizeImages(Color(128,128,128))` 压灰（只有树肥料会走到）
+            // 只剩 0 个的消耗品按 `SetColorizeImages(Color(128,128,128))` 压灰（只有树肥料会走到）；
+            // 原版树肥料还多一条 `!TreeOfWisdomCanFeed()`（刚施肥那 4 秒 / 上一袋在播）也压灰
             var charges = tool == (int)GardenDefs.Tool.FERTILIZER || tool == (int)GardenDefs.Tool.BUG_SPRAY
                 || tool == (int)GardenDefs.Tool.CHOCOLATE || tool == (int)GardenDefs.Tool.TREE_FOOD;
-            slot.icon.Modulate = charges && _save.get_tool_num((GardenDefs.Tool)tool) <= 0
-                ? new Color(0.5f, 0.5f, 0.5f, 1.0f)
-                : Colors.White;
+            var dim = charges && _save.get_tool_num((GardenDefs.Tool)tool) <= 0;
+            if (tool == (int)GardenDefs.Tool.TREE_FOOD && _tree != null && IsInstanceValid(_tree) && !_tree.can_feed())
+            {
+                dim = true;
+            }
+            slot.icon.Modulate = dim ? new Color(0.5f, 0.5f, 0.5f, 1.0f) : Colors.White;
             // 数量右对齐到格内 x = 64；原版 `TodDrawString` 的 y 是基线 65，Label 按顶边摆就是 49
             slot.count.Position = new Vector2(0.0f, 49.0f);
             if (charges && tool != _tool)
@@ -1927,7 +2006,9 @@ public partial class ZenGardenScreen : Control
             || _tool == (int)GardenDefs.Tool.FERTILIZER
             || _tool == (int)GardenDefs.Tool.BUG_SPRAY
             || _tool == (int)GardenDefs.Tool.PHONOGRAPH
-            || _tool == (int)GardenDefs.Tool.CHOCOLATE)
+            || _tool == (int)GardenDefs.Tool.CHOCOLATE
+            // 树肥料也归这条：原版 `TreeOfWisdomTool()` 结尾无条件 `ClearCursor()`
+            || _tool == (int)GardenDefs.Tool.TREE_FOOD)
         {
             _set_tool(-1);
         }
@@ -2289,6 +2370,9 @@ public partial class ZenGardenScreen : Control
     private void _on_store_pressed()
     {
         _play_sfx(SFX_TAP);
+        // 原版 `TreeOfWisdomOpenStore()` / `ZenGarden::DoStoreScreen()`：进店前先结算在途的树肥料；
+        // 普通花园落 zen1 页，树页落 zen2 页（`StorePages::STORE_PAGE_ZEN2`）
+        _flush_tree();
         // 原版 `ZenGarden::OpenStore()`：`VISIT_STORE` 时 `mPurchases[FERTILIZER] = OFFSET + 5`
         // （白送 5 袋，不是加购），然后进商店；回来由 `_setup_tutorial()` 接到 `FERTILIZE_PLANTS`
         if (_save.tutorial_state == TUT_VISIT_STORE && !_save.tutorial_done)
@@ -2297,6 +2381,9 @@ public partial class ZenGardenScreen : Control
             _refresh_toolbar();
         }
         GardenDefs.zen_store_return = true;
+        GardenDefs.store_open_page = _area == GardenDefs.Area.TREE ? STORE_PAGE_ZEN2 : STORE_PAGE_ZEN1;
+        // 原版 board 不销毁，买完回来还停在原来那一页（树页 → 树页）
+        GardenDefs.store_return_area = (int)_area;
         _save_now();
         GardenDefs.store_return_scene = SELF_SCENE;
         GlobalUtils.Instance.change_scene(STORE_SCENE);
@@ -2352,6 +2439,8 @@ public partial class ZenGardenScreen : Control
             return;
         }
         _leaving = true;
+        // 原版 `LeaveGarden()` 之前 TreeOfWisdomLeave() 已经把在途那袋结算成长
+        _flush_tree();
         if (_carried.Count > 0)
         {
             _return_carried();
@@ -2508,8 +2597,9 @@ public partial class ZenGardenScreen : Control
         var tutorial = _save != null && !_save.tutorial_done && st != TUT_OFF;
         var showing_dialog = _dave_dialog_open;
 
-        var store_visible = _area != GardenDefs.Area.TREE
-            && !showing_dialog
+        // 商店木牌在树页也画（原版 `Board::Board()` 给花园 / 树两种模式都建 `mStoreButton`，
+        // 点它走 `TreeOfWisdomOpenStore()`，落 zen2 页）
+        var store_visible = !showing_dialog
             && (!tutorial || st >= TUT_VISIT_STORE);
         _store_button.Visible = store_visible;
         _store_button.Disabled = !store_visible;

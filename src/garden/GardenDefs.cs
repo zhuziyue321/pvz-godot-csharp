@@ -207,6 +207,18 @@ public static class GardenDefs
     public static string store_return_scene = "";
 
     /// <summary>
+    /// 进店时想直接落到哪一页（`StoreScreen` 读后清成 -1）。-1 = 默认第一页；
+    /// 原版花园进店是 `STORE_PAGE_ZEN1`、智慧树页进店是 `STORE_PAGE_ZEN2`。
+    /// </summary>
+    public static int store_open_page = -1;
+
+    /// <summary>
+    /// 从哪一页花园进的商店（`Area` 的 int）；回来后花园停在那一页（原版 board 不销毁）。
+    /// -1 = 没这一说 / 已经从商店回来了。
+    /// </summary>
+    public static int store_return_area = -1;
+
+    /// <summary>
     /// 这次从商店回花园是教程流程里的一圈（原版 board 不销毁，`mTutorialState` 自己就在）。
     /// 花园和商店是两场景，只能靠这个 in-process 标记区分「商店回来」和「退出后重进」。
     /// `ZenGardenScreen::_setup_tutorial()` 读后清空。

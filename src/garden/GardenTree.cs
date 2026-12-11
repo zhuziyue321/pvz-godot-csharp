@@ -31,10 +31,14 @@ public partial class GardenTree : Node2D
     public const string TREE_SCENE = "res://assets/reanim/garden/tree_of_wisdom/TreeOfWisdom.scn";
 
     /// <summary>
-    /// 生长动画按段落在单独 `.tres` 里（`grow1.tres`…`grow51.tres`）：52 段全塞进场景一次要
-    /// 加载 ~10 MB 文本、实测卡 6 秒，所以场景里只留一个空 `AnimationPlayer`，喂一次读一段。
+    /// 生长动画按段落在单独资源里（`grow1.res`…`grow51.res`）：52 段全塞进场景一次要
+    /// 加载 ~10 MB、实测卡 6 秒，所以场景里只留一个空 `AnimationPlayer`，喂一次读一段。
+    /// 2026-12-10 全库重烘成二进制后扩展名是 `.res`（原先是 `.tres`），别再按旧名取。
     /// </summary>
     public const string TREE_ANIM_DIR = "res://assets/reanim/garden/tree_of_wisdom";
+
+    /// <summary>生长动画段的扩展名（重烘后的二进制资源）</summary>
+    public const string TREE_ANIM_EXT = ".res";
 
     /// <summary>
     /// 树顶云（`REANIM_TREEOFWISDOM_CLOUDS`，R2Ga 把 6 朵云烘成一条 52 秒的
@@ -45,11 +49,30 @@ public partial class GardenTree : Node2D
     public const string BUBBLE = "res://pak/images/Store_SpeechBubble2.png";
     /// <summary>`[TREE_OF_WISDOM_HIEGHT]` 取不到时的兜底（原版 key 拼错成 HIEGHT）</summary>
     public const string HEIGHT_TEXT = "{HEIGHT}英尺高";
-    public const int MAX_HEIGHT = 1000;
+    /// <summary>
+    /// 原版 `mChallengeRecords` 一直往上加（只挡 `INT_MAX`），长过 1000 英尺还有 1100 那条台词；
+    /// 这里封个 9999 只为防溢出，画面上 51 段以上都沿用最后一档。
+    /// </summary>
+    public const int MAX_HEIGHT = 9999;
     public const string UI_FONT = "res://assets/fonts/方正少儿_GBK.ttf";
 
     /// <summary>可用的生长动画段数（`anim_grow1..51`）</summary>
     public const int MAX_STAGE = 51;
+
+    /// <summary>
+    /// 树肥料（`REANIM_TREEOFWISDOM_TREEFOOD`）：原版 `TreeOfWisdomFertilize()` 在 `(340, 300)` 建一个
+    /// `GRIDITEM_ZEN_TOOL`，层压到 UI 之上，播完一个循环（`TreeOfWisdomToolUpdate()` 的 `mLoopCount > 0`）
+    /// 才 `TreeOfWisdomGrow()`。
+    /// </summary>
+    public const string TREE_FOOD_SCENE = "res://assets/reanim/garden/tree_food/TreeFood.scn";
+    public static readonly StringName TREE_FOOD_ANIM = "ALL_ANIMS";
+    public static readonly Vector2 TREE_FOOD_POS = new(340.0f, 300.0f);
+
+    /// <summary>原版 `TreeOfWisdomHitTest()` 的四档判定框（800×600 棋盘坐标）</summary>
+    private static readonly Rect2 HIT_TINY = new(310.0f, 275.0f, 175.0f, 175.0f);
+    private static readonly Rect2 HIT_SMALL = new(290.0f, 255.0f, 205.0f, 195.0f);
+    private static readonly Rect2 HIT_MEDIUM = new(290.0f, 215.0f, 205.0f, 225.0f);
+    private static readonly Rect2 HIT_FULL = new(280.0f, 155.0f, 225.0f, 305.0f);
 
     /// <summary>
     /// 原版 `TreeOfWisdomGrow()` 的播放倍率：`PlayReanim(..., 8.0f)`，而 reanim 本身 12 fps，
@@ -107,6 +130,16 @@ public partial class GardenTree : Node2D
     /// <summary>当前说的是 `[TREE_OF_WISDOM_&lt;index&gt;]` 哪一条（原版 `mTreeOfWisdomTalkIndex`）</summary>
     private int _talk_index = 0;
 
+    /// <summary>在播的那袋树肥料（原版 `GRIDITEM_ZEN_TOOL` 那条 grid item）；null = 没在喂</summary>
+    private ReanimAnimator _food_anim = null;
+
+    /// <summary>树肥料动画的兜底计时（秒）：信号万一没来也照样结算</summary>
+    private float _food_left = 0.0f;
+
+    /// <summary>树长高了一英尺（界面接它存档 / 播 `plantgrow` / 发成就）</summary>
+    [Signal]
+    public delegate void grewEventHandler(int feet);
+
     //region 装配
 
     public void setup(int p_height)
@@ -118,7 +151,6 @@ public partial class GardenTree : Node2D
         _add_body();
         _build_label();
         _build_bubble();
-        build_hit();
         set_height(p_height, false);
         _state = STATE_WAITING;
         _state_left = (float)GD.RandRange(7.0, 15.0);
@@ -193,19 +225,24 @@ public partial class GardenTree : Node2D
 
     private void _build_label()
     {
+        /* 原版 `TreeOfWisdomDraw()`：`FONT_HOUSEOFTERROR16` 白色，矩阵锚在 `400 - 字宽/2`、
+           顶端 y = 20（`TodScaleTransformMatrix(..., 400 - w/2, 20 + ascent/2, scale, scale)`）。
+           本作没有位图字，字体换成方正少儿 + 黑描边（画面上等价于 HOUSE_OF_TERROR 的烤边）。 */
         _height_label = new Label
         {
-            Position = new Vector2(300, 82),
-            Size = new Vector2(200, 30),
+            Position = new Vector2(300.0f, 8.0f),
+            Size = new Vector2(200.0f, 44.0f),
             HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
             ZIndex = 30,
             Name = "HeightLabel",
         };
         _height_label.AddThemeFontOverride("font", AssetRegistry.get_font(UI_FONT));
         _height_label.AddThemeFontSizeOverride("font_size", 24);
+        _height_label.AddThemeColorOverride("font_color", new Color(1, 1, 1));
         _height_label.AddThemeColorOverride("font_outline_color", Colors.Black);
         _height_label.AddThemeConstantOverride("outline_size", 4);
-        /* 原版 `aScale` 是绕文字中心缩的（`TodScaleTransformMatrix` 用一个 400 - 宽度/2 的锚点） */
+        /* 缩放绕文字中心（原版矩阵的锚点就是文字中心），牌子宽度固定、文字居中 */
         _height_label.PivotOffset = _height_label.Size * 0.5f;
         AddChild(_height_label);
     }
@@ -216,7 +253,6 @@ public partial class GardenTree : Node2D
         {
             Texture = AssetRegistry.get_texture(BUBBLE),
             Centered = false,
-            Position = new Vector2(252, 118),
             ZIndex = 40,
             Visible = false,
             Name = "Bubble",
@@ -236,14 +272,31 @@ public partial class GardenTree : Node2D
         _bubble.AddChild(_bubble_label);
     }
 
-    /// <summary>点树的判定（树干大致区域；树越高，点得越高）</summary>
-    public void build_hit()
-    {
-    }
-
+    /// <summary>
+    /// 原版 `Challenge::TreeOfWisdomHitTest()`：判定框随树高四档收放 —— 小苗只认树根那一小块，
+    /// 长到 12 英尺以上才把整个树冠算进来（早期版本写的是 `Rect2(40, 0, 720, 580)`，
+    /// 整页都算树，点空白也会说话 / 施肥）。
+    /// </summary>
     public bool can_hit(Vector2 point)
     {
-        return new Rect2(40.0f, 0.0f, 720.0f, 580.0f).HasPoint(point);
+        Rect2 rect;
+        if (height <= 1)
+        {
+            rect = HIT_TINY;
+        }
+        else if (height < 7)
+        {
+            rect = HIT_SMALL;
+        }
+        else if (height < 12)
+        {
+            rect = HIT_MEDIUM;
+        }
+        else
+        {
+            rect = HIT_FULL;
+        }
+        return rect.HasPoint(point);
     }
 
     //endregion
@@ -318,7 +371,7 @@ public partial class GardenTree : Node2D
         _player.Seek(stage <= 1 ? 0.0 : animation.Length * 0.999, true);
     }
 
-    /// <summary>按需把第 `stage` 段的 `.tres` 读进来并挂到播放器上；失败返回 null（已打日志）</summary>
+    /// <summary>按需把第 `stage` 段的动画读进来并挂到播放器上；失败返回 null（已打日志）</summary>
     private Animation _ensure_animation(int stage)
     {
         if (_player == null)
@@ -339,10 +392,11 @@ public partial class GardenTree : Node2D
         }
         else
         {
-            loaded = AssetRegistry.get_resource($"{TREE_ANIM_DIR}/{anim}.tres") as Animation;
+            var path = $"{TREE_ANIM_DIR}/{anim}{TREE_ANIM_EXT}";
+            loaded = AssetRegistry.get_resource(path) as Animation;
             if (loaded == null)
             {
-                Log.Error($"智慧树：生长动画加载失败（{TREE_ANIM_DIR}/{anim}.tres）");
+                Log.Error($"智慧树：生长动画加载失败（{path}）");
                 return null;
             }
             _loaded[stage] = loaded;
@@ -395,6 +449,15 @@ public partial class GardenTree : Node2D
     /// </summary>
     public override void _Process(double delta)
     {
+        if (_food_left > 0.0f)
+        {
+            /* 兜底：`animation_finished` 没来（换页前一帧被丢 / 场景被换掉）也照样结算成长 */
+            _food_left -= (float)delta;
+            if (_food_left <= 0.0f)
+            {
+                _finish_feed();
+            }
+        }
         if (_state == STATE_JUST_GREW)
         {
             /* 原版 `mChallengeStateCounter` 每 tick 减 1（30 fps），弹跳与牌子都读它 */
@@ -542,6 +605,88 @@ public partial class GardenTree : Node2D
         say(LawnStrings.get($"TREE_OF_WISDOM_{index}"), seconds);
     }
 
+    /// <summary>
+    /// 原版 `TreeOfWisdomCanFeed()`：刚施肥那 4 秒（`JUST_GREW`）不能再喂；
+    /// 上一袋还在播（原版是一条 `GRIDITEM_ZEN_TOOL`）时也不行。工具格据此压灰、点击也据此拦。
+    /// </summary>
+    public bool can_feed()
+    {
+        return _state != STATE_JUST_GREW && _food_anim == null;
+    }
+
+    /// <summary>
+    /// 原版 `TreeOfWisdomFertilize()`：先在 `(340, 300)` 播一袋树肥料（`PLAY_ONCE_AND_HOLD`、
+    /// 层压到 UI 之上），**播完一个循环**才 `TreeOfWisdomGrow()`
+    /// （`TreeOfWisdomToolUpdate()` 的 `mLoopCount &gt; 0`），播完那条 grid item 就 `Die()`。
+    /// 返回是否真的开始施肥（`can_feed()` 不成立时返回 false）。
+    /// </summary>
+    public bool feed()
+    {
+        if (!can_feed())
+        {
+            return false;
+        }
+        _food_anim = new ReanimAnimator
+        {
+            Name = "TreeFood",
+            Position = TREE_FOOD_POS,
+            ZIndex = 60,
+        };
+        AddChild(_food_anim);
+        if (!_food_anim.setup_scene(TREE_FOOD_SCENE, "智慧树树肥料") || !_food_anim.play(TREE_FOOD_ANIM, false))
+        {
+            Log.Warn("智慧树：树肥料动画播不出来，直接长高");
+            _drop_food_anim();
+            grow();
+            return true;
+        }
+        _food_anim.animation_finished += _on_food_animation_finished;
+        _food_left = Mathf.Max(_food_anim.get_animation_length(TREE_FOOD_ANIM), 0.1f) + 0.5f;
+        return true;
+    }
+
+    /// <summary>
+    /// 原版 `TreeOfWisdomLeave()`：翻页 / 进商店 / 离开花园时，还在播的那袋直接结算成长
+    /// （原版遍历所有 `GRIDITEM_ZEN_TOOL` 各调一次 `TreeOfWisdomGrow()`）。
+    /// </summary>
+    public void flush_pending_feed()
+    {
+        if (_food_anim != null)
+        {
+            _finish_feed();
+        }
+    }
+
+    private void _on_food_animation_finished(StringName anim_name)
+    {
+        if (anim_name != TREE_FOOD_ANIM)
+        {
+            return;
+        }
+        _finish_feed();
+    }
+
+    private void _finish_feed()
+    {
+        if (_food_anim == null)
+        {
+            return;
+        }
+        _drop_food_anim();
+        grow();
+    }
+
+    private void _drop_food_anim()
+    {
+        if (_food_anim != null)
+        {
+            _food_anim.animation_finished -= _on_food_animation_finished;
+            _food_anim.QueueFree();
+            _food_anim = null;
+        }
+        _food_left = 0.0f;
+    }
+
     public void grow()
     {
         if (height >= MAX_HEIGHT)
@@ -562,13 +707,31 @@ public partial class GardenTree : Node2D
             _state = STATE_WAITING;
             _state_left = (float)GD.RandRange(7.0, 15.0);
         }
+        /* 原版 `TreeOfWisdomGrow()` 长到 100 英尺那一锹发 `ToweringWisdom`（界面接这一拍存档） */
+        EmitSignal(SignalName.grew, height);
     }
 
     public void say(string text, float seconds = 6.0f)
     {
+        _place_bubble();
         _bubble_label.Text = text;
         _bubble.Visible = true;
         EmitSignal(SignalName.spoke, text);
+    }
+
+    /// <summary>
+    /// 原版 `TreeOfWisdomDraw()` 的气泡锚点按树高分三档（图左上角，800×600 坐标）：
+    /// &lt;7 英尺 `(400, 152)`、&lt;12 `(395, 60)`、其余 `(390, 40)` —— 树越高气泡越往上让。
+    /// </summary>
+    private void _place_bubble()
+    {
+        if (_bubble == null)
+        {
+            return;
+        }
+        _bubble.Position = height < 7
+            ? new Vector2(400.0f, 152.0f)
+            : height < 12 ? new Vector2(395.0f, 60.0f) : new Vector2(390.0f, 40.0f);
     }
 
     /// <summary>点树赐智慧：原版 `TreeOfWisdomGiveWisdom()` 说完停 10 秒（1000 tick）</summary>
