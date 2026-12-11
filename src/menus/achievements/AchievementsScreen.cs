@@ -26,6 +26,8 @@ namespace Pvz;
 /// （按 60fps 折成 1800 px/秒、3600 px/秒²，一次脉冲约 450 px / 0.5 秒）。
 /// 输入与原版一致：滚轮、键盘 ↑ / ↓、右下角按钮；ESC = 回主菜单。
 /// 墙位置钳在 `[2*600+50-16182, 0]`，重开场景自然从第一屏开始。
+/// 右下角石头的「更多 / 顶部」按**墙的位置**换图（离开墙顶就是「顶部」），口径同旧 GDScript；
+/// 原版是「按滚动方向翻转 `mDidPressMoreButton`」，差别见 `docs/模块/二级界面框架.md` §3。
 ///
 /// 进场 / 退场：正常由主菜单挂着一起滑（原版主菜单上滑 600、成就墙贴着下沿补位，两屏同屏）；
 /// 本页单独跑（没有宿主）时才自己滑 600 再切回主菜单 —— 见 [field hosted]。
@@ -148,7 +150,10 @@ public partial class AchievementsScreen : Control
     /// <summary>1 = 往回看（墙体下移），-1 = 继续往下看（墙体上移）</summary>
     private float _scroll_direction = -1.0f;
 
-    /// <summary>右下角按钮当前是不是「顶部」形态（原版 `mDidPressMoreButton`）</summary>
+    /// <summary>
+    /// 右下角按钮当前是不是「顶部」形态：墙离开墙顶（`y &lt; 0`）就是「顶部」，正好停在顶就是「更多」。
+    /// 由墙位推出来，不是独立状态（旧 GDScript `show_top = _wall.position.y &lt; SCROLL_TOP_LIMIT`）。
+    /// </summary>
     private bool _showing_top_button = false;
 
     private Texture2D _tex_more_button = null;
@@ -430,10 +435,11 @@ public partial class AchievementsScreen : Control
     }
 
     /// <summary>
-    /// 右下角石头：按一下翻个方向（原版 `mDidPressMoreButton = !mDidPressMoreButton`）。
+    /// 右下角石头：停在墙顶就往下翻一屏，翻下去了就回顶
+    /// （旧 GDScript `_scroll_direction = -1 if _wall.position.y &gt;= SCROLL_TOP_LIMIT else 1`）。
     ///
-    /// 原版 Update 里每帧还会按 `mScrollDirection` 重算一次这个开关（往下翻 → 立刻变「顶部」，
-    /// 往上翻 → 立刻变「更多」），跟墙现在停在哪一屏无关 —— 这里把重算收在发起滚动的两处。
+    /// 原版是点一下翻转 `mDidPressMoreButton`、方向跟着翻转；这里按墙的实际位置决策，
+    /// 字和方向都由位置推出来，所以按钮不会出现「写着顶部却在往下翻」的中间态。
     /// </summary>
     private void _on_more_pressed()
     {
@@ -442,17 +448,24 @@ public partial class AchievementsScreen : Control
             return;
         }
         _play_sfx(SFX_GRAVEBUTTON);
-        _showing_top_button = !_showing_top_button;
-        _scroll_direction = _showing_top_button ? -1.0f : 1.0f;
+        _scroll_direction = _wall.Position.Y >= SCROLL_TOP_LIMIT ? -1.0f : 1.0f;
         _scroll_value = SCROLL_SPEED;
-        _refresh_more_button();
     }
 
-    /// <summary>贴图跟着开关换（原版 `mDidPressMoreButton` 决定画 more / top 哪一对图）</summary>
+    /// <summary>
+    /// 贴图跟着墙的位置换：停在墙顶画「更多」，滚下去一点就换「顶部」
+    /// （旧 GDScript `show_top = _wall.position.y &lt; SCROLL_TOP_LIMIT`，每帧滚完刷一次）。
+    /// </summary>
     private void _refresh_more_button()
     {
-        _more_button.TextureNormal = _showing_top_button ? _tex_top_button : _tex_more_button;
-        _more_button.TextureHover = _showing_top_button ? _tex_top_highlight : _tex_more_highlight;
+        bool show_top = _wall.Position.Y < SCROLL_TOP_LIMIT;
+        if (show_top == _showing_top_button && _more_button.TextureNormal != null)
+        {
+            return;
+        }
+        _showing_top_button = show_top;
+        _more_button.TextureNormal = show_top ? _tex_top_button : _tex_more_button;
+        _more_button.TextureHover = show_top ? _tex_top_highlight : _tex_more_highlight;
         _more_button.TexturePressed = _more_button.TextureHover;
     }
     //endregion
@@ -481,6 +494,7 @@ public partial class AchievementsScreen : Control
         // 原版是 `int aNewY`：整像素落位。16k 高的墙慢速滚动时，亚像素会让整幅贴图每帧重采样发糊
         _wall.Position = new Vector2(_wall.Position.X,
             Mathf.Round(Mathf.Clamp(new_y, SCROLL_MAX_Y, SCROLL_TOP_LIMIT)));
+        _refresh_more_button();
     }
 
     /// <summary>
@@ -523,7 +537,7 @@ public partial class AchievementsScreen : Control
         return s * s * (3.0f - 2.0f * s);
     }
 
-    /// <summary>发起一次滚动脉冲（滚轮 / ↑↓）。原版 Update 按方向重算按钮形态，跟墙停在哪一屏无关</summary>
+    /// <summary>发起一次滚动脉冲（滚轮 / ↑↓）。按钮形态不在这里定，等墙真的动了由 `_apply_scroll` 按位置刷</summary>
     private void _start_scroll(float direction)
     {
         if (_slide_left > 0.0f || _leaving)
@@ -532,8 +546,6 @@ public partial class AchievementsScreen : Control
         }
         _scroll_direction = direction;
         _scroll_value = SCROLL_SPEED;
-        _showing_top_button = direction < 0.0f;
-        _refresh_more_button();
     }
 
     /// <summary>滚轮（原版 MouseWheel）</summary>
