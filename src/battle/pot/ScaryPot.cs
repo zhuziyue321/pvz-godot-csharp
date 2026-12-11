@@ -81,9 +81,16 @@ public partial class ScaryPot : Node2D
 	public static readonly Vector2 FRONT_OFFSET = new Vector2(0.0f, -52.0f);
 
 	/// <summary>
+	/// 罐子阴影的**贴图中心**（`Sprite2D` 默认居中，位置就是中心）
+	///
 	/// 原版 `TodDrawImageCelCenterScaledF(IMAGE_PLANTSHADOW2, aXPos - 5, aYPos + 72, 1.3)`
+	/// 的名字有欺骗性：那两个坐标是**未缩放贴图的左上角**，缩放绕「左上角 + 贴图半尺寸」那一点走
+	/// （见 [ShadowSprite]；`scale == 1` 的快路径也是左上角对齐，两支一致）。
+	/// 所以阴影中心 = 该点 + (86/2, 36/2) = 该点 + (43, 18)；
+	/// 相对罐图左上角就是 `(-5 + 43, 72 + 18)` = `(38, 90)` —— 本作罐图按 [constant ART_ORIGIN] 摆，
+	/// 阴影跟着同一组 aXPos/aYPos 走。直接拿 (-5, 72) 当中心会整体偏左 43、偏上 18（甩到隔壁格子去）。
 	/// </summary>
-	public static readonly Vector2 SHADOW_OFFSET = new Vector2(-50.0f, -43.0f);
+	public static readonly Vector2 SHADOW_OFFSET = ART_ORIGIN + new Vector2(38.0f, 90.0f);
 
 	public static readonly Vector2 SHADOW_SCALE = new Vector2(1.3f, 1.3f);
 
@@ -119,9 +126,9 @@ public partial class ScaryPot : Node2D
 	public static readonly Vector2 MALLET_ANCHOR = new Vector2(-40.0f, -101.0f);
 
 	/// <summary>
-	/// 原版 `RENDER_LAYER_TOP`：压在罐子 / 僵尸之上；相对罐子 +800，不越 HUD 的 4091
+	/// 原版 `RENDER_LAYER_TOP`：压在罐子 / 僵尸之上；取 <see cref="RenderLayers.WORLD_MALLET"/>，让给顶层层
 	/// </summary>
-	public const int MALLET_Z_INDEX = 800;
+	public const int MALLET_Z_INDEX = RenderLayers.WORLD_MALLET;
 
 	/// <summary>
 	/// 罐子砸开要等锤子挥完（原版是 `mLoopCount > 0` 才开罐）：`anim_open_pot` 7 帧 @ 35 fps ≈ 0.2 秒
@@ -200,7 +207,7 @@ public partial class ScaryPot : Node2D
 		col = pot_col;
 		Name = $"ScaryPot_{col}_{lane}";
 		// 植物层之上、僵尸之下（原版罐子是植物层的格道具，僵尸从前面走过）
-		ZIndex = lane * Entity.Z_INDEX_STEP + 20;
+		ZIndex = RenderLayers.row(lane, RenderLayers.ROW_LADDER);
 		_build_art();
 	}
 

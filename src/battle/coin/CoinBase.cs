@@ -110,9 +110,9 @@ public partial class CoinBase : DropItem
 	public const float ARROW_PERIOD_SECONDS = 1.0f;
 
 	/// <summary>
-	/// 压在战利品（4093）之上，仍让开白场（4095）
+	/// 压在战利品之上，仍让开白场（见 <see cref="RenderLayers.UI_COIN"/>）
 	/// </summary>
-	public const int Z_INDEX = 4094;
+	public const int Z_INDEX = RenderLayers.UI_COIN;
 
 	/// <summary>
 	/// 金币 / 银币 / 钻石转面动画的动画名（R2GA 把整条时间轴叫 `ALL_ANIMS`）
@@ -239,7 +239,7 @@ public partial class CoinBase : DropItem
 		{
 			return;
 		}
-		play_sfx(PICK_SOUND);
+		play_sfx(pick_sound());
 		_start_collect();
 	}
 
@@ -283,6 +283,15 @@ public partial class CoinBase : DropItem
 	public virtual bool plays_land_sound()
 	{
 		return false;
+	}
+
+	/// <summary>
+	/// 被点走时响什么（原版 `Coin::PlayCollectSound()`：金币 / 银币 `FOLEY_COIN`、
+	/// 钻石 `SOUND_DIAMOND`、可用种子包 `SOUND_SEEDLIFT`…）。默认是钱的 `FOLEY_COIN`。
+	/// </summary>
+	public virtual string pick_sound()
+	{
+		return PICK_SOUND;
 	}
 
 	/// <summary>

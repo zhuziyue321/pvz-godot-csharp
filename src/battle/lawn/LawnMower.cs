@@ -418,7 +418,7 @@ public partial class LawnMower : Entity
 	/// </summary>
 	public override int _z_index_offset()
 	{
-		return 46;
+		return RenderLayers.ROW_MOWER;
 	}
 
 	/// <summary>
@@ -1010,6 +1010,9 @@ public partial class LawnMower : Entity
 	/// <summary>
 	/// 车 y 跟着当前 x 重算（原版 `Update()`：`mPosY = GetPosYBasedOnRow(mPosX + 40, mRow) + 23`）。
 	/// 平地上是定值；屋顶斜坡这类随 x 变的地形才看得出，泳池水面同理
+	///
+	/// 基准是 `Board::GetPosYBasedOnRow()`（格子），不是僵尸的 `get_zombie_y()` ——
+	/// 后者多减了 30（脚底对齐），直接拿来 +23 会让车整体浮高一整块，见 `BattleMap.get_mower_y()`。
 	/// </summary>
 	public void _align_to_row()
 	{
@@ -1022,7 +1025,7 @@ public partial class LawnMower : Entity
 		{
 			return;
 		}
-		Position = new Vector2(Position.X, map.get_zombie_y(Position.X + 40.0f, lane) + 23.0f);
+		Position = new Vector2(Position.X, map.get_mower_y(Position.X, lane));
 	}
 
 	/// <summary>

@@ -106,7 +106,13 @@ public partial class BeghouledMode : BattleMode
 
 	public const string TWIST_OVERLAY_TEXTURE = "res://pak/images/Beghouled_Twist_overlay.png";
 
-	public const string MATCH_SOUND = "res://pak/sounds/chime.ogg";
+	/// <summary>
+	/// 配对消除声：原版 `Challenge::BeghouledScore()` 播 `FOLEY_ART_CHALLENGE`，
+	/// 该 foley 在 `TodFoley.cpp:25` 指向 `SOUND_DIAMOND`（`resources.xml` 的 `Sound id="DIAMOND"`）。
+	/// `pak/sounds/diamond.au` 是 8bit/8kHz 的 AU，Godot 不认这个格式，按红线转成
+	/// `assets/sounds/sfx/diamond.wav`，**别拿 chime.ogg 顶替**（chime 是 `FOLEY_CHIME`，捡币声）。
+	/// </summary>
+	public const string MATCH_SOUND = "res://assets/sounds/sfx/diamond.wav";
 
 	public const string FLOOP_SOUND = "res://pak/sounds/floop.ogg";
 
@@ -239,7 +245,7 @@ public partial class BeghouledMode : BattleMode
 		_highlight.Size = new Vector2(80.0f, 100.0f);
 		_highlight.Color = new Color(1.0f, 1.0f, 0.55f, 0.28f);
 		_highlight.MouseFilter = Control.MouseFilterEnum.Ignore;
-		_highlight.ZIndex = 9;
+		_highlight.ZIndex = RenderLayers.ROW_CELL_HIGHLIGHT;
 		_highlight.Visible = false;
 		lawn.AddChild(_highlight);
 		if (twist)
@@ -255,7 +261,7 @@ public partial class BeghouledMode : BattleMode
 				_twist_hover.StretchMode = TextureRect.StretchModeEnum.Scale;
 				_twist_hover.MouseFilter = Control.MouseFilterEnum.Ignore;
 				_twist_hover.Modulate = new Color(1.0f, 1.0f, 1.0f, 0.85f);
-				_twist_hover.ZIndex = 1000;
+				_twist_hover.ZIndex = RenderLayers.WORLD_SELECT;
 				_twist_hover.Visible = false;
 				lawn.AddChild(_twist_hover);
 			}
@@ -447,7 +453,8 @@ public partial class BeghouledMode : BattleMode
 		{
 			return false;
 		}
-		var cell = map.get_cell_at(board_point);
+		// `board_point` 是棋盘点（宿主已经减过原点）：`get_cell_at()` 只吃画布点，走 `cell_at_board()`
+		var cell = map.cell_at_board(board_point);
 		if (cell.X < 0 || cell.X >= BOARD_COLS || cell.Y < 0 || cell.Y >= BOARD_ROWS)
 		{
 			return false;
@@ -468,6 +475,7 @@ public partial class BeghouledMode : BattleMode
 		}
 		_drag_active = true;
 		_drag_cell = cell;
+		// 拖动只看位移：起点与 `_Input` 里的 `motion.Position` 同为**视口**坐标，差值与相机无关
 		_drag_start = GetViewport().GetMousePosition();
 		return true;
 	}
@@ -594,7 +602,7 @@ public partial class BeghouledMode : BattleMode
 			{
 				_nudge(plant_from, new Vector2(direction.X, direction.Y) * 30.0f);
 			}
-			_play(FLOOP_SOUND);
+			_play_foley(FLOOP_SOUND, "FOLEY_FLOOP");
 			return;
 		}
 		var plant_to = manager.get_plant_at(to_cell.Y, to_cell.X);
@@ -614,7 +622,7 @@ public partial class BeghouledMode : BattleMode
 		if (_match_groups(grid).Count == 0)
 		{
 			_nudge(plant_from, new Vector2(direction.X, direction.Y) * 30.0f);
-			_play(FLOOP_SOUND);
+			_play_foley(FLOOP_SOUND, "FOLEY_FLOOP");
 			return;
 		}
 		// 交换成立：两株（或一株 + 空格）一起挪，落地后再结算（原版 `mChallengeState = MOVING`）
@@ -648,7 +656,8 @@ public partial class BeghouledMode : BattleMode
 		{
 			return new Vector2I(-1, -1);
 		}
-		var cell = map.get_cell_at(board_point - new Vector2(40.0f, 40.0f));
+		// `board_point` 是棋盘点：`get_cell_at()` 只吃画布点，直接喂会再减一次原点（整体偏左一格多）
+		var cell = map.cell_at_board(board_point - new Vector2(40.0f, 40.0f));
 		if (cell.X < 0 || cell.X > BOARD_COLS - 2 || cell.Y < 0 || cell.Y > BOARD_ROWS - 2)
 		{
 			return new Vector2I(-1, -1);
@@ -700,7 +709,7 @@ public partial class BeghouledMode : BattleMode
 			{
 				_nudge(plants[i], nudges[i]);
 			}
-			_play(FLOOP_SOUND);
+			_play_foley(FLOOP_SOUND, "FOLEY_FLOOP");
 			return;
 		}
 		_resolving = true;
@@ -765,7 +774,8 @@ public partial class BeghouledMode : BattleMode
 			_twist_hover.Visible = false;
 			return;
 		}
-		var cell = _twist_anchor_at(GetViewport().GetMousePosition() - map.get_battle_origin());
+		// 视口点 → 棋盘（相机不在归位点时直接减原点会偏右，见 `BattleMap` 的坐标口径）
+		var cell = _twist_anchor_at(map.mouse_board_point());
 		if (cell.X < 0)
 		{
 			_twist_hover.Visible = false;
@@ -958,7 +968,7 @@ public partial class BeghouledMode : BattleMode
 		}
 		var length = group.Count;
 		score = Mathf.Min(score + 1, WIN_SCORE);
-		_play(MATCH_SOUND);
+		_play_foley(MATCH_SOUND, "FOLEY_ART_CHALLENGE");
 		// 原版 `BeghouledScore()`：第一次得分才把 4 张包放进卡槽
 		if (!_packets_revealed)
 		{
@@ -1184,7 +1194,7 @@ public partial class BeghouledMode : BattleMode
 			sprite.Texture = atlas;
 		}
 		sprite.Position = map.get_plant_anchor(cell.X, cell.Y) + BattleManager.CRATER_OFFSET;
-		sprite.ZIndex = cell.Y * 50 + 5;
+		sprite.ZIndex = RenderLayers.row(cell.Y, RenderLayers.ROW_GROUND);
 		manager.get_battlefield().AddChild(sprite);
 		_craters[cell] = sprite;
 		_sync_crater_packet();
@@ -1665,6 +1675,19 @@ public partial class BeghouledMode : BattleMode
 		if (stream != null)
 		{
 			SoundManager.Instance.play_sfx_with_pool(stream);
+		}
+	}
+
+	/// <summary>
+	/// 原版 `TodFoley::PlayFoley()`：同族音效 0.1 秒内不叠加
+	/// （多条连线同一帧结算只响一声，见 `TodFoley.cpp` 的 `SoundSystemHasFoleyPlayedTooRecently`）。
+	/// </summary>
+	public void _play_foley(string path, string gate)
+	{
+		var stream = AssetRegistry.get_audio(path);
+		if (stream != null)
+		{
+			SoundManager.Instance.play_foley(stream, 0.0f, new StringName(gate));
 		}
 	}
 
