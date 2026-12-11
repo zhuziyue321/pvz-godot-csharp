@@ -129,6 +129,12 @@ public partial class BulletCollision : Node
 		{
 			return;
 		}
+		// 原版 `CheckForCollision()` 的出屏回收带 `&& !aTargetZombie`：追踪弹目标还在就不收，
+		// 免得猫尾草尖刺从右沿绕回时被提前判死
+		if (bullet.get_motion() == BulletDef.MOTION_HOMING && bullet.has_homing_target())
+		{
+			return;
+		}
 		// 僵尸豌豆往左飞，右沿出屏不代表它没用了（原版把它排除在这条规则外）
 		if (!bullet.definition.hits_plants() && bullet.Position.X > BOARD_WIDTH)
 		{
@@ -153,6 +159,11 @@ public partial class BulletCollision : Node
 		if (bullet.definition.hits_plants())
 		{
 			_resolve_plants(bullet);
+			return;
+		}
+		if (bullet.get_motion() == BulletDef.MOTION_HOMING)
+		{
+			_resolve_homing(bullet);
 			return;
 		}
 		var rect = bullet.get_collision_rect();
@@ -197,6 +208,35 @@ public partial class BulletCollision : Node
 		}
 		/* 僵尸没挡住的子弹才轮到「格子里的靶子」这类额外目标（见 `IBulletTarget`） */
 		_resolve_extra_targets(bullet, rect);
+	}
+
+	/// <summary>
+	/// 追踪弹（猫尾草尖刺）：原版 `CheckForCollision()` 的 `MOTION_HOMING` 支**只结算锁定的那只**——
+	/// 横轴重叠 ≥ 0，且弹体左上角 y 落在僵尸框内（`mPosY &gt; rect.mY &amp;&amp; mPosY &lt; rect.mY+height`）；
+	/// 不扫同行其它僵尸，也不吃植物 / 额外目标。
+	/// </summary>
+	public void _resolve_homing(Bullet bullet)
+	{
+		Entity target = bullet.get_homing_target();
+		if (target == null || !IsInstanceValid(target) || !target.is_alive())
+		{
+			return;
+		}
+		if (!bullet.can_hit(target) || target is not Zombie zombie)
+		{
+			return;
+		}
+		Rect2 zombie_rect = zombie.get_zombie_rect();
+		if (_rect_overlap(bullet.get_collision_rect(), zombie_rect) < 0.0f)
+		{
+			return;
+		}
+		if (bullet.Position.Y <= zombie_rect.Position.Y
+				|| bullet.Position.Y >= zombie_rect.Position.Y + zombie_rect.Size.Y)
+		{
+			return;
+		}
+		bullet.hit(target);
 	}
 
 	/// <summary>

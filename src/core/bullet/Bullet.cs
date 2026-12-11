@@ -51,6 +51,11 @@ public partial class Bullet : Entity
 	public const float TICKS_PER_SECOND = 100.0f;
 
 	/// <summary>
+	/// 追踪弹每 tick 的固定速度（原版 `UpdateNormalMotion()`：`aMotion.Normalize() * 2.0f`）
+	/// </summary>
+	public const float HOMING_SPEED = 2.0f;
+
+	/// <summary>
 	/// 溅射框在原弹体框基础上向右加宽的量（原版 `DoSplashDamage()`：`aDamageRect.mWidth += 100`）
 	/// </summary>
 	public const float SPLASH_EXTRA_WIDTH = 100.0f;
@@ -748,9 +753,16 @@ public partial class Bullet : Entity
 		}
 		else if (motion == BulletDef.MOTION_HOMING)
 		{
+			float before_y = Position.Y;
 			_steer(delta);
 			Position += velocity * delta;
+			/* 原版 `mShadowY += mVelY`：影子跟着弹体一起升降，而不是钉在某一行的地面 */
+			if (!float.IsNaN(shadow_y))
+			{
+				shadow_y += Position.Y - before_y;
+			}
 			_spin_deg = Mathf.RadToDeg(velocity.Angle());
+			_sync_homing_lane();
 		}
 		else if (motion == BulletDef.MOTION_STAR)
 		{
@@ -1003,7 +1015,12 @@ public partial class Bullet : Entity
 	}
 
 	/// <summary>
-	/// 追踪：朝目标转（原版 `UpdateHomingMotion` 的近似实现）
+	/// 追踪：照原版 `Projectile::UpdateNormalMotion()` 的 `MOTION_HOMING` 支
+	///
+	///   · 目标点 = `ZombieTargetLeadX(0)`（受击框中心 x）+ 受击框中心 y；
+	///   · 弹体点 = 40×40 框中心；
+	///   · `motion += toTarget * (0.001 * mProjectileAge)` 后归一化、再乘固定 2 px/tick
+	///     —— 飞得越久转向越猛（不是简单的 lerp 追点）。
 	/// </summary>
 	public void _steer(float delta)
 	{
@@ -1011,13 +1028,75 @@ public partial class Bullet : Entity
 		{
 			return;
 		}
-		Vector2 to_target = _target.GlobalPosition - Position;
+		Zombie zombie = _target as Zombie;
+		if (zombie == null || !zombie.is_alive() || !zombie.effected_by_damage(get_damage_flags()))
+		{
+			return;
+		}
+		Rect2 zombie_rect = zombie.get_zombie_rect();
+		var target_center = new Vector2(
+				zombie_rect.Position.X + zombie_rect.Size.X * 0.5f,
+				zombie_rect.Position.Y + zombie_rect.Size.Y * 0.5f);
+		Vector2 center = Position + get_collision_rect().Size * 0.5f;
+		Vector2 to_target = target_center - center;
 		if (to_target.LengthSquared() < 1.0f)
 		{
 			return;
 		}
-		Vector2 desired = to_target.Normalized() * definition.speed_per_tick * TICKS_PER_SECOND;
-		velocity = velocity.Lerp(desired, Mathf.Clamp(delta * 3.0f, 0.0f, 1.0f));
+		float age_ticks = age * TICKS_PER_SECOND;
+		Vector2 motion = velocity / TICKS_PER_SECOND;
+		motion += to_target.Normalized() * (0.001f * age_ticks);
+		if (motion.LengthSquared() < 0.000001f)
+		{
+			return;
+		}
+		motion = motion.Normalized() * HOMING_SPEED;
+		velocity = motion * TICKS_PER_SECOND;
+	}
+
+	/// <summary>
+	/// 追踪弹当前锁定的目标（原版 `mTargetZombieID`）；没有返回 null
+	/// </summary>
+	public Entity get_homing_target()
+	{
+		return _target as Entity;
+	}
+
+	/// <summary>
+	/// 目标还在不在（原版 `ZombieTryToGet(mTargetZombieID)` 判空）：不在就不再卡出屏回收
+	/// </summary>
+	public bool has_homing_target()
+	{
+		if (_target == null || !GodotObject.IsInstanceValid(_target))
+		{
+			return false;
+		}
+		return _target is not Entity entity || entity.is_alive();
+	}
+
+	/// <summary>
+	/// 追踪弹换行：原版 `mRow = PixelToGridYKeepOnBoard(mPosX, mPosY)`
+	/// （只影响渲染层级；命中只认锁定的那只僵尸，见 `BulletCollision`）
+	/// </summary>
+	public void _sync_homing_lane()
+	{
+		BattleMap map = _find_battle_map();
+		if (map == null || map.rows <= 0)
+		{
+			return;
+		}
+		int new_lane = 0;
+		for (int row = 0; row < map.rows; row++)
+		{
+			if (Position.Y >= map.grid_to_pixel(0, row).Y)
+			{
+				new_lane = row;
+			}
+		}
+		if (new_lane != lane)
+		{
+			set_cell(new_lane);
+		}
 	}
 
 	public void _update_visual()
@@ -1342,7 +1421,15 @@ public partial class Bullet : Entity
 		_hit_targets.Add((int)target.GetInstanceId());
 		StringName damage_type = _damage_type();
 		GodotDictionary damage_effects = _damage_effects();
-		target.take_damage(DamageKeys.create(damage, this, 0, damage_type, damage_effects));
+		/* 原版 `Projectile::GetDamageFlags()`：追踪弹从背后绕回来命中时穿盾
+		   （`considerateHoming = mVelX < 0`，与僵尸朝向不同就打本体） */
+		int damage_flags = 0;
+		if (get_motion() == BulletDef.MOTION_HOMING && target is Zombie homing_target
+				&& (velocity.X < 0.0f) != homing_target.is_walking_backwards())
+		{
+			damage_flags |= (int)Entity.DamageFlag.BYPASSES_SHIELD;
+		}
+		target.take_damage(DamageKeys.create(damage, this, damage_flags, damage_type, damage_effects));
 		EmitSignal(SignalName.hit_target, target);
 		/* 发射者可能在这发弹飞的时候就没了（被啃死 / 被铲 / 关卡清场）：C# 包装成了 disposed，
 		   再塞进 Variant 会抛 ObjectDisposedException。事件里按「无来源」上报，不影响这发弹的结算。 */

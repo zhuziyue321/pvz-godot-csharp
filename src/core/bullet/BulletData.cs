@@ -173,8 +173,9 @@ public partial class BulletData : RefCounted
 			{ (Variant)"name", (Variant)"猫尾草尖刺" },
 			{ (Variant)"damage", (Variant)20 },
 			{ (Variant)"motion", (Variant)"homing" },
-			{ (Variant)"speed", (Variant)3.33f },
-			{ (Variant)"texture", (Variant)"res://pak/reanim/Cattail_spike.png" },
+			/* 原版 `PROJECTILE_SPIKE` 与仙人掌共用 `IMAGE_PROJECTILECACTUS`；追踪时按 2 px/tick 归一 */
+			{ (Variant)"speed", (Variant)2.0f },
+			{ (Variant)"texture", (Variant)"res://pak/images/ProjectileCactus.png" },
 			{ (Variant)"flags", (Variant)new GodotDictionary {  } },
 			{ (Variant)"damage_flags", (Variant)11 },
 		},

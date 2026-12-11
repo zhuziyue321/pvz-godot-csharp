@@ -151,6 +151,11 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	public const float CATTAIL_EXTRA_LEAD_SECONDS = 0.5f;
 
 	/// <summary>
+	/// 香蒲挑目标的距离原点（原版 `FindTargetZombie()`：`(mX + 40, mY + 40)`）
+	/// </summary>
+	public static readonly Vector2 CATTAIL_WEIGHT_CENTER = new Vector2(40.0f, 40.0f);
+
+	/// <summary>
 	/// 投手没目标也照抛（原版 `FindTargetZombie()` 失败时按 `rangeX = 700 - mX` 兜底）
 	/// </summary>
 	public const float LOB_NO_TARGET_X = 700.0f;
@@ -576,10 +581,22 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	public override void _Ready()
 	{
 		// 原版 `PlantInitialize()`：`mLaunchCounter = RandRangeInt(0, mLaunchRate)`（闭区间）
-		// 香蒲是唯一例外 —— 写死 `mLaunchCounter = 51`、`mShootingCounter = 50`，首发在 0.31 秒
+		// 香蒲是唯一例外 —— 写死 `mLaunchCounter = 51`、`mShootingCounter = 50`。
+		// 出膛计数器（50）是从种下那一刻就开始跑的，第 19 tick 出手，所以首发是 **0.31 秒**后；
+		// 它不是在等 `mLaunchCounter` 走完 51 tick 才起手（那会慢到 0.82 秒）。
 		if (_homing)
 		{
 			_reload = ticks_to_seconds(51);
+			_homing_has_fired = true;
+			// 第 1 tick 的 `mLaunchCounter == 50` 会再 `FindTargetAndFire` 一次（重起动画、重置出膛计数），
+			// 这一轮因此只有一颗；标记掉补射，别在同一帧排出第二颗。
+			_homing_extra_fired = true;
+			if (_has_homing_target())
+			{
+				_begin_shoot();
+			}
+			_pending.Add(ticks_to_seconds(_first_shot_ticks));
+			_pending_back.Add(false);
 			return;
 		}
 		int rate = definition != null ? definition.launch_rate : 150;
@@ -1468,10 +1485,12 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	}
 
 	/// <summary>
-	/// 香蒲挑目标：优先打飞行僵尸（原版权重给飞行 +10000），同档取离出膛点最近的
+	/// 香蒲挑目标：优先打飞行僵尸（原版权重给飞行 +10000），同档取离**植株中心** `(mX+40, mY+40)`
+	/// 最近的那只（原版 `FindTargetZombie()` 的 cattail 分支；距离量到受击框中心，不是打到框边）
 	/// </summary>
 	public Zombie _find_homing_target(Vector2 muzzle)
 	{
+		Vector2 origin = plant.Position + CATTAIL_WEIGHT_CENTER;
 		Zombie best = null;
 		float best_distance = Mathf.Inf;
 		bool best_flying = false;
@@ -1486,7 +1505,8 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 			{
 				continue;
 			}
-			float distance = distance_to_rect(muzzle, zombie.get_zombie_rect());
+			Vector2 center = zombie.get_zombie_rect().GetCenter();
+			float distance = origin.DistanceTo(center);
 			if ((flying && !best_flying) || distance < best_distance)
 			{
 				best_distance = distance;
@@ -1540,9 +1560,12 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 			Log.Warn($"猫尾草：子弹 {_bullet_id} 建不出来（{plant.id}）");
 			return;
 		}
-		bullet.set_cell(target.lane);
+		/* 出膛行 = 植株这一行（原版 `AddProjectile(..., theRow)`），飞行中逐帧按 y 换行 */
+		bullet.set_cell(plant.lane);
 		parent.AddChild(bullet);
-		bullet.launch(muzzle, 0, target, plant.get_bullet_shadow_y(target.lane));
+		/* 原版 `mShadowY = GridToPixelY(gridX, mRow) + 67`：影子从**植株这一行**起算，
+		   之后跟着弹体升降（`Projectile::UpdateNormalMotion()` 里 `mShadowY += mVelY`） */
+		bullet.launch(muzzle, 0, target, plant.get_bullet_shadow_y());
 	}
 
 	#endregion
