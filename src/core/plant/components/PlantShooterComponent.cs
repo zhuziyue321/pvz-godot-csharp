@@ -415,6 +415,24 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	private Vector2 _butter_muzzle = Vector2.Zero;
 
 	/// <summary>
+	/// 玉米投手的黄油 / 玉米粒是同一份 reanim 里的两条互斥轨道：原版 `Plant.cpp`（591 / 4050~4066）
+	/// 用 `AssignRenderGroupToPrefix("Cornpult_butter", RENDER_GROUP_HIDDEN)` 在两者之间切换，
+	/// R2GA 烘焙不带 render group，只能运行期按前缀压掉不要的那条（见 `ReanimAnimator.set_hidden_part_prefixes()`）
+	/// </summary>
+	public const string KERNELPULT_BUTTER_PREFIX = "Cornpult_butter";
+
+	public const string KERNELPULT_KERNAL_PREFIX = "Cornpult_kernal";
+
+	private static readonly string[] HIDE_BUTTER = { KERNELPULT_BUTTER_PREFIX };
+
+	private static readonly string[] HIDE_KERNAL = { KERNELPULT_KERNAL_PREFIX };
+
+	/// <summary>
+	/// 这一发投手弹是不是黄油（起手时掷好，出膛那一拍按它选弹种 / 出膛点；原版 `Fire()` 同样在起手掷）
+	/// </summary>
+	private bool _lobbed_butter = false;
+
+	/// <summary>
 	/// 双向射手后脑的出膛点（原版 `(mX + aOffsetX - 67, mY + aOffsetY - 33)`）
 	/// </summary>
 	public static readonly Vector2 SPLIT_PEA_BACK_MUZZLE = new Vector2(-29.4f, 15.7f);
@@ -525,6 +543,11 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 			_rng = new RandomNumberGenerator();
 		}
 		_rng.Randomize();
+		// 原版 `PlantInitialize()` 的 `SEED_KERNELPULT`：上场的默认是「举玉米粒」，黄油整条藏掉
+		if (_butter_bullet != "")
+		{
+			_set_butter_pose(false);
+		}
 	}
 
 	public override void _Ready()
@@ -730,6 +753,13 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 			}
 		}
 		// 原版 `FindTargetAndFire()` 起手 `StartBlend(20)`（分层是头层、单场景是整株）
+		// 投手同一拍就掷黄油（Plant.cpp 4050~4066 的渲染组切换在 `Fire()` 之前），
+		// 出手时不再现掷 —— 否则「举黄油」的姿势会比弹种晚 0.3 秒才出现
+		if (_lobbed && _butter_bullet != "")
+		{
+			_lobbed_butter = _butter_chance > 0.0f && _rng.Randf() < _butter_chance;
+			_set_butter_pose(_lobbed_butter);
+		}
 		_begin_shoot();
 		if (_fume && !_gloom)
 		{
@@ -977,6 +1007,23 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	}
 
 	/// <summary>
+	/// 玉米投手换手：`on = true` 举黄油（藏玉米粒轨道），`false` 举玉米粒（藏黄油轨道）
+	///
+	/// 对应原版 `Plant.cpp` 591 / 4053~4064 的 `AssignRenderGroupToPrefix`：同一条 `shooting`
+	/// 动画里两条轨道都有关键帧，原版靠 render group 只画一条；R2GA 烘焙丢了 render group，
+	/// 这里按前缀把那一条按住（见 `ReanimAnimator.set_hidden_part_prefixes()`）。
+	/// 黄油那一发之后的姿势会一直保持到下一发起手（原版 `STATE_KERNELPULT_BUTTER` 同样如此）。
+	/// </summary>
+	public void _set_butter_pose(bool on)
+	{
+		if (plant == null || plant.animator == null)
+		{
+			return;
+		}
+		plant.animator.set_hidden_part_prefixes(on ? HIDE_KERNAL : HIDE_BUTTER);
+	}
+
+	/// <summary>
 	/// 投手：出膛那一刻才找目标（原版 `Fire(nullptr)` → `FindTargetZombie()`），
 	/// 按目标框现算抛物线；玉米投手另有 25% 概率把这一发换成黄油。
 	///
@@ -992,12 +1039,11 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 		}
 		StringName bullet_id = _bullet_id;
 		var muzzle = plant.Position + _muzzle;
-		if (_butter_bullet != new StringName("") && _butter_chance > 0.0f
-				&& _rng.Randf() < _butter_chance)
+		if (_lobbed_butter)
 		{
 			bullet_id = _butter_bullet;
 			muzzle = plant.Position + _butter_muzzle;
-			// 原版黄油那一发先把玉米投手换成「举黄油」的脸，这里不切渲染组，只记在弹种上
+			// 姿势在起手那一拍已经换成「举黄油」（见 `_update()`），这里只管出膛
 		}
 		_play_throw_sound();
 		var bullet = BulletRegistry.create(ModLoader.Instance.registries, bullet_id,

@@ -645,8 +645,10 @@ public partial class Plant : Entity
 	/// <summary>
 	/// 登记植物动画状态：待机 / 射击 / 睡眠（`Entity._setup_entity()` 调）
 	///
-	/// 射击是**一次性**动作，播完自动回待机；「动作 + 待机」的可见并集也登记在这里，
-	/// 由状态机在进入 / 退出时整体开关（见 `AnimationStateMachine._enter_state()`）。
+	/// 射击是**一次性**动作，播完自动回待机。
+	/// **不登记可见并集**：单场景植物的 `shooting` 本来就写全整株的 `visible`（R2GA 的转出口径），
+	/// 而并集是「整段白名单」—— 会把投手在出手后关掉的弹丸（卷心菜 / 玉米粒 / 黄油）一直按住，
+	/// 看起来像一团残留贴图浮在植物旁边。分层实例（豌豆系）三层各播各的，也用不到并集。
 	/// 眨眼**不走状态机**：它要按「眨眼 + 待机」全帧可见并集播（见 `_play_blink_animation()`），
 	/// 而状态机的并集只读第 0 帧，闭眼帧会被压掉。入口只有 `play_blink()`。
 	/// </summary>
@@ -660,8 +662,7 @@ public partial class Plant : Entity
 		anim_state.register(PlantDef.ROLE_IDLE, PlantDef.ROLE_IDLE, true,
 				Callable.From(_idle_anim_speed));
 		anim_state.register(PlantDef.ROLE_SHOOT, PlantDef.ROLE_SHOOT, false, 1.0f,
-				PlantDef.ROLE_IDLE, false,
-				new GodotArray { (Variant)PlantDef.ROLE_SHOOT, (Variant)PlantDef.ROLE_IDLE });
+				PlantDef.ROLE_IDLE);
 		anim_state.register(PlantDef.ROLE_SLEEP, PlantDef.ROLE_SLEEP, true);
 	}
 
@@ -704,8 +705,8 @@ public partial class Plant : Entity
 	/// <summary>
 	/// 射击 / 产阳光等一次性动作：播完回待机
 	///
-	/// 豌豆系的 `shooting` 只画头（原版是「身体 idle + 头部 shooting」两条 reanim 叠着播），
-	/// 状态机把「动作 + 待机」的可见部件并起来，身体不会在开火那一瞬间消失。
+	/// 单场景植物直接播 `shooting`（R2GA 转出的这条写全整株，含出手后关闭弹丸的 `visible` 关键帧）；
+	/// 豌豆系分层实例只把 `shooting` 交给头层，身体留在 `idle` —— 两边都不需要可见并集。
 	/// [param speed] 原版 `mAnimRate / 12`（豌豆 35 fps → 2.92）。
 	/// [param blend_seconds] 原版 `FindTargetAndFire()` 起手就是 `StartBlend(20)`：
 	/// 头从待机任意相位硬切到 `shooting` 第 0 帧会跳一下，必须混 0.2 秒。
