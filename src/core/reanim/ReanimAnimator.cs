@@ -223,6 +223,23 @@ void fragment()
 	private string[] _shown_prefixes = new string[] {  };
 
 	/// <summary>
+	/// 「这几段前缀的部件永远不画」：原版 `AssignRenderGroupToPrefix(..., RENDER_GROUP_HIDDEN)` 的等价物
+	///
+	/// R2GA 烘焙不带 render group，同一条动画里两条互斥的轨道（玉米投手的
+	/// `Cornpult_kernal` / `Cornpult_butter`）会被一起画出来；原版靠 render group 二选一，
+	/// 这里运行期把不要的那条按下去。与 `_hidden_prefixes` 的区别：那套是整表遮罩
+	/// （没点名的部件也会被写成可见），这套只压点名的部件，其余照旧听动画的 `visible` 轨道。
+	/// </summary>
+	private string[] _hidden_part_prefixes = System.Array.Empty<string>();
+
+	/// <summary>
+	/// `_hidden_part_prefixes` 命中的精灵下标（`set_hidden_part_prefixes()` / 精灵表变动时重算）
+	/// </summary>
+	private int[] _hidden_part_indices = System.Array.Empty<int>();
+
+	private int _hidden_part_sprite_count = -1;
+
+	/// <summary>
 	/// 「这几条动画里亮过的部件都要亮」的并集（节点名 → true）
 	///
 	/// 用途：植物是身体 + 头两个 reanim 叠着播的，R2GA 把 `shooting` 单独导成了一条只亮头的动画，
@@ -420,6 +437,66 @@ void fragment()
 	}
 
 	/// <summary>
+	/// 设置「永远不画」的部件前缀（传空 = 取消），对应原版 `AssignRenderGroupToPrefix(..., RENDER_GROUP_HIDDEN)`
+	///
+	/// 只压点名的部件，别的部件仍由动画的 `visible` 轨道决定 —— 玉米投手的两条互斥轨道
+	/// （`Cornpult_kernal` / `Cornpult_butter`）靠它二选一，见 `PlantShooterComponent`。
+	/// 必须在手动推进模式（`_setup_scene(..., manual_advance = true)`）下用：每帧推进完要重新压一遍。
+	/// </summary>
+	public void set_hidden_part_prefixes(string[] prefixes)
+	{
+		_hidden_part_prefixes = prefixes == null || prefixes.Length == 0
+				? System.Array.Empty<string>()
+				: (string[])prefixes.Clone();
+		_hidden_part_sprite_count = -1;
+		_apply_hidden_parts();
+	}
+
+	/// <summary>
+	/// 隐藏前缀命中的部件（每帧在动画 / 遮罩之后压一遍；`AnimationPlayer` 会把 `visible` 写回来）
+	/// </summary>
+	public void _apply_hidden_parts()
+	{
+		if (_hidden_part_prefixes.Length == 0)
+		{
+			return;
+		}
+		if (_hidden_part_sprite_count != _sprites.Count)
+		{
+			_rebuild_hidden_part_indices();
+		}
+		foreach (int index in _hidden_part_indices)
+		{
+			if (index < _sprites.Count && _sprites[index].Visible)
+			{
+				_sprites[index].Visible = false;
+			}
+		}
+	}
+
+	/// <summary>
+	/// 按 `_hidden_part_prefixes` 重算精灵下标（只在前缀 / 精灵表变动时调，别放进帧循环）
+	/// </summary>
+	private void _rebuild_hidden_part_indices()
+	{
+		var found = new System.Collections.Generic.List<int>();
+		for (int index = 0; index < _sprites.Count; index++)
+		{
+			string node_name = index < _sprite_names.Count ? _sprite_names[index] : _sprites[index].Name.ToString();
+			foreach (string prefix in _hidden_part_prefixes)
+			{
+				if (node_name.StartsWith(prefix))
+				{
+					found.Add(index);
+					break;
+				}
+			}
+		}
+		_hidden_part_indices = found.ToArray();
+		_hidden_part_sprite_count = _sprites.Count;
+	}
+
+	/// <summary>
 	/// 设置「可见并集」：这些动画里任意一条亮过的部件都强制显示，其余一律隐藏（传空 = 取消）
 	///
 	/// 必须在手动推进模式（`_setup_scene(..., manual_advance = true)`）下用：`AnimationPlayer` 每帧
@@ -504,6 +581,7 @@ void fragment()
 			{
 				player.Advance(0.0f);
 				_apply_mask();
+				_apply_hidden_parts();
 				/* 混合第一帧停在起点的姿势上，别让首帧先闪一下新动画的第 0 帧 */
 				_apply_blend(0.0f);
 			}
@@ -550,9 +628,12 @@ void fragment()
 	{
 		/* 不夹掉负号：原版 `mAnimRate < 0` 是「倒放」（潜水僵尸 DOWN_FROM_EAT） */
 		_speed = rate;
+		/* 定格期间只记下新倍率，**不**把它写进播放器：原版 `mAnimRate` 与「冻住」是两件事，
+		   冰封 / 被啃 / 黄油定身时算速度（`refresh_speed()` → 这里）不能顺手解冻，
+		   否则地面轨道又走起来，僵尸会带着冰块往前飘。等 `set_frozen(false)` 时再用 `_speed` 恢复 */
 		foreach (AnimationPlayer player in _players)
 		{
-			player.SpeedScale = _speed;
+			player.SpeedScale = _frozen ? 0.0f : _speed;
 		}
 	}
 
@@ -1088,6 +1169,8 @@ void fragment()
 		{
 			_apply_mask();
 		}
+		/* render group 的等价物压最后：动画 / 并集都写完再把「永远不画」的部件按下去 */
+		_apply_hidden_parts();
 		_after_advance();
 		/* 混合放在最后：先让动画 / 遮罩 / 覆盖都写完，再把姿势往起点拉回去 */
 		_apply_blend((float)delta);
