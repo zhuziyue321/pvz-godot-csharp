@@ -588,7 +588,7 @@ public partial class Zombie : Entity
 	public const float GARLIC_TOTAL_SECONDS = 2.7f;
 
 	/// <summary>
-	/// 大蒜恶心音效（原版 `FOLEY_YUCK`）
+	/// 大蒜恶心音效（原版 `FOLEY_YUCK`：两个 `yuck` 样本 + 一个 `yuck2`）
 	/// </summary>
 	public static readonly Godot.Collections.Array<string> YUCK_FOLEY = new Godot.Collections.Array<string>
 	{
@@ -596,6 +596,27 @@ public partial class Zombie : Entity
 		"res://pak/sounds/yuck.ogg",
 		"res://pak/sounds/yuck2.ogg",
 	};
+
+	/// <summary>
+	/// 原版 `UpdateYuckyFace()` 的响度门槛：`CountZombiesOnScreen() &lt;= 5` 必响、
+	/// `&lt;= 10` 一半概率响，再多不响（免得一片僵尸同时作呕）
+	/// </summary>
+	public const int YUCK_FOLEY_MAX_ZOMBIES = 5;
+
+	public const int YUCK_FOLEY_HALF_ZOMBIES = 10;
+
+	/// <summary>
+	/// 恶心脸贴图（原版 `IMAGE_REANIM_ZOMBIE_HEAD_GROSSOUT`）与它顶掉的那条头轨
+	/// </summary>
+	public const string YUCKY_FACE_TEXTURE = "res://pak/reanim/Zombie_head_grossout.png";
+
+	public static readonly StringName YUCKY_FACE_TRACK = "Anim_head1";
+
+	/// <summary>
+	/// 恶心脸自带后脑 / 下颚 / 舌头，原版用 `AssignRenderGroupToTrack(..., RENDER_GROUP_HIDDEN)` 盖掉
+	/// </summary>
+	public static readonly Godot.Collections.Array<StringName> YUCKY_FACE_HIDDEN_TRACKS =
+		new Godot.Collections.Array<StringName> { "Anim_head2", "Anim_head_jaw", "Anim_tongue" };
 
 	/// <summary>
 	/// 僵尸的当前行为状态（动画与互斥口径；位移 / 啃食由组件推进）
@@ -1126,6 +1147,16 @@ public partial class Zombie : Entity
 	private bool _yuck_switched = false;
 
 	/// <summary>
+	/// 恶心脸现在是不是顶在头上（收场只撤自己顶的那一张）
+	/// </summary>
+	private bool _yuck_face_shown = false;
+
+	/// <summary>
+	/// 这轮大蒜恶心是不是由本组件把动画器定格的（解冻前要确认没被冰封 / 黄油接管）
+	/// </summary>
+	private bool _yuck_frozen = false;
+
+	/// <summary>
 	/// 从墓碑升起的剩余秒数（原版 `PHASE_RISING_FROM_GRAVE` 的 `mPhaseCounter`）
 	/// </summary>
 	private float _rise_left = 0.0f;
@@ -1159,6 +1190,13 @@ public partial class Zombie : Entity
 	/// 纯绘制补偿（原版 `GetDrawPos()` 的 `mImageOffsetX/Y`）：只挪画面，不进碰撞框
 	/// </summary>
 	private Vector2 _image_draw_offset = Vector2.Zero;
+
+	/// <summary>
+	/// 冰封的两层冰块（原版 `DrawIceTrap()`：`IMAGE_ICETRAP2` 画在身体后面、`IMAGE_ICETRAP` 画在前面）
+	/// </summary>
+	private Sprite2D _ice_trap_back = null;
+
+	private Sprite2D _ice_trap_front = null;
 
 	/// <summary>
 	/// 按实例覆盖的受击框（原版可写的 `mZombieRect`）：海豚骑士跃完改成 `(20,0,42,115)`
@@ -1745,7 +1783,8 @@ public partial class Zombie : Entity
 		// 抓 / 升空各播一次停住（grab @24、raise @36）
 		if (definition != null && definition.is_bungee())
 		{
-			anim_state.register(ANIM_BUNGEE_DROP, "drop", true, 1.0f);
+			// 原版 `ZombieInitialize()` 的 `StartWalkAnim` → `anim_drop` 按 24 fps 循环（不是 12）
+			anim_state.register(ANIM_BUNGEE_DROP, "drop", true, 24.0f / REANIM_FPS);
 			anim_state.register(ANIM_BUNGEE_IDLE, "idle", true, 24.0f / REANIM_FPS);
 			anim_state.register(ANIM_BUNGEE_GRAB, "grab", false, 24.0f / REANIM_FPS);
 			anim_state.register(ANIM_BUNGEE_RAISE, "raise", false, 36.0f / REANIM_FPS);
@@ -1868,10 +1907,9 @@ public partial class Zombie : Entity
 		{
 			return true;
 		}
-		if (bungee != null && bungee.is_airborne_phase())
-		{
-			return true;
-		}
+		// 蹦极不进这一支：原版 `DrawShadow()` 的 `aShadowOffsetY += mAltitude` 正好抵消
+		// `GetDrawPos()` 里的 `mBodyY = -mAltitude`，影子一直贴在地面，只有缩放随高度变
+		// （见 `_refresh_bungee_shadow_scale()`）。
 		return _airborne;
 	}
 
@@ -2046,7 +2084,9 @@ public partial class Zombie : Entity
 			_advance_rise(dt);
 			return;
 		}
-		if (_yuck_left > 0.0f)
+		// 大蒜恶心：原版 `UpdateYuckyFace()` 挂在 `UpdateAnimation()` 里，而那一支在
+		// `IsImmobilizied()`（冰封 / 黄油）时整段 return —— 定身期间三拍也一起暂停
+		if (_yuck_left > 0.0f && !is_frozen() && !is_buttered())
 		{
 			_advance_yuck(dt);
 		}
@@ -3159,13 +3199,14 @@ public partial class Zombie : Entity
 	}
 
 	/// <summary>
-	/// 现在能不能开始啃：定格（看傻 / 指天 / 从墓碑里爬出来）期间不找目标
+	/// 现在能不能开始啃：定格（看傻 / 指天 / 从墓碑里爬出来）期间不找目标；
+	/// 大蒜恶心（原版 `mYuckyFace`）整段 —— 直到 270 tick 摘脸 —— 都不许啃
 	/// </summary>
 	public bool can_eat()
 	{
 		return !_eat_blocked && is_alive() && has_head() && state != State.VAULT
 			&& state != State.MOWERED && state != State.STUN
-			&& state != State.RISE;
+			&& state != State.RISE && !is_yucky();
 	}
 
 	/// <summary>
@@ -3793,6 +3834,7 @@ public partial class Zombie : Entity
 	{
 		_mowed = true;
 		state = State.MOWERED;
+		clear_yuck();
 		_stop_actions_for_mow();
 		_freeze_shadow_in_place();
 		ZombieParticles.mow_puff(this);
@@ -3812,6 +3854,7 @@ public partial class Zombie : Entity
 	{
 		_mowed = true;
 		state = State.MOWERED;
+		clear_yuck();
 		_stop_actions_for_mow();
 		_clear_butter_for_mow();
 		_drop_gear_for_mow();
@@ -4013,7 +4056,8 @@ public partial class Zombie : Entity
 	#region 冰冻
 
 	/// <summary>
-	/// 冰冻（原版 `ApplyChill(true)`）：走路 / 啃食速度与动画都砍半，持续 10 秒，重复命中刷新时长
+	/// 冰冻（原版 `ApplyChill()`）：走路 / 啃食速度与动画都砍半；普通减速 10 秒，冰陷阱（冰川菇 /
+	/// 冰面）走 `ICE_TRAP_CHILL_SECONDS` = 20 秒，重复命中刷新时长
 	///
 	/// 首次命中才做表现（原版只在 `mChilledCounter == 0` 那一支里播 `FOLEY_FROZEN`、
 	/// 把三层受击计数写成 25）；还在冷状态里再挨一发只刷新时长，不重播音效 / 不重新闪白。
@@ -4106,6 +4150,7 @@ public partial class Zombie : Entity
 		{
 			animator.SetFrozen(true);
 		}
+		_show_ice_trap();
 		_set_ice_tint(true);
 		_refresh_anim_speed();
 		take_damage(DamageKeys.create(20, null, (int)DamageFlag.BYPASSES_SHIELD,
@@ -4134,6 +4179,7 @@ public partial class Zombie : Entity
 			{
 				animator.SetFrozen(true);
 			}
+			_show_ice_trap();
 			_set_ice_tint(true);
 			_refresh_anim_speed();
 		}
@@ -4145,13 +4191,125 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _release_ice_trap()
 	{
+		_hide_ice_trap();
 		ZombieParticles.ice_trap_release(this);
-		if (animator != null)
+		// 原版解冻后倍率由 `UpdateAnimSpeed()` 重算；大蒜 170 tick 前它仍会压成 0
+		if (animator != null && !_yuck_holds_anim())
 		{
 			animator.set_frozen(false);
 		}
 		_set_ice_tint(is_chilled());
 		_refresh_anim_speed();
+	}
+
+	/// <summary>
+	/// 挂上冰封的两层冰块（原版 `DrawIceTrap()`，`Update()` 里 `mIceTrapCounter &gt; 0` 时前后各画一遍）
+	///
+	/// 原版口径：泳池里的、僵王都不画；摆位默认 `(mX+46, mBodyY+92)`、缩放 1，
+	/// 撑杆跳 / 巨人 / 蹦极 / 矿工 / 投石车 / 气球各有一组偏移（见 `_ice_trap_pose()`）。
+	/// 贴图用 `TodDrawImageScaledF` 的居中口径，所以这里 `Sprite2D.Centered = true`。
+	/// </summary>
+	public void _show_ice_trap()
+	{
+		if (animator == null || _in_pool || is_boss())
+		{
+			return;
+		}
+		_ensure_ice_trap();
+		if (_ice_trap_back == null || _ice_trap_front == null)
+		{
+			return;
+		}
+		(Vector2 offset, float extra_scale) = _ice_trap_pose();
+		float draw_scale = animator.get_draw_scale();
+		Vector2 position = offset * draw_scale;
+		Vector2 scale = Vector2.One * (extra_scale * draw_scale);
+		_ice_trap_back.Position = position;
+		_ice_trap_back.Scale = scale;
+		_ice_trap_back.Visible = true;
+		_ice_trap_front.Position = position;
+		_ice_trap_front.Scale = scale;
+		_ice_trap_front.Visible = true;
+	}
+
+	/// <summary>
+	/// 化冻时摘掉两层冰块（原版 `RemoveIceTrap()` 之后就不再画）
+	/// </summary>
+	public void _hide_ice_trap()
+	{
+		if (_ice_trap_back != null)
+		{
+			_ice_trap_back.Visible = false;
+		}
+		if (_ice_trap_front != null)
+		{
+			_ice_trap_front.Visible = false;
+		}
+	}
+
+	/// <summary>
+	/// 首次冰封时才建冰块节点：挂在 animator 下，跟着 `set_image_draw_offset()` / 出土下沉一起走；
+	/// 后层 `ZIndex = -1`、前层 `+1`，正好卡在身体 reanim 的前后
+	/// </summary>
+	public void _ensure_ice_trap()
+	{
+		if (_ice_trap_back != null || animator == null)
+		{
+			return;
+		}
+		_ice_trap_back = _make_ice_trap_sprite("res://pak/images/icetrap2.png", -1, "IceTrapBack");
+		_ice_trap_front = _make_ice_trap_sprite("res://pak/images/icetrap.png", 1, "IceTrapFront");
+	}
+
+	private Sprite2D _make_ice_trap_sprite(string texture_path, int z, string node_name)
+	{
+		var sprite = new Sprite2D();
+		sprite.Name = node_name;
+		sprite.Texture = AssetRegistry.get_texture(texture_path);
+		sprite.Centered = true;
+		sprite.ZIndex = z;
+		sprite.Visible = false;
+		animator.AddChild(sprite);
+		return sprite;
+	}
+
+	/// <summary>
+	/// 各类僵尸的冰块偏移 / 额外缩放（原版 `DrawIceTrap()` 的 switch，单位是棋盘 px）
+	/// </summary>
+	private (Vector2 offset, float scale) _ice_trap_pose()
+	{
+		float x = 46.0f;
+		float y = 92.0f;
+		float scale = 1.0f;
+		switch (definition != null ? (string)definition.id : "")
+		{
+			case "pvz:pogo":
+				x -= 10.0f;
+				y += 20.0f;
+				break;
+			case "pvz:gargantuar":
+			case "pvz:redeye_gargantuar":
+				x -= 20.0f;
+				y -= 7.0f;
+				scale = 1.6f;
+				break;
+			case "pvz:bungee":
+				x -= 45.0f;
+				y -= 23.0f;
+				scale = 1.2f;
+				break;
+			case "pvz:digger":
+				x -= 27.0f;
+				break;
+			case "pvz:catapult":
+				x += 32.0f;
+				break;
+			case "pvz:balloon":
+				x -= 9.0f;
+				y += 27.0f;
+				break;
+		}
+		return (new Vector2(x, y), scale);
 	}
 
 	/// <summary>
@@ -4432,11 +4590,12 @@ public partial class Zombie : Entity
 			return;
 		}
 		_butter_hold = false;
-		if (animator != null)
+		// 大蒜 170 tick 前原版 `mAnimRate` 仍是 0：黄油到期也别把这只僵尸放起来
+		if (animator != null && !_yuck_holds_anim())
 		{
 			animator.SetFrozen(false);
 		}
-		if (state == State.STUN)
+		if (state == State.STUN && !_yuck_holds_anim())
 		{
 			_motion_hold = false;
 			state = State.WALK;
@@ -4495,12 +4654,26 @@ public partial class Zombie : Entity
 	#region 大蒜
 
 	/// <summary>
-	/// 咬到大蒜（原版 `Zombie::AnimateChewSound()` 的 `SEED_GARLIC` 分支）：
+	/// 这个品种有没有「恶心脸」贴图（原版 `Zombie::HasYuckyFaceImage()`）
+	/// </summary>
+	public bool has_yucky_face_image()
+	{
+		return definition != null && definition.has_yucky_face_image();
+	}
+
+	/// <summary>
+	/// 咬到大蒜（原版 `AnimateChewSound()` 的 `SEED_GARLIC` 分支：`mYuckyFace = true`、
+	/// `mYuckyFaceCounter = 0`、`UpdateAnimSpeed()`）：
 	///
-	///   0.0 秒：停嘴、停走；
-	///   0.7 秒：定格、播 `FOLEY_YUCK`（原版 `mYuckyFaceCounter == 70`）；
-	///   1.7 秒：换到相邻一条能走的行道，恢复走路（原版 `SetRow()`）；
-	///   2.7 秒：恶心状态清掉。
+	///   0.0 秒：`mIsEating` 还是 true，只是不再结算伤害 / 不再响咬合音（原版 `EatPlant()` 开头
+	///           `if (mYuckyFace) return;`），啃食动画照原样把这圈播完；
+	///   0.7 秒：`StopEating()` → 换走路姿势并被 `mAnimRate = 0` 定住、戴恶心脸、播 `FOLEY_YUCK`
+	///           （原版 `mYuckyFaceCounter == 70`）；
+	///   1.7 秒：`StartWalkAnim(20)` + `SetRow()` 换到相邻一条能走的行道，动画解冻
+	///           （原版 `mYuckyFaceCounter == 170`）；
+	///   2.7 秒：摘掉恶心脸（原版 `mYuckyFaceCounter > 270`）。
+	///
+	/// 恶心期间（一直到 2.7 秒）都不能再啃东西，见 `can_eat()` 的 `!is_yucky()`。
 	/// </summary>
 	public void start_garlic_yuck()
 	{
@@ -4511,6 +4684,8 @@ public partial class Zombie : Entity
 		_yuck_left = GARLIC_TOTAL_SECONDS;
 		_yuck_stopped = false;
 		_yuck_switched = false;
+		// 0~0.7 秒：原版 mIsEating 还在，这里用 STUN 让行走 / 找目标都停住，
+		// 但**不**定格动画器 —— 啃食动画还要照着 mFrame 把这圈嚼完
 		state = State.STUN;
 		_motion_hold = true;
 		if (eat != null)
@@ -4524,6 +4699,15 @@ public partial class Zombie : Entity
 		return _yuck_left > 0.0f;
 	}
 
+	/// <summary>
+	/// 0~170 tick 这一段原版 `mAnimRate` 被 `UpdateAnimSpeed()` 压成 0：
+	/// 冰封解冻 / 黄油到期都不该把这只僵尸的动画放起来
+	/// </summary>
+	public bool _yuck_holds_anim()
+	{
+		return _yuck_left > 0.0f && !_yuck_switched;
+	}
+
 	public void _advance_yuck(float delta)
 	{
 		_yuck_left = Mathf.Max(_yuck_left - delta, 0.0f);
@@ -4531,39 +4715,141 @@ public partial class Zombie : Entity
 		if (!_yuck_stopped && elapsed >= GARLIC_STOP_SECONDS)
 		{
 			_yuck_stopped = true;
-			if (animator != null)
-			{
-				animator.SetFrozen(true);
-			}
-			SoundManager.Instance.play_foley(AssetRegistry.get_audio(YUCK_FOLEY[(int)(GD.Randi() % (uint)YUCK_FOLEY.Count)]));
+			// 原版 70 tick：`StopEating()` 先回走路姿势，再被 mAnimRate = 0 定住；戴鬼脸 + FOLEY_YUCK
+			state = State.WALK;
+			play_walk(TRANSITION_BLEND_SECONDS);
+			_set_yuck_frozen(true);
+			_show_yucky_face(true);
+			_play_yuck_foley();
 		}
 		if (!_yuck_switched && elapsed >= GARLIC_SWITCH_SECONDS)
 		{
+			// 原版 170 tick：`StartWalkAnim(20)` + `SetRow()`
 			_yuck_switched = true;
 			_switch_row_from_garlic();
+			_set_yuck_frozen(false);
 			_motion_hold = false;
-			state = State.WALK;
-			if (animator != null)
-			{
-				animator.SetFrozen(false);
-			}
-			play_walk(0.0f);
+			play_walk(TRANSITION_BLEND_SECONDS);
 		}
-		if (_yuck_left <= 0.0f && !_yuck_switched)
+		if (_yuck_left <= 0.0f)
 		{
-			_yuck_switched = true;
-			_motion_hold = false;
-			state = State.WALK;
-			if (animator != null)
-			{
-				animator.SetFrozen(false);
-			}
-			play_walk(0.0f);
+			// 原版 > 270 tick：`ShowYuckyFace(false)`、`mYuckyFace = false`
+			_show_yucky_face(false);
 		}
 	}
 
 	/// <summary>
+	/// 摘掉大蒜恶心状态（原版 `mYuckyFace = false` 的三处收场：自然到期 / 掉头死亡 /
+	/// 读报破纸时 `StopEating() + ShowYuckyFace(false)`）
+	/// </summary>
+	public void clear_yuck()
+	{
+		if (_yuck_left <= 0.0f && !_yuck_face_shown)
+		{
+			return;
+		}
+		_yuck_left = 0.0f;
+		_yuck_stopped = true;
+		_yuck_switched = true;
+		_show_yucky_face(false);
+		_set_yuck_frozen(false);
+		// 还在 0~0.7 秒的 STUN 里：交回走路（被黄油 / 水草接管时不动，让它们自己收场）
+		if (!is_alive() || state != State.STUN || is_buttered() || _dragged_under || is_frozen())
+		{
+			return;
+		}
+		_motion_hold = false;
+		play_walk(0.0f);
+	}
+
+	/// <summary>
+	/// 把动画器定格 / 解冻（大蒜专用）：解冻前确认没被冰封 / 黄油 / 水草接管
+	/// </summary>
+	private void _set_yuck_frozen(bool frozen)
+	{
+		if (animator == null)
+		{
+			_yuck_frozen = frozen;
+			return;
+		}
+		if (frozen)
+		{
+			_yuck_frozen = true;
+			animator.SetFrozen(true);
+			return;
+		}
+		if (!_yuck_frozen)
+		{
+			return;
+		}
+		_yuck_frozen = false;
+		if (_freeze_left > 0.0f || _butter_left > 0.0f || _dragged_under)
+		{
+			return;
+		}
+		animator.SetFrozen(false);
+	}
+
+	/// <summary>
+	/// 戴 / 摘恶心脸（原版 `ShowYuckyFace()`）：头轨换成 `Zombie_head_grossout`，
+	/// 藏掉后脑 / 下颚 / 舌头；摘的时候只在有头时把头轨覆盖清回 null
+	/// </summary>
+	public void _show_yucky_face(bool show)
+	{
+		if (animator is not ZombieAnimator zombie_animator || !has_yucky_face_image())
+		{
+			return;
+		}
+		if (show)
+		{
+			if (_yuck_face_shown)
+			{
+				return;
+			}
+			_yuck_face_shown = true;
+			zombie_animator.set_texture_override(YUCKY_FACE_TRACK,
+				AssetRegistry.get_texture(YUCKY_FACE_TEXTURE));
+			zombie_animator.add_temp_hidden_prefixes(YUCKY_FACE_HIDDEN_TRACKS);
+			return;
+		}
+		if (!_yuck_face_shown)
+		{
+			return;
+		}
+		_yuck_face_shown = false;
+		// 原版 `else if (mHasHead)`：头已经飞了就别去动头轨
+		if (has_head())
+		{
+			zombie_animator.set_texture_override(YUCKY_FACE_TRACK, null);
+		}
+		zombie_animator.remove_temp_hidden_prefixes();
+	}
+
+	/// <summary>
+	/// 原版 `UpdateYuckyFace()` 的 `FOLEY_YUCK`：场上 ≤ 5 只必响、≤ 10 只一半概率
+	/// （`mBoard->CountZombiesOnScreen()` 含自己，所以这里 +1）
+	/// </summary>
+	private void _play_yuck_foley()
+	{
+		if (!has_head())
+		{
+			return;
+		}
+		int count = _count_zombies_on_screen() + 1;
+		if (count > YUCK_FOLEY_MAX_ZOMBIES
+			&& (count > YUCK_FOLEY_HALF_ZOMBIES || GD.Randi() % 2 != 0))
+		{
+			return;
+		}
+		SoundManager.Instance.play_foley(
+			AssetRegistry.get_audio(YUCK_FOLEY[(int)(GD.Randi() % (uint)YUCK_FOLEY.Count)]));
+	}
+
+	/// <summary>
 	/// 换到相邻一条「能走且地形同类」的行（原版 `RowCanHaveZombies()` + 水池同类判断）
+	///
+	/// 只改 `SetRow()`（原版也只改行号 + 绘制序），`y` 交给行走组件按原版 `UpdateZombiePosition()`
+	/// 每 tick 1 px 贴过去 —— 那 1 秒正好是 170~270 tick 剩下的那段，僵尸边走边降行。
 	/// </summary>
 	public void _switch_row_from_garlic()
 	{
@@ -4583,7 +4869,6 @@ public partial class Zombie : Entity
 			}
 			int target = up_ok && (!down_ok || GD.Randf() < 0.5f) ? lane - 1 : lane + 1;
 			set_cell(target);
-			Position = new Vector2(Position.X, map.get_zombie_y(Position.X, target));
 			return;
 		}
 		if (lane > 0 && (lane + 1 >= 6 || GD.Randf() < 0.5f))
@@ -5953,7 +6238,6 @@ public partial class Zombie : Entity
 			case "pvz:cone":
 			case "pvz:bucket":
 			case "pvz:screen_door":
-			case "pvz:trash_can":
 			case "pvz:pea_head":
 			case "pvz:wallnut_head":
 			case "pvz:tallnut_head":
@@ -6096,6 +6380,9 @@ public partial class Zombie : Entity
 	public override void _play_default_death()
 	{
 		state = State.DIE;
+		// 原版 `DieNoLoot()` 起手就清 `mYuckyFace` + `ShowYuckyFace(false)`：
+		// 恶心脸不能带进尸体，恶心期间定格的动画器也得放开，否则倒地动画停在第一帧
+		clear_yuck();
 		if (_mowed || _burned)
 		{
 			_dispose();
@@ -6344,6 +6631,7 @@ public partial class Zombie : Entity
 	public override void _play_ash_death()
 	{
 		state = State.DIE;
+		clear_yuck();
 		if (shadow != null)
 		{
 			shadow.Visible = false;
