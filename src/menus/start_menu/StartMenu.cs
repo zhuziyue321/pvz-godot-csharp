@@ -59,6 +59,13 @@ public partial class StartMenu : Control
     public const float SIGN_BOUNCE_TIME = 0.13f;
 
     /// <summary>
+    /// 成就墙进出：原版 `GameSelector::SlideTo(0, -600)` 的 75 tick @100Hz、`CURVE_EASE_IN_OUT`。
+    /// 两屏同屏一起滑 —— 菜单整页上滑 600、成就墙从屏幕下沿补位（`mAchievementsWidget->Move(x, aNewY + 600)`）。
+    /// </summary>
+    public const float ACHIEVEMENTS_SLIDE_SECONDS = 0.75f;
+    public const float ACHIEVEMENTS_SLIDE_DISTANCE = 600.0f;
+
+    /// <summary>
     /// 未解锁的模式按钮 → 解锁提示（门槛取自原版：迷你游戏 3-2 / 解谜 4-6 / 生存 5-10）
     /// 换行是手写的：Godot 的自动换行按字符断行，中文会在词中间劈开（"迷你游/戏"）。
     /// </summary>
@@ -205,6 +212,20 @@ public partial class StartMenu : Control
     /// <summary>花园入口上的「有植物渴了」水滴气泡</summary>
     private Node2D _garden_water_hint;
 
+    /// <summary>
+    /// 菜单整页的滑动容器：成就墙进场时整页上滑 600（原版 `GameSelector` 自己 `SlideTo`，
+    /// 成就墙贴着它的下沿一起进）。黑底 `Backdrop` 和模态弹窗不进来 —— 它们不跟菜单滑。
+    /// </summary>
+    private Control _menu_slide;
+    /// <summary>挂在菜单里的成就墙（原版 `mAchievementsWidget`）；非空 = 成就页已挂上（含滑动中）</summary>
+    private AchievementsScreen _achievements_screen;
+    /// <summary>两屏滑动剩余秒数；成就页 y = lerp(from, to)，菜单 y = 成就页 y - 600</summary>
+    private float _achievements_slide_left;
+    private float _achievements_from;
+    private float _achievements_to;
+    /// <summary>这一趟是退场（滑完就把成就墙卸掉、按钮解禁）</summary>
+    private bool _achievements_leaving;
+
     //endregion
 
     /// <summary>当前弹窗「是」按钮要做的事（普通提示时为空）</summary>
@@ -255,6 +276,8 @@ public partial class StartMenu : Control
         _message_no = GetNode<TextureButton>("MessageBox/Frame/No");
 
         _collect_clouds();
+        // 菜单内容收进整页滑动容器（成就墙进场时整页上滑 600）；模态弹窗留在根上、不跟着滑
+        _build_menu_slide();
         _user_dialog = AssetRegistry.instantiate(USER_DIALOG_SCENE) as UserDialog;
         if (_user_dialog != null)
         {
@@ -308,11 +331,118 @@ public partial class StartMenu : Control
     public override void _Process(double delta)
     {
         _drift_clouds((float)delta);
+        if (_achievements_slide_left > 0.0f)
+        {
+            _advance_achievements_slide((float)delta);
+        }
         if (_starting_game)
         {
             _update_adventure_transition((float)delta);
         }
     }
+
+    //region 整页滑动（成就墙进出）
+
+    /// <summary>
+    /// 把菜单的视觉内容收进一个整屏容器（原版 `GameSelector` 整个 widget 一起 `Move`）
+    ///
+    /// 只收菜单本身：黑底 `Backdrop`（窗口比 16:9 宽时的兜底）和之后挂的模态弹窗留在根上。
+    /// 容器和根同尺寸同锚点，子节点的锚点算出来的矩形不变，只是整体能一起平移。
+    /// </summary>
+    private void _build_menu_slide()
+    {
+        _menu_slide = new Control { Name = "Slide", MouseFilter = MouseFilterEnum.Ignore };
+        _menu_slide.SetAnchorsPreset(LayoutPreset.FullRect);
+        AddChild(_menu_slide);
+        foreach (var child in GetChildren())
+        {
+            if (child == _menu_slide || child.Name == "Backdrop")
+            {
+                continue;
+            }
+            child.Reparent(_menu_slide, false);
+        }
+    }
+
+    /// <summary>
+    /// 按原版路径找节点：菜单内容收进 `Slide` 后，同一串路径在根下已经找不到，
+    /// 先按根找、找不到再落到容器里（滑动前后都能用）。
+    /// </summary>
+    private T _find<T>(string path) where T : Node
+    {
+        var node = GetNodeOrNull<T>(path);
+        if (node == null && _menu_slide != null)
+        {
+            node = _menu_slide.GetNodeOrNull<T>(path);
+        }
+        return node;
+    }
+
+    /// <summary>
+    /// 推进一步两屏滑动：成就页 y 从 `_achievements_from` 到 `_achievements_to`，菜单同步 = 成就页 y - 600。
+    /// 曲线跟成就页自己那套一致（`CURVE_EASE_IN_OUT` = 两层 smoothstep），位移整像素。
+    /// </summary>
+    private void _advance_achievements_slide(float delta)
+    {
+        _achievements_slide_left = Mathf.Max(_achievements_slide_left - delta, 0.0f);
+        float t = 1.0f - _achievements_slide_left / ACHIEVEMENTS_SLIDE_SECONDS;
+        float page_y = Mathf.Round(Mathf.Lerp(_achievements_from, _achievements_to,
+            AchievementsScreen.TodEaseInOut(t)));
+        if (_achievements_screen != null)
+        {
+            _achievements_screen.Position = new Vector2(0.0f, page_y);
+        }
+        if (_menu_slide != null)
+        {
+            _menu_slide.Position = new Vector2(0.0f, page_y - ACHIEVEMENTS_SLIDE_DISTANCE);
+        }
+        if (_achievements_slide_left > 0.0f)
+        {
+            return;
+        }
+        if (_achievements_leaving)
+        {
+            _close_achievements_screen();
+        }
+    }
+
+    private void _start_achievements_slide(float from, float to, bool leaving)
+    {
+        _achievements_from = from;
+        _achievements_to = to;
+        _achievements_slide_left = ACHIEVEMENTS_SLIDE_SECONDS;
+        _achievements_leaving = leaving;
+    }
+
+    /// <summary>成就页点了「返回」/ ESC：两屏反向滑回原位（原版 `SlideTo(0, 0)`）</summary>
+    private void _on_achievements_exit_requested()
+    {
+        if (_achievements_screen == null || _achievements_leaving || _achievements_slide_left > 0.0f)
+        {
+            return;
+        }
+        _start_achievements_slide(_achievements_screen.Position.Y, ACHIEVEMENTS_SLIDE_DISTANCE, true);
+    }
+
+    /// <summary>退场滑完：卸掉成就墙、菜单回位、按钮解禁（原版 `DisableButtons(false)`）</summary>
+    private void _close_achievements_screen()
+    {
+        if (_achievements_screen != null)
+        {
+            _achievements_screen.ExitRequested -= _on_achievements_exit_requested;
+            _achievements_screen.QueueFree();
+            _achievements_screen = null;
+        }
+        _achievements_leaving = false;
+        if (_menu_slide != null)
+        {
+            _menu_slide.Position = Vector2.Zero;
+        }
+        _set_buttons_disabled(false);
+        Log.Info("主菜单：成就墙已关闭");
+    }
+
+    //endregion
 
     //region 状态（当前用户）
 
@@ -417,7 +547,7 @@ public partial class StartMenu : Control
     {
         foreach (var path in MODE_UNLOCK_TIP.Keys)
         {
-            var button = GetNodeOrNull<TextureButton>(path);
+            var button = _find<TextureButton>(path);
             if (button == null)
             {
                 continue;
@@ -439,7 +569,7 @@ public partial class StartMenu : Control
 
     private void _set_item_visible(string path, bool visible_state)
     {
-        var item = GetNodeOrNull<Control>(path);
+        var item = _find<Control>(path);
         if (item != null)
         {
             item.Visible = visible_state;
@@ -458,7 +588,7 @@ public partial class StartMenu : Control
     /// </summary>
     private void _apply_garden_water_hint(PlayerProfile profile)
     {
-        var button = GetNodeOrNull<Control>(ITEM_BUTTON_PATHS[0]);
+        var button = _find<Control>(ITEM_BUTTON_PATHS[0]);
         if (button == null)
         {
             return;
@@ -651,7 +781,7 @@ public partial class StartMenu : Control
     /// <summary>接一个菜单按钮：按下音效 + 悬停音效（未解锁的模式按钮悬停不响，原版 ButtonMouseEnter 同口径）</summary>
     private void _wire_menu_button(string path, Action action)
     {
-        var button = GetNodeOrNull<TextureButton>(path);
+        var button = _find<TextureButton>(path);
         if (button == null)
         {
             Log.Warn($"主菜单：找不到按钮 {path}");
@@ -751,11 +881,37 @@ public partial class StartMenu : Control
         }
     }
 
-    /// <summary>左侧底座（原版 `_HAS_ACHIEVEMENTS` 的 `mAchievementsButton`）→ 成就墙</summary>
+    /// <summary>
+    /// 左侧底座（原版 `_HAS_ACHIEVEMENTS` 的 `mAchievementsButton`）→ 成就墙
+    ///
+    /// 原版 `GameSelector::ShowAchievementsScreen()`：`SlideTo(0, -600)` + `DisableButtons(true)`，
+    /// 不切场景 —— 成就墙是 `GameSelector` 的子 widget，贴着菜单下沿一起顶上来。
+    /// 这里照做：成就墙挂成子节点（`hosted`），两层一起滑；返回时反向滑完再卸掉。
+    /// </summary>
     private void _on_achievements_pressed()
     {
+        if (_achievements_screen != null || _achievements_slide_left > 0.0f)
+        {
+            return;
+        }
         _play_sfx(SFX_TAP);
-        GlobalUtils.Instance.change_scene(ACHIEVEMENTS_SCENE);
+        var page = AssetRegistry.instantiate(ACHIEVEMENTS_SCENE) as AchievementsScreen;
+        if (page == null)
+        {
+            Log.Error($"主菜单：成就墙场景加载失败（{ACHIEVEMENTS_SCENE}）");
+            return;
+        }
+        page.Name = "AchievementsScreen";
+        page.hosted = true;   // 必须在 AddChild 之前：_Ready 里据此不自己滑
+        page.ExitRequested += _on_achievements_exit_requested;
+        // 先禁菜单按钮再挂页：`_set_buttons_disabled` 会把树里所有 TextureButton 都禁掉，
+        // 页里的「返回」「更多 / 顶部」不能被它顺手关掉（原版 `DisableButtons` 只盖 GameSelector）
+        _set_buttons_disabled(true);
+        _achievements_screen = page;
+        AddChild(page);
+        page.Position = new Vector2(0.0f, ACHIEVEMENTS_SLIDE_DISTANCE);
+        _start_achievements_slide(ACHIEVEMENTS_SLIDE_DISTANCE, 0.0f, false);
+        Log.Info("主菜单：打开成就墙");
     }
 
     /// <summary>当前用户切换 / 改名 / 删除后重算整屏状态（原版 `GameSelector::SyncProfile`）</summary>

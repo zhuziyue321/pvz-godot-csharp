@@ -27,6 +27,9 @@ namespace Pvz;
 /// 输入与原版一致：滚轮、键盘 ↑ / ↓、右下角按钮；ESC = 回主菜单。
 /// 墙位置钳在 `[2*600+50-16182, 0]`，重开场景自然从第一屏开始。
 ///
+/// 进场 / 退场：正常由主菜单挂着一起滑（原版主菜单上滑 600、成就墙贴着下沿补位，两屏同屏）；
+/// 本页单独跑（没有宿主）时才自己滑 600 再切回主菜单 —— 见 [field hosted]。
+///
 /// **达成判定未移植**：一律按未达成画；`PlayerProfile.earned_achievements` 里有位的会亮。
 ///
 /// 移植自 `src/menus/achievements/achievements_screen.gd`（`extends Control`）。
@@ -153,6 +156,16 @@ public partial class AchievementsScreen : Control
     private Texture2D _tex_top_button = null;
     private Texture2D _tex_top_highlight = null;
 
+    /// <summary>
+    /// 由主菜单挂进来（原版成就墙本来就长在 `GameSelector` 里，`mSlideCounter` 一起驱动两屏）：
+    /// 打开 = 主菜单整页滑上去、本页从 +600 顶上来，退场发 [event ExitRequested] 让宿主反向滑。
+    /// 独立场景直接跑（宿主没人）时才走本页自己的滑动 + 切回主菜单。
+    /// </summary>
+    public bool hosted = false;
+
+    /// <summary>宿主模式下点「返回」/ ESC：请宿主播退场滑动（本页不再自己切场景）</summary>
+    public event Action ExitRequested;
+
     public override void _Ready()
     {
         _wall = GetNode<Control>("View/Wall");
@@ -180,11 +193,12 @@ public partial class AchievementsScreen : Control
     }
 
     /// <summary>
-    /// 把「墙体 + 右下角石头」收进一个整屏容器，入场时整块从屏幕下沿推上来
+    /// 把「墙体 + 右下角石头」收进一个整屏容器（宿主模式下滑动由主菜单驱动，容器停在 0）
     ///
-    /// 原版是主菜单（`GameSelector`）自己 `SlideTo(0, -600)`、成就墙贴着下面一起进；
-    /// 本项目成就墙是独立场景，就把同一段演出落在自己身上：黑底 `Backdrop` 不动，
-    /// 内容从 +600 滑到 0，退场反向滑完再切回主菜单。
+    /// 原版是主菜单（`GameSelector`）自己 `SlideTo(0, -600)`、成就墙贴着下面一起进（两屏同屏）；
+    /// 现在由 [StartMenu] 把本页挂成子节点、两层一起滑（见 [field hosted]）。
+    /// 只有本页单独跑（没有宿主）时才自己滑：黑底 `Backdrop` 不动，内容从 +600 滑到 0，
+    /// 退场反向滑完再切回主菜单。
     /// </summary>
     private void _build_slide_container()
     {
@@ -194,6 +208,15 @@ public partial class AchievementsScreen : Control
         foreach (var node in new Control[] { GetNode<Control>("View"), GetNode<Control>("MoreRock"), _more_button })
         {
             node.Reparent(_slide, false);
+        }
+        if (hosted)
+        {
+            // 宿主（主菜单）把整页从 +600 推上来，本页的内容就停在 0，只借 `_slide_left` 当输入锁
+            _slide.Position = Vector2.Zero;
+            _slide_from = 0.0f;
+            _slide_to = 0.0f;
+            _slide_left = SLIDE_SECONDS;
+            return;
         }
         _slide.Position = new Vector2(0.0f, SLIDE_DISTANCE);
         _slide_from = SLIDE_DISTANCE;
@@ -387,6 +410,13 @@ public partial class AchievementsScreen : Control
             return;
         }
         _play_sfx(SFX_GRAVEBUTTON);
+        if (hosted)
+        {
+            // 宿主模式：交给主菜单把两屏一起滑回去（原版 `SlideTo(0, 0)`）
+            _leaving = true;
+            ExitRequested?.Invoke();
+            return;
+        }
         _begin_leave();
     }
 
@@ -407,7 +437,7 @@ public partial class AchievementsScreen : Control
     /// </summary>
     private void _on_more_pressed()
     {
-        if (_slide_left > 0.0f)
+        if (_slide_left > 0.0f || _leaving)
         {
             return;
         }
@@ -435,7 +465,8 @@ public partial class AchievementsScreen : Control
         {
             return;
         }
-        if (_scroll_value <= 0.0f)
+        // 宿主模式下退场滑动不走本页计时，这里单独停滚（原版 `mSlideCounter > 0` 时 Update 提前 return）
+        if (_leaving || _scroll_value <= 0.0f)
         {
             return;
         }
@@ -465,6 +496,11 @@ public partial class AchievementsScreen : Control
             return false;
         }
         _slide_left = Mathf.Max(_slide_left - delta, 0.0f);
+        if (hosted)
+        {
+            // 内容不动：整页那块位移由主菜单逐帧写 Position，这里只把计时当输入锁用
+            return true;
+        }
         float t = SLIDE_SECONDS > 0.0f ? 1.0f - _slide_left / SLIDE_SECONDS : 1.0f;
         _slide.Position = new Vector2(0.0f,
             Mathf.Round(Mathf.Lerp(_slide_from, _slide_to, TodEaseInOut(t))));
@@ -476,8 +512,11 @@ public partial class AchievementsScreen : Control
         return true;
     }
 
-    /// <summary>原版 `TodCurves::CURVE_EASE_IN_OUT`：`TodCurveS(TodCurveS(t))`，smoothstep 套两层</summary>
-    private static float TodEaseInOut(float t)
+    /// <summary>
+    /// 原版 `TodCurves::CURVE_EASE_IN_OUT`：`TodCurveS(TodCurveS(t))`，smoothstep 套两层
+    /// （主菜单驱动两屏滑动时用同一条曲线，所以是 public）
+    /// </summary>
+    public static float TodEaseInOut(float t)
     {
         t = Mathf.Clamp(t, 0.0f, 1.0f);
         float s = t * t * (3.0f - 2.0f * t);
@@ -487,7 +526,7 @@ public partial class AchievementsScreen : Control
     /// <summary>发起一次滚动脉冲（滚轮 / ↑↓）。原版 Update 按方向重算按钮形态，跟墙停在哪一屏无关</summary>
     private void _start_scroll(float direction)
     {
-        if (_slide_left > 0.0f)
+        if (_slide_left > 0.0f || _leaving)
         {
             return;
         }
