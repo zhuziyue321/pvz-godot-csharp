@@ -12,7 +12,7 @@ namespace Pvz;
 /// 且横轴重叠 ≥ 10 的
 ///   · 普通豌豆（`pvz:pea`）→ 火豌豆（`pvz:fireball`，伤害 40 + 同行 1/3 溅射）；
 ///   · 寒冰豌豆（`pvz:snowpea`）→ 普通豌豆（伤害 20，冰冻效果一起消失）；
-/// 换弹时把位置 / 行 / 存活时间原样接过去（原版 `ConvertToFireball()` / `ConvertToPea()`
+/// 换弹时把位置 / 行 / 存活时间 / 弹道（`mMotionType` + `mVelY`）原样接过去（原版 `ConvertToFireball()` / `ConvertToPea()`
 /// 改的是同一颗 `Projectile` 的 `mProjectileType`），旧的这颗静默收场、不播命中特效。
 ///
 /// 移植自 `src/core/plant/components/plant_torchwood_component.gd`（`extends PlantBehaviorComponent`）；签名由 C0 契约波次冻结，实现层只改函数体。
@@ -99,11 +99,20 @@ public partial class PlantTorchwoodComponent : PlantBehaviorComponent
 	}
 
 	/// <summary>
-	/// 换弹：旧弹静默消失，新弹接着旧弹的位置 / 行 / 年龄飞
+	/// 换弹：旧弹静默消失，新弹接着旧弹的位置 / 行 / 年龄 / **弹道**飞
+	///
+	/// 原版 `ConvertToFireball()` / `ConvertToPea()` 改的是同一颗 `Projectile` 的 `mProjectileType`，
+	/// `mMotionType` / `mVelX` / `mVelY` 一概不动；这里换了实例，就得把这几项显式接过去，
+	/// 否则三重射手的斜飞弹（`MOTION_THREEPEATER`）会退回定义的直线弹道，当场变成向右平飞。
 	/// </summary>
 	public void _convert(Bullet bullet)
 	{
 		if (bullet == null || !IsInstanceValid(bullet) || !bullet.is_alive())
+		{
+			return;
+		}
+		// 原版 `if (mHitTorchwoodGridX == theGridX) return;`：同一根火炬不重复换
+		if (bullet.hit_torchwood_col == plant.col)
 		{
 			return;
 		}
@@ -122,8 +131,19 @@ public partial class PlantTorchwoodComponent : PlantBehaviorComponent
 		}
 		converted.set_cell(bullet.lane);
 		parent.AddChild(converted);
-		converted.launch(bullet.Position, 0, null, bullet.shadow_y);
+		StringName motion = bullet.get_motion();
+		if (motion != BulletDef.MOTION_STRAIGHT)
+		{
+			converted.set_motion_override(motion);
+		}
+		/* 三重射手的上下两颗靠 direction_index 定 velY 的正负（0 = 向上、1 = 向下），
+		   换弹时按旧弹此刻的 velY 选，别一律给 0 */
+		int direction = bullet.velocity.Y < 0.0f ? 0 : 1;
+		converted.launch(bullet.Position, direction, null, bullet.shadow_y);
+		/* 原版保留 `mVelX` / `mVelY`：斜飞弹已经衰减过一段的 velY 也照抄，弧线不断档 */
+		converted.velocity = new Vector2(converted.velocity.X, bullet.velocity.Y);
 		converted.age = bullet.age;
+		converted.hit_torchwood_col = plant.col;
 		bullet.die();
 	}
 }

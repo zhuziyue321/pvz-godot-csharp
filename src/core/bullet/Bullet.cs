@@ -189,6 +189,12 @@ public partial class Bullet : Entity
 	public int damage_flags_override = -1;
 
 	/// <summary>
+	/// 已经被哪一列的火炬树桩换过弹（原版 `mHitTorchwoodGridX`；-1 = 还没换过）。
+	/// 换出来的豌豆不能在同一根火炬上再被换成火球，所以换弹时要记下那根火炬的列。
+	/// </summary>
+	public int hit_torchwood_col = -1;
+
+	/// <summary>
 	/// 静态贴图子弹的 `Sprite` 子节点（与 `Animator` 二选一）
 	/// </summary>
 	private Sprite2D _sprite = null;
