@@ -13,8 +13,11 @@ namespace Pvz;
 ///   · 解谜     → `ChallengeDefs.PAGE_PUZZLE`
 ///   · 生存     → `ChallengeDefs.PAGE_SURVIVAL`
 ///
-/// 画面基准：800x600 的居中 `Stage`（原版 `BOARD_WIDTH/BOARD_HEIGHT`），窗口比 16:9 宽时
-/// 左右补黑边 —— 与 `GameSelector` 在宽屏下 `mWideScreenOffsetX` 的效果一致。
+/// 画面基准：800x600 的居中 `Stage`（原版 `BOARD_WIDTH/BOARD_HEIGHT`），窗口比 800 宽时
+/// 底图 `BG`（根级 `NinePatchRect`）只把正中那 1x1 像素横向拉开补满视口 —— 四边补边
+/// 左 400 / 右 399 / 上 299 / 下 300，其余部分与原图 1:1，卡片与标题的 800 坐标一个都不动；
+/// 纵向恒 600，center 只拉 1 倍等于不拉。
+/// （原版宽屏是 `mWideScreenOffsetX` 左右露底，本仓库不留黑边。）
 ///
 /// 卡片的坐标 / 尺寸全部照 C++：`38 + col*155`，迷你游戏与解谜页 `93 + row*119`、
 /// 生存页 `125 + row*145`，卡 104x115、窗框 118x120 画在 -6,-2。
