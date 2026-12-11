@@ -719,8 +719,12 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 		}
 		else
 		{
-			// 投手例外：原版 `Fire()` 抛完再找目标，没有目标也照抛（落点按 700 兜底）
-			if (!_lobbed && !_has_target())
+			// 投手同样要先在节拍上找到目标：原版 `FindTargetAndFire()` 开头就是
+			// `if (FindTargetZombie(...) == nullptr) return;`，没目标连射击动画都不起。
+			// 「没目标也抛」只发生在**出膛那一拍**（`mShootingCounter == 1` 的 `Fire(nullptr)`，
+			// 落点按 700 兜底）—— 那是这一拍找到过目标、出膛前目标又死了的情况，
+			// 由 `_spawn_lobbed()` 按 null 目标处理，不在这里放行。
+			if (!_has_target())
 			{
 				return;
 			}
