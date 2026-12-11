@@ -206,7 +206,7 @@ public partial class PlantDef : RefCounted
 		{ (Variant)"shoot", (Variant)SHOOT_SUFFIXES },
 		{ (Variant)"shooting", (Variant)SHOOT_SUFFIXES },
 		{ (Variant)"sleep", (Variant)new GodotArray { (Variant)"sleep", (Variant)"bigsleep" } },
-		{ (Variant)"blink", (Variant)new GodotArray { (Variant)"blink", (Variant)"blink1", (Variant)"blink2", (Variant)"blink3" } },
+		{ (Variant)"blink", (Variant)new GodotArray { (Variant)"blink", (Variant)"blink1", (Variant)"blink2", (Variant)"blink3", (Variant)"blink_twitch", (Variant)"blink_twice", (Variant)"blink_thrice" } },
 		{ (Variant)"aquarium_idle", (Variant)new GodotArray { (Variant)"idle_aquarium" } },
 	};
 
