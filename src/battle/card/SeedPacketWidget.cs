@@ -606,6 +606,15 @@ public partial class SeedPacketWidget : Control
 	}
 
 	/// <summary>
+	/// 这张卡接不接点击（草坪上的种子包被端起来之后要「不可再点」，
+	/// 原版 `Coin::MouseHitTest()` 里 `mIsBeingCollected` 就让命中失败）
+	/// </summary>
+	public void set_clickable(bool value)
+	{
+		_button.MouseFilter = value ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore;
+	}
+
+	/// <summary>
 	/// 选卡界面用：留在候选格里的暗版卡（原版 `DrawSeedPacket(..., theGrayness = 55, theDrawCost = true)`）。
 	/// 只当背景板用：整卡压暗，点击穿过（原版这张不是可点控件，选中 / 退回都判 `mChosenSeeds` 的状态）。
 	/// </summary>
