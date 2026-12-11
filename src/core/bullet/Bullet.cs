@@ -1184,12 +1184,15 @@ public partial class Bullet : Entity
 		GodotDictionary damage_effects = _damage_effects();
 		target.take_damage(DamageKeys.create(damage, this, 0, damage_type, damage_effects));
 		EmitSignal(SignalName.hit_target, target);
+		/* 发射者可能在这发弹飞的时候就没了（被啃死 / 被铲 / 关卡清场）：C# 包装成了 disposed，
+		   再塞进 Variant 会抛 ObjectDisposedException。事件里按「无来源」上报，不影响这发弹的结算。 */
+		Entity live_source = _live_source();
 		CoreEvents.emit(CoreEvents.BULLET_HIT, new GodotDictionary
 		{
 			{ "bullet", this },
 			{ "target", target },
 			{ "damage", damage },
-			{ "source", source },
+			{ "source", live_source },
 			{ "type", damage_type },
 			{ "effects", damage_effects },
 		});
@@ -1205,6 +1208,19 @@ public partial class Bullet : Entity
 		}
 		die();
 		return true;
+	}
+
+	/// <summary>
+	/// 发射者现在还活着吗：已经被回收的宿主（`is_instance_valid() == false`）一律当「没有来源」，
+	/// 顺手把引用清掉（`source` 只作「谁打的」上报，不参与结算，清空无副作用）
+	/// </summary>
+	private Entity _live_source()
+	{
+		if (source != null && !IsInstanceValid(source))
+		{
+			source = null;
+		}
+		return source;
 	}
 
 	/// <summary>
