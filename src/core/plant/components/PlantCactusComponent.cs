@@ -73,6 +73,12 @@ public partial class PlantCactusComponent : PlantBehaviorComponent
 
 	private float _shoot_fps = 35.0f;
 
+	/// <summary>
+	/// 射击动作还剩多少秒：原版 `UpdateShooting()` 要等 `mShootingCounter` 归零、
+	/// 且这条一次性动作播完（`mLoopCount &gt; 0`）才把画面切回 `anim_idle` / `anim_idlehigh`
+	/// </summary>
+	private float _shoot_left = 0.0f;
+
 	private StringName _bullet_id = "pvz:spike";
 
 	private Vector2 _muzzle_low = new Vector2(70.0f, 23.0f);
@@ -132,6 +138,7 @@ public partial class PlantCactusComponent : PlantBehaviorComponent
 		}
 		float dt = (float)delta;
 		_advance_pending(dt);
+		_advance_shot(dt);
 		_advance_pose(dt);
 		_advance_pose_anim(dt);
 		_reload -= dt;
@@ -149,6 +156,11 @@ public partial class PlantCactusComponent : PlantBehaviorComponent
 	public void _advance_pose(float delta)
 	{
 		if (_state != State.LOW && _state != State.HIGH)
+		{
+			return;
+		}
+		// 原版 `UpdateCactus()` 在 `mShootingCounter > 0` 时整段跳过：开火动作没播完不换姿态
+		if (_shoot_left > 0.0f)
 		{
 			return;
 		}
@@ -250,9 +262,48 @@ public partial class PlantCactusComponent : PlantBehaviorComponent
 	public void _play_shoot(bool high)
 	{
 		StringName role = high ? "shootinghigh" : "shooting";
-		plant.play_animation(_anim(role), false, _shoot_fps / REANIM_FPS);
+		float speed = _shoot_fps / REANIM_FPS;
+		// 原版 `FindTargetAndFire()` 起手先 `EndBlink()`：闭眼层不能叠在开火上
+		plant.end_blink();
+		plant.play_animation(_anim(role), false, speed);
+		float clip = plant.clip_seconds(_anim(role));
+		// 一次性动作播多久：能读到资源时长就按倍率折算，读不到按原版 `mShootingCounter` 兜底
+		_shoot_left = clip > 0.0f ? clip / Mathf.Max(speed, 0.01f)
+				: ticks_to_seconds(high ? 23.0f : 35.0f);
 		_pending.Add(high ? SHOT_DELAY_HIGH : SHOT_DELAY);
 		_pending_high.Add(high);
+	}
+
+	/// <summary>
+	/// 射击动作播完回待机（原版 `UpdateShooting()` 末尾：`mShootingCounter == 0` 且
+	/// `mLoopCount &gt; 0` 才切画面 —— 高姿态回 `anim_idlehigh`，低姿态回 `anim_idle`）
+	///
+	/// 不走状态机的 `play_shoot()` 是因为仙人掌有 low / high 两套待机，回退目标得看姿态。
+	/// 之前只在开火时直连播 `shooting`、从不切回，开完一枪整株就冻在末帧（也不再眨眼，
+	/// 因为眨眼只在 `idle` 状态下起）。
+	/// </summary>
+	public void _advance_shot(float delta)
+	{
+		if (_shoot_left <= 0.0f)
+		{
+			return;
+		}
+		_shoot_left -= delta;
+		if (_shoot_left > 0.0f)
+		{
+			return;
+		}
+		_shoot_left = 0.0f;
+		if (_state == State.HIGH)
+		{
+			// 原版 `PlayBodyReanim("anim_idlehigh", REANIM_LOOP, 20, 0)` 后再把倍率写回 fps
+			plant.play_animation(_anim("idlehigh"), true, 1.0f, Plant.TRANSITION_BLEND_SECONDS);
+		}
+		else if (_state == State.LOW)
+		{
+			// 原版 `PlayIdleAnim()`：`anim_idle` 循环 + `StartBlend(20)`
+			plant.play_idle(Plant.TRANSITION_BLEND_SECONDS);
+		}
 	}
 
 	public void _advance_pending(float delta)
