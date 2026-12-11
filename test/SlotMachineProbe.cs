@@ -113,6 +113,27 @@ public partial class SlotMachineProbe : Node2D
 			_fail("slot machine flow should repeat the last wave");
 		}
 
+		// 2.5 进度条：条要一直在（第一波之前也画），文字「阳光 / 2000 太阳」，不画小僵尸头
+		// （原版 `Board::DrawProgressMeter()` 的 SLOT_MACHINE 分支：画完 `%d/%d [SUN]` 就 return）
+		var hud = screen.get_battle_hud();
+		bank.set_sun(750);
+		for (int i = 0; i < 90 && (hud == null || !hud.get_meter_text().Contains("750/2000")); i++)
+		{
+			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+		}
+		var meter_ratio = screen.get_battle_level()?.get_progress_ratio_override() ?? -1.0f;
+		var flag_parts = hud != null ? hud.get_flag_part_count() : -1;
+		Log.Info($"probe: meter visible={hud != null && hud.is_progress_visible()} "
+			+ $"text=\"{hud?.get_meter_text()}\" head={hud != null && hud.is_meter_head_visible()} "
+			+ $"flag_parts={flag_parts} ratio={meter_ratio:0.000}");
+		if (hud == null || !hud.is_progress_visible() || !hud.get_meter_text().Contains("/2000")
+			|| hud.is_meter_head_visible() || flag_parts != 0 || Mathf.Abs(meter_ratio - 0.375f) > 0.01f)
+		{
+			_fail($"slot meter wrong: visible={hud != null && hud.is_progress_visible()} "
+				+ $"text=\"{hud?.get_meter_text()}\" head={hud != null && hud.is_meter_head_visible()} "
+				+ $"flag_parts={flag_parts} ratio={meter_ratio:0.000}");
+		}
+
 		// 3. 拉杆：扣 25、卷轴转起来，约 3 秒后停稳
 		bank.set_sun(100);
 		mode._on_lever_pressed();
