@@ -21,3 +21,7 @@ assets/image/ui/ui_achievements/bake/
 
 # 烘焙工具的外链依赖（libopenmpt / ffmpeg，tools/bake_mo3.py 自动下载）
 tools/.cache/
+
+# 一次性探针草稿与运行日志：test/_tmp_*（手写临时 .cs/.tscn/.uid）、test/*.log
+test/_tmp_*
+test/*.log
