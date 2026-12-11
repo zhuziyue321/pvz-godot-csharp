@@ -860,6 +860,7 @@ public partial class ZenGardenScreen : Control
             _save_left = 8.0f;
             _save_now();
         }
+        _tutorial_watch_fertilizer();
         if (_dave_bubble_left > 0.0f)
         {
             _dave_bubble_left -= d;
@@ -1807,12 +1808,27 @@ public partial class ZenGardenScreen : Control
     }
 
     /// <summary>
-    /// 原版 `TUTORIAL_ZEN_GARDEN_VISIT_STORE` 那一步是**自动**打开商店并送 5 袋肥料
-    /// （`ZenGarden::DoStoreScreen()` 里 `mPurchases[STORE_ITEM_FERTILIZER] = OFFSET + 5`，
-    /// 关掉后提示 `ADVICE_ZEN_GARDEN_FERTILIZE`）。教程期间商店按钮是禁用的，
-    /// 这里在「教程植物开始想要肥料」时直接把那 5 袋送进背包，等价于「弹一次店、白拿 5 袋、回来施肥」，
-    /// 也避免玩家手上 0 袋肥料时被锁在花园里出不去。
+    /// 教程「它开始想要肥料」那一刻的看守：原版 `TUTORIAL_ZEN_GARDEN_VISIT_STORE` 是**自动**打开商店
+    /// 并送 5 袋肥料（`ZenGarden::DoStoreScreen()` → `mPurchases[STORE_ITEM_FERTILIZER] = OFFSET + 5`），
+    /// 关掉后提示 `ADVICE_ZEN_GARDEN_FERTILIZE`。教程期间商店按钮是禁用的，这里直接把那 5 袋塞进背包，
+    /// 等价于「弹一次店、白拿 5 袋、回来接着施肥」，也避免手上 0 袋肥料被锁在花园里出不去。
     /// </summary>
+    private void _tutorial_watch_fertilizer()
+    {
+        if (_save.tutorial_done || _save.get_tool_num(GardenDefs.Tool.FERTILIZER) > 0)
+        {
+            return;
+        }
+        foreach (GardenPlant plant in _plants.Values)
+        {
+            if (IsInstanceValid(plant) && plant.get_need() == GardenDefs.Need.FERTILIZER)
+            {
+                _tutorial_grant_fertilizer();
+                return;
+            }
+        }
+    }
+
     private void _tutorial_grant_fertilizer()
     {
         if (_save.tutorial_done || _save.get_tool_num(GardenDefs.Tool.FERTILIZER) > 0)
@@ -1876,15 +1892,6 @@ public partial class ZenGardenScreen : Control
         }
         if (!_save.tutorial_done)
         {
-            // 教程走到「想要肥料」这一步就把商店那 5 袋补上（原版 VISIT_STORE 自动弹店）
-            foreach (GardenPlant tutorial_plant in _plants.Values)
-            {
-                if (IsInstanceValid(tutorial_plant) && tutorial_plant.get_need() == GardenDefs.Need.FERTILIZER)
-                {
-                    _tutorial_grant_fertilizer();
-                    break;
-                }
-            }
             _advice_label.Text = _save.get_tool_num(GardenDefs.Tool.FERTILIZER) > 0
                 ? "选肥料，撒在想要肥料的那盆植物上。"
                 : "拿左上角的水壶浇水，浇到气泡变成肥料袋。";
