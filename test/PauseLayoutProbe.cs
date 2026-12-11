@@ -67,13 +67,39 @@ public partial class PauseLayoutProbe : Control
 
 		var panel = _dialog.GetNode<Control>("Panel");
 		var window = GetWindow();
-		var lines = new[]
+		var lines = new System.Collections.Generic.List<string>
 		{
 			$"window={window.Size} viewport={GetViewport().GetVisibleRect().Size}",
 			$"overlay_size={_overlay.Size} overlay_rect={_overlay.GetGlobalRect()}",
 			$"dialog_size={_dialog.Size} dialog_rect={_dialog.GetGlobalRect()} visible={_dialog.Visible}",
 			$"panel_rect={panel.GetGlobalRect()}",
 		};
+
+		// 设置面板（autoload `SettingsPanel` 的 `SettingsScreen`）同一条链路：
+		// 压成 0 尺寸后按 `SettingsPanel.open()` 的口径钉一次，再看矩形
+		var settings = SettingsPanel.Instance != null ? SettingsPanel.Instance.screen : null;
+		if (settings != null && IsInstanceValid(settings))
+		{
+			settings.SetAnchorsPreset(LayoutPreset.TopLeft);
+			settings.Size = Vector2.Zero;
+			var ok = PvzViewportFit.fit(settings);
+			lines.Add($"settings_fit={ok} settings_rect={settings.GetGlobalRect()}");
+		}
+
+		// 开着面板改窗口比例：钉过的矩形要跟着视口走（不留在旧尺寸）
+		if (OS.GetEnvironment("PVZ_PROBE_RESIZE") == "1")
+		{
+			window.ContentScaleMode = Window.ContentScaleModeEnum.CanvasItems;
+			window.ContentScaleSize = new Vector2I(1066, 600);
+			window.ContentScaleAspect = Window.ContentScaleAspectEnum.Expand;
+			window.Size = new Vector2I(1600, 720);
+			for (var i = 0; i < 3; i++)
+			{
+				await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+			}
+			lines.Add($"after_resize viewport={GetViewport().GetVisibleRect().Size} " +
+				$"dialog_rect={_dialog.GetGlobalRect()} panel_rect={panel.GetGlobalRect()}");
+		}
 		var tag = OS.GetEnvironment("PVZ_PROBE_TAG");
 		if (tag == "")
 		{
