@@ -61,10 +61,18 @@ namespace Pvz;
 ///   · `scale_track`：`[[值, 进度, 曲线]]`，进度 = **该粒子寿命的百分比**（0~1），
 ///     曲线 `ease_in`（= t²）/ `ease_out`（= 2t-t²）/ `linear` / `constant`；
 ///     `ParticleScale .4 EaseIn 10,10` 就是 `[[0.4, 0.0, "ease_in"], [10.0, 0.1]]`；
+///   · `scale_range_track`：区间版 `ParticleScale`，节点 `[[低, 高, 进度, 曲线?]]`，
+///     每颗粒子出生抽一个固定 interp、节点值 = `lerp(低, 高, interp)`；
+///     `MindControl.xml` 的 `ParticleScale [.3 .6] [.4 .8] [.3 .6]` 用它，粒子的粗细才不齐；
 ///   · `alpha_track`：同上语义，作用在 `ParticleAlpha` 上（`alpha` / 两个 fade 键的替代品）；
 ///   · `spawn_min_active_track`：同上语义，但进度是 **系统寿命的百分比**，
 ///     值是小数（原版取整），所以「1→4 在 20% 里长开」会一档一档补出来。
-///   三者在场时优先于对应的旧键；旧键不动，别处的发射器照旧。
+///   它们在场时优先于对应的旧键；旧键不动，别处的发射器照旧。
+///
+/// 朝向的两个原版标志：`random_launch_spin`（`RandomLaunchSpin`，随机 [0,2π)）与
+/// `align_launch_spin`（`AlignLaunchSpin`，直接取发射角）；`spin_start` 是
+/// `ParticleSpinAngle` 的常量值，和 `align_launch_spin` 同时给时叠在发射角上
+/// （`MindControl.xml` = 发射角 + 180°）。
 ///
 /// 还有一个键 `follow`：一个 `Callable`，每帧把整个系统摆到它返回的点上（原版 `AttachParticle()`）：
 ///   · 返回 `Vector2` = 只挪位置；
@@ -197,6 +205,12 @@ public partial class TodParticle : Node2D
 
 	private GodotArray _scale_track = null;
 
+	/// <summary>
+	/// `ParticleScale [.3 .6] [.4 .8] [.3 .6]` 这种「每颗粒子随机区间」的缩放轨道
+	/// （节点 `[低, 高, 时间, 曲线?]`，每颗粒子出生抽一个固定 interp）
+	/// </summary>
+	private GodotArray _scale_range_track = null;
+
 	private GodotArray _alpha_track = null;
 
 	private GodotArray _spin_track = null;
@@ -246,6 +260,7 @@ public partial class TodParticle : Node2D
 		_loop = _get_bool("loop", false);
 		_dont_follow = _get_bool("dont_follow", false);
 		_scale_track = _get_array_or_null("scale_track");
+		_scale_range_track = _get_array_or_null("scale_range_track");
 		_alpha_track = _get_array_or_null("alpha_track");
 		_spin_track = _get_array_or_null("spin_track");
 		_stretch_track = _get_array_or_null("stretch_track");
@@ -395,7 +410,13 @@ public partial class TodParticle : Node2D
 		particle.duration = Mathf.Max(duration_ticks, 1.0f) / TICKS_PER_SECOND;
 		particle.scale_ramp = Mathf.Max(_get_float("scale_ramp_ticks", duration_ticks), 1.0f) / TICKS_PER_SECOND;
 		particle.scale = particle.scale_start;
-		if (_scale_track != null)
+		if (_scale_range_track != null)
+		{
+			/* 原版 `ParticleScale [.3 .6] ...`：每颗粒子抽一个固定 interp，节点内按区间取值 */
+			particle.scale_interp = GD.Randf();
+			particle.scale = _track_eval_range(_scale_range_track, 0.0f, particle.scale_interp);
+		}
+		else if (_scale_track != null)
 		{
 			particle.scale = _track_eval(_scale_track, 0.0f);
 		}
@@ -413,9 +434,12 @@ public partial class TodParticle : Node2D
 		{
 			particle.spin = GD.Randf() * Mathf.Tau;
 		}
-		else if (_definition.ContainsKey("spin_start"))
+		else
 		{
-			particle.spin = Mathf.DegToRad(_get_float("spin_start", 0.0f));
+			/* 原版 `AlignLaunchSpin`：粒子朝向直接取发射角；`ParticleSpinAngle` 再叠一个常量偏移
+			   （`MindControl.xml` = 对齐发射角 + 180°） */
+			particle.spin = _get_bool("align_launch_spin", false) ? angle : 0.0f;
+			particle.spin += Mathf.DegToRad(_get_float("spin_start", 0.0f));
 		}
 		particle.spin_speed = _random_spin_speed(_get_float("spin_min", 0.0f), _get_float("spin_max", 0.0f));
 		particle.spin_speed0 = particle.spin_speed;
@@ -664,7 +688,11 @@ public partial class TodParticle : Node2D
 			}
 		}
 		particle.age += delta;
-		if (_scale_track != null)
+		if (_scale_range_track != null)
+		{
+			particle.scale = _track_eval_range(_scale_range_track, particle.time_value, particle.scale_interp);
+		}
+		else if (_scale_track != null)
 		{
 			particle.scale = _track_eval(_scale_track, particle.time_value);
 		}
@@ -1194,6 +1222,10 @@ public partial class TodParticle : Node2D
 		public float scale_start = 1.0f;
 		public float scale_end = 1.0f;
 		public float scale_ramp = 0.01f;
+		/// <summary>
+		/// `scale_range_track` 的每颗粒子固定插值（原版 `mParticleInterp[TRACK_PARTICLE_SCALE]`）
+		/// </summary>
+		public float scale_interp = 0.5f;
 		/// <summary>
 		/// 原版 `mParticleTimeValue` = age / (duration - 1 tick)，轨道求值都用它
 		/// </summary>
