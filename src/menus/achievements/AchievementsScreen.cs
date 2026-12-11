@@ -22,9 +22,10 @@ namespace Pvz;
 /// 墙固定 1066 宽、按视口宽度水平居中：16:9（1066）正好铺满，4:3（800）左右各裁 133 ——
 /// 条目 / 联动画 / 返回都摆了 +133，裁完与 800 版原版画面逐项重合。
 ///
-/// 滚动是原版那套「每帧衰减的脉冲」：动一下给 30 的初速、每帧 -1，方向 ±1。
+/// 滚动是原版那套「每帧衰减的脉冲」：动一下给 30 的初速、每帧 -1，方向 ±1
+/// （按 60fps 折成 1800 px/秒、3600 px/秒²，一次脉冲约 450 px / 0.5 秒）。
 /// 输入与原版一致：滚轮、键盘 ↑ / ↓、右下角按钮；ESC = 回主菜单。
-/// 墙位置钳在 `[2*600+50-16182, -1]`，重开场景自然从第一屏开始。
+/// 墙位置钳在 `[2*600+50-16182, 0]`，重开场景自然从第一屏开始。
 ///
 /// **达成判定未移植**：一律按未达成画；`PlayerProfile.earned_achievements` 里有位的会亮。
 ///
@@ -90,13 +91,22 @@ public partial class AchievementsScreen : Control
         ("res://pak/images/acheesements_zuma.png", 11250.0f),
     };
 
-    /// <summary>滚动脉冲（原版按帧：初值 30 px/帧、每帧 -1；原版按 60fps 设计，这里折成 px/秒）</summary>
+    /// <summary>
+    /// 滚动脉冲：原版 `mScrollValue = 30`、每帧 `mScrollValue -= mScrollDecay(1)`，按 60fps 折算成 px/秒。
+    ///
+    /// 单位要换两次：速度 30 px/帧 × 60 帧/秒 = 1800 px/秒；
+    /// 衰减 1 (px/帧)/帧 × 60 × 60 = **3600 px/秒²**（只乘一次 60 会变成 60 倍冲程，一按到底）。
+    /// 一次脉冲 = 1800² / (2 × 3600) ≈ 450 px / 0.5 秒（原版离散步进 29+28+…+1 = 435 px）。
+    /// </summary>
     public const float SCROLL_SPEED = 30.0f * 60.0f;
 
-    public const float SCROLL_DECAY_SPEED = 1.0f * 60.0f;
+    public const float SCROLL_DECAY_SPEED = 1.0f * 60.0f * 60.0f;
 
-    /// <summary>滚起来之后墙顶最多回到 -1（原版 `if (aNewY &gt;= -1) aNewY = -1`）</summary>
-    public const float SCROLL_TOP_LIMIT = -1.0f;
+    /// <summary>
+    /// 滚起来之后墙顶最多回到屏幕原点（原版 `if (aNewY &gt;= mWideScreenOffsetY) aNewY = mWideScreenOffsetY`，
+    /// 竖向宽屏偏移恒 0；早先抄成 -1 多留了 1 px）
+    /// </summary>
+    public const float SCROLL_TOP_LIMIT = 0.0f;
 
     /// <summary>墙底不能滚出屏幕上沿（原版 `2 * mApp-&gt;mHeight + 50 - mHeight`）</summary>
     public const float SCROLL_MAX_Y = 2.0f * VIEW_HEIGHT + 50.0f - WALL_HEIGHT;
@@ -135,7 +145,7 @@ public partial class AchievementsScreen : Control
     /// <summary>1 = 往回看（墙体下移），-1 = 继续往下看（墙体上移）</summary>
     private float _scroll_direction = -1.0f;
 
-    /// <summary>右下角按钮当前是不是「顶部」形态</summary>
+    /// <summary>右下角按钮当前是不是「顶部」形态（原版 `mDidPressMoreButton`）</summary>
     private bool _showing_top_button = false;
 
     private Texture2D _tex_more_button = null;
@@ -389,7 +399,12 @@ public partial class AchievementsScreen : Control
         _slide_left = SLIDE_SECONDS;
     }
 
-    /// <summary>右下角石头：顶部时往下翻；翻下去了就回顶部（原版 mDidPressMoreButton 的方向切换）</summary>
+    /// <summary>
+    /// 右下角石头：按一下翻个方向（原版 `mDidPressMoreButton = !mDidPressMoreButton`）。
+    ///
+    /// 原版 Update 里每帧还会按 `mScrollDirection` 重算一次这个开关（往下翻 → 立刻变「顶部」，
+    /// 往上翻 → 立刻变「更多」），跟墙现在停在哪一屏无关 —— 这里把重算收在发起滚动的两处。
+    /// </summary>
     private void _on_more_pressed()
     {
         if (_slide_left > 0.0f)
@@ -397,20 +412,17 @@ public partial class AchievementsScreen : Control
             return;
         }
         _play_sfx(SFX_GRAVEBUTTON);
-        _scroll_direction = _wall.Position.Y >= SCROLL_TOP_LIMIT ? -1.0f : 1.0f;
+        _showing_top_button = !_showing_top_button;
+        _scroll_direction = _showing_top_button ? -1.0f : 1.0f;
         _scroll_value = SCROLL_SPEED;
+        _refresh_more_button();
     }
 
+    /// <summary>贴图跟着开关换（原版 `mDidPressMoreButton` 决定画 more / top 哪一对图）</summary>
     private void _refresh_more_button()
     {
-        var show_top = _wall.Position.Y < SCROLL_TOP_LIMIT;
-        if (show_top == _showing_top_button && _more_button.TextureNormal != null)
-        {
-            return;
-        }
-        _showing_top_button = show_top;
-        _more_button.TextureNormal = show_top ? _tex_top_button : _tex_more_button;
-        _more_button.TextureHover = show_top ? _tex_top_highlight : _tex_more_highlight;
+        _more_button.TextureNormal = _showing_top_button ? _tex_top_button : _tex_more_button;
+        _more_button.TextureHover = _showing_top_button ? _tex_top_highlight : _tex_more_highlight;
         _more_button.TexturePressed = _more_button.TextureHover;
     }
     //endregion
@@ -435,14 +447,16 @@ public partial class AchievementsScreen : Control
 
     private void _apply_scroll(float new_y)
     {
-        _wall.Position = new Vector2(_wall.Position.X, Mathf.Clamp(new_y, SCROLL_MAX_Y, SCROLL_TOP_LIMIT));
-        _refresh_more_button();
+        // 原版是 `int aNewY`：整像素落位。16k 高的墙慢速滚动时，亚像素会让整幅贴图每帧重采样发糊
+        _wall.Position = new Vector2(_wall.Position.X,
+            Mathf.Round(Mathf.Clamp(new_y, SCROLL_MAX_Y, SCROLL_TOP_LIMIT)));
     }
 
     /// <summary>
     /// 推进入场 / 退场滑动；返回 true = 这一帧正在滑（滚动与输入让位）
     ///
-    /// 原版 `TodAnimateCurve(75 → 0, CURVE_EASE_IN_OUT)`：两端缓、中间快，这里用 smoothstep 对齐。
+    /// 原版 `TodAnimateCurve(75 → 0, CURVE_EASE_IN_OUT)`，而 `CURVE_EASE_IN_OUT`
+    /// 在 `TodCurveEvaluate` 里是 `TodCurveS(TodCurveS(t))` —— 两层 smoothstep，比单层更缓。
     /// </summary>
     private bool _advance_slide(float delta)
     {
@@ -452,8 +466,8 @@ public partial class AchievementsScreen : Control
         }
         _slide_left = Mathf.Max(_slide_left - delta, 0.0f);
         float t = SLIDE_SECONDS > 0.0f ? 1.0f - _slide_left / SLIDE_SECONDS : 1.0f;
-        float eased = t * t * (3.0f - 2.0f * t);
-        _slide.Position = new Vector2(0.0f, Mathf.Lerp(_slide_from, _slide_to, eased));
+        _slide.Position = new Vector2(0.0f,
+            Mathf.Round(Mathf.Lerp(_slide_from, _slide_to, TodEaseInOut(t))));
         if (_slide_left <= 0.0f && _leaving && !_scene_switched)
         {
             _scene_switched = true;
@@ -462,6 +476,15 @@ public partial class AchievementsScreen : Control
         return true;
     }
 
+    /// <summary>原版 `TodCurves::CURVE_EASE_IN_OUT`：`TodCurveS(TodCurveS(t))`，smoothstep 套两层</summary>
+    private static float TodEaseInOut(float t)
+    {
+        t = Mathf.Clamp(t, 0.0f, 1.0f);
+        float s = t * t * (3.0f - 2.0f * t);
+        return s * s * (3.0f - 2.0f * s);
+    }
+
+    /// <summary>发起一次滚动脉冲（滚轮 / ↑↓）。原版 Update 按方向重算按钮形态，跟墙停在哪一屏无关</summary>
     private void _start_scroll(float direction)
     {
         if (_slide_left > 0.0f)
@@ -470,6 +493,8 @@ public partial class AchievementsScreen : Control
         }
         _scroll_direction = direction;
         _scroll_value = SCROLL_SPEED;
+        _showing_top_button = direction < 0.0f;
+        _refresh_more_button();
     }
 
     /// <summary>滚轮（原版 MouseWheel）</summary>
