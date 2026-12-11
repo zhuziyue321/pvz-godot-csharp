@@ -5215,16 +5215,9 @@ public partial class BattleScreen : Control
 			&& _flow.progress_meter_has_flags());
 		_hud.set_progress_visible(_flow.progress_meter_visible() || ratio_override >= 0.0f);
 		_hud.set_progress_forced(ratio_override >= 0.0f);
-		// 水族馆：进度条下方写「当前阳光/1000 阳光」（原版 `DrawProgressMeter()` 的水族馆分支）
-		if (_level_def != null && _level_def.is_zombiquarium)
-		{
-			var sun = _seed_bank != null ? _seed_bank.get_available_sun() : 0;
-			_hud.set_meter_text($"{Mathf.Clamp(sun, 0, ZombiquariumConst.WINNING_SCORE)}/{ZombiquariumConst.WINNING_SCORE} 阳光");
-		}
-		else
-		{
-			_hud.set_meter_text("");
-		}
+		// 进度条文字（原版 `DrawProgressMeter()` 的文字口径：僵尸迷阵 / 观星以外的几支由关卡自己给）；
+		// 有文字就不画小僵尸头，`set_meter_text()` 一并处理
+		_hud.set_meter_text(_level_def != null ? _level_def.get_progress_meter_text() : "");
 		// 僵王战：没有波次，进度条改画僵王血条
 		if (_level_def != null && _level_def.is_final_boss && _manager != null)
 		{

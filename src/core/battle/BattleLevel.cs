@@ -1664,20 +1664,6 @@ public partial class BattleLevel : RefCounted
 	}
 
 	/// <summary>
-	/// 自定义进度条（0~1；只有接了 `meter_progress_provider` 的模式会问）
-	/// </summary>
-	public float get_beghouled_progress()
-	{
-		if (_host != null && GodotObject.IsInstanceValid(_host) && _host.HasMethod("get_beghouled"))
-		{
-			var mode = _host.Call("get_beghouled").AsGodotObject() as Node;
-			if (mode != null && GodotObject.IsInstanceValid(mode) && mode.HasMethod("get_progress"))
-				return mode.Call("get_progress").AsSingle();
-		}
-		return 0.0f;
-	}
-
-	/// <summary>
 	/// 格子级的种植限制：返回非空 = 这一格不能种这张卡，串就是拒因；默认什么都不挡
 	/// </summary>
 	public virtual string get_cell_plant_reject_reason(PlantDef _def, int _lane, int _col)
@@ -1707,6 +1693,18 @@ public partial class BattleLevel : RefCounted
 	public virtual bool progress_meter_shows_flags()
 	{
 		return true;
+	}
+
+	/// <summary>
+	/// 进度条上的文字（原版 `Board::DrawProgressMeter()` 里 `%d/%d &lt;名目&gt;` 那几支）：
+	/// 僵尸迷阵「配对/75」、拉霸「阳光/2000 太阳」、水族馆「阳光/1000 太阳」、我是僵尸「脑子/5」。
+	///
+	/// 空串 = 这条不写字，走「画旗 + 小僵尸头」那一路。**有文字就不画小僵尸头**：
+	/// 原版这几支画完文字直接 `return`，见 `BattleHud.set_meter_text()`。
+	/// </summary>
+	public virtual string get_progress_meter_text()
+	{
+		return "";
 	}
 
 	#endregion
@@ -1805,12 +1803,12 @@ public partial class BattleLevel : RefCounted
 			flow.use_final_wave_banner = false;
 		}
 		// 僵尸迷阵：同样是连续挑战，进度条换成「配对次数 / 75」，没有旗帜刻度
+		// （比例 / 文字由 `BeghouledLevel.get_progress_ratio_override()` / `get_progress_meter_text()` 给）
 		if (is_beghouled || is_beghouled_twist)
 		{
 			flow.continuous_waves = true;
 			flow.use_final_wave_banner = false;
 			flow.meter_flags_enabled = false;
-			flow.meter_progress_provider = Callable.From(get_beghouled_progress);
 		}
 		// 僵尸水族馆：没有波次（僵尸是养在缸里的宠物），胜负由水族馆自己判
 		if (is_zombiquarium)
