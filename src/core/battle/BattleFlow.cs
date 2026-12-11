@@ -299,6 +299,13 @@ public partial class BattleFlow : RefCounted
 	public bool meter_flags_enabled = true;
 
 	/// <summary>
+	/// 这一关到底画不画进度条（原版 `Board::HasProgressMeter()` 的前半段）。
+	/// 关卡用 `BattleLevel.has_progress_meter()` 关掉：观星这种艺术挑战原版整条不画，
+	/// 右下角只剩关卡名（`LevelLabel` 会自己挪到 780）。
+	/// </summary>
+	public bool meter_enabled = true;
+
+	/// <summary>
 	/// 进度条数值的自定义来源（0~1）；有效时覆盖 `_meter_width` 的波次口径。
 	/// 僵尸迷阵接的是「已配对次数 / 75」。
 	/// </summary>
@@ -682,6 +689,8 @@ public partial class BattleFlow : RefCounted
 	/// </summary>
 	public bool progress_meter_visible()
 	{
+		if (!meter_enabled)
+			return false;
 		if (wave_count <= 0 || wave <= 0)
 			return false;
 		if (_callable_valid(meter_progress_provider))

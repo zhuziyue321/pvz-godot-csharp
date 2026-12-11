@@ -37,6 +37,8 @@ namespace Pvz;
 ///     永远不会因为波次打完而结束。本作没有无限波循环，改按手机版口径：**4 面旗帜 = 40 波**
 ///     （第 40 波清完还没种满就算输），与 Dream `minigame_07_seeing_stars.gd` 一致。
 ///   · 原版「摘掉星星果」有确认弹窗，本作只预选、不拦（选卡界面没有警告框这一档）。
+///   · 进度条整条不画（照 PC）：原版 `HasProgressMeter()` 对连续挑战返回 false，右下角只剩关卡名。
+///     波次虽然按手机版收成 40 波，表现仍按 PC 走，见 `has_progress_meter()`。
 ///
 /// 胜负不走「最后一波清完就赢」：判胜条件挂在 [method has_custom_victory] 上，
 /// 流程每帧问一次 [method is_custom_victory_met]，种满那一刻就结算（见 `BattleFlow.victory_provider`）。
@@ -191,6 +193,16 @@ public partial class Minigame07SeeingStars : BattleLevel
 	public override bool has_custom_victory()
 	{
 				return true;
+	}
+
+	/// <summary>
+	/// 不画波次进度条：原版 `Board::HasProgressMeter()` 对连续挑战（`IsContinuousChallenge()`，
+	/// 观星在列）直接 false —— 右下角只剩关卡名，没有旗 / 僵尸头 / 「关卡进度」小牌子。
+	/// 本作虽然按手机版改成了 40 波有限波，但表现照 PC 走。
+	/// </summary>
+	public override bool has_progress_meter()
+	{
+				return false;
 	}
 
 	/// <summary>

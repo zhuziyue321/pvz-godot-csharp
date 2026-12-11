@@ -1688,6 +1688,16 @@ public partial class BattleLevel : RefCounted
 	}
 
 	/// <summary>
+	/// 这一关画不画波次进度条（原版 `Board::HasProgressMeter()`）：
+	/// 连续挑战（`IsContinuousChallenge()`：观星 / 拉霸…）原版整条不画，右下角只留关卡名。
+	/// 默认画；关掉的关由 `configure_flow()` 灌进 `BattleFlow.meter_enabled`。
+	/// </summary>
+	public virtual bool has_progress_meter()
+	{
+		return true;
+	}
+
+	/// <summary>
 	/// 进度条上要不要画旗帜（拉霸这类「连续挑战」原版 `ProgressMeterHasFlags()` 返回 false）
 	/// </summary>
 	public virtual bool progress_meter_shows_flags()
@@ -1824,6 +1834,8 @@ public partial class BattleLevel : RefCounted
 			flow.victory_provider = Callable.From(is_custom_victory_met);
 			flow.lose_on_waves_cleared = loses_when_waves_cleared();
 		}
+		// 进度条整条不画的关（观星：原版 `HasProgressMeter()` 对连续挑战直接 false）
+		flow.meter_enabled = has_progress_meter();
 	}
 
 	#region 流程钩子（子类按需覆写；默认什么都不做）

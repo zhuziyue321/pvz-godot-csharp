@@ -1263,7 +1263,7 @@ public partial class BattleHud : Control
 		var clip = METER_FILL_MAX * ratio;
 		// 进度段是「同一张图的零宽切片按 1:1 铺开」：`Fill` 的 `expand_mode` 必须是 IgnoreSize，
 		// 否则 TextureRect 的最小尺寸会把它顶回 158×27，零宽切片被横向拉伸成一条黑杠，从进度段
-		// 原位置一直拖出条外（观星 / 任何低进度的关都看得到）
+		// 原位置一直拖出条外（任何低进度的关都看得到）
 		_progress_fill.Visible = clip >= 0.5f;
 		_progress_fill.Position = new Vector2(METER_FILL_RIGHT - clip, _progress_fill.Position.Y);
 		_progress_fill.Size = new Vector2(clip, METER_FRAME_HEIGHT);
