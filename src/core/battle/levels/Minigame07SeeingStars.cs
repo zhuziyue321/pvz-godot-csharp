@@ -135,14 +135,16 @@ public partial class Minigame07SeeingStars : BattleLevel
 	}
 
 	/// <summary>
-	/// 流程：预览僵尸 → 选卡 → 挂星星虚影 → 小推车 → 准备安放 → 开战（种满即胜）
+	/// 流程：挂星星虚影 → 预览僵尸 → 选卡 → 小推车 → 准备安放 → 开战（种满即胜）
 	/// </summary>
 	public override async Task run_flow(Node host)
 	{
 				bind_host(host);
+		// 虚影跟着进关第一帧就挂上：原版 `Challenge::DrawArtChallenge()` 在 `Board::DrawBackdrop()` 里画，
+		// 草坪一出来就在，镜头拉右看僵尸 / 选卡期间也一直看得见（不是选完卡才出现）
+		_spawn_outline(host);
 		await preview_zombie();
 		await choose_card();
-		_spawn_outline(host);
 		await init_lawn_mover();
 		await ready_set_plant();
 		fast_hint(FILL_IN_ADVICE);
