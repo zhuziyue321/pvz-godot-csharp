@@ -1,0 +1,9 @@
+{
+	"id": "pvp",
+	"name": "双人对战",
+	"version": "0.3.3",
+	"entry": "Main.cs",
+	"author": "PVZ-Dream-Refactor",
+	"description": "同屏双人对战：植物方鼠标种植物，僵尸方键盘放墓碑、攒大脑买僵尸，谁先突破谁赢（入口在设置面板「模组」页的本模组详情里）。",
+	"enabled": true
+}

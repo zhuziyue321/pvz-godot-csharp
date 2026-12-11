@@ -77,8 +77,11 @@ public partial class PvpDirector : BattleMode
 
     private PvpCellCursor _cursor = null;
 
-    /// <summary>植物方的落子光标（绿框；只有「1P 选了僵尸、植物改键盘」时才建）</summary>
+    /// <summary>植物方的落子光标（黄框；只有「1P 选了僵尸、植物改键盘」时才建）</summary>
     private PvpCellCursor _plant_cursor = null;
+
+    /// <summary>种植红线（`IMAGE_WALLNUT_BOWLINGSTRIPE`，贴第 5 / 第 6 列之间）</summary>
+    private TextureRect _line = null;
 
     /// <summary>植物方键盘选中的卡槽下标（-1 = 没选）</summary>
     private int _plant_selected = -1;
@@ -357,6 +360,7 @@ public partial class PvpDirector : BattleMode
         _build_cursor();
         _build_plant_input();
         _build_banner();
+        _build_line();
         if (manager != null)
         {
             manager.plant_removed += _on_plant_removed;
@@ -370,7 +374,7 @@ public partial class PvpDirector : BattleMode
         _refresh_bar();
         if (!_plant_mouse)
         {
-            // 键盘种植物：先替玩家选一张能用的卡，绿框摆到初始格
+            // 键盘种植物：先替玩家选一张能用的卡，黄框摆到初始格
             _reselect_plant_card();
             _refresh_plant_cursor();
         }
@@ -478,7 +482,43 @@ public partial class PvpDirector : BattleMode
     }
 
     /// <summary>
-    /// 键盘种植物那一套：草地上再来一个绿框、左下角一行键位提示，并把植物卡槽的鼠标点击关掉
+    /// 种植红线（分界）：原版 `Board::DrawBackdrop()` 的对战分支在 `(512, 73)` 画
+    /// `IMAGE_WALLNUT_BOWLINGSTRIPE`，正好压在第 5 / 第 6 列之间（= 植物 6 列 / 僵尸 3 列的分界）。
+    /// 跟保龄球那根红线同一张图、同一套摆法：挂在草坪层最底下，随地图一起平移。
+    /// </summary>
+    private void _build_line()
+    {
+        if (_line != null && IsInstanceValid(_line))
+        {
+            return;
+        }
+        var lawn = _map != null ? _map.get_lawn() : null;
+        if (lawn == null)
+        {
+            Log.Warn("[pvp] 拿不到草坪层，种植红线不画");
+            return;
+        }
+        var texture = AssetRegistry.get_texture(PvpRules.LINE_TEXTURE);
+        if (texture == null)
+        {
+            Log.Error($"[pvp] 种植红线贴图缺失（{PvpRules.LINE_TEXTURE}）");
+            return;
+        }
+        _line = new TextureRect
+        {
+            Name = "PvpPlantLine",
+            Texture = texture,
+            Position = PvpRules.LINE_POSITION,
+            Size = texture.GetSize(),
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            ZIndex = -1,
+        };
+        lawn.AddChild(_line);
+        lawn.MoveChild(_line, 0);
+    }
+
+    /// <summary>
+    /// 键盘种植物那一套：草地上再来一个黄框、左下角一行键位提示，并把植物卡槽的鼠标点击关掉
     /// （鼠标这时候归僵尸方，点植物卡会把卡抓到手上，两边的操作就串了）。
     /// 只有「1P 选了僵尸」才建；默认那套什么都不做。
     /// </summary>
@@ -615,7 +655,8 @@ public partial class PvpDirector : BattleMode
 
     /// <summary>
     /// 每行右边缘立一个靶子僵尸（原作 `Board::AddMPTarget()`）：
-    /// 站最右列、顶到草坪右沿外一点，脚踩本行地面；植物方打掉 3 个就赢。
+    /// 站最右列（x = 列左沿 + 26 + `20 / (行数 - 行)` 的透视微调）、行顶往上 54 的 reanim 原点；
+    /// 植物方打掉 3 个就赢。
     /// </summary>
     private void _build_targets()
     {
@@ -631,11 +672,9 @@ public partial class PvpDirector : BattleMode
                 continue;
             }
             var cell = _map.get_cell_rect(col, lane);
-            var x = cell.Position.X + PvpRules.TARGET_X_INSET;
-            var y = _map.get_zombie_y(x, lane);
             var target = new PvpTarget { Name = $"PvpTarget{lane}" };
             _lawn.AddChild(target);
-            if (!target.setup(lane, col, new Vector2(x, y), scale))
+            if (!target.setup(lane, col, cell, rows, scale))
             {
                 Log.Error($"[pvp] 第 {lane} 行的靶子建不出来");
                 target.QueueFree();
@@ -1230,11 +1269,12 @@ public partial class PvpDirector : BattleMode
     /// <summary>鼠标打僵尸：光标跟着鼠标，落在草坪外 / 植物区就收起来（点也不落子）</summary>
     private bool _track_mouse_cell()
     {
-        if (_map == null || _lawn is not CanvasItem lawn)
+        if (_map == null || _lawn == null)
         {
             return false;
         }
-        var cell = _map.get_cell_at(lawn.GetLocalMousePosition());
+        // 视口/画布口径见 `BattleMap` 的坐标出口：鼠标点草坪一律走 `mouse_cell()`
+        var cell = _map.mouse_cell();
         if (cell.X < PvpRules.ZOMBIE_MIN_COL || cell.Y < 0 || cell.Y >= manager.get_row_count())
         {
             if (_cursor != null && GodotObject.IsInstanceValid(_cursor))
@@ -1682,7 +1722,7 @@ public partial class PvpDirector : BattleMode
 
     #region 植物方键盘
 
-    /// <summary>方向键：绿框在植物区（前 [member PvpRules.PLANT_MAX_COL] 列）里挪</summary>
+    /// <summary>方向键：黄框在植物区（前 [member PvpRules.PLANT_MAX_COL] 列）里挪</summary>
     private void _move_plant_cursor(int dx, int dy)
     {
         var rows = manager.get_row_count();
@@ -1762,7 +1802,7 @@ public partial class PvpDirector : BattleMode
         _refresh_plant_cursor();
     }
 
-    /// <summary>回车：把选中的卡种在绿框那一格（扣阳光、进冷却、放不下就蜂鸣）</summary>
+    /// <summary>回车：把选中的卡种在黄框那一格（扣阳光、进冷却、放不下就蜂鸣）</summary>
     private void _try_plant()
     {
         if (_screen == null || _plant_selected < 0)
@@ -1792,7 +1832,7 @@ public partial class PvpDirector : BattleMode
         _plant_cursor.set_cell(_map.get_cell_rect(_plant_cell.X, _plant_cell.Y), _plant_can_place());
     }
 
-    /// <summary>绿框颜色：「这一格能种」= 卡选中且买得起、这一行还能用</summary>
+    /// <summary>黄框颜色：「这一格能种」= 卡选中且买得起、这一行还能用</summary>
     private bool _plant_can_place()
     {
         if (_plant_bank == null || _plant_selected < 0 || _plant_selected >= _plant_bank.packets.Count)

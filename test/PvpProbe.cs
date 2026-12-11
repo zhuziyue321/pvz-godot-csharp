@@ -1195,6 +1195,139 @@ public partial class PvpProbe : Node2D
         return screen;
     }
 
+    /// <summary>
+    /// 鼠标种植物：点哪一格就种哪一格（回归用户报的「种下来往右一格」）
+    ///
+    /// ① 坐标回环：格子中心 → 视口点 → `cell_at_viewport()` 必须换回同一格、`viewport_to_board()` 必须换回格心；
+    /// ② 真点一遍：点卡槽第一张（开局固定向日葵，阳光够）→ `WarpMouse` 到 (2,2) 中心 → 左键；
+    ///    验 `get_plant_at(2,2)` 有植物、`get_plant_at(3,2)` 没有。
+    /// </summary>
+    private async Task _check_plant_cell(BattleScreen screen)
+    {
+        var manager = screen.get_battle_manager();
+
+        var map = manager?.get_map();
+
+        var bank = screen.get_seed_bank();
+
+        var lawn = map?.get_lawn();
+
+        if (manager == null || map == null || bank == null || lawn == null)
+        {
+            _fail("种植落格：管理器 / 地图 / 草坪 / 卡槽缺一个");
+
+            return;
+        }
+
+        // 格子中心落到窗口上的**视口**坐标（鼠标事件给的就是这个）
+        Vector2 to_viewport(int col, int row) =>
+            map.GetCanvasTransform() * (map.get_battle_origin() + map.get_cell_center(col, row));
+
+        for (int col = 0; col < BattleMap.COLUMNS; col++)
+        {
+            Vector2 viewport = to_viewport(col, 2);
+
+            Vector2I back = map.cell_at_viewport(viewport);
+
+            if (back != new Vector2I(col, 2))
+            {
+                _fail($"种植落格：({col},2) 的格心换回格子成了 {back}");
+            }
+
+            // 统一接口的自洽：视口点绕一圈必须回到原来的棋盘局部点
+            Vector2 board = map.viewport_to_board(viewport);
+
+            if (!board.IsEqualApprox(map.get_cell_center(col, 2)))
+            {
+                _fail($"坐标口径：({col},2) 视口 {viewport} → 棋盘 {board}，应为 {map.get_cell_center(col, 2)}");
+            }
+
+            // 棋盘点换格（砸罐 `pot_at()` / 迷阵盘面 / 僵尸站位都走这条；传错会整体偏左一格多）
+            if (map.cell_at_board(map.get_cell_center(col, 2)) != new Vector2I(col, 2))
+            {
+                _fail($"坐标口径：({col},2) 的棋盘格心换回格子错了");
+            }
+        }
+
+        SeedBankWidget widget = null;
+
+        foreach (var node in screen.FindChildren("*", "Control", true, false))
+        {
+            if (node is SeedBankWidget found)
+            {
+                widget = found;
+
+                break;
+            }
+        }
+
+        if (widget == null)
+        {
+            _fail("种植落格：找不到卡槽控件");
+
+            return;
+        }
+
+        widget._on_packet_clicked(0);
+
+        await _frames(3);
+
+        var hand = screen.get_hand_system();
+
+        Vector2 point = to_viewport(2, 2);
+
+        Vector2 before = screen.GetViewport().GetMousePosition();
+
+        Input.WarpMouse(point);
+
+        await _frames(3);
+
+        Input.ParseInputEvent(new InputEventMouseMotion { Position = point, GlobalPosition = point });
+
+        foreach (bool pressed in new[] { true, false })
+        {
+            Input.ParseInputEvent(
+                new InputEventMouseButton
+                {
+                    Position = point,
+                    GlobalPosition = point,
+                    ButtonIndex = MouseButton.Left,
+                    Pressed = pressed,
+                }
+            );
+        }
+
+        await _frames(6);
+
+        Input.WarpMouse(before);
+
+        // 无头下这段开场有可能还挂着模态（手持系统关着输入），这时直接从同一条入口硬触发：
+        // `_trigger()` 收的 `at` 与鼠标事件一样是**视口**坐标，被测的坐标换算一模一样。
+        if (hand != null && hand.has_item())
+        {
+            hand._trigger(point);
+
+            await _frames(6);
+        }
+
+        bool hit = manager.get_plant_at(2, 2) != null;
+
+        // `get_plant_at(lane, col)`：右边那格是 (col 3, lane 2)
+        bool right = manager.get_plant_at(2, 3) != null;
+
+        Log.Info($"probe: mouse plant cell=(2,2) hit={hit} right={right}");
+
+        if (!hit)
+        {
+            _fail("鼠标点 (2,2) 没把植物种在那格");
+        }
+
+        if (right)
+        {
+            _fail("鼠标种植物偏了一格：落到 (3,2) 去了");
+        }
+    }
+
     /// <summary>只把战斗场景装起来（不等开打：BP 会先卡在选卡界面）</summary>
 
 
@@ -2154,6 +2287,10 @@ public partial class PvpProbe : Node2D
             _fail("对战关没强制打开阳光自动收集（AutoCollector.force_sun）");
         }
 
+        // 鼠标种植物落格（回归：点一格却种到右边那格）
+
+        await _check_plant_cell(screen);
+
         // 1) 僵尸方：开局先把碑立上（50 脑只够一张卡，先修产脑的家底）
 
 
@@ -2587,7 +2724,11 @@ public partial class PvpProbe : Node2D
 
         pea.lane = target.lane;
 
-        pea.Position = target.Position + new Vector2(-40.0f, -60.0f);
+        // 落点按靶子自己的子弹框（原作 `GetItemRect()`：格子中线起算的 54×97）算，
+        // 别拿节点画点推 —— 画点在框左上方 26 / 54 px 那里。
+        var aim = target.get_bullet_rect();
+
+        pea.Position = new Vector2(aim.Position.X, aim.Position.Y + aim.Size.Y * 0.4f - 20.0f);
 
         battlefield.AddChild(pea);
 
