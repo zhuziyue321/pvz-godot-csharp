@@ -11,9 +11,12 @@ namespace Pvz;
 ///
 /// 照原版 `Zombie::UpdateZombieFlyer()` / `LandFlyer()`：
 ///   · 飞行段 `mAltitude = 25`、整体画面抬 25 px，受击框 / 啃食框也一起抬（`air_rect`）；
-///   · 飞行时只吃 `DAMAGES_FLYING`；炸开（`POPPING`）那 0.5 秒只吃 `DAMAGES_OFF_GROUND`；
+///   · 飞行时只吃 `DAMAGES_FLYING`；爆气球（`POPPING`）到落地这段时间只吃 `DAMAGES_OFF_GROUND`，
 ///     落地后恢复正常地面判定；
-///   · 飞行血打空 → 播 `anim_pop` + `balloon_pop`，0.68 秒里掉回地面，之后 `StartWalkAnim(0)`。
+///   · 飞行血打空 → 播 `anim_pop`（24 fps，27 帧 = 1.125 秒）+ `balloon_pop`，**当场**开始下落
+///     （`HEIGHT_FALLING`，每 tick 1 px = 100 px/s，25 px 高 0.25 秒落地）；
+///   · `anim_pop` 的 `_ground` 轨道是 0，所以原版这一整段 `mPosX` 不推进、也不播走路：
+///     落地后仍停在爆气姿势，等 `anim_pop` 播完才 `StartWalkAnim(0)`。
 ///
 /// 原版飞行段不吃 / 不啃（攻击框抬到植物头上），落地后才会啃植物。
 ///
@@ -62,14 +65,15 @@ public partial class ZombieBalloonComponent : Node
 	public const string SOUND_INFLATE = "res://pak/sounds/ballooninflate.ogg";
 
 	/// <summary>
-	/// 原版 `playAnim pop` 的时长（24 fps 的 12 帧）
+	/// 原版 `anim_pop` 播完的兜底时长：24 fps 播 27 帧 = 1.125 秒
+	/// （正常走动画状态机的时钟，只有拿不到 `anim_state` 时才用它）
 	/// </summary>
-	public const float POP_SECONDS = 0.5f;
+	public const float POP_FALLBACK_SECONDS = 1.125f;
 
 	/// <summary>
-	/// 原版气球掉到地面的 `aFallTime = 0.68`
+	/// 爆气后的下落速度：原版 `UpdateZombieFalling()` 每 tick `mAltitude--`，即 100 px/s
 	/// </summary>
-	public const float FALL_SECONDS = 0.68f;
+	public const float FALL_SPEED = 100.0f;
 
 	/// <summary>
 	/// 落水先往下沉 20 px（原版 `LandFlyer()` 池子分支的 `mAltitude = -20`）
@@ -107,7 +111,13 @@ public partial class ZombieBalloonComponent : Node
 
 	private Phase _phase = Phase.AIR;
 
+	/// <summary>没有动画时钟时的爆气兜底计时（秒）</summary>
 	private float _timer = 0.0f;
+
+	/// <summary>
+	/// 已经落到地面（`_height == 0` 且落地处理做过）：之后只剩等 `anim_pop` 播完再切走
+	/// </summary>
+	private bool _landed = false;
 
 	/// <summary>
 	/// 落水下沉：剩余秒数（原版 `mAltitude` 从 0 沉到 -20）
@@ -129,9 +139,6 @@ public partial class ZombieBalloonComponent : Node
 
 	/// <summary>对战里本档的速度（爬升时置 0、落地段恢复它）</summary>
 	private float _vs_speed = VS_SPEED;
-
-	/// <summary>这次爆气球是从多高开始掉的（悬停在 50 被打爆时比正常 25 高）</summary>
-	private float _fall_from = FLY_HEIGHT;
 
 	private bool _started = false;
 
@@ -254,14 +261,12 @@ public partial class ZombieBalloonComponent : Node
 	private void _apply_flight_pose()
 	{
 		_height = _low_flight ? 0.0f : FLY_HEIGHT;
-		_fall_from = _height;
 		_hover_hold = 0.0f;
+		_landed = false;
 		_zombie.set_airborne(!_low_flight);
 		_zombie.set_visual_offset(-_height);
-		if (_zombie.shadow != null)
-		{
-			_zombie.shadow.Visible = _low_flight;
-		}
+		// 影子不藏：原版 `DrawShadow()` 的 `+= mAltitude` 正好抵消 `mBodyY = -mAltitude`，
+		// 影子始终贴在脚下；这里影子不在动画器里、本来就不跟 body 抬，所以不需要再动它。
 	}
 
 	public bool is_flying_phase()
@@ -285,10 +290,6 @@ public partial class ZombieBalloonComponent : Node
 		if (_phase == Phase.POPPING || _phase == Phase.SINKING)
 		{
 			return true;
-		}
-		if (_phase == Phase.GROUND)
-		{
-			return _timer > 0.0f;
 		}
 		return _phase == Phase.AIR;
 	}
@@ -333,27 +334,9 @@ public partial class ZombieBalloonComponent : Node
 				}
 				break;
 			case Phase.POPPING:
-				_timer -= dt;
-				if (_timer <= 0.0f)
-				{
-					_phase = Phase.GROUND;
-					_timer = FALL_SECONDS;
-					_fall_from = Mathf.Max(_height, 0.0f);
-					_zombie.set_airborne(false);
-					_zombie.play_walk(0.0f);
-				}
+				_tick_pop(dt);
 				break;
 			case Phase.GROUND:
-				if (_timer > 0.0f)
-				{
-					_timer = Mathf.Max(_timer - dt, 0.0f);
-					_height = _fall_from * (_timer / FALL_SECONDS);
-					_zombie.set_visual_offset(-_height);
-					if (_timer <= 0.0f)
-					{
-						_finish_landing();
-					}
-				}
 				break;
 			case Phase.SINKING:
 				// 原版 `LandFlyer()` 的落水分支：先沉到 `mAltitude = -20`，再水花 + `DieWithLoot()`
@@ -426,7 +409,8 @@ public partial class ZombieBalloonComponent : Node
 	}
 
 	/// <summary>
-	/// 气球被打爆（原版 `LandFlyer()`）：播 `anim_pop`，停住啃食
+	/// 气球被打爆（原版 `LandFlyer()`）：播 `anim_pop`，**当场**转入 `HEIGHT_FALLING`（100 px/s），
+	/// 且这一整段不推进 `mPosX`（原版 `anim_pop` 的 `_ground` 速度为 0）
 	/// </summary>
 	public void _begin_pop()
 	{
@@ -435,9 +419,76 @@ public partial class ZombieBalloonComponent : Node
 			return;
 		}
 		_phase = Phase.POPPING;
-		_timer = POP_SECONDS;
+		_timer = POP_FALLBACK_SECONDS;
+		_landed = false;
+		_zombie.set_motion_hold(true);
 		_zombie.play_balloon_pop();
 		_play(SOUND_POP);
+	}
+
+	/// <summary>
+	/// 爆气段每帧（原版 `HEIGHT_FALLING` + `PHASE_BALLOON_POPPING` 两条并行）：
+	///   · 高度每 tick 减 1 px（100 px/s），到 0 就落地（落水转 `SINKING`）；
+	///   · `anim_pop` 播完（状态机时钟走完）才 `StartWalkAnim(0)`，落地早于动画结束时原地等。
+	/// </summary>
+	private void _tick_pop(float dt)
+	{
+		if (_zombie.anim_state == null)
+		{
+			_timer = Mathf.Max(_timer - dt, 0.0f);
+		}
+		if (!_landed)
+		{
+			_height = Mathf.Max(_height - FALL_SPEED * dt, 0.0f);
+			_zombie.set_visual_offset(-_height);
+			if (_height <= 0.0f)
+			{
+				_finish_landing();
+				if (_phase == Phase.SINKING)
+				{
+					return;
+				}
+			}
+		}
+		if (!_pop_animation_finished())
+		{
+			return;
+		}
+		// 动画比落地点长时（正常 1.125 秒 / 0.25 秒落地）落地后原地爆气；
+		// 极端情况下动画先完，就继续按 100 px/s 掉到地面再走。
+		if (!_landed)
+		{
+			return;
+		}
+		_phase = Phase.GROUND;
+		if (_zombie.state == Zombie.State.EAT)
+		{
+			// 落地时正好压在植物上：啃食会接管动画（原版 `StartEating()` 同样会切走 `anim_pop`），
+			// 这里交棒给它，只把爆气段的「不推进」放开
+			_zombie.set_motion_hold(false);
+			return;
+		}
+		_zombie.play_walk(0.0f);
+		// 原版 `anim_walk` 的 `_ground` 恢复推进：爆气段被压住的速度在这里放开
+		_zombie.set_motion_hold(false);
+	}
+
+	/// <summary>
+	/// `anim_pop` 播完了吗：原版判 `mLoopCount > 0`，这里看状态机的一次性动画是不是已经收尾
+	/// （`_finish_one_shot()` 会把 `_playing_name` 清空、状态停在 `pop` 的末帧）。
+	/// 拿不到状态机时才退回 `_timer` 兜底。
+	/// </summary>
+	private bool _pop_animation_finished()
+	{
+		if (_zombie.anim_state == null)
+		{
+			return _timer <= 0.0f;
+		}
+		if (!_zombie.anim_state.is_in_state(Zombie.ANIM_POP))
+		{
+			return true;
+		}
+		return GlobalUtils.is_empty_name(_zombie.anim_state.get_current_animation());
 	}
 
 	/// <summary>
@@ -447,6 +498,7 @@ public partial class ZombieBalloonComponent : Node
 	/// </summary>
 	public void _finish_landing()
 	{
+		_landed = true;
 		_height = 0.0f;
 		_zombie.set_visual_offset(0.0f);
 		if (_is_over_pool())
@@ -456,10 +508,7 @@ public partial class ZombieBalloonComponent : Node
 			_zombie.set_eat_blocked(true);
 			return;
 		}
-		if (_zombie.shadow != null)
-		{
-			_zombie.shadow.Visible = true;
-		}
+		_zombie.set_airborne(false);
 		_zombie.set_eat_blocked(false);
 	}
 

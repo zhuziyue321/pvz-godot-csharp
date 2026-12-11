@@ -1893,7 +1893,9 @@ public partial class Zombie : Entity
 
 	/// <summary>
 	/// 影子跟高度走的状态（原版 `aShadowOffsetY += mAltitude`）：
-	/// 弹跳中的跳跳 / 飞行中的气球 / 蹦极 / 撑杆腾空 / 被抛的小鬼
+	/// 弹跳中的跳跳 / 撑杆腾空 / 被抛的小鬼；**气球不在此列** ——
+	/// 原版那一下 `+= mAltitude` 正好抵消 `GetDrawPos()` 的 `mBodyY = -mAltitude`，
+	/// 飞行时影子一直贴在地面（本作影子不在动画器里、本来就不跟 body 抬，故直接返回 false）。
 	/// </summary>
 	public override bool _shadow_follows_altitude()
 	{
@@ -1901,11 +1903,12 @@ public partial class Zombie : Entity
 		{
 			return true;
 		}
-		if (balloon != null && balloon.is_flying_phase())
+		// 气球：飞 / 爆气 / 落水整段影子都贴在地面（原版 `+= mAltitude` 抵消 `mBodyY`）
+		if (balloon != null && balloon.is_airborne_phase())
 		{
-			return true;
+			return false;
 		}
-		// 蹦极不进这一支：原版 `DrawShadow()` 的 `aShadowOffsetY += mAltitude` 正好抵消
+		// 蹦极 / 气球不进这一支：原版 `DrawShadow()` 的 `aShadowOffsetY += mAltitude` 正好抵消
 		// `GetDrawPos()` 里的 `mBodyY = -mAltitude`，影子一直贴在地面，只有缩放随高度变
 		// （见 `_refresh_bungee_shadow_scale()`）。
 		return _airborne;
@@ -5396,11 +5399,15 @@ public partial class Zombie : Entity
 		return summoned.AsGodotObject() as Zombie;
 	}
 
+	/// <summary>
+	/// 现在算「飞」吗（原版 `Zombie::IsFlying()`）：气球飞行 + 爆气/下落整段都算，
+	/// 只有真正落地变普通僵尸才不算（地刺 / 大嘴花 / 土豆雷据此跳过它）
+	/// </summary>
 	public bool is_flying()
 	{
 		if (balloon != null)
 		{
-			return balloon.is_flying_phase();
+			return balloon.is_flying_phase() || balloon.is_popping();
 		}
 		return definition != null && definition.is_flying();
 	}
