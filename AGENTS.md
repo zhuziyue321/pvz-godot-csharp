@@ -66,7 +66,9 @@
 ## 5. Agent 约定
 
 1. 不使用 subagent（不派生子代理）。
-2. 提交只带本次文件清单（`git add -- <清单>` + `git commit -- <清单>`），禁 `-A` / `stash` / `checkout --` / `reset --hard`。
+2. **完成工作后立刻提交产物**：一轮工作收尾就按逻辑单元分笔提交，别把改动留在工作区里过夜；
+   每笔只带本次文件清单（`git add -- <清单>` + `git commit -- <清单>`），
+   禁 `-A` / `stash` / `checkout --` / `reset --hard`；不夹带他人在途改动。
 3. 目录里有 AGENTS.md 就先读它（本文件），再按 §3 去 `docs/`；要并行就先读 `docs/并行.md`。
 
 ## 6. 一句话
