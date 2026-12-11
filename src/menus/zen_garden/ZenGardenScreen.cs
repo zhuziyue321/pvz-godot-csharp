@@ -51,6 +51,8 @@ public partial class ZenGardenScreen : Control
     /// 动画名与动作同名；原版教程里戴夫站在花园左下角）
     /// </summary>
     public const string DAVE_SCENE = "res://assets/reanim/dave/CrazyDave.tscn";
+    /// <summary>战斗教程那套「提示条 + 箭头」；花园只借它的箭头（`SeedPacketPick.xml` 那颗粒子）</summary>
+    public const string TUTORIAL_ADVICE_SCENE = "res://src/battle/tutorial/tutorial_advice.tscn";
     public const string DAVE_BUBBLE = "res://pak/images/Store_SpeechBubble2.png";
     public const string DAVE_ENTER = "CrazyDave_enter";
     public const string DAVE_LEAVE = "CrazyDave_leave";
@@ -78,6 +80,19 @@ public partial class ZenGardenScreen : Control
     public static readonly Vector2 MENU_POS = new(694.0f, 538.0f);
     public static readonly Vector2 WHEELBARROW_POS = new(18.0f, 498.0f);
     public static readonly Vector2 MONEY_TARGET = new(674.0f, 20.0f);
+
+    /// <summary>成就下标（原版 `AchievementId` 顺序，见 `AchievementsDefs.ENTRIES`）</summary>
+    public const int TOWERING_WISDOM_ACHIEVEMENT = 18;
+    public const int ZEN_PROFIT_ACHIEVEMENT = 24;
+
+    /// <summary>`ZenProfit` 的门槛（原版 `mEarnedFromZenGarden == 100000`）</summary>
+    public const int ZEN_PROFIT_TOTAL = 100000;
+
+    /// <summary>`ToweringWisdom` 的门槛（原版 `Challenge::TreeOfWisdomFertilize` 的 `aTreeSize == 100`）</summary>
+    public const int TOWERING_WISDOM_HEIGHT = 100;
+
+    /// <summary>教程「去商店」那一步白送的肥料袋数（原版 `DoStoreScreen()` 的 `+5`）</summary>
+    public const int ZEN_TUTORIAL_FERTILIZER = 5;
 
     //endregion
 
@@ -110,6 +125,12 @@ public partial class ZenGardenScreen : Control
 
     /// <summary>戴夫说到第几句（0 = 没开口；1~4 对应 `[CRAZY_DAVE_2101..2104]`）</summary>
     private int _dave_line = 0;
+
+    /// <summary>
+    /// 教程箭头（原版 `Board::TutorialArrowShow()` 指水壶那一下，粒子 `PARTICLE_SEED_PACKET_PICK`）。
+    /// 复用战斗教程的 `TutorialAdvice`：它那枚箭头就是 `SeedPacketPick.xml` 的唯一发射器。
+    /// </summary>
+    private TutorialAdvice _tutorial_arrow = null;
 
     private Control _ui = null;
     private Control _toolbar = null;
@@ -321,6 +342,22 @@ public partial class ZenGardenScreen : Control
         _advice_label = _make_label(_ui, new Vector2(12, 552), new Vector2(560, 40), 17, new Color(0.85f, 1.0f, 0.6f));
         _advice_label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
 
+        // 教程箭头：原版 `ShowTutorialArrowOnWateringCan()` 用的是战斗里那颗粒子（`SeedPacketPick.xml`），
+        // 这里直接复用 `TutorialAdvice` 的箭头（提示条自己不用，保持隐藏）
+        var advice_scene = AssetRegistry.instantiate(TUTORIAL_ADVICE_SCENE) as TutorialAdvice;
+        if (advice_scene != null)
+        {
+            advice_scene.Name = "TutorialArrow";
+            advice_scene.ZIndex = 150;
+            advice_scene.MouseFilter = MouseFilterEnum.Ignore;
+            _ui.AddChild(advice_scene);
+            _tutorial_arrow = advice_scene;
+        }
+        else
+        {
+            Log.Warn("花园：教程箭头场景实例化失败，教程只留底部提示");
+        }
+
         _cursor = new TextureRect
         {
             Name = "ToolCursor",
@@ -400,11 +437,13 @@ public partial class ZenGardenScreen : Control
     {
         _discard_ground_coins();
         _clear_area_nodes();
+        _hide_tutorial_arrow();
         _cell_rects.Clear();
         _bg.Texture = AssetRegistry.get_texture(GardenDefs.AREA_BACKGROUNDS[(int)_area]);
         _area_label.Text = GardenDefs.AREA_NAMES[(int)_area];
         _next_button.Visible = _owned_areas.Count > 1;
-        _store_button.Visible = _area != GardenDefs.Area.TREE;
+        // 教程期间商店 / 菜单禁用且不画（原版 `SetupForZenTutorial()`）
+        _apply_tutorial_locks();
         _tool = -1;
         _update_cursor();
         if (_area == GardenDefs.Area.TREE)
@@ -590,6 +629,11 @@ public partial class ZenGardenScreen : Control
         }
         _dave_line += 1;
         _dave_say(LawnStrings.get($"CRAZY_DAVE_{2100 + _dave_line}"), 0.0f);
+        // 原版 `AdvanceCrazyDaveDialog()`：说到 2104 这一句时把箭头指到水壶上
+        if (_dave_line == 4)
+        {
+            _show_tutorial_arrow_on_watering_can();
+        }
     }
 
     /// <summary>点没点在戴夫身上（气泡也算）</summary>
@@ -1041,6 +1085,11 @@ public partial class ZenGardenScreen : Control
             _save.use_tool_num(GardenDefs.Tool.TREE_FOOD);
             _tree.grow();
             _save.tree_height = _tree.height;
+            // 原版 `Challenge::TreeOfWisdomFertilize()`：长到 100 英尺发 `ToweringWisdom`
+            if (_tree.height >= TOWERING_WISDOM_HEIGHT)
+            {
+                _give_achievement(TOWERING_WISDOM_ACHIEVEMENT, $"天天向上（智慧树长到 {_tree.height} 英尺）");
+            }
             _play_sfx(SFX_GROW);
             _refresh_toolbar();
             _save_now();
@@ -1077,6 +1126,11 @@ public partial class ZenGardenScreen : Control
     private void _set_tool(int tool)
     {
         _tool = tool;
+        // 原版拿起水壶就收箭头（`TUTORIAL_ZEN_GARDEN_PICKUP_WATER → WATER_PLANT` 时 `TutorialArrowRemove()`）
+        if (tool == (int)GardenDefs.Tool.WATERING_CAN || tool == (int)GardenDefs.Tool.GOLD_WATERING_CAN)
+        {
+            _hide_tutorial_arrow();
+        }
         // 原版光标感知：拿着巧克力时蜗牛会停步 / 藏 Zzz
         if (_stinky != null && IsInstanceValid(_stinky))
         {
@@ -1504,6 +1558,26 @@ public partial class ZenGardenScreen : Control
         _money_dirty = true;
         _refresh_money();
         _play_sfx(SFX_COIN);
+        // 原版 `PlayerInfo::mEarnedFromZenGarden` 满 100000 发 `ZenProfit`（成就墙外的一条）
+        _save.zen_earned += value;
+        if (_save.zen_earned >= ZEN_PROFIT_TOTAL)
+        {
+            _give_achievement(ZEN_PROFIT_ACHIEVEMENT, $"隐性大亨（花园累计赚到 {_save.zen_earned}）");
+        }
+    }
+
+    /// <summary>
+    /// 记一条成就（同 `PlantBombComponent._give_achievement()`：没有档案 / 已达成就静默跳过）
+    /// </summary>
+    private void _give_achievement(int index, string message)
+    {
+        if (_profile == null || _profile.has_achievement(index))
+        {
+            return;
+        }
+        _profile.give_achievement(index);
+        UserManager.Instance.save_users();
+        Log.Info($"成就：{message}");
     }
 
     /// <summary>
@@ -1682,6 +1756,45 @@ public partial class ZenGardenScreen : Control
         _save.save();
         _show_message("欢迎来到禅境花园！",
             "这两盆金盏花送给你。\n先拿左上角的水壶给它们浇水，\n等它们想要肥料时，去商店买一包肥料。\n\n成熟以后，它们会自己掉钱。");
+        // 原版 `SetupForZenTutorial()`：商店 / 菜单一开始就禁用且不画（教程走完才放开）
+        _apply_tutorial_locks();
+    }
+
+    /// <summary>
+    /// 原版 `ZenGarden::SetupForZenTutorial()` 的两条：
+    /// `mStoreButton->mDisabled = true; mBtnNoDraw = true;` / `mMenuButton` 同理。
+    /// 教程（= 还没施肥完成，`_save.tutorial_done` 为假）期间不给离开，避免玩家卡在半截教程外。
+    /// </summary>
+    private void _apply_tutorial_locks()
+    {
+        var locked = !_save.tutorial_done;
+        _store_button.Disabled = locked;
+        _store_button.Visible = !locked && _area != GardenDefs.Area.TREE;
+        _menu_button.Disabled = locked;
+        _menu_button.Visible = !locked;
+    }
+
+    /// <summary>
+    /// 原版 `ShowTutorialArrowOnWateringCan()`：箭头钉在水壶槽（工具栏第 0 格 64x66）的
+    /// `(x + 10, y + 10)`，底部提示换成「拿起水壶」。
+    /// </summary>
+    private void _show_tutorial_arrow_on_watering_can()
+    {
+        if (_save.tutorial_done || _tutorial_arrow == null || !IsInstanceValid(_tutorial_arrow))
+        {
+            return;
+        }
+        _tutorial_arrow.point_at_shovel(new Vector2(10.0f, 10.0f));
+        _save_advice(LawnStrings.get("ADVICE_ZEN_GARDEN_PICK_UP_WATER"));
+    }
+
+    /// <summary>收起教程箭头（原版 `Board::TutorialArrowRemove()`）</summary>
+    private void _hide_tutorial_arrow()
+    {
+        if (_tutorial_arrow != null && IsInstanceValid(_tutorial_arrow))
+        {
+            _tutorial_arrow.hide_pointer();
+        }
     }
 
     private void _tutorial_on_water()
@@ -1693,6 +1806,25 @@ public partial class ZenGardenScreen : Control
         _save_advice(LawnStrings.get("ADVICE_ZEN_GARDEN_KEEP_WATERING"));
     }
 
+    /// <summary>
+    /// 原版 `TUTORIAL_ZEN_GARDEN_VISIT_STORE` 那一步是**自动**打开商店并送 5 袋肥料
+    /// （`ZenGarden::DoStoreScreen()` 里 `mPurchases[STORE_ITEM_FERTILIZER] = OFFSET + 5`，
+    /// 关掉后提示 `ADVICE_ZEN_GARDEN_FERTILIZE`）。教程期间商店按钮是禁用的，
+    /// 这里在「教程植物开始想要肥料」时直接把那 5 袋送进背包，等价于「弹一次店、白拿 5 袋、回来施肥」，
+    /// 也避免玩家手上 0 袋肥料时被锁在花园里出不去。
+    /// </summary>
+    private void _tutorial_grant_fertilizer()
+    {
+        if (_save.tutorial_done || _save.get_tool_num(GardenDefs.Tool.FERTILIZER) > 0)
+        {
+            return;
+        }
+        _save.add_tool_num(GardenDefs.Tool.FERTILIZER, ZEN_TUTORIAL_FERTILIZER);
+        _refresh_toolbar();
+        _save_now();
+        _save_advice(LawnStrings.get("ADVICE_ZEN_GARDEN_FERTILIZE"));
+    }
+
     private void _tutorial_on_fertilizer()
     {
         if (_save.tutorial_done)
@@ -1702,6 +1834,8 @@ public partial class ZenGardenScreen : Control
         _save.tutorial_done = true;
         _save.save();
         _dave_leave();
+        _hide_tutorial_arrow();
+        _apply_tutorial_locks();
         _show_message("干得好！",
             "这株植物长大了。\n继续照顾它，它会给你掉金币和钻石。\n花园里的钱点一下就能收进钱袋。");
     }
@@ -1742,9 +1876,18 @@ public partial class ZenGardenScreen : Control
         }
         if (!_save.tutorial_done)
         {
+            // 教程走到「想要肥料」这一步就把商店那 5 袋补上（原版 VISIT_STORE 自动弹店）
+            foreach (GardenPlant tutorial_plant in _plants.Values)
+            {
+                if (IsInstanceValid(tutorial_plant) && tutorial_plant.get_need() == GardenDefs.Need.FERTILIZER)
+                {
+                    _tutorial_grant_fertilizer();
+                    break;
+                }
+            }
             _advice_label.Text = _save.get_tool_num(GardenDefs.Tool.FERTILIZER) > 0
                 ? "选肥料，撒在想要肥料的那盆植物上。"
-                : "拿左上角的水壶浇水；气泡变肥料袋后去商店买肥料。";
+                : "拿左上角的水壶浇水，浇到气泡变成肥料袋。";
             return;
         }
         _advice_label.Text = "水壶浇水 / 肥料催长 / 气泡里的虫子用杀虫剂 / 音符用留声机。";

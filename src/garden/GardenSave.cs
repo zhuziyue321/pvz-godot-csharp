@@ -23,6 +23,7 @@ namespace Pvz;
 ///   `stinky_pos`     `[x, y]`
 ///   `first_visit`    bool（戴夫送的两盆金盏花只送一次）
 ///   `tutorial_done`  bool
+///   `zen_earned`     int（花园累计收入，`ZenProfit` 成就用；老档缺省 0）
 ///
 /// 键名 / 默认值 / 结构照源版，**不要改名**：玩家花钱买的植物、买的工具都在这个文件里，
 /// 改名等于把老档清空。`owned_areas` / `bought_tools` 落盘是 int 数组（JSON 只能存 int），
@@ -59,6 +60,13 @@ public partial class GardenSave : RefCounted
 
     public bool first_visit = false;
     public bool tutorial_done = false;
+
+    /// <summary>
+    /// 花园里累计赚到的钱（原版 `PlayerInfo::mEarnedFromZenGarden`）：<br/>
+    /// 满 100,000 发 `ZenProfit` 成就（原版 `Coin.cpp` 里那条判断被外层条件挡死、实际永不触发，
+    /// 这里按它明显想表达的语义接上，详见 `模块/禅境花园.md` §8）。
+    /// </summary>
+    public int zen_earned = 0;
 
     private string _dir = "";
     private string _path = "";
@@ -442,6 +450,7 @@ public partial class GardenSave : RefCounted
             { "stinky_pos", new GodotArray { stinky_pos.X, stinky_pos.Y } },
             { "first_visit", first_visit },
             { "tutorial_done", tutorial_done },
+            { "zen_earned", zen_earned },
         };
     }
 
@@ -478,6 +487,7 @@ public partial class GardenSave : RefCounted
         }
         first_visit = gd_bool(data.GetValueOrDefault("first_visit", false));
         tutorial_done = gd_bool(data.GetValueOrDefault("tutorial_done", false));
+        zen_earned = Math.Max(gd_int(data.GetValueOrDefault("zen_earned", 0)), 0);
         _normalize_plants();
     }
 
