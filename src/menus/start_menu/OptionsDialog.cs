@@ -90,8 +90,19 @@ public partial class OptionsDialog : Control
         _refresh_values();
         _connect_controls();
         _apply_mode();
+        // 面板在 `open()` 里改成左上锚 + 视口尺寸（见 `PvzViewportFit`），
+        // 窗口比例变化要自己跟一次，否则开着面板改比例会留在旧尺寸
+        GetViewport().SizeChanged += _on_viewport_resized;
         Visible = false;
         Log.Info("选项面板：已就绪");
+    }
+
+    private void _on_viewport_resized()
+    {
+        if (Visible)
+        {
+            PvzViewportFit.fit(this);
+        }
     }
 
     /// <summary>切成战斗中模式（必须在 `_ready()` 之前或 `_ready()` 之后都能生效）</summary>
@@ -205,6 +216,9 @@ public partial class OptionsDialog : Control
     public void open()
     {
         _refresh_values();
+        // 安卓实机反馈：战斗中这块面板会缩在屏幕左上角 —— 父级（`UILayer/Overlay`）的矩形是 0，
+        // 0.5 锚点居中就落到原点。弹之前按视口把自己钉正，见 `PvzViewportFit`。
+        PvzViewportFit.fit(this);
         Visible = true;
         _music_slider.GrabFocus();
     }

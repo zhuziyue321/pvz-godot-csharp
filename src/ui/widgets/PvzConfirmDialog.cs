@@ -38,6 +38,8 @@ public partial class PvzConfirmDialog : Control
         _no = GetNode<PvzStoneButton>("Panel/No");
 
         Visible = false;
+        // 与暂停面板同口径：`open()` 里改成左上锚 + 视口尺寸，改比例时自己跟一次
+        GetViewport().SizeChanged += _on_viewport_resized;
         _yes.Pressed += _on_yes;
         _no.Pressed += _on_no;
         foreach (var button in new[] { _yes, _no })
@@ -54,12 +56,23 @@ public partial class PvzConfirmDialog : Control
         _body.Text = body;
         _yes.label_text = yes_text;
         _no.label_text = no_text;
+        // 与暂停面板同一条链路（`UILayer/Overlay` 下的全屏 Control）：父级可能是 0 尺寸，
+        // 弹之前按视口钉正，见 `PvzViewportFit`。
+        PvzViewportFit.fit(this);
         Visible = true;
     }
 
     public void close()
     {
         Visible = false;
+    }
+
+    private void _on_viewport_resized()
+    {
+        if (Visible)
+        {
+            PvzViewportFit.fit(this);
+        }
     }
 
     public override void _Input(InputEvent @event)
