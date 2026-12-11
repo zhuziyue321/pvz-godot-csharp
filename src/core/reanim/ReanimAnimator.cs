@@ -172,6 +172,29 @@ void fragment() {
 	private GodotDictionary _force_visible = new GodotDictionary {  };
 
 	/// <summary>
+	/// 部件遮罩的缓存：`_sprites` 对应的节点名（`Name` 是 `StringName`，每帧 `ToString()` 会一直分配）
+	/// </summary>
+	private System.Collections.Generic.List<string> _sprite_names = new System.Collections.Generic.List<string>();
+
+	/// <summary>
+	/// 遮罩算出来的目标可见性；`set_visibility_mask` / 并集变动时才重算
+	/// </summary>
+	private bool[] _mask_target = System.Array.Empty<bool>();
+
+	private bool _mask_dirty = true;
+
+	/// <summary>
+	/// 当前这一段动画里有没有 `visible` 轨道：有才会被 `AnimationPlayer` 写回 `Visible`，
+	/// 没有的话每帧压一遍遮罩纯属白写（见 `_apply_mask()` 的说明）
+	/// </summary>
+	private bool _anim_writes_visible = true;
+
+	/// <summary>
+	/// `Animation` → 有没有 `visible` 轨道（见 `_animation_writes_visible()`）
+	/// </summary>
+	private readonly System.Collections.Generic.Dictionary<Animation, bool> _visible_track_cache = new System.Collections.Generic.Dictionary<Animation, bool>();
+
+	/// <summary>
 	/// 日志前缀（"PlantAnimator" / "ZombieAnimator"）
 	/// </summary>
 	private string _log_name = "ReanimAnimator";
@@ -317,6 +340,7 @@ void fragment() {
 		   结果是一只僵尸掉头、全场同类僵尸的头一起消失。 */
 		_hidden_prefixes = (string[])hidden.Clone();
 		_shown_prefixes = (string[])shown.Clone();
+		_mask_dirty = true;
 		_apply_mask();
 	}
 
@@ -335,6 +359,7 @@ void fragment() {
 		{
 			_collect_visible(anim_name, all_keys);
 		}
+		_mask_dirty = true;
 		_apply_mask();
 	}
 
@@ -348,6 +373,7 @@ void fragment() {
 			return;
 		}
 		_force_visible.Clear();
+		_mask_dirty = true;
 		_apply_mask();
 	}
 
@@ -381,6 +407,7 @@ void fragment() {
 			_begin_blend(blend_seconds);
 			_stop_all();
 			Animation animation = player.GetAnimation(anim_name);
+			bool writes_visible = _animation_writes_visible(animation);
 			if (animation != null)
 			{
 				/* 循环口径按实例换副本，不写共享资源（否则卡面一播静态就把全场待机停住） */
@@ -392,6 +419,8 @@ void fragment() {
 			_current_name = anim_name;
 			_posed = true;
 			_speed = speed;
+			/* 记下这一段动画会不会写 `Visible`：没有 visible 轨道就不用每帧压遮罩 */
+			_anim_writes_visible = writes_visible;
 			if (start_time > 0.0f && animation != null && animation.Length > 0.0)
 			{
 				player.Seek(Mathf.PosMod(start_time, (float)animation.Length), true);
@@ -705,6 +734,10 @@ void fragment() {
 			player.Play(anim_name, -1.0f, 0.0f);
 			player.Seek(0.0f, true);
 			player.Pause();
+			/* 这一帧的 `Visible` 是刚被轨道写过的，立刻按遮罩压一遍；
+			   之后停在原地不再推进，也就不会再写回来，帧循环可以跳过遮罩 */
+			_apply_mask();
+			_anim_writes_visible = false;
 			/* 姿态是「铺底」不是「在播」：清掉当前名，后面 `play()` 的混合起点按没有上一条处理 */
 			_current_name = "";
 			return true;
@@ -928,7 +961,11 @@ void fragment() {
 				player.Advance(delta);
 			}
 		}
-		_apply_mask();
+		/* 只有当前动画真的带 visible 轨道时才会被写回，其余动画跳过（见 `_apply_mask()`） */
+		if (_mask_dirty || _anim_writes_visible)
+		{
+			_apply_mask();
+		}
 		_after_advance();
 		/* 混合放在最后：先让动画 / 遮罩 / 覆盖都写完，再把姿势往起点拉回去 */
 		_apply_blend((float)delta);
@@ -1155,7 +1192,10 @@ void fragment() {
 			else if (child is Sprite2D sprite)
 			{
 				_sprites.Add(sprite);
-				if (sprite.Name.ToString() == GROUND_NODE_NAME)
+				/* 节点名缓存下来：遮罩每帧都要用，`Name.ToString()` 会一直分配新的 string */
+				string sprite_name = sprite.Name.ToString();
+				_sprite_names.Add(sprite_name);
+				if (sprite_name == GROUND_NODE_NAME)
 				{
 					_ground_sprite = sprite;
 				}
@@ -1175,8 +1215,10 @@ void fragment() {
 	/// <summary>
 	/// 把部件遮罩 / 可见并集写到 `Visible` 上
 	///
-	/// 每帧都要跑：`AnimationPlayer` 的 `visible` 轨道每帧会把 `Visible` 写回来，
-	/// 只有推进之后再压一遍才管得住。
+	/// 推进之后要压一遍：`AnimationPlayer` 的 `visible` 轨道每帧会把 `Visible` 写回来。
+	/// 但只有**当前这段动画真的带 `visible` 轨道**时才会被写回（`_anim_writes_visible`）——
+	/// 绝大多数动画没有这条轨道，此时每帧压一遍纯属白干，`_Process` 会直接跳过。
+	/// 目标值本身只在遮罩 / 并集变动时重算（`_mask_dirty`），避免每帧做前缀比较。
 	/// </summary>
 	public void _apply_mask()
 	{
@@ -1184,17 +1226,68 @@ void fragment() {
 		{
 			return;
 		}
-		bool union_only = _force_visible.Count > 0;
-		foreach (Sprite2D sprite in _sprites)
+		if (_mask_dirty || _mask_target.Length != _sprites.Count)
 		{
-			string node_name = sprite.Name.ToString();
-			if (union_only)
+			_rebuild_mask_target();
+		}
+		for (int index = 0; index < _sprites.Count; index++)
+		{
+			/* 已经是目标值就别赋值：跨 interop 的 setter 比读一次贵得多 */
+			if (_sprites[index].Visible != _mask_target[index])
 			{
-				sprite.Visible = _force_visible.ContainsKey(node_name) || _is_forced_shown(node_name);
+				_sprites[index].Visible = _mask_target[index];
+			}
+		}
+	}
+
+	/// <summary>
+	/// 这条动画里有没有 `visible` 轨道（决定每帧要不要压遮罩）；按资源引用缓存，
+	/// 只在换动作时查，别放进帧循环
+	/// </summary>
+	private bool _animation_writes_visible(Animation animation)
+	{
+		if (animation == null)
+		{
+			return false;
+		}
+		if (_visible_track_cache.TryGetValue(animation, out bool cached))
+		{
+			return cached;
+		}
+		bool found = false;
+		int track_count = animation.GetTrackCount();
+		for (int index = 0; index < track_count; index++)
+		{
+			if (animation.TrackGetType(index) != Animation.TrackType.Value)
+			{
 				continue;
 			}
-			sprite.Visible = _is_visible_by_mask(node_name);
+			if (animation.TrackGetPath(index).ToString().EndsWith(":visible"))
+			{
+				found = true;
+				break;
+			}
 		}
+		_visible_track_cache[animation] = found;
+		return found;
+	}
+
+	/// <summary>
+	/// 重算遮罩目标（只在遮罩 / 并集 / 精灵表变动时调）
+	/// </summary>
+	private void _rebuild_mask_target()
+	{
+		bool union_only = _force_visible.Count > 0;
+		bool[] target = new bool[_sprites.Count];
+		for (int index = 0; index < _sprites.Count; index++)
+		{
+			string node_name = index < _sprite_names.Count ? _sprite_names[index] : _sprites[index].Name.ToString();
+			target[index] = union_only
+					? _force_visible.ContainsKey(node_name) || _is_forced_shown(node_name)
+					: _is_visible_by_mask(node_name);
+		}
+		_mask_target = target;
+		_mask_dirty = false;
 	}
 
 	/// <summary>
