@@ -64,7 +64,7 @@ public partial class ScaryPotDirector : BattleMode
 	/// </summary>
 	public static readonly Vector2 PACKET_PEAK_OFFSET = new Vector2(-20.0f, -138.0f);
 
-	public const int PACKET_Z_INDEX = 3000;
+	public const int PACKET_Z_INDEX = RenderLayers.WORLD_PACKET;
 
 	/// <summary>
 	/// 原版 `Coin::GetDisappearTime()` 对砸罐子 / 拉霸的可用种子包返回 1500 tick = 15 秒
@@ -80,11 +80,6 @@ public partial class ScaryPotDirector : BattleMode
 	/// 无尽一轮清完到下一轮罐子落下之间停多久（原版 `mNextSurvivalStageCounter = 500`）
 	/// </summary>
 	public const float ENDLESS_GAP_SECONDS = 5.0f;
-
-	/// <summary>
-	/// 手持种子包的跟手偏移（原版 `(-35, -60)`）
-	/// </summary>
-	public static readonly Vector2 HAND_PREVIEW_OFFSET = new Vector2(-35.0f, -60.0f);
 
 	/// <summary>
 	/// 罐子行号从 0 到 `get_row_count()-1`
@@ -106,6 +101,21 @@ public partial class ScaryPotDirector : BattleMode
 	/// 每张种子包活了多久（原版 `mDisappearCounter`，1500 tick = 15 秒）
 	/// </summary>
 	private readonly Dictionary<SeedPacketWidget, float> _packet_ages = new Dictionary<SeedPacketWidget, float>();
+
+	/// <summary>
+	/// 已经被端在手里的那张（值 = 端着它的手持物；原版 `Coin::mIsBeingCollected`）
+	/// </summary>
+	private readonly Dictionary<SeedPacketWidget, HeldItem> _held_packets = new Dictionary<SeedPacketWidget, HeldItem>();
+
+	/// <summary>
+	/// 卡片从罐口抛出的补间（点起来要停在原地，别让补间继续把它挪到落点）
+	/// </summary>
+	private readonly Dictionary<SeedPacketWidget, Tween> _packet_tweens = new Dictionary<SeedPacketWidget, Tween>();
+
+	/// <summary>
+	/// 手持物系统（订阅「放下」：端着的那张要退回场上）
+	/// </summary>
+	private HandSystem _hand_system = null;
 
 	/// <summary>
 	/// 最后开掉的罐子格（无尽奖励币从这一格中心 +40 掉）
@@ -149,6 +159,13 @@ public partial class ScaryPotDirector : BattleMode
 		// 罐子里的东西由导演自己放（种子包 / 阳光），宿主只提供手 / 阳光层
 		seed_packet_dropped += _on_seed_packet_dropped;
 		sun_pot_dropped += _on_sun_pot_dropped;
+		_hand_system = host != null && IsInstanceValid(host) && host.HasMethod("get_hand_system")
+			? host.Call("get_hand_system").As<HandSystem>()
+			: null;
+		if (_hand_system != null)
+		{
+			_hand_system.item_cleared += _on_hand_item_cleared;
+		}
 		return true;
 	}
 
@@ -172,6 +189,11 @@ public partial class ScaryPotDirector : BattleMode
 			manager.zombie_died -= _on_zombie_gone;
 			manager.zombie_spawned -= _on_zombie_spawned;
 		}
+		if (_hand_system != null && IsInstanceValid(_hand_system))
+		{
+			_hand_system.item_cleared -= _on_hand_item_cleared;
+		}
+		_hand_system = null;
 	}
 
 	/// <summary>
@@ -262,11 +284,10 @@ public partial class ScaryPotDirector : BattleMode
 		var map = manager.get_map();
 		if (_active && map != null)
 		{
-			var screen = GetViewport().GetMousePosition();
-			if (map.get_board_rect().HasPoint(screen))
+			// 鼠标点走 `BattleMap` 的坐标出口（相机不在归位点时视口 ≠ 画布，自己减原点会偏右）
+			if (map.get_board_rect().HasPoint(map.mouse_canvas_point()))
 			{
-				var board = screen - map.get_battle_origin();
-				hovered = pot_at(board);
+				hovered = pot_at(map.mouse_board_point());
 			}
 		}
 		foreach (var pot in _pots)
@@ -293,6 +314,12 @@ public partial class ScaryPotDirector : BattleMode
 			}
 			var age = _packet_ages.TryGetValue(packet, out var value) ? value + delta : delta;
 			_packet_ages[packet] = age;
+			// 端在手里（原版 `Coin::UpdateCollected()`）：照旧数 `mDisappearCounter`，
+			// 但不淡出、不闪 —— 硬币这时还没 `Die()`，等放下 / 种下再说
+			if (_held_packets.ContainsKey(packet))
+			{
+				continue;
+			}
 			var left = PACKET_LIFETIME_SECONDS - age;
 			if (left <= 0.0f)
 			{
@@ -528,7 +555,9 @@ public partial class ScaryPotDirector : BattleMode
 			return null;
 		}
 		// 原版 `Board::MouseHitTest()` 用 `PixelToGridX/Y` 判罐子，不按贴图包围盒
-		var cell = map.get_cell_at(board_position);
+		// [param board_position] 是棋盘点（罐子 `Position` 那套）：`get_cell_at()` 吃画布点，
+		// 直接喂会再减一次原点、整体偏左，所以走 `cell_at_board()`
+		var cell = map.cell_at_board(board_position);
 		if (cell.X < 0)
 		{
 			return null;
@@ -787,7 +816,10 @@ public partial class ScaryPotDirector : BattleMode
 		{
 			return;
 		}
-		var cell = map.get_cell_at(payload.ContainsKey("position") ? payload["position"].AsVector2() : Vector2.Zero);
+		// `position` 是僵尸矩形的中心（棋盘点），同 `pot_at()` 的口径
+		var cell = map.cell_at_board(
+			payload.ContainsKey("position") ? payload["position"].AsVector2() : Vector2.Zero
+		);
 		if (cell.X < 0)
 		{
 			return;
@@ -849,7 +881,7 @@ public partial class ScaryPotDirector : BattleMode
 	/// [param endless] = true 走无尽（花瓶终结者(无限)）：一轮清完不判胜，清场、记轮数、
 	/// 喊一句「挑战更多花瓶」再摆下一轮，只有被僵尸进屋才结束。
 	/// </summary>
-	public async void run_battle(GodotArray _batches = null, GodotArray dialogs = null, bool endless = false)
+	public async Task run_battle(GodotArray _batches = null, GodotArray dialogs = null, bool endless = false)
 	{
 		start_flow_if_idle();
 		if (endless)
@@ -1120,6 +1152,7 @@ public partial class ScaryPotDirector : BattleMode
 			.SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
 		tween.TweenProperty(packet, "position", board_position + PACKET_REST_OFFSET, 0.36f)
 			.SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.In);
+		_packet_tweens[packet] = tween;
 	}
 
 	/// <summary>
@@ -1140,7 +1173,11 @@ public partial class ScaryPotDirector : BattleMode
 	}
 
 	/// <summary>
-	/// 点草坪上的可用种子包：拿在手上
+	/// 点草坪上的可用种子包：端到手上（原版 `Coin::Collect()` 只切光标、不删硬币）
+	///
+	/// 点起来这一拍：光标变成「端着这株植物」（`CURSOR_TYPE_PLANT_FROM_USABLE_COIN`），
+	/// 种子包留在原地按 `mIsBeingCollected` 压到 grayness 128、不可再点；
+	/// 种下成功才把它收掉（`aCoin->Die()`），放下（ESC）则退回场上（`DroppedUsableSeed()`）。
 	/// </summary>
 	public void _on_packet_clicked(int _index, SeedPacketWidget packet)
 	{
@@ -1153,72 +1190,114 @@ public partial class ScaryPotDirector : BattleMode
 		{
 			return;
 		}
+		if (_held_packets.ContainsKey(packet))
+		{
+			return;
+		}
 		var card = packet.card;
 		if (card == null || hand.has_item())
 		{
 			return;
 		}
-		var item = new HeldItem();
-		item.setup(card.id, card.display_name, Callable.From((HeldItem held, Vector2 at) => _on_hand_place(held, at)));
-		// 字典标记「这是罐子里崩出来的」：换批清场时要把它收回
-		item.payload = new GodotDictionary
+		// 走「免费种子包」的通用入口（拉霸 / 种子雨同一份）：`on_planted` = 种下才删这张卡
+		// （原版 `Board::MouseDown` 先 `AddPlant()` 再 `aCoin->Die()`）；
+		// `pot_packet` 标记让换批清场时把手里的那张也收回；
+		// `cell_filter` = 本关多一条「罐子挡种植」，与绿色角框提示同一个 `_can_plant_hint()`
+		var marker = new GodotDictionary { { "pot_packet", true } };
+		Callable cell_filter = Callable.From((Vector2I cell) => _can_plant_hint(cell));
+		if (!FreePlantHand.take(host, manager, card, FreePlantHand.DEFAULT_CURSOR_OFFSET,
+			Callable.From(() => _consume_packet(packet)), marker, cell_filter))
 		{
-			{ "plant_id", card.plant_id },
-			{ "pot_packet", true },
-		};
-		item.preview_node = _make_preview(card);
-		item.cursor_offset = HAND_PREVIEW_OFFSET;
-		item.hint_filter = Callable.From((Vector2I cell) => _can_plant_hint(cell));
-		if (!hand.take(item))
-		{
-			if (item.preview_node != null && IsInstanceValid(item.preview_node))
-			{
-				item.preview_node.Free();
-			}
 			return;
 		}
-		if (item.preview_node is PlantAnimator animator)
+		_held_packets[packet] = hand.get_item();
+		if (_packet_tweens.TryGetValue(packet, out var tween) && tween != null && tween.IsValid())
 		{
-			animator.play_static(card.thumbnail_animation);
+			tween.Kill();
 		}
-		_packets.Remove(packet);
-		_packet_ages.Remove(packet);
-		packet.QueueFree();
+		packet.Modulate = SeedPacketWidget.DISABLED_TINT;
+		packet.set_clickable(false);
+		// 端着的时候同样要画「将要种在这一格」的虚影（原版 `CursorPreview`）
+		_show_ghost(card);
 	}
 
 	/// <summary>
-	/// 手持「可用种子包」点草坪：空格就能种，不扣阳光、不进冷却
+	/// 落格虚影：与卡槽卡同一份 `PlantPlacementPreview`，判定用 `_can_plant_hint()`
+	/// （和绿色角框提示同一个口径：空格、没罐子、行已铺草皮）
 	/// </summary>
-	public bool _on_hand_place(HeldItem item, Vector2 at)
+	private void _show_ghost(CardDef card)
 	{
-		if (manager == null || item == null || !_operation_allowed())
+		if (host == null || !IsInstanceValid(host) || !host.HasMethod("show_free_plant_preview"))
 		{
-			return false;
+			return;
 		}
-		if (item.payload.VariantType != Variant.Type.Dictionary)
+		host.Call("show_free_plant_preview", card,
+			Callable.From((int lane, int col) => _can_plant_hint(new Vector2I(col, lane)) ? "" : "blocked"));
+	}
+
+	/// <summary>
+	/// 收掉落格虚影（种下 / 放下 / 清场）
+	/// </summary>
+	private void _clear_ghost()
+	{
+		if (host != null && IsInstanceValid(host) && host.HasMethod("clear_plant_preview"))
 		{
-			return false;
+			host.Call("clear_plant_preview");
 		}
-		var payload = item.payload.AsGodotDictionary();
-		var plant_id = payload.ContainsKey("plant_id") ? new StringName(payload["plant_id"].AsString()) : new StringName("");
-		var map = manager.get_map();
-		if (map == null)
+	}
+
+	/// <summary>
+	/// 种下成功：这张种子包用掉了（原版 `aCoin->Die()`）
+	/// </summary>
+	public void _consume_packet(SeedPacketWidget packet)
+	{
+		if (packet == null)
 		{
-			return false;
+			return;
 		}
-		var cell = map.get_cell_at(at);
-		if (cell.X < 0 || pot_at_cell(cell.Y, cell.X) != null)
+		_packets.Remove(packet);
+		_packet_ages.Remove(packet);
+		_packet_tweens.Remove(packet);
+		_held_packets.Remove(packet);
+		_clear_ghost();
+		if (IsInstanceValid(packet))
 		{
-			return false;
+			packet.QueueFree();
 		}
-		var plant = manager.spawn_plant_at(plant_id, cell.Y, cell.X);
-		if (plant == null)
+	}
+
+	/// <summary>
+	/// 手持物被放下（ESC / 换手 / 换批收回）：端着的那张退回场上（原版 `DroppedUsableSeed()`）
+	/// </summary>
+	private void _on_hand_item_cleared(HeldItem previous)
+	{
+		if (previous == null || _held_packets.Count == 0)
 		{
-			return false;
+			return;
 		}
-		PlantingEffect.spawn(manager.get_battlefield(), plant.Position, plant_id,
-			map.is_pool_cell(cell.X, cell.Y), map.needs_flower_pot());
-		return true;
+		var released = new List<SeedPacketWidget>();
+		foreach (var pair in _held_packets)
+		{
+			if (pair.Value == previous)
+			{
+				released.Add(pair.Key);
+			}
+		}
+		foreach (var packet in released)
+		{
+			_held_packets.Remove(packet);
+			if (!IsInstanceValid(packet))
+			{
+				_packets.Remove(packet);
+				_packet_ages.Remove(packet);
+				_packet_tweens.Remove(packet);
+				continue;
+			}
+			// 原色先还回去，剩下的闪烁 / 淡出交给 `_update_packet_lifetimes()`
+			packet.Modulate = Colors.White;
+			packet.set_clickable(true);
+		}
+		_clear_ghost();
 	}
 
 	/// <summary>
@@ -1256,6 +1335,9 @@ public partial class ScaryPotDirector : BattleMode
 		}
 		_packets.Clear();
 		_packet_ages.Clear();
+		_held_packets.Clear();
+		_packet_tweens.Clear();
+		_clear_ghost();
 		var hand = _hand();
 		if (hand != null && hand.has_item())
 		{
@@ -1290,13 +1372,6 @@ public partial class ScaryPotDirector : BattleMode
 	public bool _operation_allowed()
 	{
 		return host != null && host.HasMethod("is_operation_allowed") && (bool)host.Call("is_operation_allowed");
-	}
-
-	public Node2D _make_preview(CardDef card)
-	{
-		return host != null && host.HasMethod("make_plant_preview")
-			? host.Call("make_plant_preview", card).As<Node2D>()
-			: null;
 	}
 
 	#endregion

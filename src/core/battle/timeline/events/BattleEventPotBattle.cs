@@ -54,6 +54,8 @@ public partial class BattleEventPotBattle : BattleTimelineEvent
 			screen.spawn_pot_batch(spawn_index, batches);
 			return;
 		}
-		screen.run_pot_battle(batches, dialogs, endless);
-		await wait_seconds(host, 0.0f);	}
+		// 必须等整关打完（源版 `await host.run_pot_battle(...)`）：不等就往下走，
+		// 结算会立刻在进关那一拍开出（表现为「一进关就通关」）
+		await screen.run_pot_battle(batches, dialogs, endless);
+	}
 }
