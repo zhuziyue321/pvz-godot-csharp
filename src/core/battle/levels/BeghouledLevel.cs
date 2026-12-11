@@ -134,6 +134,32 @@ public partial class BeghouledLevel : BattleLevel
 	}
 
 	/// <summary>
+	/// 进度条：配对次数 / 75（原版 `Challenge::UpdateBeghouled()` 的
+	/// `mProgressMeterWidth = TodAnimateCurve(0, BEGHOULED_WINNING_SCORE, mChallengeScore, 0, PROGRESS_METER_COUNTER)`）
+	///
+	/// 返回 0 而不是 -1：原版 `Board::HasProgressMeter()` 把僵尸迷阵列在「就算宽度 0 也画」的
+	/// 头一批里，所以盘面一摆好条就在（长度 0），别让它等到第一次配对才冒出来。
+	/// </summary>
+	public override float get_progress_ratio_override()
+	{
+				if (_beghouled_mode == null || !GodotObject.IsInstanceValid(_beghouled_mode))
+			return 0.0f;
+		return Mathf.Clamp((float)_beghouled_mode.get_score() / BeghouledMode.WIN_SCORE, 0.0f, 1.0f);
+	}
+
+	/// <summary>
+	/// 进度条正中写「配对/75 匹配」（原版 `DrawProgressMeter()` 的 BEGHOULED 分支：
+	/// `%d/%d [MATCHES]`、`ClampInt(mChallengeScore, 0, 75)`）
+	/// </summary>
+	public override string get_progress_meter_text()
+	{
+				if (_beghouled_mode == null || !GodotObject.IsInstanceValid(_beghouled_mode))
+			return "";
+		var score = Mathf.Clamp(_beghouled_mode.get_score(), 0, BeghouledMode.WIN_SCORE);
+		return $"{score}/{BeghouledMode.WIN_SCORE} {LawnStrings.get("MATCHES", "匹配")}";
+	}
+
+	/// <summary>
 	/// 连续挑战：波次不会「打完」，这里不会被问到；保守返回 false
 	/// </summary>
 	public override bool loses_when_waves_cleared()
