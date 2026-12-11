@@ -264,6 +264,17 @@ public partial class ZombieDolphinComponent : Node
 		return _phase == Phase.JUMPING;
 	}
 
+	/// <summary>
+	/// 在水面上（入水 / 骑海豚 / 腾空）：原版 `FindSquashTarget()` 把这三种相位当「跃起」，
+	/// 窝瓜一类只看地面的索敌不把它算目标（`PHASE_DOLPHIN_INTO_POOL` / `_RIDING` / `_IN_JUMP`）。
+	///
+	/// 落在水里正常游的（`IN_POOL`）和跃完下水的（`WALKING_WITHOUT_DOLPHIN`）不算。
+	/// </summary>
+	public bool is_airborne()
+	{
+		return _phase == Phase.ENTERING || _phase == Phase.RIDING || _phase == Phase.JUMPING;
+	}
+
 	public override void _Process(double delta)
 	{
 		if (_zombie == null || !GodotObject.IsInstanceValid(_zombie) || !_zombie.is_alive())

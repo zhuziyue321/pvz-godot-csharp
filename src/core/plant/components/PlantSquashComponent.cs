@@ -19,7 +19,17 @@ namespace Pvz;
 ///   · 落地：`ShakeBoard(1, 4)` + `FOLEY_THUMP` + `PARTICLE_DUST_SQUASH`，撑 100 tick 再 `Die()`。
 ///
 /// 攻击框：原版 `GetPlantAttackRect` 的窝瓜分支 = `Rect(mX + 20, mY, 45, 80)`；
-/// 找目标时以自身中心重建（`midX ± 22.5`），落点再按 `ZombieTargetLeadX()` 取僵尸原点。
+/// 找目标时以自身中心重建（`midX ± 22.5`），落点按 `ZombieTargetLeadX()` 取僵尸受击框中心。
+///
+/// `ZombieTargetLeadX(theTime)` 的 `theTime` 是 **tick**（内部 `aSpeed = mVelX`，每 tick 位移；
+/// 啃食 / 定身归零、倒走取反）—— 别拿 `get_walk_speed_per_second()` 直接乘 tick 数。
+///
+/// 原版另一处没搬全、这里补齐的：`mTargetZombieID` 锁目标（还有效就不换最近的）、
+/// `IsZombieLeaping` / `IsTangleKelpTarget()` 排除、`DoSquashDamage()` 对僵王放行行限制、
+/// 落点 y 取落点那一格的 `GridToPixelY()`（屋顶每列高度不同）。
+///
+/// 与原文的差异：起跳时把 `z_index` 临时提到粒子层（`RENDER_LAYER_PARTICLE`，压僵尸），
+/// 落地后**还原**本行层级 —— 原版落地后一直留在粒子层，摆平那 1 秒会盖住路过的僵尸。
 ///
 /// 移植自 `src/core/plant/components/plant_squash_component.gd`（`extends PlantBehaviorComponent`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>
@@ -166,6 +176,11 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 
 	private float _target_x = 0.0f;
 
+	/// <summary>
+	/// 落点所在列（原版 `aTargetCol = PixelToGridXKeepOnBoard(mTargetX, mY)`），落水判定用
+	/// </summary>
+	private int _target_col = -1;
+
 	private Vector2 _start = Vector2.Zero;
 
 	private Vector2 _dest = Vector2.Zero;
@@ -287,7 +302,18 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 			{
 				continue;
 			}
+			// 原版 `IsTangleKelpTarget()`：已经被缠绕水草抓住的不算目标
+			if (zombie.is_being_dragged())
+			{
+				continue;
+			}
+			// 腾空段（撑杆跳 `VAULT`、潜水 / 海豚上浮）由范围位挡掉：窝瓜只有 GROUND | SUBMERGED | DOG
 			if (!zombie.effected_by_damage(_damage_flags()))
+			{
+				continue;
+			}
+			// 原版 `IsZombieLeaping`：还没离地但已经不该被砸的那几档
+			if (_is_leaping(zombie))
 			{
 				continue;
 			}
@@ -297,6 +323,11 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 			{
 				continue;
 			}
+			// 原版 `mTargetZombieID`：上一拍锁定的目标还在候选里就继续用它，哪怕它不是最近的
+			if (_target != null && GodotObject.IsInstanceValid(_target) && zombie == _target)
+			{
+				return zombie;
+			}
 			if (distance < best_distance)
 			{
 				best_distance = distance;
@@ -304,6 +335,29 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 			}
 		}
 		return best;
+	}
+
+	/// <summary>
+	/// 原版 `FindSquashTarget()` 里 `IsZombieLeaping` 那几档（已经在空中的由 `effected_by_damage()` 挡）
+	///
+	/// 撑杆跳还没起跳但已走到起跳点、雪橇车还坐在车上、海豚骑士的水面三段 —— 都不该被窝瓜当目标。
+	/// </summary>
+	public bool _is_leaping(Zombie zombie)
+	{
+		if (zombie.definition != null && zombie.definition.is_pole_vaulter() && !zombie.has_vaulted()
+				&& zombie.get_zombie_rect().Position.X >= plant.Position.X + 20.0f)
+		{
+			return true;
+		}
+		if (zombie.bobsled != null && zombie.bobsled.has_sled())
+		{
+			return true;
+		}
+		if (zombie.dolphin != null && zombie.dolphin.is_airborne())
+		{
+			return true;
+		}
+		return false;
 	}
 
 	/// <summary>
@@ -339,16 +393,50 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 		_state = SquashState.RISING;
 		_countdown = RISING_TICKS;
 		_start = plant.Position;
-		_dest = new Vector2(_target_x, plant.Position.Y + LAND_Y_OFFSET);
+		// 原版 `aDestY = GridToPixelY(aTargetCol, mRow) + 8`：屋顶每列高度不同，不能沿用自己那格的 y
+		BattleMap map = _battle_map();
+		float land_y = plant.Position.Y;
+		if (map != null)
+		{
+			_target_col = Mathf.Clamp(
+					Mathf.FloorToInt((_target_x - BattleMap.LAWN_XMIN) / map.cell_width),
+					0, BattleMap.COLUMNS - 1);
+			land_y = map.grid_to_pixel(_target_col, plant.lane).Y;
+		}
+		_dest = new Vector2(_target_x, land_y + LAND_Y_OFFSET);
+		// 原版 `mRenderOrder = MakeRenderOrder(RENDER_LAYER_PARTICLE, mRow, 0)`：腾空时压到僵尸之上
+		plant.ZIndex = RenderLayers.WORLD_TOP;
 	}
 
 	/// <summary>
-	/// 僵尸原点 + 行走速度 × 提前秒数（原版 `Zombie::ZombieTargetLeadX()`）
+	/// 僵尸受击框中心 + 行走速度 × 提前量（原版 `Zombie::ZombieTargetLeadX()`）
+	///
+	/// [param ticks] 是 **tick**（原版 `aSpeed = mVelX`，每 tick 的位移）：啃食 / 定身时速度归零，倒走取反。
+	/// 别把 `get_walk_speed_per_second()`（px/s）直接乘 tick 数 —— 那会多算 100 倍，落点甩到棋盘外。
 	/// </summary>
-	public float _lead_x(Zombie zombie, float seconds)
+	public float _lead_x(Zombie zombie, float ticks)
 	{
 		var rect = zombie.get_zombie_rect();
-		return rect.Position.X + rect.Size.X * 0.5f - zombie.get_walk_speed_per_second() * seconds;
+		float center_x = rect.Position.X + rect.Size.X * 0.5f;
+		float per_tick = zombie.get_walk_speed_per_second() / TICKS_PER_SECOND;
+		if (zombie.is_walking_backwards())
+		{
+			per_tick = -per_tick;
+		}
+		return center_x - per_tick * ticks;
+	}
+
+	/// <summary>
+	/// 原版 `TodCurves::CURVE_EASE_IN_OUT` = `TodCurveS(TodCurveS(t))`（`3t²-2t³` 套两层）
+	/// </summary>
+	public static float _ease_in_out(float t)
+	{
+		return _curve_s(_curve_s(Mathf.Clamp(t, 0.0f, 1.0f)));
+	}
+
+	public static float _curve_s(float t)
+	{
+		return 3.0f * t * t - 2.0f * t * t * t;
 	}
 
 	/// <summary>
@@ -362,8 +450,7 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 
 	public void _update_rising()
 	{
-		float t = _rising_t();
-		float eased = t * t * (3.0f - 2.0f * t);
+		float eased = _ease_in_out(_rising_t());
 		plant.Position = new Vector2(Mathf.Lerp(_start.X, _dest.X, eased),
 				Mathf.Lerp(_start.Y, _dest.Y - JUMP_HEIGHT, eased));
 	}
@@ -378,7 +465,7 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 	public void _update_falling()
 	{
 		float t = 1.0f - Mathf.Clamp(_countdown / FALLING_TICKS, 0.0f, 1.0f);
-		float eased = t * t * (3.0f - 2.0f * t);
+		float eased = _ease_in_out(t);
 		plant.Position = new Vector2(plant.Position.X,
 				Mathf.Lerp(_dest.Y - JUMP_HEIGHT, _dest.Y, eased));
 	}
@@ -397,7 +484,8 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 				new Vector2(ATTACK_WIDTH, Plant.COLLISION_SIZE.Y));
 		foreach (Zombie zombie in get_zombies())
 		{
-			if (zombie.lane != plant.lane)
+			// 原版 `(mRow == aZombie->mRow || ZOMBIE_BOSS)`
+			if (zombie.lane != plant.lane && !zombie.is_boss())
 			{
 				continue;
 			}
@@ -423,8 +511,17 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 	public void _land()
 	{
 		_countdown = 0.0f;
+		// 落地回到本行层级（腾空时临时压到粒子层，见 `_start_rising()`）
+		plant.update_z_index();
 		if (_in_pool())
 		{
+			var splash_parent = plant.GetParent();
+			if (splash_parent != null)
+			{
+				// 原版 `AddReanimation(mX - 11, mY + 20, mRenderOrder + 1, REANIM_SPLASH)`
+				OneShotEffect.spawn_splash(splash_parent, plant.Position + new Vector2(-11.0f, 20.0f),
+						RenderLayers.WORLD_TOP + 1);
+			}
 			SoundManager.Instance.play_foley(AssetRegistry.get_audio(SPLAT_SOUND));
 			plant.die();
 			return;
@@ -468,13 +565,14 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 	public bool _in_pool()
 	{
 		BattleMap map = _battle_map();
-		if (map == null)
+		if (map == null || !map.is_pool_stage())
 		{
 			return false;
 		}
-		if (!map.is_pool_stage())
+		// 原版 `IsPoolSquare(aTargetCol, mRow)`：看落点那一格，不是自己脚下那格
+		if (_target_col >= 0)
 		{
-			return false;
+			return map.is_pool_cell(_target_col, plant.lane);
 		}
 		return map.is_pool_row(plant.lane);
 	}
