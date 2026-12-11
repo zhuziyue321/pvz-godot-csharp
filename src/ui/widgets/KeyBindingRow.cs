@@ -6,9 +6,12 @@ namespace Pvz;
 /// <summary>
 /// 快捷键设置行：名称 + 「当前按键」按钮 + 「恢复默认」按钮（`src/ui/widgets/` 的组件）
 ///
-/// 移植自 `src/ui/widgets/key_binding_row.gd`。交互：点当前按键按钮进入捕获态
-/// （文字变「按下新按键…」），下一次按键即新绑定，Esc 取消；捕获期间所有按键都被这一行吞掉，
-/// 不会触发面板开关或穿透到下层界面。
+/// 移植自 `src/ui/widgets/key_binding_row.gd`。交互（都点在右边那个按钮上）：
+///   · **点一下** → 进入捕获态（文字变「按任意键…（再点=按钮）」），下一次按键即新绑定，Esc 取消；
+///     捕获期间所有按键都被这一行吞掉，不会触发面板开关或穿透到下层界面；
+///   · **捕获中再点一下** → 不设键，改成「屏幕按钮」：绑定变成
+///     `KeyBindings.BUTTON_KEYCODE`，屏幕右上角出现这个动作的按钮，由它代替键盘
+///     （键盘按原键不响）。再点一次收掉，绑定回到「未设置」。
 ///
 /// 本组件不写数据，只发信号：
 ///   · `binding_changed(action, binding)` —— 由宿主转交给 `KeyBindings.set_binding()`
@@ -22,8 +25,11 @@ public partial class KeyBindingRow : SettingsRow
     [Signal]
     public delegate void capture_state_changedEventHandler(bool capturing);
 
-    public const string TEXT_CAPTURING = "按下新按键…";
-    public const float KEY_BUTTON_WIDTH = 132.0f;
+    public const string TEXT_CAPTURING = "按任意键…（再点=按钮）";
+    public const float KEY_BUTTON_WIDTH = 240.0f;
+    public const string KEY_BUTTON_TOOLTIP = "点一下：按下任意键设置\n"
+        + "捕获中再点一下：改用屏幕按钮（右上角；按钮代替键盘）\n"
+        + "Esc：取消";
 
     /// <summary>这个行对应的动作 id（宿主按它回写）</summary>
     public StringName action;
@@ -39,7 +45,8 @@ public partial class KeyBindingRow : SettingsRow
         action = row_action;
         setup(label_text);
         _keyButton = UiStyle.make_button("", KEY_BUTTON_WIDTH);
-        _keyButton.Pressed += _start_capture;
+        _keyButton.TooltipText = KEY_BUTTON_TOOLTIP;
+        _keyButton.Pressed += _on_key_button_pressed;
         add_control(_keyButton);
         _resetButton = UiStyle.make_button("恢复默认");
         _resetButton.Pressed += _on_reset_pressed;
@@ -77,6 +84,39 @@ public partial class KeyBindingRow : SettingsRow
     }
 
     //region 捕获
+
+    /// <summary>点按钮：没在捕获就进捕获；捕获中再点一次就换成「屏幕按钮」</summary>
+    private void _on_key_button_pressed()
+    {
+        if (_capturing)
+        {
+            _toggle_screen_button();
+            return;
+        }
+        _start_capture();
+    }
+
+    /// <summary>
+    /// 捕获中再点一下：不设键，改成 / 收掉「屏幕按钮」
+    ///
+    /// 开 = 绑定变 `BUTTON_KEYCODE`，右上角出现这个动作的按钮（键盘按原键不响）；
+    /// 关 = 变成未绑定，等玩家按一个新键（不把旧键捡回来）。
+    /// </summary>
+    private void _toggle_screen_button()
+    {
+        _capturing = false;
+        var on = !KeyBindings.Instance.is_screen_button_on(action);
+        var binding = new GodotDictionary
+        {
+            { "keycode", on ? KeyBindings.BUTTON_KEYCODE : 0 },
+            { "ctrl", false },
+            { "shift", false },
+            { "alt", false },
+        };
+        set_binding(binding);
+        EmitSignal(SignalName.capture_state_changed, false);
+        EmitSignal(SignalName.binding_changed, action, binding);
+    }
 
     private void _start_capture()
     {

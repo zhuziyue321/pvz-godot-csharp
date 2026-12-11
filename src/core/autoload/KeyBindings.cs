@@ -6,10 +6,15 @@ using System.Collections.Generic;
 namespace Pvz;
 
 /// <summary>
-/// 快捷键注册表 + 重绑定 + 存档（autoload: KeyBindings）
+/// 快捷键注册表 + 重绑定 + 存档 + 屏幕按钮（autoload: KeyBindings）
 ///
 /// 移植自 `src/core/autoload/key_bindings.gd`：项目没有 [input] 段，
 /// 所有快捷键都在运行时注册成 InputMap 动作；存档在 `user://settings.cfg` 的 [keybindings] 段。
+///
+/// 除键位外还管「按钮」：某个动作可以绑成 <see cref="BUTTON_KEYCODE"/>，
+/// 此时 InputMap 里没有事件（键盘不响），右上角会出现一个同名按钮，点它 = 按一次那个键
+/// （交互入口在 `KeyBindingRow`：捕获中再点一下）。按钮列就挂在本次 autoload 自己身上，
+/// 换场景不丢。
 /// </summary>
 public partial class KeyBindings : Node
 {
@@ -19,6 +24,37 @@ public partial class KeyBindings : Node
 
     public const string SAVE_PATH = "user://settings.cfg";
     public const string SECTION = "keybindings";
+    /// <summary>存档里的「迁移标记」段：记某一批默认值已经迁过，别再来一遍</summary>
+    public const string META_SECTION = "meta";
+    /// <summary>迁移标记：设置面板的默认快捷键已从 Ctrl+M 换成「按钮」</summary>
+    public const string MIGRATION_DEFAULT_BUTTON = "default_button_toggle";
+
+    /// <summary>
+    /// 「按钮」这种绑定的键码：键盘上不存在这个键，只有右上角的屏幕按钮会合成它
+    ///
+    /// 绑定把它当成**一个普通的键值**：`keycode == BUTTON_KEYCODE` 就是「这个动作绑的是按钮」。
+    /// 所以设成按钮时原来的键盘键直接被覆盖掉（不保存、不恢复），不会出现
+    /// 「一个动作既有 F 又有个按钮」这种半吊子状态。
+    /// </summary>
+    public const int BUTTON_KEYCODE = 1;
+
+    /// <summary>「按钮」在面板 / 屏幕按钮上的显示文本</summary>
+    public const string BUTTON_TEXT = "按钮";
+
+    /// <summary>屏幕按钮那一列的画布层号：在设置面板（128）之下、场景之上</summary>
+    public const int SCREEN_LAYER = 127;
+
+    /// <summary>
+    /// 屏幕按钮列离屏幕**右上角**的留白（像素）
+    ///
+    /// 不放右下角：主菜单的「选项 / 帮助 / 退出」和图鉴的「关闭」都在右下角，
+    /// 会被这列按钮盖住、点不到（Dream 的 SHORTCUT_SCREEN 也是右上角）。
+    /// 上边距留 44：战斗中右上角的「菜单」按钮到 y≈36，别压它。
+    /// </summary>
+    public static readonly Vector2 SCREEN_MARGIN = new(24.0f, 44.0f);
+
+    /// <summary>屏幕按钮之间的竖直间距</summary>
+    private const int SCREEN_SEPARATION = 8;
 
     /// <summary>设置面板的开关动作 id</summary>
     public static readonly StringName ACTION_TOGGLE_SETTINGS = "settings.toggle";
@@ -45,6 +81,12 @@ public partial class KeyBindings : Node
     /// <summary>存档里的覆盖值（action → binding），注册时才合并进来</summary>
     private readonly System.Collections.Generic.Dictionary<string, GodotDictionary> _saved = new();
 
+    /// <summary>屏幕按钮那一列（右上角；只在有动作绑成「按钮」时才显示）</summary>
+    private CanvasLayer _screenLayer;
+    private VBoxContainer _screenButtons;
+    /// <summary>本次启动是否把老存档的 Ctrl+M 迁成了「按钮」（迁过要在注册完动作后落盘）</summary>
+    private bool _migrated_default_button;
+
     public override void _EnterTree()
     {
         Instance = this;
@@ -61,8 +103,8 @@ public partial class KeyBindings : Node
     public override void _Ready()
     {
         ReadSaved();
-        // 默认快捷键：Ctrl+M 开关设置面板
-        register_action(ACTION_TOGGLE_SETTINGS, "打开 / 关闭设置面板", (int)Key.M, true);
+        // 默认快捷键：设置面板默认绑成「按钮」（右上角那个），不占键盘
+        register_action(ACTION_TOGGLE_SETTINGS, "打开 / 关闭设置面板", BUTTON_KEYCODE);
         // 战斗快捷键：第 1~10 槽 = 数字 1~9、0；铲子 Q；暂停空格；游戏菜单 Esc
         for (var slot = 1; slot <= CARD_SLOT_COUNT; slot++)
         {
@@ -72,6 +114,24 @@ public partial class KeyBindings : Node
         register_action(ACTION_PAUSE, "暂停 / 继续（战斗中）", (int)Key.Space);
         register_action(ACTION_MENU, "游戏菜单（战斗中）", (int)Key.Escape);
         register_action(ACTION_COLLECT, "一键收集掉落物（战斗中）", (int)Key.A);
+        // 屏幕按钮列：右上角，按钮绑定的动作在这里各占一格（没有就整列隐藏）
+        _build_screen_ui();
+        if (_migrated_default_button)
+        {
+            // 迁完立刻落盘：把结果与 [meta] 标记一起写死，下次启动不再迁
+            Save();
+        }
+    }
+
+    /// <summary>模态浮层（设置面板）盖着时把按钮列藏起来：它垫在面板下层，露出来也点不到</summary>
+    public override void _Process(double delta)
+    {
+        if (_screenLayer == null)
+        {
+            return;
+        }
+        var hidden = GlobalUtils.Instance != null && GlobalUtils.Instance.is_modal_overlay_open();
+        _screenLayer.Visible = !hidden;
     }
 
     /// <summary>第 slot 槽（1 起）的动作 id</summary>
@@ -112,6 +172,8 @@ public partial class KeyBindings : Node
         _labels[action] = label;
         _order.Add(action);
         ApplyToInputMap(action);
+        // 存档里这个动作可能存的是「按钮」：模组晚注册的动作也要把按钮摆出来
+        _refresh_screen_ui();
     }
 
     /// <summary>所有已注册动作（注册顺序）</summary>
@@ -162,6 +224,12 @@ public partial class KeyBindings : Node
         {
             return "未设置";
         }
+        var keycode = binding.GetValueOrDefault("keycode", 0).AsInt32();
+        // 「按钮」就是一种键：只写「按钮」，不再提原来那个键盘键（它已经不在绑定里了）
+        if (keycode == BUTTON_KEYCODE)
+        {
+            return BUTTON_TEXT;
+        }
         var parts = new List<string>();
         if (binding.GetValueOrDefault("ctrl", false).AsBool())
         {
@@ -175,7 +243,6 @@ public partial class KeyBindings : Node
         {
             parts.Add("Alt");
         }
-        var keycode = binding.GetValueOrDefault("keycode", 0).AsInt32();
         parts.Add(keycode != 0 ? OS.GetKeycodeString((Key)keycode) : "未设置");
         return string.Join(" + ", parts);
     }
@@ -184,7 +251,12 @@ public partial class KeyBindings : Node
 
     //region 修改与重置
 
-    /// <summary>改绑一个动作：立即写进 InputMap、落盘、发 binding_changed</summary>
+    /// <summary>
+    /// 改绑一个动作：立即写进 InputMap、落盘、发 binding_changed
+    ///
+    /// `keycode` 传 0 = 解绑（这个动作以后不响应键盘）；传 <see cref="BUTTON_KEYCODE"/> = 绑成
+    /// 屏幕按钮。三种绑定互相覆盖，不留历史。
+    /// </summary>
     public bool set_binding(StringName action, int keycode,
         bool ctrl = false, bool shift = false, bool alt = false)
     {
@@ -193,13 +265,15 @@ public partial class KeyBindings : Node
             Log.Warn("KeyBindings：未注册的动作，无法改键：", action);
             return false;
         }
-        if (keycode == 0)
+        if (keycode < 0)
         {
-            Log.Warn("KeyBindings：按键无效（keycode=0），忽略：", action);
+            Log.Warn("KeyBindings：按键无效（keycode < 0），忽略：", action);
             return false;
         }
         _bindings[action] = MakeBinding(keycode, ctrl, shift, alt);
         ApplyToInputMap(action);
+        // 绑定本身决定右上角有没有按钮：进 / 出按钮模式都要重排那一列
+        _refresh_screen_ui();
         Save();
         EmitSignal(SignalName.BindingChanged, action);
         CoreEvents.emit(CoreEvents.KEY_BINDING_CHANGED, new GodotDictionary
@@ -219,6 +293,7 @@ public partial class KeyBindings : Node
         }
         _bindings[action] = _defaults[action].Duplicate();
         ApplyToInputMap(action);
+        _refresh_screen_ui();
         Save();
         EmitSignal(SignalName.BindingChanged, action);
         CoreEvents.emit(CoreEvents.KEY_BINDING_CHANGED, new GodotDictionary
@@ -247,7 +322,27 @@ public partial class KeyBindings : Node
                 { "binding", get_binding(action) },
             });
         }
+        _refresh_screen_ui();
         Save();
+    }
+
+    /// <summary>
+    /// 把绑定换成 / 换出「按钮」（快捷键页「点两次」走的就是这里）
+    ///
+    /// 开 = 绑定变成 <see cref="BUTTON_KEYCODE"/>，原来那个键盘键直接丢弃（不保存、也不恢复）；
+    /// 关 = 变成未绑定（0），等玩家按一个新键 —— 不会把旧键捡回来。
+    /// </summary>
+    public bool set_screen_button_on(StringName action, bool on)
+    {
+        return set_binding(action, on ? BUTTON_KEYCODE : 0, false, false, false);
+    }
+
+    /// <summary>某个动作现在绑的是不是「按钮」（= 右上角有没有它的屏幕按钮）</summary>
+    public bool is_screen_button_on(StringName action)
+    {
+        return _bindings.TryGetValue(action, out var binding)
+            && binding.Count > 0
+            && binding["keycode"].AsInt32() == BUTTON_KEYCODE;
     }
 
     /// <summary>与 action 撞键的其它动作（没有冲突返回空 StringName）</summary>
@@ -258,9 +353,14 @@ public partial class KeyBindings : Node
         {
             return default;
         }
+        // 「按钮」不占键盘（键盘按不出来），所以它既不和谁冲突、别人也不用避开它
+        if (is_screen_button_on(action))
+        {
+            return default;
+        }
         foreach (var other in _order)
         {
-            if (other == action)
+            if (other == action || is_screen_button_on(other))
             {
                 continue;
             }
@@ -270,6 +370,114 @@ public partial class KeyBindings : Node
             }
         }
         return default;
+    }
+
+    //endregion
+
+    //region 屏幕按钮（右上角）
+
+    /// <summary>
+    /// 模拟按一下绑成「按钮」的动作（点右上角那个按钮走这里）
+    ///
+    /// `Input.ActionPress()` 不行：它只改动作状态、不产生 `InputEventKey`，而全工程的快捷键
+    /// 都挂在 `_input` 里判 `event.IsActionPressed(...)`，收不到事件就等于没按。
+    ///
+    /// 按钮代替键盘：这个动作平时在 InputMap 里没有事件（键盘按不出来），
+    /// 所以合成按键前先把绑定临时挂回去，松手后再摘掉。
+    /// </summary>
+    public bool trigger_action(StringName action)
+    {
+        if (!is_screen_button_on(action))
+        {
+            return false;
+        }
+        var binding = get_binding(action);
+        _add_binding_event(action, binding);
+        var press = new InputEventKey
+        {
+            Keycode = (Key)BUTTON_KEYCODE,
+            PhysicalKeycode = (Key)BUTTON_KEYCODE,
+            Pressed = true,
+        };
+        Input.ParseInputEvent(press);
+        _release_after_frame(action, press);
+        return true;
+    }
+
+    /// <summary>下一帧补一个「松开」，再把临时挂回去的事件摘掉（回到「键盘不响」）</summary>
+    private async void _release_after_frame(StringName action, InputEventKey press)
+    {
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var release = (InputEventKey)press.Duplicate();
+        release.Pressed = false;
+        Input.ParseInputEvent(release);
+        ApplyToInputMap(action);
+    }
+
+    /// <summary>建右上角那一列（`KeyBindings` 是 autoload，换场景不丢）</summary>
+    private void _build_screen_ui()
+    {
+        _screenLayer = new CanvasLayer
+        {
+            Name = "ScreenShortcuts",
+            Layer = SCREEN_LAYER,
+            // 进关卡暂停时照样能点（与设置面板同口径）
+            ProcessMode = ProcessModeEnum.Always,
+        };
+        AddChild(_screenLayer);
+
+        var margin = new MarginContainer
+        {
+            Name = "Margin",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        margin.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        margin.AddThemeConstantOverride("margin_top", (int)SCREEN_MARGIN.Y);
+        margin.AddThemeConstantOverride("margin_right", (int)SCREEN_MARGIN.X);
+        _screenLayer.AddChild(margin);
+
+        _screenButtons = new VBoxContainer
+        {
+            Name = "Buttons",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            // 整列贴右上角，往下排
+            Alignment = BoxContainer.AlignmentMode.Begin,
+        };
+        _screenButtons.AddThemeConstantOverride("separation", SCREEN_SEPARATION);
+        margin.AddChild(_screenButtons);
+        _refresh_screen_ui();
+    }
+
+    /// <summary>按「哪些动作绑成按钮」重建那一列（开 / 关按钮模式、恢复默认都走它）</summary>
+    private void _refresh_screen_ui()
+    {
+        if (_screenButtons == null)
+        {
+            return;
+        }
+        foreach (var child in _screenButtons.GetChildren())
+        {
+            _screenButtons.RemoveChild(child);
+            child.QueueFree();
+        }
+        foreach (var action in _order)
+        {
+            if (!is_screen_button_on(action))
+            {
+                continue;
+            }
+            var label = get_label(action);
+            var button = UiStyle.make_button(label);
+            // 节点名里的 `.` 会被引擎换成 `_`，这里先换掉，路径才和实际一致
+            button.Name = "ScreenButton_" + action.ToString().Replace('.', '_');
+            // 靠右对齐：VBox 撑满整行，按钮只占文字宽
+            button.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
+            button.MouseDefaultCursorShape = Control.CursorShape.PointingHand;
+            button.TooltipText = $"{label}：按一下 = {BUTTON_TEXT}（它代替键盘：键盘按原键不响）";
+            button.Pressed += () => trigger_action(action);
+            _screenButtons.AddChild(button);
+        }
+        _screenButtons.Visible = _screenButtons.GetChildCount() > 0;
     }
 
     //endregion
@@ -309,7 +517,12 @@ public partial class KeyBindings : Node
             stored.GetValueOrDefault("alt", fallback["alt"]).AsBool());
     }
 
-    /// <summary>把绑定写进 InputMap：没动作就建，有就清空事件再挂一条</summary>
+    /// <summary>
+    /// 把绑定写进 InputMap：没动作就建，有就清空事件再挂一条
+    ///
+    /// 「按钮」与「未设置」都不挂事件 —— 绑成按钮 = 这个动作由屏幕按钮代替键盘，
+    /// 键盘按原键不响；按钮那一下由 <see cref="trigger_action"/> 临时挂回去。
+    /// </summary>
     private void ApplyToInputMap(StringName action)
     {
         if (!_bindings.TryGetValue(action, out var binding) || binding.Count == 0)
@@ -325,14 +538,29 @@ public partial class KeyBindings : Node
             InputMap.AddAction(action);
         }
         var keycode = binding["keycode"].AsInt32();
+        if (keycode == 0 || keycode == BUTTON_KEYCODE)
+        {
+            return;
+        }
+        _add_binding_event(action, binding);
+    }
+
+    /// <summary>把一份绑定挂成 InputMap 事件（不管当前是不是「按钮」模式）</summary>
+    private static void _add_binding_event(StringName action, GodotDictionary binding)
+    {
+        var keycode = binding.GetValueOrDefault("keycode", 0).AsInt32();
+        if (keycode == 0)
+        {
+            return;
+        }
         var inputEvent = new InputEventKey
         {
             // keycode 与 physical_keycode 一起给：非 QWERTY 布局下物理键位也能命中
             Keycode = (Key)keycode,
             PhysicalKeycode = (Key)keycode,
-            CtrlPressed = binding["ctrl"].AsBool(),
-            ShiftPressed = binding["shift"].AsBool(),
-            AltPressed = binding["alt"].AsBool(),
+            CtrlPressed = binding.GetValueOrDefault("ctrl", false).AsBool(),
+            ShiftPressed = binding.GetValueOrDefault("shift", false).AsBool(),
+            AltPressed = binding.GetValueOrDefault("alt", false).AsBool(),
         };
         InputMap.ActionAddEvent(action, inputEvent);
     }
@@ -344,6 +572,8 @@ public partial class KeyBindings : Node
         {
             cfg.SetValue(SECTION, action.ToString(), _bindings[action]);
         }
+        // 迁移标记：写过一次就代表「默认值改按钮」这件事已经处理过，`ReadSaved()` 不再重迁
+        cfg.SetValue(META_SECTION, MIGRATION_DEFAULT_BUTTON, true);
         var err = cfg.Save(SAVE_PATH);
         if (err != Error.Ok)
         {
@@ -358,17 +588,38 @@ public partial class KeyBindings : Node
         {
             return;
         }
-        if (!cfg.HasSection(SECTION))
+        if (cfg.HasSection(SECTION))
+        {
+            foreach (var key in cfg.GetSectionKeys(SECTION))
+            {
+                var value = cfg.GetValue(SECTION, key);
+                if (value.VariantType == Variant.Type.Dictionary)
+                {
+                    _saved[key] = value.AsGodotDictionary();
+                }
+            }
+        }
+        _migrate_default_button(cfg);
+    }
+
+    /// <summary>
+    /// 老存档迁移：设置面板的默认快捷键从 Ctrl+M 改成「按钮」（右上角）
+    ///
+    /// 只在 `[meta]` 里没有标记时跑一次：存档里仍是**旧默认**（Ctrl+M）= 玩家没改过，换成按钮；
+    /// 玩家自己改过的键一律不动。标记由 `Save()` 写，迁完之后再把键改回 Ctrl+M 也不会被改。
+    /// </summary>
+    private void _migrate_default_button(ConfigFile cfg)
+    {
+        if (cfg.GetValue(META_SECTION, MIGRATION_DEFAULT_BUTTON, false).AsBool())
         {
             return;
         }
-        foreach (var key in cfg.GetSectionKeys(SECTION))
+        _migrated_default_button = true;
+        var key = ACTION_TOGGLE_SETTINGS.ToString();
+        if (_saved.TryGetValue(key, out var saved)
+            && SameBinding(saved, MakeBinding((int)Key.M, true, false, false)))
         {
-            var value = cfg.GetValue(SECTION, key);
-            if (value.VariantType == Variant.Type.Dictionary)
-            {
-                _saved[key] = value.AsGodotDictionary();
-            }
+            _saved[key] = MakeBinding(BUTTON_KEYCODE, false, false, false);
         }
     }
 
