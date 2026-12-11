@@ -78,6 +78,17 @@ public partial class MultiHeadAnimProbe : Node2D
 
 	private Vector2[] _head_start = new Vector2[] { };
 
+	/// <summary>
+	/// 射击窗口采样：0 = 待机段，1 = 射击段
+	/// </summary>
+	private int _phase = 0;
+
+	private float _phase_time = 0.0f;
+
+	private string[] _shoot_early = new string[] { };
+
+	private string[] _shoot_late = new string[] { };
+
 	public override void _Ready()
 	{
 		_next_case();
@@ -149,6 +160,12 @@ public partial class MultiHeadAnimProbe : Node2D
 	{
 		if (_anim == null || _case == null)
 		{
+			return;
+		}
+		_phase_time += (float)delta;
+		if (_phase == 1)
+		{
+			_sample_shoot();
 			return;
 		}
 		_frames += 1;
@@ -240,6 +257,75 @@ public partial class MultiHeadAnimProbe : Node2D
 		{
 			_failed = true;
 		}
+		if (_case.id == "pvz:threepeater")
+		{
+			// 射击窗口：三线射手原版只让「这一行能有僵尸」的头起手，且 `mShootingCounter = 35`
+			// 到点就切回 `head_idle`（不是等 0.65 秒的射击动画播完）
+			_phase = 1;
+			_phase_time = 0.0f;
+			_shoot_early = new string[_case.layers.Length];
+			_shoot_late = new string[_case.layers.Length];
+			_anim.set_shoot_heads(true, true, false);
+			_anim.play_role(PlantDef.ROLE_SHOOT, false, 20.0f / PlantAnimator.REANIM_FPS, PlantAnimator.MULTI_SHOOT_BLEND_SECONDS);
+			return;
+		}
+		_finish_case();
+	}
+
+	/// <summary>
+	/// 射击段：0.15 秒（窗口内）与 0.5 秒（窗口后）各记一次三个头在播哪条动画
+	/// </summary>
+	private void _sample_shoot()
+	{
+		if (_phase_time >= 0.15f && _shoot_early.Length > 0 && _shoot_early[0] == null)
+		{
+			_capture_shoot(_shoot_early);
+		}
+		if (_phase_time < 0.5f)
+		{
+			return;
+		}
+		_capture_shoot(_shoot_late);
+		bool ok = true;
+		for (int index = 0; index < _case.layers.Length; index++)
+		{
+			string idle = $"ThreePeater_head_idle{index + 1}";
+			string shooting = $"ThreePeater_shooting{index + 1}";
+			// 头 3 这一拍被屏蔽（传 above = false），应该继续 loop 待机
+			string want_early = index < 2 ? shooting : idle;
+			if (_shoot_early[index] != want_early)
+			{
+				ok = false;
+				Log.Warn($"probe: 三重射手射击 0.15s 时头 {index + 1} 播的是 {_shoot_early[index]}，应为 {want_early}");
+			}
+			if (_shoot_late[index] != idle)
+			{
+				ok = false;
+				Log.Warn($"probe: 三重射手射击 0.5s 时头 {index + 1} 还停在 {_shoot_late[index]}，应已回 {idle}");
+			}
+		}
+		Log.Info($"probe: pvz:threepeater shoot window={ok} early=[{string.Join(",", _shoot_early)}] "
+				+ $"late=[{string.Join(",", _shoot_late)}]");
+		if (!ok)
+		{
+			_failed = true;
+		}
+		_finish_case();
+	}
+
+	private void _capture_shoot(string[] into)
+	{
+		for (int index = 0; index < _case.layers.Length; index++)
+		{
+			var layer = _anim.GetNodeOrNull<ReanimAnimator>(_case.layers[index]);
+			into[index] = layer != null ? layer.get_current_animation().ToString() : "missing";
+		}
+	}
+
+	private void _finish_case()
+	{
+		_phase = 0;
+		_phase_time = 0.0f;
 		_anim.QueueFree();
 		_anim = null;
 		_case = null;

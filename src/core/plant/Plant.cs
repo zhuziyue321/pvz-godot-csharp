@@ -714,7 +714,25 @@ public partial class Plant : Entity
 	{
 		// 原版 `FindTargetAndFire()` 起手先 `EndBlink()`：闭眼层不能叠在开火上
 		end_blink();
+		// 三线射手走的是 `LaunchThreepeater()`（`Plant.cpp` 1160~1195），不是通用的
+		// `FindTargetAndFire()`：三个头各判自己那一行能不能打，起手只 `StartBlend(10)`
+		if (_is_three_rows())
+		{
+			if (animator is PlantAnimator three_rows_animator)
+			{
+				three_rows_animator.set_shoot_heads(can_shoot_lane(lane + 1), true, can_shoot_lane(lane - 1));
+			}
+			blend_seconds = PlantAnimator.MULTI_SHOOT_BLEND_SECONDS;
+		}
 		return play_state(PlantDef.ROLE_SHOOT, false, true, speed, blend_seconds);
+	}
+
+	/// <summary>
+	/// 这株是不是「一个头打一行」的三线射手（数据表 `three_rows`，`PlantShooterComponent` 也按它分行）
+	/// </summary>
+	public bool _is_three_rows()
+	{
+		return definition != null && definition.get_param("three_rows", false).AsBool();
 	}
 
 	/// <summary>

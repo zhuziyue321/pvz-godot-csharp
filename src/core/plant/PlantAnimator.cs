@@ -72,6 +72,25 @@ public partial class PlantAnimator : ReanimAnimator
 	public const float SHOOT_BLEND_SECONDS = 0.2f;
 
 	/// <summary>
+	/// 三线射手走的是 `LaunchThreepeater()`（不是 `FindTargetAndFire()`）：三颗豌豆在第 1 tick 一起出膛，
+	/// `mShootingCounter = 35`，到 0 才把三个头 `StartBlend(20)` 混回 `anim_head_idleN`
+	/// （`Plant.cpp` 1160~1195 / 4016~4117）。也就是说射击动画只播 0.35 秒就被切走，
+	/// 不会播满 13 帧（20 fps 下 0.65 秒）。
+	/// </summary>
+	public const float MULTI_SHOOT_SECONDS = 0.35f;
+
+	/// <summary>
+	/// 同上 `LaunchThreepeater()`：三个头起手只 `StartBlend(10)`（0.1 秒），比豌豆系 `FindTargetAndFire()`
+	/// 的 20 tick 短一半
+	/// </summary>
+	public const float MULTI_SHOOT_BLEND_SECONDS = 0.1f;
+
+	/// <summary>
+	/// 三头版本默认三个头都射击（位 0/1/2 对应头 1/2/3）
+	/// </summary>
+	public const int SHOOT_ALL_HEADS = 0b111;
+
+	/// <summary>
 	/// 层节点名（挂在播放器下的三个 `ReanimAnimator`，调试时按名字找）
 	/// </summary>
 	public const string BODY_LAYER_NAME = "BodyLayer";
@@ -199,9 +218,17 @@ public partial class PlantAnimator : ReanimAnimator
 	private Godot.Collections.Array<bool> _head_face_base_ready = new Godot.Collections.Array<bool> { false, false, false };
 
 	/// <summary>
-	/// 还剩几个头没播完射击 / 正在眨眼的是哪个头
+	/// 三头版本的射击窗口还剩几秒（原版 `mShootingCounter`，`LaunchThreepeater()` 设 35 tick）
+	///
+	/// 窗口没到之前头一直停在射击姿势（原版 `REANIM_PLAY_ONCE_AND_HOLD`），
+	/// 到点才 `StartBlend(20)` 混回 `head_idle` —— 不是等动画自己播完。
 	/// </summary>
-	private int _shots_left = 0;
+	private float _shoot_hold = 0.0f;
+
+	/// <summary>
+	/// 三头版本这一拍哪几个头射击：位 0 = 头1（下一行）、位 1 = 头2（本行）、位 2 = 头3（上一行）
+	/// </summary>
+	private int _shoot_head_mask = SHOOT_ALL_HEADS;
 
 	private int _blink_head = -1;
 
@@ -1336,26 +1363,68 @@ public partial class PlantAnimator : ReanimAnimator
 	}
 
 	/// <summary>
-	/// 三个头一起播射击（原版 `mShootingCounter = 35` 时三颗豌豆同一拍出去）
+	/// 三个头按同一拍起手射击（原版 `LaunchThreepeater()`：三个头各自 `SetFramesForLayer("anim_shootingN")`、
+	/// `mAnimRate = 20`、`PLAY_ONCE_AND_HOLD`，`mShootingCounter = 35`）
+	///
+	/// 只让 [member _shoot_head_mask] 里点到的头起手：原版按 `RowCanHaveZombies()` 判，
+	/// 上下没有僵尸行时那个头继续 loop 它自己的 `anim_head_idleN`（`Plant.cpp` 1173~1192）。
 	/// </summary>
 	public bool _play_shoot_heads(float speed, float blend_seconds)
 	{
 		_end_blink_layers();
-		_shots_left = 0;
+		int played = 0;
 		for (int index = 0; index < _head_layers.Count; index++)
 		{
+			if ((_shoot_head_mask & (1 << index)) == 0)
+			{
+				continue;
+			}
 			if (_head_layers[index].play(_shoot_anims[index], false, speed, 0.0f, blend_seconds))
 			{
-				_shots_left += 1;
+				played += 1;
 			}
 		}
-		if (_shots_left <= 0)
+		if (played <= 0)
 		{
 			Log.Warn($"PlantAnimator：{definition.id} 三个头都没有射击动画");
 			return false;
 		}
 		_shooting = true;
+		_shoot_hold = MULTI_SHOOT_SECONDS;
 		return true;
+	}
+
+	/// <summary>
+	/// 三头版本：下一拍哪几个头射击（原版 `LaunchThreepeater()` 的 `RowCanHaveZombies()` 判断）
+	///
+	/// 头 1 打下一行、头 2 打本行、头 3 打上一行；本行永远打，所以位 1 传 false 也会被兜回 true。
+	/// </summary>
+	public void set_shoot_heads(bool below, bool own, bool above)
+	{
+		_shoot_head_mask = (below ? 1 : 0) | (own ? 2 : 0) | (above ? 4 : 0);
+		if ((_shoot_head_mask & 0b010) == 0)
+		{
+			_shoot_head_mask |= 0b010;
+		}
+	}
+
+	/// <summary>
+	/// 射击窗口到点（原版 `mShootingCounter` 归零）：三个头 `StartBlend(20)` 混回 `anim_head_idleN`，
+	/// 相位接身体（`aHeadReanim-&gt;mAnimTime = aBodyReanim-&gt;mAnimTime`，`Plant.cpp` 4080~4117）
+	/// </summary>
+	public void _finish_multi_shoot()
+	{
+		_shoot_hold = 0.0f;
+		_shooting = false;
+		float body_pos = _body_layer.get_playback_position(_body_anim);
+		for (int index = 0; index < _head_layers.Count; index++)
+		{
+			if (!_play_head_idle_at(index, body_pos >= 0.0f ? body_pos : 0.0f, SHOOT_BLEND_SECONDS))
+			{
+				Log.Warn($"PlantAnimator：{definition.id} 射击播完回不了头待机");
+			}
+		}
+		EmitSignal("animation_finished", _shoot_anims[0]);
 	}
 
 	/// <summary>
@@ -1474,27 +1543,13 @@ public partial class PlantAnimator : ReanimAnimator
 	}
 
 	/// <summary>
-	/// 三头版本：三个射击层都播完才回待机；眨眼只收那一个头
+	/// 三头版本：射击层播完不算完（原版是 `PLAY_ONCE_AND_HOLD`，姿势停在末帧），
+	/// 回待机由射击窗口 [method _finish_multi_shoot] 负责；这里只管眨眼
 	/// </summary>
 	public void _on_multi_layer_finished(StringName anim_name)
 	{
 		if (_shooting && _shoot_anims.Contains(anim_name))
 		{
-			_shots_left -= 1;
-			if (_shots_left > 0)
-			{
-				return;
-			}
-			_shooting = false;
-			float body_pos = _body_layer.get_playback_position(_body_anim);
-			for (int index = 0; index < _head_layers.Count; index++)
-			{
-				if (!_play_head_idle_at(index, body_pos >= 0.0f ? body_pos : 0.0f, SHOOT_BLEND_SECONDS))
-				{
-					Log.Warn($"PlantAnimator：{definition.id} 射击播完回不了头待机");
-				}
-			}
-			EmitSignal("animation_finished", _shoot_anims[0]);
 			return;
 		}
 		if (_blinking && _blink_head >= 0 && _blink_head < _blink_anims.Count
@@ -1822,6 +1877,8 @@ public partial class PlantAnimator : ReanimAnimator
 		_blink_layer = null;
 		_back_layer = null;
 		_back_shooting = false;
+		_shoot_hold = 0.0f;
+		_shoot_head_mask = SHOOT_ALL_HEADS;
 		_head_layers.Clear();
 		_blink_layers.Clear();
 		_head_anims.Clear();
@@ -1846,6 +1903,15 @@ public partial class PlantAnimator : ReanimAnimator
 		{
 			base._Process(delta);
 			return;
+		}
+		// 三头版本：射击窗口（原版 `mShootingCounter`）到点才回待机，定格期间不倒数
+		if (_multi && _shooting && _shoot_hold > 0.0f && !is_frozen())
+		{
+			_shoot_hold -= (float)delta;
+			if (_shoot_hold <= 0.0f)
+			{
+				_finish_multi_shoot();
+			}
 		}
 		// 子层（priority 0）已经推进完，这里再贴挂点
 		_update_layer_attachment();

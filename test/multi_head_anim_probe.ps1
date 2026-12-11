@@ -39,6 +39,7 @@ $text | Where-Object { $_ -match 'probe:' } | ForEach-Object { Write-Output $_.T
 $checks = @(
     @{ Name = "split pea";    Pattern = "probe: pvz:split_pea layered=True heads=2 visible=True moves=True" },
     @{ Name = "threepeater";  Pattern = "probe: pvz:threepeater layered=True heads=3 visible=True moves=True follows=True" },
+    @{ Name = "shoot window";  Pattern = "probe: pvz:threepeater shoot window=True" },
     @{ Name = "gatling pea";  Pattern = "probe: pvz:gatling_pea layered=True heads=1 visible=True moves=True" },
     @{ Name = "probe verdict"; Pattern = "probe: multi head layered ok" }
 )
