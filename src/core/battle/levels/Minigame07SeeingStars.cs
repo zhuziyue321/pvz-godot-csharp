@@ -108,6 +108,16 @@ public partial class Minigame07SeeingStars : BattleLevel
 	/// </summary>
 	private BattleManager _manager = null;
 
+	/// <summary>
+	/// 本局战斗界面（种满那一拍要播原版 `SpawnLevelAward()` 的全屏闪白）
+	/// </summary>
+	private BattleScreen _screen = null;
+
+	/// <summary>
+	/// 闪白只播一次（判胜条件每帧被问一次，不能每帧都闪）
+	/// </summary>
+	private bool _victory_flash_played = false;
+
 	public Minigame07SeeingStars()
 	{
 				adventure_level = 0;
@@ -185,6 +195,10 @@ public partial class Minigame07SeeingStars : BattleLevel
 
 	/// <summary>
 	/// 14 个轮廓点是不是都种上了星星果（南瓜头罩着的也算 —— 原版取的是普通位那一株）
+	///
+	/// 达标那一拍顺手补上原版 `Challenge::SpawnLevelAward()` 的开奖表现：全屏闪白
+	/// （`PARTICLE_SCREEN_FLASH`，见 `BattleScreen.play_pot_screen_flash()`）。
+	/// 本关不走「最后一波清完」那条掉奖杯的路，少了这一下就只剩流程直接结算。
 	/// </summary>
 	public override bool is_custom_victory_met()
 	{
@@ -194,6 +208,12 @@ public partial class Minigame07SeeingStars : BattleLevel
 		{
 			if (!is_star_cell_planted(_manager, cell))
 				return false;
+		}
+		if (!_victory_flash_played)
+		{
+			_victory_flash_played = true;
+			if (_screen != null && GodotObject.IsInstanceValid(_screen))
+				_screen.play_pot_screen_flash();
 		}
 		return true;
 	}
@@ -252,6 +272,8 @@ public partial class Minigame07SeeingStars : BattleLevel
 			return;
 		// 记一份给 `is_custom_victory_met()` / `get_unplanted_count()` 用（基类句柄是私有的）
 		_manager = manager;
+		_screen = screen;
+		_victory_flash_played = false;
 		var battlefield = manager.get_battlefield();
 		if (battlefield == null)
 		{

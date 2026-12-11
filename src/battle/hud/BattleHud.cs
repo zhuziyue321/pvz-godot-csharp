@@ -1261,9 +1261,12 @@ public partial class BattleHud : Control
 	{
 		var ratio = _boss_mode ? _boss_ratio : Mathf.Clamp(_meter_ratio, 0.0f, 1.0f);
 		var clip = METER_FILL_MAX * ratio;
+		// 进度段是「同一张图的零宽切片按 1:1 铺开」：`Fill` 的 `expand_mode` 必须是 IgnoreSize，
+		// 否则 TextureRect 的最小尺寸会把它顶回 158×27，零宽切片被横向拉伸成一条黑杠，从进度段
+		// 原位置一直拖出条外（观星 / 任何低进度的关都看得到）
 		_progress_fill.Visible = clip >= 0.5f;
 		_progress_fill.Position = new Vector2(METER_FILL_RIGHT - clip, _progress_fill.Position.Y);
-		_progress_fill.Size = new Vector2(clip, _progress_fill.Size.Y);
+		_progress_fill.Size = new Vector2(clip, METER_FRAME_HEIGHT);
 		if (_progress_fill.Texture is AtlasTexture atlas)
 		{
 			atlas.Region = new Rect2(METER_FILL_RIGHT - clip, METER_FRAME_HEIGHT, clip, METER_FRAME_HEIGHT);
@@ -1272,7 +1275,8 @@ public partial class BattleHud : Control
 		{
 			return;
 		}
-		// 文字口径（僵尸迷阵 / 观星 / 拉霸 / 水族馆）不画小僵尸头，见 `set_meter_text()`
+		// 文字口径（僵尸迷阵 / 拉霸 / 水族馆 / 我是僵尸）不画小僵尸头，见 `set_meter_text()`；
+		// 观星没有文字，照普通关画头
 		_progress_head.Visible = _head_visible;
 		_progress_head.Position = new Vector2(Mathf.Lerp(METER_HEAD_RIGHT, METER_HEAD_LEFT, ratio),
 			_progress_head.Position.Y);

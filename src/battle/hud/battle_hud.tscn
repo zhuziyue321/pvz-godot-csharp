@@ -180,6 +180,7 @@ offset_left = 151.0
 offset_bottom = 27.0
 mouse_filter = 2
 texture = SubResource("AtlasTexture_meter_fill")
+expand_mode = 1
 
 [node name="Flags" type="Control" parent="TopHudLayer/ProgressMeter"]
 offset_right = 158.0
