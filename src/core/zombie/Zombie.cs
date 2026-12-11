@@ -3412,6 +3412,14 @@ public partial class Zombie : Entity
 		_apply_rise_offset(offset);
 	}
 
+	/// <summary>
+	/// 当前画面抬降量（`set_visual_offset()` 写进去的那个值；0 = 站地上，负数 = 悬空）
+	/// </summary>
+	public float get_visual_offset()
+	{
+		return _body_offset_y;
+	}
+
 	#endregion
 
 	/// <summary>
@@ -3623,6 +3631,13 @@ public partial class Zombie : Entity
 	/// </summary>
 	public float _walk_anim_speed()
 	{
+		// 原版 `UpdateAnimSpeed()` 开头：`IsImmobilizied()`（冰封 / 黄油）或大蒜恶心脸没摘之前
+		// 一律 `ApplyAnimRate(0)`。**必须先判**：走路位移是拿 `_ground` 轨道这一帧走了多少算的，
+		// 倍率不归零的话动画照走、僵尸就带着冰块往前飘（冰封 / 黄油都靠这一句定住）
+		if (is_frozen() || is_buttered() || is_yucky())
+		{
+			return 0.0f;
+		}
 		// 泳姿固定 12fps（原版 `PHASE_SNORKEL_WALKING_IN_POOL` 走 `mOriginalAnimRate`，不吃冰冻）
 		if (is_swimming())
 		{
@@ -3669,6 +3684,11 @@ public partial class Zombie : Entity
 	/// </summary>
 	public float _eat_anim_speed()
 	{
+		// 原版 `UpdateAnimSpeed()` 的 `IsImmobilizied()` 门：冰封 / 黄油 / 大蒜恶心期间定格
+		if (is_frozen() || is_buttered() || is_yucky())
+		{
+			return 0.0f;
+		}
 		float rate = EAT_ANIM_RATE;
 		if (definition != null && definition.eat_rate > 0.0f)
 		{

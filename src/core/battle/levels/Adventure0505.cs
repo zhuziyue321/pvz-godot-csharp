@@ -265,7 +265,9 @@ public partial class Adventure0505 : BattleLevel
 				var map = manager.get_map();
 		if (map != null)
 		{
-			float drop_x = map.get_cell_center(cell.X, cell.Y).X - ZombieBungeeComponent.DROP_X_OFFSET;
+			// 和蹦极落点同一套坐标：原版 `mPosX = GridToPixelX(mTargetCol)`（格子左上），
+			// 被吊的那只再 `- 15`（`BungeeDropZombie()`）
+			float drop_x = map.grid_to_pixel(cell.X, cell.Y).X - ZombieBungeeComponent.DROP_X_OFFSET;
 			carried.Position = new Vector2(drop_x, map.get_zombie_y(drop_x, cell.Y));
 		}
 		carried.set_cell(cell.Y);

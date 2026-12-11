@@ -816,6 +816,63 @@ public partial class BattleManager : Node
 	}
 
 	/// <summary>
+	/// 某一格「蹦极眼里的最上面」那株植物（原版 `GetTopPlantAt(..., TOPPLANT_BUNGEE_ORDER)`）：
+	/// 咖啡豆 → 普通植物 → 南瓜 → 花盆 / 莲叶。
+	///
+	/// 和 [method get_plant_at]（画面栈顶）不是一回事：南瓜套着植物时蹦极抓**里面的植物**，
+	/// 南瓜留下；空花盆 / 空莲叶只有这一格没别的植物时才会被抓走。
+	/// </summary>
+	public Plant get_bungee_plant_at(int lane, int col)
+	{
+		Plant coffee = null;
+		Plant normal = null;
+		Plant pumpkin = null;
+		Plant under = null;
+		foreach (var plant in get_plants_at(lane, col))
+		{
+			if (plant == null || !IsInstanceValid(plant) || plant.definition == null)
+			{
+				continue;
+			}
+			string plant_id = plant.definition.id;
+			if (plant_id == "pvz:coffee_bean")
+			{
+				coffee = plant;
+			}
+			else if (plant.definition.id == Plant.FLOWER_POT_ID || plant.is_lily_pad())
+			{
+				under = plant;
+			}
+			else if (plant_id == "pvz:pumpkin")
+			{
+				pumpkin = plant;
+			}
+			else
+			{
+				normal = plant;
+			}
+		}
+		if (coffee != null)
+		{
+			return coffee;
+		}
+		if (normal != null)
+		{
+			return normal;
+		}
+		if (pumpkin != null)
+		{
+			return pumpkin;
+		}
+		if (under != null)
+		{
+			return under;
+		}
+		// 玉米加农炮占两格、只在左半格登记：右半格回查跨度
+		return get_plant_spanning(lane, col);
+	}
+
+	/// <summary>
 	/// 某一格的全部植物（从下往上；空数组 = 没有）
 	/// </summary>
 	public Godot.Collections.Array<Plant> get_plants_at(int lane, int col)
@@ -951,7 +1008,7 @@ public partial class BattleManager : Node
 					continue;
 				}
 				var weight = 1;
-				var plant = get_plant_at(lane, col);
+				var plant = get_bungee_plant_at(lane, col);
 				if (plant != null)
 				{
 					if (!allow_sunflower && _makes_sun(plant))
@@ -1051,7 +1108,7 @@ public partial class BattleManager : Node
 	/// </summary>
 	public Plant steal_plant_at(int lane, int col)
 	{
-		var plant = get_plant_at(lane, col);
+		var plant = get_bungee_plant_at(lane, col);
 		if (plant == null)
 		{
 			return null;

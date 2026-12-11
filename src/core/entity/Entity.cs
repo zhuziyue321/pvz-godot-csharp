@@ -419,7 +419,10 @@ public partial class Entity : Node2D
 
 	/// <summary>
 	/// 蹦极影子的缩放（原版 `aScale = TodAnimateCurveFloat(BUNGEE_HEIGHT-1000, 100, mAltitude, 0.1, 1.5)`）：
-	/// 画面上高度 400 → 0.1、20 → 1.5，落地回影子自身的基础缩放
+	/// 高度 2000 → 0.1、100 → 1.5，落地（高度 0）取到 1.5，升空后再缩回去。
+	///
+	/// 影子本身不跟高度上抬：原版 `DrawShadow()` 的 `aShadowOffsetY += mAltitude` 和
+	/// `GetDrawPos()` 的 `mBodyY = -mAltitude` 正好抵消，影子一直贴在地面。
 	/// </summary>
 	public void _refresh_bungee_shadow_scale()
 	{
@@ -428,14 +431,7 @@ public partial class Entity : Node2D
 			return;
 		}
 		float altitude = _shadow_altitude();
-		var profile = _shadow_profile();
-		float base_scale = profile != null ? profile.scale_factor : 1.0f;
-		if (altitude <= 0.0f)
-		{
-			shadow.set_scale_factor(base_scale);
-			return;
-		}
-		float t = Mathf.Clamp((400.0f - altitude) / 380.0f, 0.0f, 1.0f);
+		float t = Mathf.Clamp((2000.0f - altitude) / 1900.0f, 0.0f, 1.0f);
 		shadow.set_scale_factor(Mathf.Lerp(0.1f, 1.5f, t));
 	}
 

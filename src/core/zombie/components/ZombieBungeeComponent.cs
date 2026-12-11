@@ -6,23 +6,25 @@ using System;
 namespace Pvz;
 
 /// <summary>
-/// 蹦极僵尸（屋顶）：从天上落到一格、停 3 秒、抓走最上面的植物，再升空消失。
+/// 蹦极僵尸（屋顶）：从 3000 px 高空落到一格、停 3 秒、抓走一格最上面的植物，再升空消失。
 ///
-/// 照原版 `Zombie::UpdateZombieBungee()` 的相位：
-///   · `DIVING`：从 600 px 高空落向目标格（原版 `mAltitude` 3000 → 0，画面上限 600 px，
-///     8 px/tick ≈ 3.75 秒）；这一段只播 `drop`、不啃、不推进位移，受击框跟着抬高；
-///   · `AT_BOTTOM`：落地播 `idle`，原版 `mPhaseCounter = 300`（3 秒）；
-///   · `GRABBING`：播 `grab`（播一次停住），播完把这一格最上面的植物交给
-///     `BattleManager.steal_plant_at()` 移除（花盆 / 莲叶垫底那层留下）；
-///   · `RAISING`：播 `raise`，0.75 秒升到 600 px 后 `DieNoLoot()`（不掉战利品）。
+/// 照原版 `Zombie::UpdateZombieBungee()` 的相位与数值：
+///   · 出生 `mAltitude = 3000 + Rand(0,150)`，每 tick 减 8（= 800 px/s，3.75~3.94 秒）；
+///     前 3 秒整只都在画面外，最后 600 px（0.75 秒）才掉进屏幕 —— 不要按「600 px 画面上限」
+///     把高度压扁，那样会变成慢慢飘 4 秒；
+///   · `mAltitude < 1500` 尖叫一次（僵王关不叫）；跨过 2596（靶心扎地）播 grassstep；
+///   · `mAltitude <= 40` 查萝卜伞，`<= 0` 真正落地：`idle` 循环 @24（`mPhaseCounter = 300`）；
+///   · `GRABBING`：`grab` 播一次停住 @24，播完抬植物；`RAISING`：`mAltitude += 8` 到 600 就
+///     `DieNoLoot()`（0.75 秒）；
+///   · 绳索 / 靶心 / 影子都按原版绘制口径接上：绳子从身体上方一直铺到屏幕外，靶心在下降
+///     最初 400 px 内从 -600 / +30 落到目标格，影子留在地面按高度缩放。
 ///
 /// 目标格由 `BattleManager.pick_bungee_target()` 选（有植物权重 10000 / 空格 1，
-/// 跳过墓碑、咬咬碑、玉米加农炮和别的蹦极已盯上的格）。
+/// 跳过墓碑、咬咬碑、玉米加农炮和别的蹦极已盯上的格）；抓取时按原版
+/// `TOPPLANT_BUNGEE_ORDER`（咖啡豆 → 普通植物 → 南瓜 → 花盆 / 莲叶）。
 ///
 /// 差异 / 裁剪：
-///   · 原版被抓住的植物会跟着蹦极一起升空；本作抓走即移除，不画「拎着植物上升」；
-///   · 萝卜伞已接：落到保护圈里播 `block` + boing，原地改回升空；
-///   · 原版空降时地面有靶心贴图；本作没接；
+///   · 原版被抓住的植物会跟着蹦极一起升空；本作仍然抓走即移除，不画「拎着植物上升」；
 ///   · 原版在抓取过程中被打死会把植物放回，本作植物已经移除（只影响这一种极端时序）。
 ///
 /// 移植自 `src/core/zombie/components/zombie_bungee_component.gd`（`extends Node`）；签名由 C0 契约波次冻结，实现层只改函数体。
@@ -30,32 +32,57 @@ namespace Pvz;
 public partial class ZombieBungeeComponent : Node
 {
 	/// <summary>
-	/// 进场高度（原版画面上的 600 px 上限；逻辑 mAltitude 3000 只用于时间换算）
+	/// 原版 `BUNGEE_ZOMBIE_HEIGHT`：波次蹦极的出生高度（逻辑像素，和场景 1:1）
 	/// </summary>
-	public const float ENTRY_HEIGHT = 600.0f;
+	public const float ENTRY_ALTITUDE = 3000.0f;
 
 	/// <summary>
-	/// 降落时长（原版 3000 / 8 px per tick = 375 tick）
+	/// 原版 `BUNGEE_ZOMBIE_HEIGHT + RandRangeInt(0, 150)`
 	/// </summary>
-	public const float DIVE_SECONDS = 3.75f;
+	public const float ENTRY_ALTITUDE_RANDOM = 150.0f;
 
 	/// <summary>
-	/// 这一只的进场高度与降落时长（由投放方改；默认 600 px / 3.75 秒）。
+	/// 原版每 tick 减 8（逻辑 100 tick/s）→ 800 px/s
+	/// </summary>
+	public const float FALL_SPEED = 800.0f;
+
+	/// <summary>
+	/// 原版 `mAltitude += 8` 到 600 就退场 → 0.75 秒
+	/// </summary>
+	public const float RISE_SPEED = 800.0f;
+
+	/// <summary>
+	/// 原版 `if (mAltitude >= 600.0f) DieNoLoot()`
+	/// </summary>
+	public const float RISE_EXIT_ALTITUDE = 600.0f;
+
+	/// <summary>
+	/// 原版 `BungeeLanding()`：`mAltitude < 1500` 才尖叫（僵王关不叫）
+	/// </summary>
+	public const float SCREAM_ALTITUDE = 1500.0f;
+
+	/// <summary>
+	/// 原版 `BUNGEE_ZOMBIE_HEIGHT - 404`：靶心扎地，播 grassstep
+	/// </summary>
+	public const float TARGET_TOUCH_ALTITUDE = ENTRY_ALTITUDE - 404.0f;
+
+	/// <summary>
+	/// 原版 `mAltitude > 40` 之前不查萝卜伞
+	/// </summary>
+	public const float UMBRELLA_ALTITUDE = 40.0f;
+
+	/// <summary>
+	/// 这一只的出生高度与降落时长（由投放方改；默认 3000 px / 3.75 秒）。
 	///
 	/// 僵王 `BossBungeeSpawn()` 写 `mAltitude = mPosY - 30`：只有 30 px 高、8 px/tick 落，
-	/// 约 4 tick（0.04 秒）就落地，和波次蹦极从 600 px 高空吊下来完全不是一回事。
+	/// 约 4 tick（0.04 秒）就落地，和波次蹦极从 3000 px 高空吊下来完全不是一回事。
 	/// </summary>
-	public float start_height = ENTRY_HEIGHT;
+	public float start_height = ENTRY_ALTITUDE;
 
 	/// <summary>
 	/// 从 `start_height` 落到地面的时长（投放方按 30 px / 800 px/s 折算，约 0.0375 秒）
 	/// </summary>
-	public float dive_seconds = DIVE_SECONDS;
-
-	/// <summary>
-	/// 本次下潜已经叫过（原版 `PHASE_BUNGEE_DIVING_SCREAMING`，只叫一次）
-	/// </summary>
-	private bool _screamed = false;
+	public float dive_seconds = ENTRY_ALTITUDE / FALL_SPEED;
 
 	/// <summary>
 	/// 落地停留（原版 `mPhaseCounter = 300`）
@@ -63,24 +90,29 @@ public partial class ZombieBungeeComponent : Node
 	public const float IDLE_SECONDS = 3.0f;
 
 	/// <summary>
-	/// 升空时长（原版 `mAltitude += 8` 到 600）
-	/// </summary>
-	public const float RAISE_SECONDS = 0.75f;
-
-	/// <summary>
 	/// 抓取动作长度取不到时的兜底
 	/// </summary>
 	public const float GRAB_FALLBACK_SECONDS = 0.8f;
 
 	/// <summary>
-	/// 抓取动作播完到升空之间留一点停顿，别让 grab 末帧直接跳 raise
-	/// </summary>
-	public const float GRAB_HOLD_SECONDS = 0.2f;
-
-	/// <summary>
 	/// 空投落点相对蹦极的横向偏移（原版 `theDroppedZombie-&gt;mPosX = mPosX - 15.0f`）
 	/// </summary>
 	public const float DROP_X_OFFSET = 15.0f;
+
+	/// <summary>
+	/// 绳索画在 `mX + 35`（原版 `theOffsetX(-22) + 61 - 4`）
+	/// </summary>
+	public const float CORD_X = 35.0f;
+
+	/// <summary>
+	/// 绳索贴图本身只有 64 px 高，按原版逐格往上铺：这里一次铺够盖住整屏（600）+ 身体高度
+	/// </summary>
+	public const float CORD_REGION_HEIGHT = 1024.0f;
+
+	/// <summary>
+	/// 身体轨道节点名（`GetTrackPosition("Zombie_bungi_body")` 的同一根）
+	/// </summary>
+	public const string BODY_TRACK = "Zombie_bungi_body";
 
 	public static readonly Godot.Collections.Array<string> SOUND_SCREAMS = new Godot.Collections.Array<string>
 	{
@@ -89,16 +121,13 @@ public partial class ZombieBungeeComponent : Node
 		"res://pak/sounds/bungee_scream3.ogg",
 	};
 
-	/// <summary>
-	/// 原版 `BungeeLanding()`：`mAltitude &lt; 1500` 才尖叫（原版起跳高度 `BUNGEE_ZOMBIE_HEIGHT = 3000`，
-	/// 即掉到一半；本项目 `ENTRY_HEIGHT = 600`，按 3000:600 折算 → 300）。
-	/// 僵王关（`IsFinalBossLevel()`）不叫，走下面 `dive_seconds` 的旁路。
-	/// </summary>
-	public const float SCREAM_HEIGHT = 300.0f;
-
 	public const string SOUND_GRASSSTEP = "res://pak/sounds/grassstep.ogg";
 
 	public const string SOUND_FLOOP = "res://pak/sounds/floop.ogg";
+
+	public const string CORD_TEXTURE = "res://pak/images/BungeeCord.png";
+
+	public const string TARGET_TEXTURE = "res://pak/images/BungeeTarget.png";
 
 	public enum Phase
 	{
@@ -129,9 +158,31 @@ public partial class ZombieBungeeComponent : Node
 
 	private float _timer = 0.0f;
 
-	private float _height = ENTRY_HEIGHT;
+	/// <summary>当前离地高度（逻辑像素，和原版 `mAltitude` 同口径）</summary>
+	private float _altitude = 0.0f;
+
+	/// <summary>本次出生高度（含随机那 0~150）</summary>
+	private float _entry_altitude = ENTRY_ALTITUDE;
+
+	/// <summary>下落速度（由 `start_height / dive_seconds` 反算，波次蹦极 = 800）</summary>
+	private float _fall_speed = FALL_SPEED;
 
 	private bool _started = false;
+
+	private bool _screamed = false;
+
+	private bool _stepped = false;
+
+	private bool _umbrella_checked = false;
+
+	/// <summary>被萝卜伞弹过（原版 `mHitUmbrella`：整段不再画影子 / 靶心）</summary>
+	private bool _hit_umbrella = false;
+
+	private Sprite2D _cord = null;
+
+	private Sprite2D _target_icon = null;
+
+	private Sprite2D _body_sprite = null;
 
 	public void setup(Zombie host)
 	{
@@ -141,8 +192,8 @@ public partial class ZombieBungeeComponent : Node
 	/// <summary>
 	/// 配成空投：把 [param carry] 吊到 [param cell]，落地即放下（原版 `Zombie::BungeeDropZombie()`）
 	///
-	/// 目标格是预设的，不走 `pick_bungee_target()`；被吊的僵尸在降落期间不画（原版
-	/// `Zombie::Draw()` 对 `HEIGHT_GETTING_BUNGEE_DROPPED` 直接 return），落地才显示并开走。
+	/// 目标格是预设的，不走 `pick_bungee_target()`；被吊的僵尸跟着蹦极一起下降（原版
+	/// `DrawBungeeReanim()` 里 `mTransY -= mAltitude` 画它），落地才松开。
 	/// </summary>
 	public void setup_drop(Zombie carry, Vector2I cell)
 	{
@@ -182,6 +233,14 @@ public partial class ZombieBungeeComponent : Node
 	}
 
 	/// <summary>
+	/// 当前离地高度（原版 `mAltitude`；影子缩放要用）
+	/// </summary>
+	public float get_altitude()
+	{
+		return _altitude;
+	}
+
+	/// <summary>
 	/// 原版 `Zombie::EffectedByDamage()`：只有落到目标格（`BUNGEE_AT_BOTTOM`）与抓取段吃伤害，
 	/// 其余相位（等待 / 空降 / 升空 / 已退场）整段免疫
 	/// </summary>
@@ -191,11 +250,11 @@ public partial class ZombieBungeeComponent : Node
 	}
 
 	/// <summary>
-	/// 还在空中（等待 / 下降 / 升空）：影子要跟着高度走（原版 `mAltitude` 一直是正数）
+	/// 还在空中（等待 / 下降 / 升空）：影子要按高度缩放（原版 `mAltitude` 一直是正数）
 	/// </summary>
 	public bool is_airborne_phase()
 	{
-		return _height > 0.5f;
+		return _altitude > 0.5f;
 	}
 
 	public void _begin()
@@ -214,7 +273,8 @@ public partial class ZombieBungeeComponent : Node
 				_zombie.disappear("bungee_no_service");
 				return;
 			}
-			cell = service.Call().AsVector2I();
+			// `pick_bungee_target(excluded, column)`：不额外排除、全盘挑
+			cell = service.Call(new GodotArray(), -1).AsVector2I();
 			target_cell = cell;
 		}
 		if (cell.X < 0)
@@ -236,12 +296,19 @@ public partial class ZombieBungeeComponent : Node
 		_zombie.Position = new Vector2(x, y);
 		_zombie.set_motion_hold(true);
 		_zombie.set_eat_blocked(true);
-		_zombie.set_visual_offset(-start_height);
-		if (_zombie.shadow != null)
-		{
-			_zombie.shadow.Visible = false;
-		}
+		// 波次蹦极从 3000 + Rand(0,150) 掉下来；僵王投的那只只有 30 px，不加随机
+		_entry_altitude = start_height >= SCREAM_ALTITUDE
+			? start_height + (float)GD.RandRange(0.0, ENTRY_ALTITUDE_RANDOM)
+			: start_height;
+		_fall_speed = start_height / Mathf.Max(dive_seconds, 0.0001f);
+		_altitude = _entry_altitude;
+		_screamed = false;
+		_stepped = false;
+		_umbrella_checked = false;
+		_hit_umbrella = false;
+		_zombie.set_visual_offset(-_altitude);
 		_zombie.play_bungee_drop();
+		_ensure_visuals();
 		if (_drop_mode)
 		{
 			_stage_carry(x, lane);
@@ -249,11 +316,12 @@ public partial class ZombieBungeeComponent : Node
 		_zombie.Visible = true;
 		_phase = Phase.DIVING;
 		_timer = dive_seconds;
-		_screamed = false;
+		_sync_visuals();
 	}
 
 	/// <summary>
-	/// 空投：把被吊的僵尸先摆到落点、藏起来、按住不动；落地由 [method _release_carry] 放开
+	/// 空投：把被吊的僵尸摆到落点、按住不动，跟着蹦极的高度一起下降
+	/// （原版 `HEIGHT_GETTING_BUNGEE_DROPPED` 由蹦极的绘制分支带上 `-mAltitude`）
 	/// </summary>
 	public void _stage_carry(float x, int lane)
 	{
@@ -272,12 +340,13 @@ public partial class ZombieBungeeComponent : Node
 		carry.Position = new Vector2(x - DROP_X_OFFSET, y);
 		carry.set_motion_hold(true);
 		carry.set_eat_blocked(true);
-		// 跟着蹦极的高度一起抬上去：落地前既看不见也打不到（原版 mAltitude 抬受击框）
-		carry.set_visual_offset(-ENTRY_HEIGHT);
-		carry.Visible = false;
+		carry.set_visual_offset(-_altitude);
+		carry.Visible = true;
+		// 影子和本体分开算：`set_visual_offset()` 只挪动画轨道，影子留在落点那一格上
+		// （原版被吊僵尸的 `aShadowOffsetY += mAltitude` 同样把它按在地面上）
 		if (carry.shadow != null)
 		{
-			carry.shadow.Visible = false;
+			carry.shadow.Visible = true;
 		}
 	}
 
@@ -289,53 +358,81 @@ public partial class ZombieBungeeComponent : Node
 		}
 		if (!_zombie.is_alive())
 		{
-			// 吊着僵尸时被打死：先把被吊的那只放开，别让它永远藏着拖住清场
+			_hide_visuals();
+			// 吊着僵尸时被打死：先把被吊的那只放开，别让它永远藏在半空拖住清场
 			if (_drop_mode && _phase != Phase.DONE)
 			{
+				_raise_carry_to_ground();
 				_release_carry();
 				_phase = Phase.DONE;
 			}
 			return;
 		}
+		float dt = (float)delta;
 		switch (_phase)
 		{
 			case Phase.DIVING:
-				_timer -= (float)delta;
-				_height = start_height * Mathf.Clamp(_timer / Mathf.Max(dive_seconds, 0.001f), 0.0f, 1.0f);
-				_zombie.set_visual_offset(-_height);
-				// 原版在 `mAltitude < 1500` 那一拍才叫（僵王关 `IsFinalBossLevel()` 不叫；
-				// 僵王放的那只 `dive_seconds` 只有 0.04 秒，用这个口径把两种区分开）
-				if (!_screamed && _height <= SCREAM_HEIGHT && dive_seconds >= 0.5f)
+			{
+				float old_altitude = _altitude;
+				_altitude = Mathf.Max(_altitude - _fall_speed * dt, 0.0f);
+				// 原版 `BungeeLanding()`：掉到 1500 以下叫一声（僵王关不叫，那只起跳只有 30 px）
+				if (!_screamed && _entry_altitude >= SCREAM_ALTITUDE && _altitude < SCREAM_ALTITUDE)
 				{
 					_screamed = true;
 					_play(SOUND_SCREAMS[(int)(GD.Randi() % (uint)SOUND_SCREAMS.Count)]);
 				}
-				if (_timer <= 0.0f)
+				// 原版 `PHASE_BUNGEE_DIVING` 跨过 2596：靶心扎地
+				if (!_drop_mode && !_stepped
+					&& old_altitude > TARGET_TOUCH_ALTITUDE && _altitude <= TARGET_TOUCH_ALTITUDE)
+				{
+					_stepped = true;
+					_play(SOUND_GRASSSTEP);
+				}
+				if (!_drop_mode && !_umbrella_checked && _altitude <= UMBRELLA_ALTITUDE)
+				{
+					_umbrella_checked = true;
+					Plant umbrella = _find_umbrella();
+					if (umbrella != null)
+					{
+						_bounce_off_umbrella(umbrella);
+						break;
+					}
+				}
+				_zombie.set_visual_offset(-_altitude);
+				if (_altitude <= 0.0f)
 				{
 					_land();
+					break;
 				}
+				if (_drop_mode)
+				{
+					_sync_carry();
+				}
+				_sync_visuals();
 				break;
+			}
 			case Phase.AT_BOTTOM:
-				_timer -= (float)delta;
+				_timer -= dt;
 				if (_timer <= 0.0f)
 				{
 					_grab();
 				}
 				break;
 			case Phase.GRABBING:
-				_timer -= (float)delta;
+				_timer -= dt;
 				if (_timer <= 0.0f)
 				{
 					_lift();
 				}
 				break;
 			case Phase.RAISING:
-				_timer -= (float)delta;
-				_height = ENTRY_HEIGHT * (1.0f - Mathf.Clamp(_timer / RAISE_SECONDS, 0.0f, 1.0f));
-				_zombie.set_visual_offset(-_height);
-				if (_timer <= 0.0f)
+				_altitude = Mathf.Min(_altitude + RISE_SPEED * dt, RISE_EXIT_ALTITUDE);
+				_zombie.set_visual_offset(-_altitude);
+				_sync_visuals();
+				if (_altitude >= RISE_EXIT_ALTITUDE)
 				{
 					_phase = Phase.DONE;
+					_hide_visuals();
 					_zombie.disappear("bungee_leave");
 				}
 				break;
@@ -350,37 +447,20 @@ public partial class ZombieBungeeComponent : Node
 	/// </summary>
 	public void _land()
 	{
+		_altitude = 0.0f;
+		_zombie.set_visual_offset(0.0f);
 		if (_drop_mode)
 		{
 			_release_carry();
-			_height = 0.0f;
-			_zombie.set_visual_offset(0.0f);
-			if (_zombie.shadow != null)
-			{
-				_zombie.shadow.Visible = false;
-			}
 			_zombie.play_bungee_raise();
 			_phase = Phase.RAISING;
-			_timer = RAISE_SECONDS;
-			_play(SOUND_GRASSSTEP);
+			_sync_visuals();
 			return;
-		}
-		Plant umbrella = _find_umbrella();
-		if (umbrella != null)
-		{
-			_bounce_off_umbrella(umbrella);
-			return;
-		}
-		_height = 0.0f;
-		_zombie.set_visual_offset(0.0f);
-		if (_zombie.shadow != null)
-		{
-			_zombie.shadow.Visible = true;
 		}
 		_zombie.play_bungee_idle();
 		_phase = Phase.AT_BOTTOM;
 		_timer = IDLE_SECONDS;
-		_play(SOUND_GRASSSTEP);
+		_sync_visuals();
 	}
 
 	/// <summary>
@@ -410,6 +490,32 @@ public partial class ZombieBungeeComponent : Node
 	}
 
 	/// <summary>
+	/// 被吊的僵尸跟着蹦极下降（每帧把它的绘制高度改成 `-mAltitude`）
+	/// </summary>
+	private void _sync_carry()
+	{
+		Zombie carry = drop_carry;
+		if (carry == null || !GodotObject.IsInstanceValid(carry) || !carry.is_alive())
+		{
+			return;
+		}
+		carry.set_visual_offset(-_altitude);
+	}
+
+	/// <summary>
+	/// 蹦极在空投途中被打死：被吊的那只直接放到地面再松手，别悬在半空
+	/// </summary>
+	private void _raise_carry_to_ground()
+	{
+		Zombie carry = drop_carry;
+		if (carry == null || !GodotObject.IsInstanceValid(carry))
+		{
+			return;
+		}
+		carry.set_visual_offset(0.0f);
+	}
+
+	/// <summary>
 	/// 被萝卜伞弹开：伞播 block，蹦极原地改回升空，直接退场
 	/// </summary>
 	public void _bounce_off_umbrella(Plant umbrella)
@@ -419,15 +525,14 @@ public partial class ZombieBungeeComponent : Node
 			component.block();
 		}
 		_play(PlantUmbrellaComponent.BOUNCE_SOUND);
-		_height = 0.0f;
-		_zombie.set_visual_offset(0.0f);
+		_hit_umbrella = true;
 		if (_zombie.shadow != null)
 		{
 			_zombie.shadow.Visible = false;
 		}
 		_zombie.play_bungee_raise();
 		_phase = Phase.RAISING;
-		_timer = RAISE_SECONDS;
+		_sync_visuals();
 		Log.Info("蹦极僵尸：目标格被萝卜伞挡住，弹回升空");
 	}
 
@@ -468,13 +573,14 @@ public partial class ZombieBungeeComponent : Node
 	}
 
 	/// <summary>
-	/// 抓取：播 grab，播完由 `_lift()` 真正移除植物
+	/// 抓取：播 grab（原版 `PlayZombieReanim("anim_grab", PLAY_ONCE_AND_HOLD, 20, 24.0f)`），
+	/// 播完由 `_lift()` 真正移除植物
 	/// </summary>
 	public void _grab()
 	{
 		float seconds = _zombie.play_bungee_grab();
 		_phase = Phase.GRABBING;
-		_timer = Mathf.Max(seconds, GRAB_FALLBACK_SECONDS) + GRAB_HOLD_SECONDS;
+		_timer = Mathf.Max(seconds, GRAB_FALLBACK_SECONDS);
 	}
 
 	/// <summary>
@@ -487,14 +593,125 @@ public partial class ZombieBungeeComponent : Node
 		{
 			steal.Call(target_cell.Y, target_cell.X);
 		}
-		if (_zombie.shadow != null)
-		{
-			_zombie.shadow.Visible = false;
-		}
 		_zombie.play_bungee_raise();
 		_phase = Phase.RAISING;
-		_timer = RAISE_SECONDS;
 		_play(SOUND_FLOOP);
+		_sync_visuals();
+	}
+
+	/// <summary>
+	/// 建绳索 / 靶心两张贴图（原版 `DrawBungeeCord()` / `DrawBungeeTarget()` 的替身）
+	///
+	/// 都挂在僵尸节点下、画在身体后面：绳索从身体上方一直往屏幕外铺，靶心落在目标格上。
+	/// </summary>
+	private void _ensure_visuals()
+	{
+		if (_cord == null && GodotObject.IsInstanceValid(_zombie))
+		{
+			Texture2D texture = AssetRegistry.get_texture(CORD_TEXTURE);
+			if (texture != null)
+			{
+				_cord = new Sprite2D
+				{
+					Name = "BungeeCord",
+					Texture = texture,
+					Centered = false,
+					ZIndex = 0,
+					ShowBehindParent = true,
+					RegionEnabled = true,
+					RegionRect = new Rect2(0.0f, 0.0f, texture.GetWidth(), CORD_REGION_HEIGHT),
+					TextureRepeat = CanvasItem.TextureRepeatEnum.Enabled,
+				};
+				_zombie.AddChild(_cord);
+			}
+			else
+			{
+				Log.Warn($"蹦极僵尸：取不到绳索贴图 {CORD_TEXTURE}");
+			}
+		}
+		if (_target_icon == null && GodotObject.IsInstanceValid(_zombie) && !_drop_mode)
+		{
+			Texture2D texture = AssetRegistry.get_texture(TARGET_TEXTURE);
+			if (texture != null)
+			{
+				_target_icon = new Sprite2D
+				{
+					Name = "BungeeTarget",
+					Texture = texture,
+					Centered = false,
+					ZIndex = 0,
+					ShowBehindParent = true,
+				};
+				_zombie.AddChild(_target_icon);
+			}
+			else
+			{
+				Log.Warn($"蹦极僵尸：取不到靶心贴图 {TARGET_TEXTURE}");
+			}
+		}
+		_body_sprite = _zombie.animator?.FindChild(BODY_TRACK, true, false) as Sprite2D;
+		_hide_visuals();
+	}
+
+	/// <summary>
+	/// 每帧把绳索 / 靶心摆到原版坐标：
+	///   · 绳：x = mX+35，从身体轨道 `Zombie_bungi_body` 往上铺 1024 px 直到屏幕外；
+	///   · 靶心：x = mX+10 + 曲线(30→0)，y = 僵尸原点 + 60 + 曲线(-600→0)，
+	///     曲线只在下降最初的 400 px 里走完（原版 `TodAnimateCurveFloat(3000, 2600, ...)`，
+	///     `mAltitude` 那一项和 `mBodyY` 互相抵消，落定后就贴在格子上不动）。
+	/// </summary>
+	private void _sync_visuals()
+	{
+		if (_phase == Phase.DONE || _phase == Phase.WAIT)
+		{
+			return;
+		}
+		if (_body_sprite == null || !GodotObject.IsInstanceValid(_body_sprite))
+		{
+			_body_sprite = _zombie.animator?.FindChild(BODY_TRACK, true, false) as Sprite2D;
+		}
+		if (_cord != null && _body_sprite != null && GodotObject.IsInstanceValid(_body_sprite))
+		{
+			Vector2 body_local = _zombie.ToLocal(_body_sprite.GlobalPosition);
+			_cord.Visible = true;
+			// 原版第一格画在 `aPosY - celHeight`（占 [aPosY-64, aPosY]），整根绳的下沿就是身体轨道
+			_cord.Position = new Vector2(CORD_X, body_local.Y - CORD_REGION_HEIGHT);
+		}
+		if (_target_icon == null || _drop_mode || _hit_umbrella)
+		{
+			if (_target_icon != null)
+			{
+				_target_icon.Visible = false;
+			}
+			return;
+		}
+		bool show_target = _phase == Phase.DIVING || _phase == Phase.AT_BOTTOM || _phase == Phase.GRABBING;
+		_target_icon.Visible = show_target;
+		if (!show_target)
+		{
+			return;
+		}
+		// 下降最初 400 px：靶心从「目标格上方 600 px、右 30 px」落到格子上。
+		// 原版落地后的锚点是 `mY + 60`（mY 就是僵尸节点自身，不是身体轨道）
+		float e = Mathf.Clamp((ENTRY_ALTITUDE - _altitude) / 400.0f, 0.0f, 1.0f);
+		float curve_x = 30.0f * (1.0f - e);
+		float curve_y = -600.0f * (1.0f - e);
+		_target_icon.Position = new Vector2(10.0f + curve_x, 60.0f + curve_y);
+	}
+
+	/// <summary>
+	/// 藏起绳索 / 靶心（死亡、退场、等待期）
+	/// </summary>
+	private void _hide_visuals()
+	{
+		if (_cord != null && GodotObject.IsInstanceValid(_cord))
+		{
+			_cord.Visible = false;
+		}
+		if (_target_icon != null && GodotObject.IsInstanceValid(_target_icon))
+		{
+			_target_icon.Visible = false;
+		}
 	}
 
 	/// <summary>从父链上找战斗地图（蹦极落地 / 空投放怪要按格换算）；不在战场里返回 null</summary>
