@@ -534,7 +534,9 @@ public partial class BulletImpactEffect : RefCounted
 		}
 		if (definition.id == "pvz:cobbig")
 		{
-			Vector2 blast = bullet.Position + new Vector2(80.0f, 40.0f);
+			/* 原版 `AddTodParticle(mPosX + 80, mPosY + 40, ...)`：落点圆心由发射方算好，
+			   别拿弹体贴图左上角再 +80/+40（玉米炮的 Position 是贴图左上，会差 (7, 5)） */
+			Vector2 blast = bullet.get_cob_impact_center();
 			_spawn_system(parent, blast, _with_texture(BLAST_MARK, "res://pak/particles/BlastMark.png"));
 			_spawn_system(parent, blast, _with_texture(POPCORN_SPLASH, "res://pak/images/CobCannon_popcorn.png"));
 			return;

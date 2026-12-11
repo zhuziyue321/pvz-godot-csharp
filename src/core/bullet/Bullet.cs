@@ -892,7 +892,11 @@ public partial class Bullet : Entity
 	}
 
 	/// <summary>
-	/// 玉米炮落地：半径 115、上下各扩一行、每只 1800（原版 `KillAllZombiesInRadius`）
+	/// 玉米炮落地：半径 115、上下各扩一行，圈内僵尸全部 `ApplyBurn()`（原版 `KillAllZombiesInRadius(..., theBurn = true)`）
+	///
+	/// 原版这里是**烧死**口径（`Board.cpp:11832` 的 `theBurn` 分支调 `Zombie::ApplyBurn()`），
+	/// 不是普通 1800 平伤：总血 ≥ 1800 的只吃 1800（巨人剩一截），其余直接换成炭黑尸体。
+	/// 之前按 `take_damage()` 结算，被炸死的僵尸走普通死亡、不出焦尸，和樱桃 / 火爆辣椒的口径也不一致。
 	/// </summary>
 	public void _explode_cob()
 	{
@@ -922,9 +926,11 @@ public partial class Bullet : Entity
 				{
 					continue;
 				}
-				zombie.take_damage(DamageKeys.create(COB_DAMAGE, this, 0, DamageKeys.TYPE_EXPLOSION, new GodotDictionary()));
+				zombie.apply_burn(this);
 			}
 		}
+		/* 原版 `DoImpact(nullptr)`：BLASTMARK + POPCORNSPLASH 粒子、`SOUND_DOOMSHROOM`、震屏（本作暂无板级 shake） */
+		BulletImpactEffect.play_cob(this);
 		/* `KillAllZombiesInRadius()` 末尾：落点格 ±1 内的梯子一起拆 */
 		BattleMap map = _find_battle_map();
 		if (map != null)
@@ -933,6 +939,14 @@ public partial class Bullet : Entity
 			Ladder.die_in_area(this, lane, impact_col, COB_ROW_RANGE);
 		}
 		die();
+	}
+
+	/// <summary>
+	/// 玉米炮的伤害圈圆心（板坐标）：上升段还没换算时是发射方传来的落点圆心
+	/// </summary>
+	public Vector2 get_cob_impact_center()
+	{
+		return _cob_impact;
 	}
 
 	/// <summary>

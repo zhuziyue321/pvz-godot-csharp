@@ -11,9 +11,9 @@ namespace Pvz;
 ///   · 种下先空膛装填 `arm_ticks`（原版 500 tick = 5 秒），此时播 `anim_unarmed_idle`；
 ///   · 装填到点播 `anim_charge` 上膛，播完进就绪（`anim_idle`，玉米已挂在炮口）；
 ///   · 就绪后由战斗场景接管点击：先点炮身、再点落点（原版 `Board::mCobCannonPlant` 那套）；
-///   · 开炮播 `anim_shooting`（2.06 秒）——炮弹不在点下去那一拍出膛，而是**播到第 205 tick**
-///     （原版 `UpdateShooting()` 里 `mShootingCounter == 1` 才 `Fire()`）才在炮口生成 `pvz:cobbig`；
-///     播完回空膛，再装填 `reload_ticks`（原版 3000 tick = 30 秒）。
+///   · 开炮播 `anim_shooting`（整段 41 帧 @12fps ≈ 3.42 秒）——炮弹不在点下去那一拍出膛，而是**播到第 205 tick**
+///     （原版 `AnimUpdate()` 里 `mShootingCounter == 1` 才 `Fire()`）才在炮口生成 `pvz:cobbig`；
+///     出膛后动画继续播完后摇，播完（`mLoopCount > 0`）才回空膛，再装填 `reload_ticks`（原版 3000 tick = 30 秒）。
 ///
 /// 伤害结算不在本组件：开炮只负责按 `muzzle` 生成 `pvz:cobbig` 并 `launch_cob()` 到落点，
 /// 落点圈内 1800 / 半径 115 / 上下各一行由 `Bullet._explode_cob()` 走。
@@ -49,14 +49,22 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 	public const float SHOOT_SOUND_SECONDS = 0.48f;
 
 	/// <summary>
-	/// `anim_shooting` 的时长（原版 `mShootingCounter = 206`）
+	/// `anim_shooting` 的兜底时长：原版要等这条动画**播完**（`AnimUpdate()` 里 `mLoopCount > 0`）
+	/// 才回空膛装填；转出的资源是 41 帧 @12fps ≈ 3.4167 秒。
+	///
+	/// `mShootingCounter = 206` 只管出膛时刻（见 [member LAUNCH_DELAY_SECONDS]），不是整条动画的长度。
 	/// </summary>
-	public const float SHOOT_SECONDS = 2.06f;
+	public const float SHOOT_SECONDS = 3.4167f;
 
 	/// <summary>
 	/// 出膛时刻：原版 `Fire()` 在 `mShootingCounter == 1` 那一拍（= 205 tick = 2.05 秒）
 	/// </summary>
 	public const float LAUNCH_DELAY_SECONDS = 2.05f;
+
+	/// <summary>
+	/// 就绪时炮口玉米的明暗周期（原版 `GetFlashingColor(mMainCounter, 75)`：75 tick = 0.75 秒）
+	/// </summary>
+	public const float COB_FLASH_SECONDS = 0.75f;
 
 	/// <summary>
 	/// 伤害圈圆心相对点击点的横向偏移：原版 `mTargetX = x - 47`、
@@ -179,28 +187,20 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 
 	/// <summary>
 	/// 战斗场景点炮身时问一句；没就绪返回 false（不接管点击）
+	///
+	/// 原版 `Plant::MouseDown()` 这一拍只做 `ClearCursor()` + 把光标切成
+	/// `CURSOR_TYPE_COBCANNON_TARGET`，植物本身不闪也不重播待机 —— 这里只回一个「能不能点」。
 	/// </summary>
 	public bool try_begin_aim()
 	{
-		if (!is_ready_to_fire())
-		{
-			return false;
-		}
-		// 原版点炮身那拍给整株加一层「可以点了」的提亮
-		plant.set_flash(1.0f);
-		plant.play_idle(Plant.SHORT_BLEND_SECONDS);
-		return true;
+		return is_ready_to_fire();
 	}
 
 	/// <summary>
-	/// 取消瞄准：把提亮收回
+	/// 取消瞄准：原版没有附带表现（只清光标），这里留空以保持调用口径
 	/// </summary>
 	public void cancel_aim()
 	{
-		if (plant != null && IsInstanceValid(plant) && plant.is_alive())
-		{
-			plant.set_flash(0.0f);
-		}
 	}
 
 	/// <summary>
@@ -208,6 +208,7 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 	///
 	/// 这一拍只进 FIRING 并播 `anim_shooting`；真正生成炮弹在 [member LAUNCH_DELAY_SECONDS]
 	/// 之后（原版 `mShootingCounter == 1` 那一拍），见 `_launch_cob()`。
+	/// 开炮动画整段（≈3.42 秒）播完才回空膛，对应原版 `AnimUpdate()` 的 `mLoopCount > 0`。
 	/// </summary>
 	public bool fire_at(Vector2 target_center, int row)
 	{
@@ -216,7 +217,7 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 			return false;
 		}
 		_state = STATE_FIRING;
-		_phase_left = SHOOT_SECONDS;
+		_phase_left = _role_seconds("shooting", SHOOT_SECONDS);
 		_launch_sound_left = SHOOT_SOUND_SECONDS;
 		_launch_left = LAUNCH_DELAY_SECONDS;
 		_pending_click = target_center;
@@ -302,7 +303,11 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 	}
 
 	/// <summary>
-	/// 就绪时炮口的玉米一闪一闪（原版 `aCobTrack-&gt;mTrackColor = GetFlashingColor(counter, 75)`，周期 0.75 秒）
+	/// 就绪时炮口的玉米忽明忽暗（原版 `aCobTrack->mTrackColor = GetFlashingColor(mBoard->mMainCounter, 75)`）
+	///
+	/// `GetFlashingColor()`（`TodCommon.cpp:916`）是**变暗**：灰度在 55 与 255 之间走三角波，
+	/// 周期 75 tick（0.75 秒）—— 半周期最暗（55/255 ≈ 0.216），整周期回到原色。
+	/// 项目里这条颜色落在轨道的 `self_modulate` 上（见 `CobCannon_idle.res`），用 `Modulate` 叠乘等价。
 	/// </summary>
 	public void _advance_cob_flash(float delta)
 	{
@@ -315,10 +320,11 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 			return;
 		}
 		_flash_clock += delta;
-		float pulse = (Mathf.Sin(_flash_clock / 0.75f * Mathf.Tau) + 1.0f) * 0.5f;
-		// 0.75 周期里从原色亮到 1.6 倍再回来（大于 1 的 modulate 在 HDR 管线里就是提亮）
-		float gain = Mathf.Lerp(1.0f, 1.6f, pulse);
-		_cob_track.Modulate = new Color(gain, gain, gain, 1.0f);
+		/* 折算到 0~75 tick 的相位：0 = 原色，37.5 = 最暗 */
+		float age = Mathf.PosMod(_flash_clock / COB_FLASH_SECONDS * 75.0f, 75.0f);
+		const float half = 37.5f;
+		float gray = Mathf.Clamp(55.0f + 200.0f * Mathf.Abs(half - age) / half, 0.0f, 255.0f) / 255.0f;
+		_cob_track.Modulate = new Color(gray, gray, gray, 1.0f);
 	}
 
 	/// <summary>
