@@ -11,22 +11,18 @@ namespace Pvz.Mods.DebugMode;
 /// 与正常关卡的差别：
 ///   1. 不出怪：`configure_flow()` 把波次整段关掉（`spawn_waves = false`），
 ///      草坪上一只僵尸都不会自己走过来 —— 想测什么植物就慢慢种；
-///   2. 选卡给全：`on_load` 前把 `starting_cards` 填成「全部植物（含没买的紫卡）+ 全部僵尸卡」，
-///      `get_chooser_cards()` 走 `starting_cards` 分支，于是不受解锁进度限制一次看全；
+///   2. 选卡给全：`get_chooser_pages()` 拆成两页（第 1 页全部植物、第 2 页全部僵尸卡），
+///      不看解锁进度 / 商店买没买（分页机制见 `模块/选卡界面.md` §4.1）；
 ///   3. 僵尸卡能直接放到草坪：选中僵尸卡点格子 = 在那一列召唤一只
 ///      （`can_place_zombie_cards`，落点口径与我是僵尸同一条 `-30px`，见
 ///      `battle_screen._place_zombie_card()`）—— 僵尸照常走 / 咬植物，不挂脑子。
-///
-/// ★ 与源版的一处差异（等框架开一个口子，见文末 CONTRACT）：源版是**两页**（第 1 页植物、第 2 页僵尸），
-///   靠重写 `get_chooser_pages()`；本仓库这个方法**不是 virtual**，模组盖不掉，
-///   于是改走现成的 `starting_cards` 口子：一页里先植物后僵尸，能力都在，只是没分页。
-///   等 `get_chooser_pages()` 变成 virtual，把 `_collect_all_card_ids()` 拆成两页即可（代码见文末）。
 ///
 /// 不算进度：进关参数带 `custom_level = true`（见 `Main.cs`），
 /// 不写冒险 / 挑战存档、赢了不掉战利品；退出用暂停菜单回主菜单。
 ///
 /// 注册：本文件不放在 `levels/` 下（那是 `custom_level` 模组的扫描目录），
-/// 由 `Main.cs` 在 `on_load()` 里登记成 `debug_mode:test_sandbox`。
+/// 由 `Main.cs` 在 `on_load()` 里登记成 `debug_mode:test_sandbox`
+/// （登记用的是**本文件的真实路径大小写**，见 `Main.TEST_LEVEL_SCRIPT`）。
 ///
 /// 关联：Main.cs ｜ `docs/模块/测试沙盒.md`
 /// </summary>
@@ -54,7 +50,11 @@ public partial class TestSandbox : BattleLevel
     }
 
     /// <summary>
-    /// 流程：填卡组 → 选卡 → 小推车入场 → 「准备…安放…植物」→ 开打（之后一直停在战斗段）
+    /// 流程：选卡 → 小推车入场 → 「准备…安放…植物」→ 开打（之后一直停在战斗段）
+    ///
+    /// **不要填 `starting_cards`**：它一非空就有两个副作用 ——
+    /// `get_preselected_cards()` 会把整份卡组直接塞进卡槽（10 格一次填满、玩家没得挑），
+    /// `get_chooser_cards()` 又会把僵尸卡并进「植物」那一页。候选只由 `get_chooser_pages()` 给。
     ///
     /// 没有 `preview_zombie()`（本关没有出怪表可展示）；`gain()` 会一直等胜利，
     /// 沙盒里本来就没有胜负，玩家从暂停菜单退出。
@@ -62,8 +62,6 @@ public partial class TestSandbox : BattleLevel
     public override async Task run_flow(Node host)
     {
         bind_host(host);
-        // 选卡界面读的是 `starting_cards`（→ `get_chooser_cards()`），所以必须在 `choose_card()` 之前填
-        starting_cards = _collect_all_card_ids(ModLoader.Instance.registries);
         await choose_card();
         await init_lawn_mover();
         await ready_set_plant();
@@ -98,45 +96,64 @@ public partial class TestSandbox : BattleLevel
     }
 
     /// <summary>
-    /// 全部卡：先全部植物（含紫卡 / 模仿者，按 `card` 表登记顺序），后全部僵尸卡
-    /// （`ZombieCardData.CARDS` 的顺序 = 我是僵尸的卡片顺序）
+    /// 选卡候选分两页：第 1 页全部植物、第 2 页全部僵尸卡
     ///
-    /// 与 `CardRegistry.get_available()` 同口径跳过保龄球专用的坚果卡（只走传送带，不进选卡池）；
-    /// 僵尸卡不做过这道过滤 —— 它们是这一关的“放怪工具”。
+    /// 页的结构与界面侧的翻页口径见 `模块/选卡界面.md` §4.1；空页由界面自己跳过。
+    /// 两页共用一条**全局候选下标**，翻页不动已选进卡槽的卡。
     /// </summary>
-    private static Godot.Collections.Array<StringName> _collect_all_card_ids(ModRegistries registries)
+    public override Godot.Collections.Array<GodotDictionary> get_chooser_pages(ModRegistries registries)
     {
-        var ids = new Godot.Collections.Array<StringName>();
+        var pages = new Godot.Collections.Array<GodotDictionary>();
+        var plants = _collect_plants(registries);
+        if (plants.Count > 0)
+        {
+            pages.Add(new GodotDictionary { { "title", "植物" }, { "cards", plants } });
+        }
+        var zombies = _collect_zombies(registries);
+        if (zombies.Count > 0)
+        {
+            pages.Add(new GodotDictionary { { "title", "僵尸" }, { "cards", zombies } });
+        }
+        return pages;
+    }
+
+    /// <summary>
+    /// 全部植物卡：按 `card` 表登记顺序（= 植物表顺序 = 原版选卡列表顺序），含没买的紫卡 / 模仿者
+    ///
+    /// 与 `CardRegistry.get_available()` 同口径跳过保龄球专用卡与花园幼苗 ——
+    /// 前者只走传送带、后者只在禅境花园，放进草坪关卡的选卡池里也种不下去。
+    /// </summary>
+    private static Godot.Collections.Array<CardDef> _collect_plants(ModRegistries registries)
+    {
+        var cards = new Godot.Collections.Array<CardDef>();
         foreach (var card_id in CardRegistry.get_ids(registries))
         {
             var card = CardRegistry.find(registries, card_id);
-            if (card == null || card.is_zombie() || card.bowling_only)
+            if (card == null || card.is_zombie() || card.bowling_only || card.garden_only)
             {
                 continue;
             }
-            ids.Add(card_id);
+            cards.Add(card);
         }
-        foreach (var zombie_id in ZombieCardData.CARDS.Keys)
-        {
-            var zombie_card = CardRegistry.find(registries, new StringName(zombie_id.AsString()));
-            if (zombie_card != null && zombie_card.is_zombie())
-            {
-                ids.Add(zombie_card.id);
-            }
-        }
-        return ids;
+        return cards;
     }
 
-    // CONTRACT：`BattleLevel.get_chooser_pages()` 目前不是 virtual（`get_chooser_cards()` 也不是），
-    // 模组没法照源版拆成「植物 / 僵尸」两页。等核心把它改成 `public virtual` 后，这里补：
-
-    // public override Godot.Collections.Array<GodotDictionary> get_chooser_pages(ModRegistries registries)
-    // {
-    //     var pages = new Godot.Collections.Array<GodotDictionary>();
-    //     var plants = _collect_plants(registries);
-    //     if (plants.Count > 0) pages.Add(new GodotDictionary { { "title", "植物" }, { "cards", plants } });
-    //     var zombies = _collect_zombies(registries);
-    //     if (zombies.Count > 0) pages.Add(new GodotDictionary { { "title", "僵尸" }, { "cards", zombies } });
-    //     return pages;
-    // }
+    /// <summary>
+    /// 全部僵尸卡：按 `ZombieCardData.CARDS` 的登记顺序（价格 / 卡面同源，改手感去改那张表）
+    ///
+    /// 这里不过「解锁」那道闸 —— 僵尸卡是这一关的「放怪工具」，全给才好试。
+    /// </summary>
+    private static Godot.Collections.Array<CardDef> _collect_zombies(ModRegistries registries)
+    {
+        var cards = new Godot.Collections.Array<CardDef>();
+        foreach (var zombie_id in ZombieCardData.CARDS.Keys)
+        {
+            var card = CardRegistry.find(registries, new StringName(zombie_id.AsString()));
+            if (card != null && card.is_zombie())
+            {
+                cards.Add(card);
+            }
+        }
+        return cards;
+    }
 }

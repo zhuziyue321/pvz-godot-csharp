@@ -41,8 +41,13 @@ public partial class Main : ModBase
     /// <summary>页签 key，带模组命名空间：面板按它去重，卸载也用同一个</summary>
     public static readonly StringName PAGE_KEY = "debug_mode:settings";
 
-    /// <summary>测试沙盒：关卡脚本（不放在 `levels/` 下，免得被 `custom_level` 模组再扫一遍）</summary>
-    public const string TEST_LEVEL_SCRIPT = "res://mods/debug_mode/test_sandbox.cs";
+    /// <summary>
+    /// 测试沙盒：关卡脚本（不放在 `levels/` 下，免得被 `custom_level` 模组再扫一遍）
+    ///
+    /// 路径**大小写必须和文件名一致**：C# 脚本按 `[ScriptPath]` 的路径串在程序集里查类，
+    /// 串不相等就是 null（`AssetRegistry.get_resource()` 不会在 Windows 上兜底，实测取不到）。
+    /// </summary>
+    public const string TEST_LEVEL_SCRIPT = "res://mods/debug_mode/TestSandbox.cs";
     /// <summary>关卡注册 id（`register()` 会加模组命名空间，正好就是这个串）</summary>
     public static readonly StringName TEST_LEVEL_ID = "debug_mode:test_sandbox";
 
