@@ -66,6 +66,11 @@ public partial class SeeingStarsOutline : Node2D
 	/// </summary>
 	private Godot.Collections.Array<PlantAnimator> _ghosts = new Godot.Collections.Array<PlantAnimator> {  };
 
+	/// <summary>
+	/// 虚影建过没有（`setup()` 可能在进树前调，真正的建在 `_Ready()` 里补，别建两遍）
+	/// </summary>
+	private bool _built = false;
+
 	private float _refresh_left = 0.0f;
 
 	/// <summary>
@@ -80,12 +85,18 @@ public partial class SeeingStarsOutline : Node2D
 		_cells = cells.Duplicate();
 		_plant_id = plant_id;
 		_is_filled = is_filled;
-		_build_ghosts();
+		// 建虚影得等本层进树：定格姿势走 `AnimationPlayer`，离树的播放器不推进也不套用首帧，
+		// 贴图全是空的 —— 画面上一棵虚影都看不到。调用方照文档先 `setup()` 再 `add_child()`，
+		// 所以进树前只会走到 `_Ready()` 那一趟（见 `_build_ghosts()`）。
+		if (IsInsideTree())
+			_build_ghosts();
 	}
 
 	public override void _Ready()
 	{
-				_refresh();
+				if (!_built)
+			_build_ghosts();
+		_refresh();
 	}
 
 	public override void _Process(double delta)
@@ -99,12 +110,19 @@ public partial class SeeingStarsOutline : Node2D
 
 	/// <summary>
 	/// 按格子建虚影：位置照植物的落点（`BattleMap.get_plant_anchor()`），层级按行
+	///
+	/// **每棵都要 `play_static()` 定格到待机首帧**（原版 `Plant::DrawSeedType()` 画的是
+	/// `ReanimatorCache` 烘好的静态图）：R2GA 场景里 `Sprite2D` 的贴图是动画轨道写的，
+	/// 没播过动画时六个部件全是「可见但没贴图」，画面上一棵虚影都没有。
 	/// </summary>
 	public void _build_ghosts()
 	{
-				_ghosts.Clear();
+				if (_built)
+			return;
 		if (_manager == null || _manager.get_map() == null)
 			return;
+		_built = true;
+		_ghosts.Clear();
 		var map = _manager.get_map();
 		int rows = _manager.get_row_count();
 		foreach (Vector2I cell in _cells)
@@ -124,6 +142,13 @@ public partial class SeeingStarsOutline : Node2D
 			tint.A = GHOST_ALPHA;
 			ghost.Modulate = tint;
 			AddChild(ghost);
+			StringName pose = ghost.definition != null ? ghost.definition.get_animation_name(PlantDef.ROLE_IDLE) : "";
+			if (pose == "" || !ghost.play_static(pose))
+			{
+				Log.Warn($"观星：{_plant_id} 没有待机动画，{cell} 的虚影建不起来");
+				ghost.QueueFree();
+				continue;
+			}
 			_ghosts.Add(ghost);
 		}
 	}
