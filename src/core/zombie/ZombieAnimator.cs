@@ -106,6 +106,19 @@ public partial class ZombieAnimator : ReanimAnimator
 	private GodotDictionary _hit_recoil = new GodotDictionary {  };
 
 	/// <summary>
+	/// 回弹是否非零：全 0 时 `_apply_hit_recoil()` 直接返回，不再每帧走一遍精灵树
+	/// </summary>
+	private bool _recoil_nonzero = false;
+
+	/// <summary>
+	/// 回弹用的精灵表与各自的 render group（`_setup_hit_flash()` 建一次，帧循环不再遍历节点树 / 拼名字）
+	/// </summary>
+	private List<Sprite2D> _recoil_sprites = new List<Sprite2D>();
+
+	private StringName[] _recoil_groups = System.Array.Empty<StringName>();
+	private List<StringName> _recoil_groups_build = new List<StringName>();
+
+	/// <summary>
 	/// 出土裁剪线（世界 y）：像素画到这条线以下就 discard（原版 `DrawReanim()` 的 `g-&gt;SetClipRect`）
 	/// </summary>
 	private float _clip_bottom = CLIP_OFF;
@@ -535,6 +548,8 @@ public partial class ZombieAnimator : ReanimAnimator
 	{
 		_hit_recoil["helmet"] = Mathf.Max(helmet, 0.0f);
 		_hit_recoil["shield"] = Mathf.Max(shield, 0.0f);
+		/* 绝大多数时候两个偏移都是 0：记一份状态，帧循环直接跳过整趟精灵遍历 */
+		_recoil_nonzero = helmet > 0.0f || shield > 0.0f;
 	}
 
 	/// <summary>
@@ -791,6 +806,8 @@ public partial class ZombieAnimator : ReanimAnimator
 				group = "shield";
 			}
 			_sprite_groups[name_text] = group;
+			_recoil_sprites.Add(sprite);
+			_recoil_groups_build.Add(group);
 			if (!_hit_flash.ContainsKey(group))
 			{
 				_hit_flash[group] = 0.0f;
@@ -798,6 +815,7 @@ public partial class ZombieAnimator : ReanimAnimator
 			}
 			sprite.Material = _flash_material(group);
 		}
+		_recoil_groups = _recoil_groups_build.ToArray();
 	}
 
 	public ShaderMaterial _flash_material(StringName group)
@@ -839,21 +857,42 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public void _apply_hit_recoil()
 	{
-		if (_hit_recoil.Count == 0 || !is_playing())
+		if (!_recoil_nonzero || !is_playing())
 		{
 			return;
 		}
-		foreach (Sprite2D sprite in _all_sprites())
+		if (_recoil_sprites.Count != _recoil_groups.Length)
 		{
-			StringName group = _sprite_groups.ContainsKey(sprite.Name.ToString())
-				? _sprite_groups[sprite.Name.ToString()].AsStringName()
-				: "body";
+			/* 保险：`_setup_hit_flash()` 没跑过 / 精灵表变了就按老路走一遍 */
+			_sync_recoil_cache();
+		}
+		for (int index = 0; index < _recoil_sprites.Count; index++)
+		{
+			StringName group = _recoil_groups[index];
 			float offset = _hit_recoil.ContainsKey(group) ? _hit_recoil[group].AsSingle() : 0.0f;
 			if (!Mathf.IsZeroApprox(offset))
 			{
-				sprite.Position += new Vector2(offset, 0.0f);
+				_recoil_sprites[index].Position += new Vector2(offset, 0.0f);
 			}
 		}
+	}
+
+	/// <summary>
+	/// 兜底重建回弹精灵表（正常路径由 `_setup_hit_flash()` 建好）
+	/// </summary>
+	private void _sync_recoil_cache()
+	{
+		_recoil_sprites.Clear();
+		_recoil_groups_build.Clear();
+		foreach (Sprite2D sprite in _all_sprites())
+		{
+			string name_text = sprite.Name.ToString();
+			_recoil_sprites.Add(sprite);
+			_recoil_groups_build.Add(_sprite_groups.ContainsKey(name_text)
+				? _sprite_groups[name_text].AsStringName()
+				: new StringName("body"));
+		}
+		_recoil_groups = _recoil_groups_build.ToArray();
 	}
 
 	#endregion
