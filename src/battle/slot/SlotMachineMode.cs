@@ -120,9 +120,7 @@ public partial class SlotMachineMode : BattleMode
 
 	public const float PACKET_DROP_HEIGHT = 34.0f;
 
-	public const int PACKET_Z_INDEX = 3000;
-
-	public static readonly Vector2 HAND_PREVIEW_OFFSET = new Vector2(-35.0f, -60.0f);
+	public const int PACKET_Z_INDEX = RenderLayers.WORLD_PACKET;
 
 	/// <summary>
 	/// 字幕文案（一律取 `LawnStrings.txt` 的同名 key，别在本文件里另写中文）
@@ -166,11 +164,24 @@ public partial class SlotMachineMode : BattleMode
 	public const float HINT_SECONDS = 5.0f;
 
 	/// <summary>
-	/// 音效（`Challenge::MouseDown` 的 `SOUND_SLOTMACHINE` / `SOUND_DIAMOND` / `SOUND_BUZZER`）
+	/// 音效（`Challenge::MouseDown` 的 `SOUND_SLOT_MACHINE` / `SOUND_DIAMOND` / `SOUND_BUZZER`）
 	/// </summary>
 	public const string SPIN_SOUND = "res://pak/sounds/slotmachine.ogg";
 
-	public const string WIN_SOUND = "res://pak/sounds/chime.ogg";
+	/// <summary>
+	/// 中奖声：原版是 `FOLEY_ART_CHALLENGE`，它在 `TodFoley.cpp:25` 里指向 `SOUND_DIAMOND`
+	/// （`resources.xml` 的 `Sound id="DIAMOND" path="diamond"`）。
+	///
+	/// `pak/sounds/diamond.au` 是 8bit/8kHz 的 AU，Godot 不认这个格式，所以按红线把原文件
+	/// 转成 `assets/sounds/sfx/diamond.wav`（见 `docs/模块/拉霸.md`），**别再拿 chime.ogg 顶替**
+	/// —— 那是 `FOLEY_CHIME`，原版只在钻石币从机器里弹出来时响（[see CHIME_SOUND]）。
+	/// </summary>
+	public const string WIN_SOUND = "res://assets/sounds/sfx/diamond.wav";
+
+	/// <summary>
+	/// 钻石弹出机器那一下的响声（原版 `Coin::PlayLaunchSound()` 的 `FOLEY_CHIME`）
+	/// </summary>
+	public const string CHIME_SOUND = "res://pak/sounds/chime.ogg";
 
 	public const string BUZZER_SOUND = "res://pak/sounds/buzzer.ogg";
 
@@ -241,6 +252,30 @@ public partial class SlotMachineMode : BattleMode
 	private Godot.Collections.Array<SeedPacketWidget> _packets = new Godot.Collections.Array<SeedPacketWidget> {  };
 
 	/// <summary>
+	/// 每张免费种子包还剩多少秒没收（原版 `Coin::GetDisappearTime()` 的 1500 tick；
+	/// 端着的时候不走表 —— 原版硬币这时只是 `mIsBeingCollected`，还没 `Die()`）
+	/// </summary>
+	private readonly System.Collections.Generic.Dictionary<SeedPacketWidget, float> _packet_life =
+		new System.Collections.Generic.Dictionary<SeedPacketWidget, float>();
+
+	/// <summary>
+	/// 已经被端在手里的那张（值 = 端着它的手持物；原版 `Coin::mIsBeingCollected`）
+	/// </summary>
+	private readonly System.Collections.Generic.Dictionary<SeedPacketWidget, HeldItem> _held_packets =
+		new System.Collections.Generic.Dictionary<SeedPacketWidget, HeldItem>();
+
+	/// <summary>
+	/// 卡片下落的补间（点起来要停在原地，别让补间继续把它挪到落点）
+	/// </summary>
+	private readonly System.Collections.Generic.Dictionary<SeedPacketWidget, Tween> _packet_tweens =
+		new System.Collections.Generic.Dictionary<SeedPacketWidget, Tween>();
+
+	/// <summary>
+	/// 手持物系统（订阅「放下」：端着的那张要退回场上）
+	/// </summary>
+	private HandSystem _hand = null;
+
+	/// <summary>
 	/// 是否已经报过胜利（关卡胜利用 `level.slot_award_ready`）
 	/// </summary>
 	private bool _win_reported = false;
@@ -302,7 +337,23 @@ public partial class SlotMachineMode : BattleMode
 		_pause_sky_sun();
 		_rng = new RandomNumberGenerator();
 		_rng.Randomize();
+		_hand = host != null && IsInstanceValid(host) && host.HasMethod("get_hand_system")
+			? host.Call("get_hand_system").As<HandSystem>()
+			: null;
+		if (_hand != null)
+		{
+			_hand.item_cleared += _on_hand_item_cleared;
+		}
 		return true;
+	}
+
+	public override void _ExitTree()
+	{
+		if (_hand != null && IsInstanceValid(_hand))
+		{
+			_hand.item_cleared -= _on_hand_item_cleared;
+		}
+		_hand = null;
 	}
 
 	public SlotMachineView get_view()
@@ -321,6 +372,7 @@ public partial class SlotMachineMode : BattleMode
 		}
 		var step = (float)delta;
 		_advance_tick_clock(step);
+		_update_packet_life(step);
 		_render_reels();
 		_check_win();
 		_update_advice(step);
@@ -337,6 +389,10 @@ public partial class SlotMachineMode : BattleMode
 			}
 		}
 		_packets.Clear();
+		_packet_life.Clear();
+		_held_packets.Clear();
+		_packet_tweens.Clear();
+		_clear_ghost();
 	}
 
 	#region 拉杆 / 卷轴
@@ -485,7 +541,6 @@ public partial class SlotMachineMode : BattleMode
 			_next_faces[i] = _faces[i];
 		}
 		_render_reels();
-		_play_sfx(WIN_SOUND);
 		_view.play_return();
 		// 停稳这一幕先报奖面（原版 `UpdateSlotMachine()` 里 DisplayAdvice 的三连 / 成对文案），
 		// 7.5 秒后由 `_update_advice()` 接回「再拉一次！」；别再在这里无条件盖掉奖品文案
@@ -554,6 +609,9 @@ public partial class SlotMachineMode : BattleMode
 
 	/// <summary>
 	/// 停稳结算：三个相同 / 两个相同（原版 `Challenge::UpdateSlotMachine`）
+	///
+	/// 中奖声就在这两个分支里响（原版 `Challenge.cpp:2204` 成对、`2228` 三连各一次），
+	/// **空转（三面全不同）不响**；`_finish_spin()` 只负责停稳 + 收杆 + 结算。
 	/// </summary>
 	public void _award()
 	{
@@ -562,10 +620,12 @@ public partial class SlotMachineMode : BattleMode
 		var c = _faces[2];
 		if (a == b && b == c)
 		{
+			_play_sfx(WIN_SOUND);
 			_award_all_same(a);
 		}
 		else if (a == b || b == c || a == c)
 		{
+			_play_sfx(WIN_SOUND);
 			var matched = (a == b || a == c) ? a : b;
 			_award_pair(matched);
 		}
@@ -654,6 +714,10 @@ public partial class SlotMachineMode : BattleMode
 		{
 			return;
 		}
+		// 原版 `Coin::PlayLaunchSound()`：钻石币从机器里弹出来时响 `FOLEY_CHIME`。
+		// 走 `play_foley()`（同族 0.1 秒限流），五钻大奖同一帧掉 5 颗也只会响一声；
+		// 换 `_play_sfx()` 的轮转池就会叠成五重奏。
+		SoundManager.Instance.play_foley(AssetRegistry.get_audio(CHIME_SOUND));
 		host.Call("drop_bowling_coin", new StringName("diamond"), new Vector2(screen_x, REWARD_Y));
 	}
 
@@ -721,16 +785,61 @@ public partial class SlotMachineMode : BattleMode
 		tween.TweenProperty(packet, "position", land, 0.28)
 			.SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.In);
 		_packets.Add(packet);
-		// 到点没收：原版这张卡只存在 15 秒
-		GetTree().CreateTimer(PACKET_LIFE_SECONDS, false).Timeout += () =>
+		// 到点没收：原版这张卡只存在 15 秒（`Coin::GetDisappearTime()` 的 1500 tick）；
+		// 端着的时候（`mIsBeingCollected`）硬币没死，计时也不该把它收走 —— 见 `_update_packet_life()`
+		_packet_life[packet] = PACKET_LIFE_SECONDS;
+		_packet_tweens[packet] = tween;
+	}
+
+	/// <summary>
+	/// 免费种子包的 15 秒寿命：只在「没被端着」时走表；到点收掉
+	///
+	/// 原版 `Coin::UpdateCollected()` 对 `COIN_USABLE_SEED_PACKET` 只 `mDisappearCounter++`、不淡出，
+	/// 删除靠种植成功后的 `aCoin->Die()`；这里同样「端着不收」。
+	/// </summary>
+	public void _update_packet_life(float delta)
+	{
+		if (_packets.Count == 0)
 		{
-			if (!IsInstanceValid(packet))
+			return;
+		}
+		for (var i = _packets.Count - 1; i >= 0; i--)
+		{
+			var packet = _packets[i];
+			if (packet == null || !IsInstanceValid(packet))
 			{
-				return;
+				_packets.RemoveAt(i);
+				_packet_life.Remove(packet);
+				_packet_tweens.Remove(packet);
+				_held_packets.Remove(packet);
+				continue;
 			}
-			_packets.Remove(packet);
+			if (_held_packets.ContainsKey(packet))
+			{
+				// 端着的时候原版还在数 `mDisappearCounter`（`Coin::UpdateCollected()`），
+				// 只是不淡出、硬币也还没 `Die()`；放下之后照这个计数接着走
+				if (_packet_life.TryGetValue(packet, out var held_left))
+				{
+					_packet_life[packet] = Mathf.Max(held_left - delta, 0.0f);
+				}
+				continue;
+			}
+			if (!_packet_life.TryGetValue(packet, out var left))
+			{
+				_packet_life[packet] = PACKET_LIFE_SECONDS;
+				continue;
+			}
+			left -= delta;
+			if (left > 0.0f)
+			{
+				_packet_life[packet] = left;
+				continue;
+			}
+			_packets.RemoveAt(i);
+			_packet_life.Remove(packet);
+			_packet_tweens.Remove(packet);
 			packet.QueueFree();
-		};
+		}
 	}
 
 	public void _point_out_packets()
@@ -738,9 +847,20 @@ public partial class SlotMachineMode : BattleMode
 		hint("点一下免费种子包，端着去种！");
 	}
 
+	/// <summary>
+	/// 点免费种子包：端到手上（原版 `Coin::Collect()` 只切光标、不删硬币）
+	///
+	/// 点起来这一拍：光标变成「端着这株植物」（`CURSOR_TYPE_PLANT_FROM_USABLE_COIN`），
+	/// 种子包留在原地按 `mIsBeingCollected` 压到 grayness 128、不可再点；
+	/// 种下成功才把它收掉（`aCoin->Die()`），放下（ESC）则退回场上（`DroppedUsableSeed()`）。
+	/// </summary>
 	public void _on_seed_packet_clicked(int _index, SeedPacketWidget packet)
 	{
 		if (!IsInstanceValid(packet) || _win_reported)
+		{
+			return;
+		}
+		if (_held_packets.ContainsKey(packet))
 		{
 			return;
 		}
@@ -749,13 +869,100 @@ public partial class SlotMachineMode : BattleMode
 		{
 			return;
 		}
-		// 统一走 `FreePlantHand`（种子雨 / 拉霸共用同一套「端着免费植物」协议）
-		if (!FreePlantHand.take(host, manager, card, HAND_PREVIEW_OFFSET))
+		// 统一走 `FreePlantHand`（种子雨 / 拉霸共用同一套「端着免费植物」协议）；
+		// 回调是「把这张种子包删掉」，不扣阳光
+		if (!FreePlantHand.take(host, manager, card, FreePlantHand.DEFAULT_CURSOR_OFFSET,
+				Callable.From(() => _consume_packet(packet))))
+		{
+			return;
+		}
+		_held_packets[packet] = _hand != null ? _hand.get_item() : null;
+		if (_packet_tweens.TryGetValue(packet, out var tween) && tween != null && tween.IsValid())
+		{
+			tween.Kill();
+		}
+		packet.Modulate = SeedPacketWidget.DISABLED_TINT;
+		packet.set_clickable(false);
+		// 端着的时候同样要画「将要种在这一格」的虚影（原版 `CursorPreview`）
+		_show_ghost(card);
+	}
+
+	/// <summary>
+	/// 落格虚影：与卡槽卡同一份 `PlantPlacementPreview`，判定用 `FreePlantHand.can_place`
+	/// （和绿色角框提示同一个口径）
+	/// </summary>
+	private void _show_ghost(CardDef card)
+	{
+		if (host == null || !IsInstanceValid(host) || !host.HasMethod("show_free_plant_preview"))
+		{
+			return;
+		}
+		host.Call("show_free_plant_preview", card,
+			Callable.From((int lane, int col) =>
+				FreePlantHand.can_place(host, manager, new Vector2I(col, lane)) ? "" : "blocked"));
+	}
+
+	/// <summary>
+	/// 收掉落格虚影（种下 / 放下 / 清场）
+	/// </summary>
+	private void _clear_ghost()
+	{
+		if (host != null && IsInstanceValid(host) && host.HasMethod("clear_plant_preview"))
+		{
+			host.Call("clear_plant_preview");
+		}
+	}
+
+	/// <summary>
+	/// 种下成功：这张种子包用掉了（原版 `aCoin->Die()`）
+	/// </summary>
+	public void _consume_packet(SeedPacketWidget packet)
+	{
+		if (!IsInstanceValid(packet))
 		{
 			return;
 		}
 		_packets.Remove(packet);
+		_packet_life.Remove(packet);
+		_packet_tweens.Remove(packet);
+		_held_packets.Remove(packet);
+		_clear_ghost();
 		packet.QueueFree();
+	}
+
+	/// <summary>
+	/// 手持物被放下（ESC / 换手）：端着的那张退回场上（原版 `DroppedUsableSeed()`）
+	///
+	/// 已经种下的那张在 `_consume_packet()` 里摘掉了，这里对不上号，不会误恢复。
+	/// </summary>
+	private void _on_hand_item_cleared(HeldItem previous)
+	{
+		if (previous == null || _held_packets.Count == 0)
+		{
+			return;
+		}
+		var released = new System.Collections.Generic.List<SeedPacketWidget>();
+		foreach (var pair in _held_packets)
+		{
+			if (pair.Value == previous)
+			{
+				released.Add(pair.Key);
+			}
+		}
+		foreach (var packet in released)
+		{
+			_held_packets.Remove(packet);
+			if (!IsInstanceValid(packet))
+			{
+				_packets.Remove(packet);
+				_packet_life.Remove(packet);
+				_packet_tweens.Remove(packet);
+				continue;
+			}
+			packet.Modulate = Colors.White;
+			packet.set_clickable(true);
+		}
+		_clear_ghost();
 	}
 
 	/// <summary>
@@ -785,6 +992,9 @@ public partial class SlotMachineMode : BattleMode
 
 	/// <summary>
 	/// 胜利：原版 `UpdateSlotMachine` 在阳光 ≥ 2000 时掉奖杯；这里由关卡每帧读 `slot_award_ready`
+	///
+	/// 判据是 `mSunMoney`（卡槽余额，不含飞行途中的阳光）：原版 `aSunMoney = ClampInt(mBoard->mSunMoney, ...)`，
+	/// 1900 的「就要成功了！」与 2000 的掉奖杯都按它算，这样进度条走满与判胜同一拍。
 	/// </summary>
 	public void _check_win()
 	{
@@ -963,9 +1173,6 @@ public partial class SlotMachineMode : BattleMode
 		var stream = AssetRegistry.get_audio(path);
 		if (stream != null)
 		{
-	///
-	/// 判据是 `mSunMoney`（卡槽余额，不含飞行途中的阳光）：原版 `aSunMoney = ClampInt(mBoard->mSunMoney, ...)`，
-	/// 1900 的「就要成功了！」与 2000 的掉奖杯都按它算，这样进度条走满与判胜同一拍。
 			SoundManager.Instance.play_sfx_with_pool(stream);
 		}
 	}

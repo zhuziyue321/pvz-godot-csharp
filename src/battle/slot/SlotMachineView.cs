@@ -14,13 +14,17 @@ namespace Pvz;
 ///     （`Pack` 口径的 247/189 再按截图 +10 —— 三张卡必须和机身窗口对齐）；
 ///   · 拉杆挂件 `SlotMachine.reanim` 的 base / shaft / ball 三轨，挂件原点
 ///     `(106, -20)` = `handleRect(mX 483) - 377, mY - 20`；点热区 `(483, 0, 55, 80)`；
+///     挂件要压在机身**下面**（原版 `DrawBackdrop` 先画手柄、`SeedBank::Draw()` 再压机身），
+///     所以兄弟顺序是 卷轴 → 拉杆 → 机身 → 字幕，零件不设 ZIndex；
+///   · 球柄落在 `(509, 24)`（球心）= 轨道 x/y 补半个球径；摆臂按「杆尖顶到球心」反推，
+///     球和杆永远连成一根（细节见 `_apply_lever_pose()`）；
 ///   · 跑马灯字幕 `MESSAGE_STYLE_SLOT_MACHINE`：黄色 16 号、居中在 `x = 340`、基线 `y = 93`，
 ///     透明度按 0.75 秒一周期在 64..255 之间脉动；每次上屏只停 7.5 秒（`mDuration = 750` tick），
 ///     到点自己消失，什么时候再上是 `Challenge::UpdateSlotMachine()` 的事。
 ///
 /// 拉杆动画照 `SlotMachine.reanim`：
 ///   `anim_pull` 帧 0→5（36fps，约 0.14s），`anim_return` 帧 4→9（24fps；9 环绕回 0 = 帧 4），
-///   帧间线性插值；摆臂绕贴图中心旋转（`kx` 296°→422°），球柄跟着换位换大小。
+///   帧间线性插值；摆臂取 `kx` 296°→422° 与 `sx/sy` 的透视缩短，球柄按 `ball` 轨道换位换大小。
 ///   前三次拉杆之前整根手柄按原版灰度三角波闪烁（55..255，周期 75 tick）。
 ///
 /// 移植自 `src/battle/slot/slot_machine_view.gd`（`extends Control`）；签名由 C0 契约波次冻结，实现层只改函数体。
@@ -234,6 +238,12 @@ public partial class SlotMachineView : Control
 			_reels.Add(reel);
 		}
 
+		// 拉杆要压在机身**下面**：原版 `Challenge::DrawSlotMachine()` 在 `DrawBackdrop`
+		// 里画手柄、`SeedBank::Draw()` 后才把 `IMAGE_SLOTMACHINE_OVERLAY` 压上去，手柄的
+		// 杆根与底座（`base`）本来就是被机身右沿盖住的。本作按兄弟顺序还原这条：卷轴 →
+		// 拉杆 → 机身 → 字幕，谁都别再设 ZIndex（一设就跳出手动叠放顺序）。
+		_build_lever();
+
 		_overlay = new TextureRect();
 		_overlay.Name = "Overlay";
 		_overlay.Texture = AssetRegistry.get_texture(OVERLAY_TEXTURE);
@@ -245,7 +255,6 @@ public partial class SlotMachineView : Control
 		}
 		AddChild(_overlay);
 
-		_build_lever();
 		_build_message();
 		_apply_lever_pose(0.0f);
 		SetProcess(true);
@@ -433,6 +442,13 @@ public partial class SlotMachineView : Control
 
 	/// <summary>
 	/// 摆到帧 [param frame_pos]（0..8，小数 = 两帧间线性插值；回弹段经 9 环绕回 0）
+	///
+	/// 球柄位置：`ball` 轨道的 x/y 实测是**贴球左上角**记的（照着当中心摆，球会整体偏左上
+	/// 半个球径，实机就是球顶到屏幕上沿、摆臂从球底下一截露出来），所以先补半个球径再当球心。
+	/// 摆臂只取 `shaft` 轨道的**角度与缩放**，杆心反推成「杆尖顶到球心」：
+	/// `杆心 = 球心 - 方向 × 半长`。reanim 里 shaft 的 x/y 是照 3D 透视手调的（杆一边转一边
+	/// 缩短），照着摆的话杆尖会停在球心下方 10~26 px，实机就是「球浮在杆上面」；杆根那一头
+	/// 照样落到机身右沿（机身盖住），所以这么反推不影响外观，反而和原版手柄连成一根。
 	/// </summary>
 	public void _apply_lever_pose(float frame_pos)
 	{
@@ -444,15 +460,24 @@ public partial class SlotMachineView : Control
 		var f0 = Mathf.Clamp((int)Mathf.Floor(frame_pos), 0, LEVER_FRAME_COUNT - 1);
 		var f1 = (f0 + 1) % LEVER_FRAME_COUNT;
 		var frac = Mathf.Clamp(frame_pos - f0, 0.0f, 1.0f);
-		var shaft_a = SHAFT_FRAMES[f0].AsGodotArray();
-		var shaft_b = SHAFT_FRAMES[f1].AsGodotArray();
-		_shaft.Position = shaft_a[0].AsVector2().Lerp(shaft_b[0].AsVector2(), frac) - SHAFT_SIZE * 0.5f;
-		_shaft.RotationDegrees = Mathf.Lerp(shaft_a[1].AsSingle(), shaft_b[1].AsSingle(), frac);
-		_shaft.Scale = shaft_a[2].AsVector2().Lerp(shaft_b[2].AsVector2(), frac);
 		var ball_a = BALL_FRAMES[f0].AsGodotArray();
 		var ball_b = BALL_FRAMES[f1].AsGodotArray();
-		_ball.Position = ball_a[0].AsVector2().Lerp(ball_b[0].AsVector2(), frac) - BALL_SIZE * 0.5f;
-		_ball.Scale = Vector2.One * Mathf.Lerp(ball_a[1].AsSingle(), ball_b[1].AsSingle(), frac);
+		var ball_scale = Mathf.Lerp(ball_a[1].AsSingle(), ball_b[1].AsSingle(), frac);
+		var ball_center = ball_a[0].AsVector2().Lerp(ball_b[0].AsVector2(), frac)
+			+ Vector2.One * (BALL_SIZE.X * ball_scale * 0.5f);
+		_ball.Position = ball_center - BALL_SIZE * 0.5f;
+		_ball.Scale = Vector2.One * ball_scale;
+
+		var shaft_a = SHAFT_FRAMES[f0].AsGodotArray();
+		var shaft_b = SHAFT_FRAMES[f1].AsGodotArray();
+		var angle = Mathf.Lerp(shaft_a[1].AsSingle(), shaft_b[1].AsSingle(), frac);
+		var scale = shaft_a[2].AsVector2().Lerp(shaft_b[2].AsVector2(), frac);
+		var radians = Mathf.DegToRad(angle);
+		var axis = new Vector2(Mathf.Cos(radians), Mathf.Sin(radians));
+		var half_length = SHAFT_SIZE.X * scale.X * 0.5f;
+		_shaft.RotationDegrees = angle;
+		_shaft.Scale = scale;
+		_shaft.Position = ball_center - axis * half_length - SHAFT_SIZE * 0.5f;
 	}
 
 	public void _build_lever()
@@ -462,10 +487,11 @@ public partial class SlotMachineView : Control
 		_lever_root.Position = LEVER_ROOT;
 		AddChild(_lever_root);
 
-		// 原版 track 顺序：shaft 在 base 下面（底座压住杆根），ball 最上
-		_base = _make_part(BASE_TEXTURE, "Base", BASE_SIZE, 1);
-		_shaft = _make_part(SHAFT_TEXTURE, "Shaft", SHAFT_SIZE, 0);
-		_ball = _make_part(BALL_TEXTURE, "Ball", BALL_SIZE, 2);
+		// 原版 track 顺序：shaft 在 base 下面（底座压住杆根），ball 最上。兄弟顺序即叠放顺序，
+		// 不再给零件设 ZIndex —— 设了会连机身一起压过去（机身也是本控件的兄弟）。
+		_shaft = _make_part(SHAFT_TEXTURE, "Shaft", SHAFT_SIZE);
+		_base = _make_part(BASE_TEXTURE, "Base", BASE_SIZE);
+		_ball = _make_part(BALL_TEXTURE, "Ball", BALL_SIZE);
 		var base_scale = BASE_FRAME.Z;
 		_base.Position = new Vector2(BASE_FRAME.X, BASE_FRAME.Y) - BASE_SIZE * 0.5f;
 		_base.Scale = new Vector2(base_scale, base_scale);
@@ -481,7 +507,7 @@ public partial class SlotMachineView : Control
 		AddChild(_lever_button);
 	}
 
-	public TextureRect _make_part(string texture_path, string node_name, Vector2 part_size, int z)
+	public TextureRect _make_part(string texture_path, string node_name, Vector2 part_size)
 	{
 		var part = new TextureRect();
 		part.Name = node_name;
@@ -490,7 +516,6 @@ public partial class SlotMachineView : Control
 		part.PivotOffset = part_size * 0.5f;
 		part.ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize;
 		part.StretchMode = TextureRect.StretchModeEnum.Scale;
-		part.ZIndex = z;
 		part.MouseFilter = MouseFilterEnum.Ignore;
 		_lever_root.AddChild(part);
 		return part;

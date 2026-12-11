@@ -22,6 +22,14 @@ public partial class DiamondCoin : CoinBase
 	public const string DIAMOND_SCENE = "res://assets/reanim/coins/diamond/Diamond.scn";
 
 	/// <summary>
+	/// 捡钻石的响声（原版 `Coin::PlayCollectSound()` 的 `SOUND_DIAMOND`）。
+	///
+	/// `pak/sounds/diamond.au` 是 AU 格式，Godot 读不了，按红线转成 `assets/` 里的 wav
+	/// （转换口径见 `docs/模块/拉霸.md`）。
+	/// </summary>
+	public const string DIAMOND_PICK_SOUND = "res://assets/sounds/sfx/diamond.wav";
+
+	/// <summary>
 	/// 判定框（原版钻石沿用 60x60，这里按贴图 68x52 报）
 	/// </summary>
 	public static readonly Vector2 DIAMOND_SIZE = new Vector2(68.0f, 52.0f);
@@ -51,6 +59,11 @@ public partial class DiamondCoin : CoinBase
 	public override float disappear_seconds()
 	{
 		return DISAPPEAR_DIAMOND_SECONDS;
+	}
+
+	public override string pick_sound()
+	{
+		return DIAMOND_PICK_SOUND;
 	}
 
 	public override void build_face()

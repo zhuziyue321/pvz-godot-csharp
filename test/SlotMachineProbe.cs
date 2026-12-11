@@ -197,6 +197,96 @@ public partial class SlotMachineProbe : Node2D
 			_fail($"triple plant dropped {packets_after - packets_before} packets, want 3");
 		}
 
+		// 5.1 点一张免费种子包：进手持物、卡本体留在场上（原版 `Coin::Collect()` 不删硬币）；
+		//     放下要退回、种下才收（`aCoin->Die()`）
+		var hand = screen.get_hand_system();
+		var map = screen.get_battle_map();
+		mode._drop_seed_packet("pvz:peashooter", 300.0f);
+		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+		int packets_live = _count_packets(battlefield);
+		SeedPacketWidget reward = null;
+		foreach (Node child in battlefield.GetChildren())
+		{
+			if (child is SeedPacketWidget candidate && candidate.card != null)
+			{
+				reward = candidate;
+				break;
+			}
+		}
+		if (hand == null || map == null || reward == null || packets_live < 1)
+		{
+			_fail($"reward packet missing: hand={hand != null} map={map != null} packet={reward != null} packets={packets_live}");
+			_finish();
+			return;
+		}
+		reward.EmitSignal(SeedPacketWidget.SignalName.clicked, 0);
+		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+		if (!hand.has_item() || _count_packets(battlefield) != packets_live)
+		{
+			_fail($"slot take wrong: hand={hand.has_item()} packets={_count_packets(battlefield)}");
+		}
+		hand.clear();
+		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+		if (hand.has_item() || _count_packets(battlefield) != packets_live)
+		{
+			_fail($"slot drop wrong: hand={hand.has_item()} packets={_count_packets(battlefield)}");
+		}
+		reward.EmitSignal(SeedPacketWidget.SignalName.clicked, 0);
+		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+		var held = hand.get_item();
+		if (held == null)
+		{
+			_fail("slot re-take failed");
+			_finish();
+			return;
+		}
+		var plant_id = new StringName(held.payload.AsGodotDictionary()["plant_id"].AsString());
+		Vector2 at = Vector2.Zero;
+		Vector2I good_cell = new(-1, -1);
+		for (int row = 0; row < map.rows && good_cell.X < 0; row++)
+		{
+			for (int col = 0; col < 9 && good_cell.X < 0; col++)
+			{
+				if (manager.get_plant_place_reject_reason(plant_id, row, col) == "")
+				{
+					good_cell = new Vector2I(col, row);
+					at = map.get_battle_origin() + map.get_cell_center(col, row);
+				}
+			}
+		}
+		bool cell_found = good_cell.X >= 0;
+
+		// 5.2 端着的时候要有落格虚影（原版 `CursorPreview`）；种下后收掉
+		var preview = _find_preview(screen);
+		if (preview == null)
+		{
+			_fail("no placement preview node");
+		}
+		else if (cell_found)
+		{
+			preview.set_target_cell(good_cell);
+			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+			Log.Info($"probe: slot ghost cell={good_cell} showing={preview.is_showing()}");
+			if (!preview.is_showing())
+			{
+				_fail("held slot packet shows no placement ghost");
+			}
+			preview.set_target_cell(null);
+		}
+
+		hand._trigger(at);
+		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+		Log.Info($"probe: slot reward planted={cell_found} held={hand.has_item()} packets={_count_packets(battlefield)}");
+		if (!cell_found || hand.has_item() || _count_packets(battlefield) != packets_live - 1)
+		{
+			_fail("slot free packet was not consumed on planting");
+		}
+		if (preview != null && preview.is_showing())
+		{
+			_fail("slot ghost stayed after planting");
+		}
+
 		// 6. 1900 阳光提示、2000 阳光判胜（最后做：判胜会结束这一局）
 		// 判胜标记在**这一局自己的关卡实例**上，不是第 1 步那个新建的定义对象
 		var live_level = screen.get_battle_level();
@@ -226,6 +316,27 @@ public partial class SlotMachineProbe : Node2D
 		}
 
 		_finish();
+	}
+
+	/// <summary>
+	/// 找战斗里的落格虚影节点（`PlantPlacementPreview` 是 `BattleScreen` 的私有字段，
+	/// 探针只能按类型从树上捞）
+	/// </summary>
+	private static PlantPlacementPreview _find_preview(Node root)
+	{
+		foreach (Node child in root.GetChildren())
+		{
+			if (child is PlantPlacementPreview preview)
+			{
+				return preview;
+			}
+			PlantPlacementPreview nested = _find_preview(child);
+			if (nested != null)
+			{
+				return nested;
+			}
+		}
+		return null;
 	}
 
 	private static int _count_packets(Node battlefield)
