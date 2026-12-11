@@ -71,6 +71,16 @@ public partial class IzombieLevel : BattleLevel
 	/// </summary>
 	public int challenge_index = -1;
 
+	/// <summary>
+	/// 一口脑子 = 进度条一格（原版 `I_ZOMBIE_WINNING_SCORE`，等于草坪行数 5）
+	/// </summary>
+	public const int BRAINS_TO_WIN = 5;
+
+	/// <summary>
+	/// 本局宿主（`_run_flow` 里存一份：基类的 `_host` 是私有的，进度条要自己问管理器）
+	/// </summary>
+	private BattleScreen _screen = null;
+
 	public IzombieLevel()
 	{
 				display_name = "";
@@ -122,6 +132,7 @@ public partial class IzombieLevel : BattleLevel
 	public override async Task run_flow(Node host)
 	{
 				bind_host(host);
+		_screen = host as BattleScreen;
 		await set_seed_bank();
 		if (_is_cancelled())
 			return;
@@ -184,6 +195,45 @@ public partial class IzombieLevel : BattleLevel
 				break;
 		}
 		return layout;
+	}
+
+	/// <summary>
+	/// 进度条：吃掉的脑子 / 5（原版 `Challenge::IZombieEatBrain()` 里
+	/// `mProgressMeterWidth = TodAnimateCurve(0, I_ZOMBIE_WINNING_SCORE, mChallengeScore, ...)`）
+	///
+	/// 本关没有波次（`spawn_waves = false`），条只能靠这里给比例才会显示；
+	/// 原版 `Board::HasProgressMeter()` 把我是僵尸列在「宽度 0 也画」的头一批里，所以返回 0 而不是 -1。
+	/// </summary>
+	public override float get_progress_ratio_override()
+	{
+				var manager = _manager();
+		if (manager == null)
+			return 0.0f;
+		return Mathf.Clamp((float)manager.get_brains_eaten() / BRAINS_TO_WIN, 0.0f, 1.0f);
+	}
+
+	/// <summary>
+	/// 进度条正中写「脑子/5 吃掉的脑子」（原版 `DrawProgressMeter()` 的 I_ZOMBIE 分支：
+	/// `%d/%d [BRAINS]`）
+	/// </summary>
+	public override string get_progress_meter_text()
+	{
+				var manager = _manager();
+		if (manager == null)
+			return "";
+		int eaten = Mathf.Clamp(manager.get_brains_eaten(), 0, BRAINS_TO_WIN);
+		return $"{eaten}/{BRAINS_TO_WIN} {LawnStrings.get("BRAINS", "吃掉的脑子")}";
+	}
+
+	/// <summary>
+	/// 本局战斗管理器（宿主还在、管理器已建好才有；没建好返回 null）
+	/// </summary>
+	public BattleManager _manager()
+	{
+				if (_screen == null || !GodotObject.IsInstanceValid(_screen))
+			return null;
+		var manager = _screen.get_battle_manager();
+		return manager != null && GodotObject.IsInstanceValid(manager) ? manager : null;
 	}
 
 	/// <summary>

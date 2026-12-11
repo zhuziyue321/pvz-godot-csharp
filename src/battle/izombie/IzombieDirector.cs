@@ -246,6 +246,8 @@ public partial class IzombieDirector : BattleMode
 	public bool is_round_cleared()
 	{
 		return manager == null || manager.get_brain_count() <= 0;
+		// 原版 `IZombieInitLevel()` 每轮 `mChallengeScore = 0`：进度条和「N/5」跟着回零
+		manager.reset_brains_eaten();
 	}
 
 	/// <summary>

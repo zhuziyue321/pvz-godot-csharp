@@ -1412,6 +1412,15 @@ public partial class BattleManager : Node
 		return _brains_eaten;
 	}
 
+	/// <summary>
+	/// 把「已吃掉的脑子数」清零（我是僵尸换轮用：原版 `IZombieInitLevel()` 每轮把
+	/// `mChallengeScore` 归零，进度条 / 「N/5」文字才回得到 0）
+	/// </summary>
+	public void reset_brains_eaten()
+	{
+		_brains_eaten = 0;
+	}
+
 	public void _on_brain_eaten(int lane)
 	{
 		_brains_eaten += 1;
