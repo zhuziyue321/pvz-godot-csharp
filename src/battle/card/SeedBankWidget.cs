@@ -266,8 +266,12 @@ public partial class SeedBankWidget : Control
 		{
 			_background_extension.Visible = true;
 			_background_extension.Position = new Vector2(BANK_SIZE.X - RIGHT_EDGE_WIDTH, 0.0f);
-			_background_extension.Size = new Vector2(extra + RIGHT_EDGE_WIDTH, BANK_SIZE.Y);
+			// 先换贴图再定尺寸：TextureRect 的 `ExpandMode = KeepSize` 下最小尺寸跟着
+			// **当前**贴图走，场景里它还是 446 宽的底图，先写 Size 会被夹回 446 —— 整条
+			// 卡槽栏就多出半截空木条（10 格时本该 599，实际画到 880）。换了 12px 窄条
+			// 贴图后再写 Size 才是 `extra + 12`。
 			_background_extension.Texture = _make_extension_texture(extra);
+			_background_extension.Size = new Vector2(extra + RIGHT_EDGE_WIDTH, BANK_SIZE.Y);
 		}
 		for (var i = 0; i < count; i++)
 		{
