@@ -13,7 +13,7 @@ namespace Pvz;
 /// 数据：`ZombieSpawner` 开场预生成的整关出怪表（= 原版 `mZombiesInWave`），
 /// 不是「关卡允许表」也不是「只摆 3 只」：
 ///   · 统计每种僵尸的实际数量，按预览容量（10 / 小鬼关 15 / 浓雾·迷你 boss 18）折算预览只数；
-///   · 旗帜 / 雪人 / 雪橇按原版规则跳过（雪橇只在雪橇小游戏里预览，本作还没接模式）；
+///   · 旗帜 / 雪人 / 雪橇按原版规则跳过（雪橇只在迷你游戏「全面冻结」里预览，见 `_is_bobsled_bonanza()`）；
 ///   · 泳池关只要出过普僵 / 铁桶，就补 1 只鸭子救生圈（原版 `ZOMBIE_DUCKY_TUBE`）。
 ///
 /// 摆法：5x5 街道格子；2x2 巨人先占位、冰车只能落在最右列、蹦极固定 (0,0)；
@@ -29,7 +29,7 @@ namespace Pvz;
 /// 僵尸本体尺寸不变 —— 必须和场上真僵尸一样大。
 ///
 /// 与原版的差异：
-///   · 冰橇预览的 3 名「同车僵尸」没建（本作连雪橇小游戏都没有，这条分支走不到）；
+///   · 冰橇预览的同车 3 名队员没建（预览只画 1 辆，见 `模块/迷你游戏-全面冻结.md` §4）；
 ///   · 蹦极只播 `drop` 动画，原版的上下浮动高度（`PHASE_BUNGEE_CUTSCENE`）未移植；
 ///   · 僵尸不参与战斗：只建 `ZombieAnimator` + 影子；动作照原版 `Zombie::LoadReanim()`
 ///     的 `!IsOnBoard()` 分支播 `idle2` / `idle`（棋盘上的僵尸才播 walk，预览不是）。
@@ -370,6 +370,7 @@ public partial class ZombiePreview : Node2D
 	///
 	/// 照原版：旗帜 / 雪人（非浓雾）/ 雪橇（非雪橇小游戏）跳过且不计入 total；
 	/// 蹦极 / 雪橇的种类计数封顶 1，但 total 仍按实际只数累加。
+	/// 坚不可摧在统计之后把所有允许出怪的类型补到至少 1 只（原版 `IsLastStand()` 分支）。
 	/// </summary>
 	public GodotDictionary _count_types(Godot.Collections.Array<StringName> all_ids)
 	{
@@ -395,6 +396,20 @@ public partial class ZombiePreview : Node2D
 				counts[zombie_id] = 1;
 			}
 			total += 1;
+		}
+		// 坚不可摧：除雪人外，所有允许出怪的类型至少计 1 只（原版 `CutScene.cpp:584` 的
+		// `IsLastStand()` 分支；这一步不补 total，所以各型比例照原版口径略偏）
+		if (_is_last_stand())
+		{
+			foreach (var zombie_id in _allowed_zombie_ids())
+			{
+				if (zombie_id == ZOMBIE_YETI)
+				{
+					continue;
+				}
+				var current = counts.ContainsKey(zombie_id) ? counts[zombie_id].AsInt32() : 0;
+				counts[zombie_id] = Math.Max(current, 1);
+			}
 		}
 		// 泳池关：出过普僵 / 铁桶就补一只鸭子圈（原版同序，且不计入 total）
 		if (_is_pool_stage() && _has_any(counts, DUCKY_TRIGGER_IDS))
@@ -441,7 +456,9 @@ public partial class ZombiePreview : Node2D
 		{
 			return CAPACITY_LITTLE_TROUBLE;
 		}
-		if (_is_stormy_night() || _is_mini_boss())
+		// 原版写的是 `(IsStormyNightLevel() && IsAdventureMode()) || IsMiniBossLevel()`：
+		// 迷你游戏「暴雨之夜」不算冒险模式，容量仍是 10
+		if ((_is_stormy_night() && _adventure_level() > 0) || _is_mini_boss())
 		{
 			return CAPACITY_BIG;
 		}
@@ -736,7 +753,28 @@ public partial class ZombiePreview : Node2D
 		{
 			animator.install_flag_pole();
 		}
+		attach_zombotany_head(root, animator, animator.definition);
 		_roots.Add(root);
+	}
+
+	/// <summary>
+	/// 预览僵尸挂植物头（开场展示 / 图鉴）
+	///
+	/// 预览只建 `ZombieAnimator`，不走 `Zombie._setup_behavior()`，`ZombieZombotanyComponent`
+	/// 就不会被装配——头也就没了。原版预览 `PlaceAZombie()` 建的是真 `Zombie`，
+	/// `ZombieInitialize()` 一样走 `ZOMBIE_*_HEAD` 分支把头挂上去。
+	/// 这里用组件的预览模式补一颗：只借动画器挂头 + 对位，不推进豌豆 / 窝瓜 / 辣椒的行为。
+	/// </summary>
+	public static void attach_zombotany_head(Node root, ZombieAnimator animator, ZombieDef def)
+	{
+		if (root == null || animator == null || def == null || !def.is_zombotany())
+		{
+			return;
+		}
+		var head = new ZombieZombotanyComponent { Name = "ZombotanyComponent" };
+		root.AddChild(head);
+		head.setup_preview(animator, def.zombotany_head);
+		head.start();
 	}
 
 	/// <summary>
@@ -865,6 +903,32 @@ public partial class ZombiePreview : Node2D
 	public bool _is_little_trouble()
 	{
 		return _manager != null && _manager.level != null && _manager.level.is_little_trouble;
+	}
+
+	/// <summary>
+	/// 原版 `IsLastStand()`：关卡数据 `is_last_stand`（迷你游戏「坚不可摧」）
+	/// </summary>
+	public bool _is_last_stand()
+	{
+		return _manager != null && _manager.level != null && _manager.level.is_last_stand;
+	}
+
+	/// <summary>
+	/// 本关允许出怪的类型（原版 `mZombieAllowed`）：优先关卡写死的 `allowed_zombies`，
+	/// 留空时按登记表兜底（`BattleLevel.get_allowed_zombies()`）
+	/// </summary>
+	public Godot.Collections.Array<StringName> _allowed_zombie_ids()
+	{
+		if (_manager == null || _manager.level == null)
+		{
+			return new Godot.Collections.Array<StringName>();
+		}
+		var list = _manager.level.allowed_zombies;
+		if (list.Count == 0 && _manager.registries != null)
+		{
+			list = _manager.level.get_allowed_zombies(_manager.registries);
+		}
+		return list;
 	}
 
 	/// <summary>
