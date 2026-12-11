@@ -88,6 +88,29 @@ public partial class PlantAnimator : ReanimAnimator
 	public static readonly StringName FACE_TRACK = "Anim_face";
 
 	/// <summary>
+	/// 双向射手两个头挂的锚点：原版
+	/// `AttachToAnotherReanimation(aBodyReanim, "anim_idle")`。
+	///
+	/// 这是一条只有 x/y 的「茎中点」标记轨道，R2GA 给它建的是没有贴图的占位 `Sprite2D`；
+	/// 二进制重烘时被 `tools/rebake_prune.py` 当死节点剪掉了（连动画里的轨道一起），
+	/// 所以现在的 `.scn` 里取不到它。
+	/// </summary>
+	public static readonly StringName SPLIT_ANCHOR_TRACK = "Anim_idle";
+
+	/// <summary>
+	/// 锚点被剪枝后的替身：`anim_idle` 就等于茎上下两截的中点（逐帧对比原轨道差 ≤1 px），
+	/// 两根茎的位移均值还原同一条摆动，见 [method _collect_split_anchors]
+	/// </summary>
+	public static readonly StringName STEM_BOTTOM_TRACK = "Stalk_bottom";
+
+	public static readonly StringName STEM_TOP_TRACK = "Stalk_top";
+
+	/// <summary>
+	/// 后脑（`SplitPea_head`）的贴图轨道：确认后脑层装的是对的那个场景
+	/// </summary>
+	public static readonly StringName BACK_HEAD_TRACK = "SplitPea_head";
+
+	/// <summary>
 	/// 本实例对应的植物定义（`setup()` / `setup_layered()` 成功后才有）
 	/// </summary>
 	public PlantDef definition = null;
@@ -202,6 +225,13 @@ public partial class PlantAnimator : ReanimAnimator
 	/// 挂点基准帧姿势（身体茎在 `anim_idle` 第 0 秒 / 头脸在 `anim_head_idle` 第 0 秒）
 	/// </summary>
 	private Transform2D _stem_base = Transform2D.Identity;
+
+	/// <summary>
+	/// 双向射手的挂点（`Anim_idle`；被剪枝后是茎上下两截）与其基准帧位置
+	/// </summary>
+	private Godot.Collections.Array<Sprite2D> _split_anchors = new Godot.Collections.Array<Sprite2D> {  };
+
+	private Godot.Collections.Array<Vector2> _split_anchor_bases = new Godot.Collections.Array<Vector2> {  };
 
 	private Transform2D _face_base = Transform2D.Identity;
 
@@ -553,7 +583,7 @@ public partial class PlantAnimator : ReanimAnimator
 	{
 		definition = def;
 		_split_pea = true;
-		_stem_track = "Anim_idle";
+		_stem_track = SPLIT_ANCHOR_TRACK;
 		_body_anim = new StringName(def.reanim_name + "_idle");
 		_head_anim = new StringName(def.reanim_name + "_head_idle");
 		_shoot_anim = new StringName(def.reanim_name + "_shooting");
@@ -564,10 +594,13 @@ public partial class PlantAnimator : ReanimAnimator
 		_head_layer = _create_layer(HEAD_LAYER_NAME);
 		_back_layer = _create_layer("BackHeadLayer");
 		_blink_layer = _create_layer(BLINK_LAYER_NAME);
+		/* `Anim_idle` / `Anim_splitpea_idle` 这两条挂点轨道没有贴图，重烘时被剪掉了，
+		   不能再拿 `get_sprite()` 判空（那样整株会静默退回单场景、两个头都不画）。
+		   挂点改成：有 `Anim_idle` 就用它，没有就用茎上下两截求中点。 */
 		if (_body_layer == null || _head_layer == null || _back_layer == null || _blink_layer == null
-				|| _body_layer.get_sprite(_stem_track) == null
 				|| _head_layer.get_sprite(FACE_TRACK) == null
-				|| _back_layer.get_sprite("Anim_splitpea_idle") == null)
+				|| _back_layer.get_sprite(BACK_HEAD_TRACK) == null
+				|| !_collect_split_anchors())
 		{
 			Log.Warn($"PlantAnimator：{def.id} 的双向射手挂点不全，退回单场景播放");
 			_drop_layers();
@@ -1052,6 +1085,10 @@ public partial class PlantAnimator : ReanimAnimator
 			{
 				_read_head_bases();
 			}
+			else if (_split_pea)
+			{
+				_read_split_anchor_bases();
+			}
 			else
 			{
 				_stem_base = _read_transform(_body_layer, _stem_track);
@@ -1450,20 +1487,33 @@ public partial class PlantAnimator : ReanimAnimator
 	}
 
 	/// <summary>
-	/// 双向射手：前后两个头都贴身体的 `Anim_idle`，眨眼再贴前脑的脸
+	/// 双向射手：前后两个头都贴身体的 `anim_idle`，眨眼再贴前脑的脸
+	///
+	/// 原版 `anim_idle` 只有 x/y 关键帧（没有旋转 / 缩放），挂上来的就是一条纯位移；
+	/// 锚点被剪枝时用茎上下两截的中点代替（见 [method _collect_split_anchors]）。
 	/// </summary>
 	public void _update_split_pea_attachment()
 	{
-		if (_body_layer == null || _head_layer == null || _back_layer == null)
+		if (_body_layer == null || _head_layer == null || _back_layer == null
+				|| _split_anchors.Count == 0 || _split_anchor_bases.Count != _split_anchors.Count)
 		{
 			return;
 		}
-		var anchor = _body_layer.get_sprite(_stem_track);
-		if (anchor == null)
+		Vector2 delta = Vector2.Zero;
+		for (int index = 0; index < _split_anchors.Count; index++)
 		{
-			return;
+			Sprite2D anchor = _split_anchors[index];
+			if (anchor == null || !IsInstanceValid(anchor))
+			{
+				return;
+			}
+			delta += anchor.Position - _split_anchor_bases[index];
 		}
-		var head_transform = anchor.Transform * _stem_base.AffineInverse();
+		delta /= _split_anchors.Count;
+		/* 精灵坐标在层根里面（被 `draw_scale` 缩过），层根的平移不受那份缩放影响，
+		   乘回去才是和身体同一像素量的位移 */
+		delta *= _body_layer.get_draw_scale();
+		var head_transform = new Transform2D(0.0f, delta);
 		_head_layer.Transform = head_transform;
 		_back_layer.Transform = head_transform;
 		var face = _head_layer.get_sprite(FACE_TRACK);
@@ -1472,6 +1522,51 @@ public partial class PlantAnimator : ReanimAnimator
 			return;
 		}
 		_blink_layer.Transform = head_transform * face.Transform * _face_base.AffineInverse();
+	}
+
+	/// <summary>
+	/// 收双向射手的挂点：优先原版那条 `Anim_idle`；被重烘剪枝时退回茎上下两截（求中点）
+	///
+	/// 原版两个头都挂 `anim_idle`（`Plant::PlantInitialize()` 的 `SEED_SPLITPEA` 分支）。
+	/// R2GA 的占位节点被 `tools/rebake_prune.py` 剪掉后场景里没有这条轨道了，
+	/// 而 `anim_idle` 的逐帧坐标正是 `stalk_bottom` 与 `stalk_top` 的中点（误差 ≤1 px），
+	/// 拿两根茎的平均位移继续还原同一条摆动。
+	/// </summary>
+	public bool _collect_split_anchors()
+	{
+		_split_anchors.Clear();
+		_split_anchor_bases.Clear();
+		if (_body_layer == null)
+		{
+			return false;
+		}
+		Sprite2D marker = _body_layer.get_sprite(SPLIT_ANCHOR_TRACK);
+		if (marker != null)
+		{
+			_split_anchors.Add(marker);
+			return true;
+		}
+		Sprite2D bottom = _body_layer.get_sprite(STEM_BOTTOM_TRACK);
+		Sprite2D top = _body_layer.get_sprite(STEM_TOP_TRACK);
+		if (bottom == null || top == null)
+		{
+			return false;
+		}
+		_split_anchors.Add(bottom);
+		_split_anchors.Add(top);
+		return true;
+	}
+
+	/// <summary>
+	/// 记挂点在基准帧（身体 `idle` 第 0 帧）的位置；之后每帧只取位移，不整体平移一次
+	/// </summary>
+	public void _read_split_anchor_bases()
+	{
+		_split_anchor_bases.Clear();
+		foreach (Sprite2D anchor in _split_anchors)
+		{
+			_split_anchor_bases.Add(anchor != null && IsInstanceValid(anchor) ? anchor.Position : Vector2.Zero);
+		}
 	}
 
 	/// <summary>
@@ -1557,6 +1652,8 @@ public partial class PlantAnimator : ReanimAnimator
 		_head_face_bases = new Godot.Collections.Array<Transform2D> { Transform2D.Identity, Transform2D.Identity, Transform2D.Identity };
 		_head_face_base_ready = new Godot.Collections.Array<bool> { false, false, false };
 		_face_base_ready = false;
+		_split_anchors.Clear();
+		_split_anchor_bases.Clear();
 	}
 
 	public override void _Process(double delta)
