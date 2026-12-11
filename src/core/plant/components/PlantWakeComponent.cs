@@ -9,7 +9,8 @@ namespace Pvz;
 /// 咖啡豆：照原版 `Plant::UpdateCoffeeBean()`。
 ///
 /// 种在睡着的蘑菇头上（叠种一层），叫醒下面那株，自己播 `anim_crumble` 后消失。
-/// 原版是 `mWakeUpCounter = 100` 慢慢醒；本作 `Plant.wake_up()` 直接换回待机 + `wakeup.ogg`。
+/// 原版是 `mWakeUpCounter = 100` 慢慢醒（睡姿压弹 1 秒后才真睁眼），走
+/// `Plant.wake_up_from_coffee()`；昼夜切换那种直接醒走 `Plant.wake_up()`。
 ///
 /// 种下去时咖啡豆只占 `stack_level = 1`，下面的蘑菇仍是本格的主植物（见 `BattleManager`）。
 ///
@@ -59,7 +60,7 @@ public partial class PlantWakeComponent : PlantBehaviorComponent
 		var under = _find_sleeping_below();
 		if (under != null)
 		{
-			under.wake_up();
+			under.wake_up_from_coffee();
 		}
 		if (!play_action("crumble", false, 1.0f, Plant.TRANSITION_BLEND_SECONDS))
 		{

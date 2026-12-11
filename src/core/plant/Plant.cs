@@ -1048,6 +1048,9 @@ public partial class Plant : Entity
 	///
 	/// 100 tick 里最后 70 tick 做一次 `EASE_SIN_WAVE` 的竖向压弹（1.0 → 0.8），
 	/// 第 60 tick 播 `FOLEY_WAKEUP`（即唤醒后 0.4 秒）。
+	///
+	/// 这 1 秒里**还是睡姿**：原版只在 `mWakeUpCounter` 归零那一刻才 `SetSleeping(false)`，
+	/// 压弹量也随之消失。弹完必须先清干净再醒，否则缩放会留在植株身上（小喷菇醒完会一直扁着）。
 	/// </summary>
 	public void _advance_wake(float delta)
 	{
@@ -1070,11 +1073,41 @@ public partial class Plant : Entity
 			float progress = 1.0f - counter / 70.0f;
 			factor = 1.0f - 0.2f * Mathf.Sin(progress * Mathf.Pi * 0.5f);
 		}
+		_apply_wake_squash(factor);
+		if (_wake_left <= 0.0f)
+		{
+			// 原版 counter == 0 才 `SetSleeping(false)`：先收压弹，再换回待机
+			_clear_wake_squash();
+			set_asleep(false);
+		}
+	}
+
+	/// <summary>
+	/// 压弹：竖向缩到 [param factor]，同时下移 `80 - 80 × factor` 把底边钉回原位
+	/// （原版 `aScaleY *= aScaleFactor` + `aOffsetY += 80 - 80 × aScaleFactor`）
+	///
+	/// 位移走 `Entity.set_extra_draw_offset_y()` 叠加在每帧重算的基础绘制高度上；
+	/// 不能直接写 `animator.Position`，那一格 `_update_draw_offset()` 每帧都要用。
+	/// </summary>
+	private void _apply_wake_squash(float factor)
+	{
 		if (animator != null)
 		{
 			animator.Scale = new Vector2(animator.Scale.X, factor);
-			animator.Position = new Vector2(animator.Position.X, 80.0f - 80.0f * factor);
 		}
+		set_extra_draw_offset_y(80.0f - 80.0f * factor);
+	}
+
+	/// <summary>
+	/// 收掉压弹（竖向缩放回 1、临时偏移回 0），不留残量
+	/// </summary>
+	private void _clear_wake_squash()
+	{
+		if (animator != null)
+		{
+			animator.Scale = new Vector2(animator.Scale.X, 1.0f);
+		}
+		set_extra_draw_offset_y(0.0f);
 	}
 
 	/// <summary>
@@ -1821,7 +1854,7 @@ public partial class Plant : Entity
 	}
 
 	/// <summary>
-	/// 咖啡豆叫醒（原版 `mWakeUpCounter = 100`：1 秒弹跳 + 第 60 tick 播唤醒音）
+	/// 直接醒（原版 `SetSleeping(false)`）：昼夜切换走这里，不弹
 	/// </summary>
 	public void wake_up()
 	{
@@ -1829,7 +1862,24 @@ public partial class Plant : Entity
 		{
 			return;
 		}
+		_wake_left = 0.0f;
+		_wake_sound_left = 0.0f;
+		_clear_wake_squash();
 		set_asleep(false);
+	}
+
+	/// <summary>
+	/// 咖啡豆叫醒（原版 `SEED_INSTANT_COFFEE` 分支：`mWakeUpCounter = 100`）
+	///
+	/// 这 1 秒里仍是睡姿：只做竖向压弹、第 60 tick 播 `FOLEY_WAKEUP`，
+	/// 弹完（`_advance_wake()` 里 counter 归零）才 `SetSleeping(false)` 换回待机。
+	/// </summary>
+	public void wake_up_from_coffee()
+	{
+		if (!_asleep || _wake_left > 0.0f)
+		{
+			return;
+		}
 		_wake_left = 1.0f;
 		_wake_sound_left = 0.4f;
 	}
