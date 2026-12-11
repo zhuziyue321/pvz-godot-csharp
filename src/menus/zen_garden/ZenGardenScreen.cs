@@ -1191,8 +1191,7 @@ public partial class ZenGardenScreen : Control
             {
                 // 金水壶是「买没买」的事，不是工具格里多一格：原版 `DoFeedingTool()` 判的是
                 // `mPurchases[STORE_ITEM_GOLD_WATERINGCAN]`，手上永远是同一支水壶
-                _start_watering(plant, _save.is_tool_bought(GardenDefs.Tool.GOLD_WATERING_CAN),
-                    _world.GetGlobalMousePosition());
+                _start_watering(plant, _save.is_tool_bought(GardenDefs.Tool.GOLD_WATERING_CAN), point);
                 _drop_feeding_tool();
                 return;
             }
@@ -1610,6 +1609,11 @@ public partial class ZenGardenScreen : Control
     /// （普通壶 `AddReanimation(mX + 32, mY)`）播 `REANIM_ZENGARDEN_WATERINGCAN`，
     /// 播完一个循环才结算，见 `_settle_watering()`。
     /// 金水壶看的是**买没买**（`mPurchases[STORE_ITEM_GOLD_WATERINGCAN]`），与手上那格工具无关。
+    ///
+    /// `point` / 植物的 `Position` 都是 `Stage` 的 800×600 局部坐标（= 原版的棋盘坐标），
+    /// 这条动画要挂在 `_world` 下，所以别再混用 `GlobalPosition` / `GetGlobalMousePosition()`：
+    /// 那是根视口 1066×600 的画布坐标，`Stage` 居中后左边多一条 133px 黑边，
+    /// 直接塞进 `Position` 会让整只水壶右移一条黑边（金水壶画在指针上时看着最明显）。
     /// </summary>
     private void _start_watering(GardenPlant target, bool gold, Vector2 point)
     {
@@ -1621,7 +1625,7 @@ public partial class ZenGardenScreen : Control
             ZIndex = gold ? WATER_CAN_GOLD_Z : WATER_CAN_Z,
             Position = gold
                 ? point
-                : target.GlobalPosition + new Vector2(WATER_CAN_PLANT_OFFSET_X, 0.0f),
+                : target.Position + new Vector2(WATER_CAN_PLANT_OFFSET_X, 0.0f),
         };
         _world.AddChild(animator);
         if (!animator.setup_scene(WATER_CAN_SCENE, "花园浇水壶"))
@@ -1693,7 +1697,7 @@ public partial class ZenGardenScreen : Control
             {
                 continue;
             }
-            if (in_gold_water_range(point, plant.GlobalPosition + GardenDefs.CELL_SIZE * 0.5f))
+            if (in_gold_water_range(point, _cell_center(plant)))
             {
                 hits.Add(plant);
             }
@@ -1717,9 +1721,13 @@ public partial class ZenGardenScreen : Control
         return watered;
     }
 
+    /// <summary>
+    /// 格的判定中心：植物原点是格子左上角，`Position` 与 `Stage` / `_world` 同一套 800×600 局部坐标
+    /// （别再拿 `GlobalPosition` 跟指针比，那是带 133px 黑边的画布坐标）。
+    /// </summary>
     private static Vector2 _cell_center(GardenPlant plant)
     {
-        return plant.GlobalPosition + GardenDefs.CELL_SIZE * 0.5f;
+        return plant.Position + GardenDefs.CELL_SIZE * 0.5f;
     }
 
     /// <summary>
@@ -1747,7 +1755,7 @@ public partial class ZenGardenScreen : Control
     {
         var active = _tool == (int)GardenDefs.Tool.WATERING_CAN
             && _save != null && _save.is_tool_bought(GardenDefs.Tool.GOLD_WATERING_CAN);
-        var point = _world.GetGlobalMousePosition();
+        var point = _stage.GetLocalMousePosition();
         foreach (GardenPlant plant in _plants.Values)
         {
             if (plant != null && IsInstanceValid(plant))
