@@ -1911,7 +1911,9 @@ public partial class Zombie : Entity
 	/// </summary>
 	public override bool _shadow_follows_altitude()
 	{
-		if (pogo != null && pogo.is_bouncing())
+		// 弹跳 / 崩断后 `HEIGHT_FALLING` 都跟着 `mAltitude` 走
+		// （原版 `DrawShadow()` 的 `aShadowOffsetY` 一直含 `mBodyY`）
+		if (pogo != null && (pogo.is_bouncing() || pogo.is_falling()))
 		{
 			return true;
 		}

@@ -205,6 +205,14 @@ public partial class ZombiePogoComponent : Node
 	}
 
 	/// <summary>
+	/// 崩断后正在按 `HEIGHT_FALLING` 往下掉（`mAltitude` 还没到 0）
+	/// </summary>
+	public bool is_falling()
+	{
+		return _phase == Phase.BREAKING;
+	}
+
+	/// <summary>
 	/// 磁力菇吸杆（原版 `PogoBreak(16)`）：16 = `DAMAGE_DOESNT_LEAVE_BODY`，
 	/// 所以不喷断杆碎片（杆本体由磁力菇那边飞走），只切回普通走路
 	/// </summary>
