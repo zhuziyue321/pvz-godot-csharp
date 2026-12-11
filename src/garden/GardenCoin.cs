@@ -26,7 +26,13 @@ public partial class GardenCoin : Node2D
     public const float LIFETIME = 60.0f;
     public const float LIFETIME_DIAMOND = 60.0f;
     public const float FLY_SPEED = 900.0f;
-    public const float HIT_RADIUS = 22.0f;
+
+    /// <summary>
+    /// 原版 `Coin::CoinInitialize()` 的 `mWidth = mHeight = 60`，钱的贴图按 1:1 画（`mScale` 1），
+    /// 战斗里的钱和花园里的钱**一样大**。所以判定照 `Coin::MouseHitTest()` 用 60×60 的方框，
+    /// 不再用半径：早先按 0.44 缩放后的 26px 圆算 22px 半径，点的范围和看到的差一截。
+    /// </summary>
+    public const float HIT_HALF = 30.0f;
 
     public int value = 1;
     public int kind = 0;
@@ -64,7 +70,10 @@ public partial class GardenCoin : Node2D
             Log.Error($"花园：钱币场景实例化失败 {GardenDefs.COIN_SCENES[kind]}");
             return;
         }
-        _visual.Scale = new Vector2(0.44f, 0.44f);
+        // 三套币面场景（`CoinSilver` / `CoinGold` / `Diamond`）烘出来就是原版像素尺寸：
+        // 实测内容盒 60×60（银）/ 70.86×70.86（金），和战斗里 `CoinBase` 的 `COIN_BOX_SIZE = 60`
+        // 同一口径。原版花园里的钱也按 1:1 画（`mScaleX/Y` 恒 1），所以这里**不缩**。
+        _visual.Scale = Vector2.One;
         AddChild(_visual);
         foreach (var child in _visual.GetChildren())
         {
@@ -72,10 +81,24 @@ public partial class GardenCoin : Node2D
             {
                 continue;
             }
+            // 银 / 金两枚的 `ALL_ANIMS` 烘出来是 `loop = Linear`，钻石那份是 `None`：不改成循环的话
+            // 钻石转一圈（1.7 秒）就定住，和战斗里一直转的钻石不是一个东西。改法同 `GardenPlant`。
+            _make_looping(player, FACE_ANIM);
             player.Play(FACE_ANIM);
             player.SpeedScale = (float)GD.RandRange(0.8, 1.15);
         }
         ZIndex = 60;
+    }
+
+    /// <summary>把币面动画改成循环（同一份场景资源共用，重复调用无副作用）</summary>
+    private static void _make_looping(AnimationPlayer player, StringName anim_name)
+    {
+        var anim = player.GetAnimation(anim_name);
+        if (anim == null || anim.LoopMode == Animation.LoopModeEnum.Linear)
+        {
+            return;
+        }
+        anim.LoopMode = Animation.LoopModeEnum.Linear;
     }
 
     public override void _Process(double delta)
@@ -119,6 +142,11 @@ public partial class GardenCoin : Node2D
 
     public bool contains_point(Vector2 point)
     {
-        return !_picked && Position.DistanceTo(point) <= HIT_RADIUS;
+        if (_picked)
+        {
+            return false;
+        }
+        var d = point - Position;
+        return Mathf.Abs(d.X) <= HIT_HALF && Mathf.Abs(d.Y) <= HIT_HALF;
     }
 }

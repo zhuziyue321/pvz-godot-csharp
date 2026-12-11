@@ -311,7 +311,7 @@ public partial class GardenPlant : Node2D
             {
                 return;
             }
-            _play_scene_anim(_sprout, "ZenGarden_sprout_idle");
+            _play_scene_anim(_sprout, "ZenGarden_sprout_idle", false, true);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             if (!IsInsideTree())
             {
@@ -338,7 +338,7 @@ public partial class GardenPlant : Node2D
                 {
                     return;
                 }
-                _play_scene_anim(_sprout, "ZenGarden_sprout_idle");
+                _play_scene_anim(_sprout, "ZenGarden_sprout_idle", false, true);
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
                 if (!IsInsideTree())
                 {
@@ -462,13 +462,17 @@ public partial class GardenPlant : Node2D
         root.Position = new Vector2(x, -(rect.End.Y - bottom));
     }
 
-    private void _play_scene_anim(Node root, StringName anim_name, bool settle = false)
+    private void _play_scene_anim(Node root, StringName anim_name, bool settle = false, bool loop = false)
     {
         foreach (var child in root.GetChildren())
         {
             if (child is not AnimationPlayer player || !player.HasAnimation(anim_name))
             {
                 continue;
+            }
+            if (loop)
+            {
+                _make_looping(player, anim_name);
             }
             player.Play(anim_name);
             if (settle)
@@ -479,6 +483,23 @@ public partial class GardenPlant : Node2D
             }
             return;
         }
+    }
+
+    /// <summary>
+    /// 把场景里的一段动画改成循环口径。R2GA 烘出来的 `.res` 全是 `loop = None`、`autoplay` 空，
+    /// 播一遍就停在末帧 —— 幼苗的 `ZenGarden_sprout_idle` 只有 1.67 秒，播完就站着不动，
+    /// 看着就是「幼苗不会摆」。原版 reanim 的 `anim_idle` 是按 `mAnimRate` 一直循环的
+    /// （`Reanimation::Update()` 到末帧回卷），这里照 `ReanimAnimator._loop_variant()` 的口径
+    /// 把这支动画的 `LoopMode` 换成 `Linear`（同一份场景资源共用，改一次即可，重复调用无副作用）。
+    /// </summary>
+    private static void _make_looping(AnimationPlayer player, StringName anim_name)
+    {
+        var anim = player.GetAnimation(anim_name);
+        if (anim == null || anim.LoopMode == Animation.LoopModeEnum.Linear)
+        {
+            return;
+        }
+        anim.LoopMode = Animation.LoopModeEnum.Linear;
     }
 
     //endregion
