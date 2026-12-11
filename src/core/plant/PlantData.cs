@@ -519,7 +519,7 @@ public partial class PlantData : RefCounted
 			{ (Variant)"launch_rate", (Variant)0 },
 			{ (Variant)"behavior", (Variant)"pumpkin" },
 			// 原版 `AnimatePumpkin()`：`< 2/3` 换 `Pumpkin_damage1`、`< 1/3` 换 `Pumpkin_damage3`（不撒碎屑）
-			{ (Variant)"params", (Variant)new GodotDictionary { { (Variant)"crack_track", (Variant)"Pumpkin_front" }, { (Variant)"crack_textures", (Variant)new GodotArray { (Variant)"res://pak/reanim/Pumpkin_front.png", (Variant)"res://pak/reanim/Pumpkin_damage1.png", (Variant)"res://pak/reanim/Pumpkin_damage3.png" } }, { (Variant)"crack_particles", (Variant)false } } },
+			{ (Variant)"params", (Variant)new GodotDictionary { { (Variant)"crack_track", (Variant)"Pumpkin_front" }, { (Variant)"crack_textures", (Variant)new GodotArray { (Variant)"res://pak/reanim/Pumpkin_front.png", (Variant)"res://pak/reanim/pumpkin_damage1.png", (Variant)"res://pak/reanim/Pumpkin_damage3.png" } }, { (Variant)"crack_particles", (Variant)false } } },
 			{ (Variant)"reanim", (Variant)"Pumpkin" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/plants/pumpkin/Pumpkin.scn" },
 			{ (Variant)"animations", (Variant)new GodotArray { (Variant)"idle" } },
