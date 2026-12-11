@@ -262,10 +262,14 @@ public partial class LawnMower : Entity
 	public const float ROOF_ANIM_SPEED = (70.0f / 12.0f);
 
 	/// <summary>
-	/// 待命 / 冲刺时的 reanim 落点：原版 `Draw()` 在 (6,18) 上再 `mTransY -= 40`；
-	/// 触发后改 `(-10, -4)`（`mTransX -= 10` / `mTransY -= 4`）
+	/// 待命 / 滚入时的 reanim 落点：原版这一档画的是 `ReanimatorCache::DrawCachedMower()` 的预烘焙帧
+	/// （`MakeCachedMowerFrame(LAWNMOWER_ROOF)`：90x100 图，`anim_land` 摆 `(10, 0)`、缩放 0.85），
+	/// 外面 `Draw()` 先把画布平移到 `(mPosX + 6, mPosY - 40)`，再把整图摆到 `(-20, 19)`
+	/// → reanim 原点落在 `(mPosX - 4, mPosY - 21)`。
+	/// 触发后改 `(-10, -4)`（`mTransX -= 10` / `mTransY -= 4`）+ reanim 自身 `(0, 18)` = `(-4, 14)`，
+	/// 起车那一下原版就是往下掉 35 px（缓存帧把车画在屋脊上，触发后落到屋面）。
 	/// </summary>
-	public static readonly Vector2 ROOF_READY_OFFSET = new Vector2(6.0f, -22.0f);
+	public static readonly Vector2 ROOF_READY_OFFSET = new Vector2(-4.0f, -21.0f);
 
 	public static readonly Vector2 ROOF_TRIGGERED_OFFSET = new Vector2(-4.0f, 14.0f);
 
@@ -338,11 +342,20 @@ public partial class LawnMower : Entity
 	public static readonly Vector2 POOL_CLIP_CHILD_OFFSET = new Vector2(50.0f, 50.0f);
 
 	/// <summary>
-	/// 场景在车节点里的落点 / 缩放：原版 `LawnMower::Draw()` 把 reanim 画在
+	/// 冲刺时的落点 / 缩放：原版 `LawnMower::Draw()` 把 reanim 画在
 	/// `mPosX + 6`、`mPosY`，而 reanim 自身位置是 `AddReanimation(0, 18)`，
 	/// 再叠 `OverrideScale(0.85, 0.85)` —— 合成后动画根偏移 (6, 18)、缩放 0.85
 	/// </summary>
 	public static readonly Vector2 ANIM_OFFSET = new Vector2(6.0f, 18.0f);
+
+	/// <summary>
+	/// 待命 / 滚入时的落点：原版这一档画的是 `ReanimatorCache::DrawCachedMower()` 的预烘焙帧
+	/// （`MakeCachedMowerFrame(LAWNMOWER_LAWN)`：90x100 图，`anim_normal` 摆 `(10, 0)`、缩放 0.85），
+	/// 外面 `Draw()` 平移到 `(mPosX + 6, mPosY)` 后把整图摆到 `(-20, 19)`
+	/// → reanim 原点落在 `(mPosX - 4, mPosY + 19)`，比冲刺那一支左 10 px、下 1 px
+	/// （原版起车时就有这一下轻推，不是错位）
+	/// </summary>
+	public static readonly Vector2 LAWN_READY_OFFSET = new Vector2(-4.0f, 19.0f);
 
 	public const float ANIM_SCALE = 0.85f;
 
@@ -561,13 +574,13 @@ public partial class LawnMower : Entity
 	}
 
 	/// <summary>
-	/// 草坪车：`LawnMower.tscn`（R2GA 烘焙），落点 `(6, 18)`、缩放 0.85
+	/// 草坪车：`LawnMower.tscn`（R2GA 烘焙），待命落点 `(-4, 19)`、冲刺换 `(6, 18)`，缩放 0.85
 	/// </summary>
 	public ReanimAnimator _build_animator()
 	{
 		var built = new ReanimAnimator();
 		built.Name = "Animator";
-		built.Position = ANIM_OFFSET;
+		built.Position = LAWN_READY_OFFSET;
 		built.Scale = new Vector2(ANIM_SCALE, ANIM_SCALE);
 		if (!built.setup_scene(ANIM_SCENE, "LawnMower"))
 		{
@@ -578,8 +591,9 @@ public partial class LawnMower : Entity
 	}
 
 	/// <summary>
-	/// 清洁车：`PoolCleaner.reanim`，待命定格 `anim_land`，缩放 0.8、原点比草坪车再抬 33 px
-	/// （原版 `LawnMowerInitialize()` 的 `OverrideScale(0.8)` + `Draw()` 的 `mTransY -= 33`）
+	/// 清洁车：`PoolCleaner.reanim`，待命定格 `anim_land`，缩放 0.8；
+	/// 待命落点见 `POOL_READY_OFFSET`（原版缓存帧换算下来和冲刺同一处，`mTransY -= 33` 被
+	/// 缓存帧里的 `+25` / `+19` 抵掉了）
 	/// </summary>
 	public ReanimAnimator _build_pool_animator()
 	{
@@ -1135,9 +1149,11 @@ public partial class LawnMower : Entity
 		}
 		else
 		{
-			// 原版 `StartMower()`：`mAnimRate = 70`（轮子飞转）+ FOLEY_LAWNMOWER
+			// 原版 `StartMower()`：`mAnimRate = 70`（轮子飞转）+ FOLEY_LAWNMOWER；
+			// Draw 里冲刺那一支不再走缓存帧，落点从待命的 `(-4, 19)` 挪回 `(6, 18)`
 			if (animator != null)
 			{
+				animator.Position = ANIM_OFFSET;
 				animator.play(ANIM_NORMAL, true, ANIM_SPEED);
 			}
 			AudioStream stream = AssetRegistry.get_audio("res://pak/sounds/lawnmower.ogg");
