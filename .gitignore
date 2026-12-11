@@ -9,8 +9,8 @@
 bin/
 obj/
 
-# 临时探针产物（test/tmp_*.gd / 日志 / uid）
-test/tmp_*
+# 临时探针产物（test/[Tt]mp_*.gd / 日志 / uid）
+test/[Tt]mp_*
 # 探针日志输出目录：并发跑时同名互撞，一律不入库（要留证据就贴进文档或附件）
 test/out/
 
