@@ -140,6 +140,10 @@ public partial class PlantPlacementPreview : Node2D
 			}
 			zombie_ghost.Name = "ZombieGhost";
 			zombie_ghost.Modulate = GHOST_TINT;
+			// 原版 `CursorPreview::Draw()` 画的是真 `Zombie`，`GetDrawPos()` 那套按类型的贴图偏移
+			// 一样生效（冰车 `(68,-23)`、投石车 `(-25,-18)`）。虚影是裸 `ZombieAnimator`，
+			// 不叠这一下就会和放下后站出来的真僵尸差 68 / 25 px。
+			zombie_ghost.Position = ZombieDef.get_draw_offset(card.zombie_id);
 			AddChild(zombie_ghost);
 			_zombie_animator = zombie_ghost;
 			_is_zombie = true;

@@ -181,9 +181,9 @@ public partial class ZombieDef : RefCounted
 	/// 原版整车要往右挪 68、往上挪 23 才算落到 `mPosX` 上；漏掉这条，车会画在逻辑位左后 68px，
 	/// 于是 `mPosX + 118` 铺出来的冰道看起来离车尾空出一大片（`Board::DrawIce()` 的坐标没错）。
 	/// 同一张表也喂影子（`DrawShadow()` 的起点就是这份 `mImageOffset`），所以漏一条 = 影子和身体错位。
-	///
-	/// 还没登记的：投石车 `(-25, -18)` —— 原版不画影子（`Zombie::HasShadow()` 为 false），
-	/// 本作也按无影子处理；它的**身体**位置等哪天要修再补（补法同冰车，加一行即可）。
+	/// 投石车 `(-25, -18)`：`ZOMBIE_CATAPULT` 那一支，同理（尾巴长，要往左收 25、往上收 18）。
+	/// 落格虚影（`PlantPlacementPreview` 的 `ZombieGhost`）与图鉴 / 开场预览（`ZombiePreview`）
+	/// 建的都是裸 `ZombieAnimator`，也得自己叠这份偏移，否则虚影和真僵尸差这 68 / 25 px。
 	/// 蹦极另有一条 `mImageOffsetX -= 18`（`GetDrawPos()` 结尾，`mZombieType == ZOMBIE_BUNGEE` 那支），
 	/// 和这里的类型表等价，一起写进来。
 	/// </summary>
@@ -198,6 +198,7 @@ public partial class ZombieDef : RefCounted
 		{ (Variant)"pvz:redeye_gargantuar", (Variant)new Vector2(0.0f, -8.0f) },
 		{ (Variant)"pvz:bobsled", (Variant)new Vector2(0.0f, -12.0f) },
 		{ (Variant)"pvz:zomboni", (Variant)new Vector2(68.0f, -23.0f) },
+		{ (Variant)"pvz:catapult", (Variant)new Vector2(-25.0f, -18.0f) },
 		{ (Variant)"pvz:bungee", (Variant)new Vector2(-18.0f, 0.0f) },
 	};
 

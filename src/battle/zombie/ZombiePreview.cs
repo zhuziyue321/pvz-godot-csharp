@@ -728,12 +728,18 @@ public partial class ZombiePreview : Node2D
 		};
 		// 小小大僵尸：预览里的僵尸也照场上缩到 0.5（原版预览建的是真 `Zombie`，同一个 `mScaleZombie`）
 		var body_scale = _zombie_scale();
+		// 原版预览 `PlaceAZombie()` 建的是真 `Zombie`，`GetDrawPos()` 的按类型贴图偏移也跟着生效
+		// （冰车 `(68,-23)`、投石车 `(-25,-18)`、撑杆跳 `(-6,-11)`……）。预览是裸 `ZombieAnimator`，
+		// 这里自己叠上；影子那边 `ShadowProfile` 只写类型分支那一段，也要一起补，否则身 / 影分家。
+		var draw_offset = ZombieDef.get_draw_offset(zombie_id);
 		// 影子先加：同层兄弟按子节点顺序绘制，影子要压在身体下面
 		var profile = ShadowProfile.for_zombie(zombie_id);
 		if (profile != null && profile.visible)
 		{
 			var shadow = new ShadowSprite { Name = "Shadow" };
 			root.AddChild(shadow);
+			profile.offset += draw_offset;
+			profile.backwards_offset += draw_offset;
 			shadow.apply(profile);
 			shadow.set_night(_is_night());
 			if (!Mathf.IsEqualApprox(body_scale, 1.0f))
@@ -743,6 +749,7 @@ public partial class ZombiePreview : Node2D
 			}
 		}
 		root.AddChild(animator);
+		animator.Position += draw_offset;
 		AddChild(root);
 		if (!Mathf.IsEqualApprox(body_scale, 1.0f))
 		{
