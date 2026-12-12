@@ -37,7 +37,8 @@ public partial class ZombieCardData : RefCounted
 		{ (Variant)"pvz:normal", (Variant)new GodotArray { (Variant)50, (Variant)0.35f, (Variant)new Vector2(-3.0f, -7.0f) } },
 		// 旗帜僵尸：原版 `SEED_ZOMBIE_FLAG` 卡面是「举旗的普通僵尸」（`MakeCachedZombieFrame(ZOMBIE_FLAG)`），
 		// 卡面价 300（电视版旧表价），新平衡表里再压到 175；
-		// 缩放 / 落点照 `SeedPacket.cpp` 494-506：和普通僵尸同一档 0.35 / (-3,-7)
+		// 缩放 / 落点**有意**跟普通僵尸同档 0.35 / (-3,-7)：原版 switch 里没有 SEED_ZOMBIE_FLAG，
+		// 落的是默认 0.5 / (5,8)，照抄会把僵尸画大一档、脚被 50x70 的卡面裁掉
 		{ (Variant)"pvz:flag", (Variant)new GodotArray { (Variant)300, (Variant)0.35f, (Variant)new Vector2(-3.0f, -7.0f) } },
 		{ (Variant)"pvz:cone", (Variant)new GodotArray { (Variant)75, (Variant)0.35f, (Variant)new Vector2(-3.0f, -7.0f) } },
 		{ (Variant)"pvz:bucket", (Variant)new GodotArray { (Variant)125, (Variant)0.35f, (Variant)new Vector2(-3.0f, -7.0f) } },

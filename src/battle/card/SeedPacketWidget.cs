@@ -926,6 +926,13 @@ public partial class SeedPacketWidget : Control
 				def.zombie_thumbnail_offset.Y + 1.0f + canvas.Y * zombie_scale);
 			_plant_layer.AddChild(_zombie_animator);
 			_zombie_animator.play_static(def.thumbnail_animation);
+			// 旗帜僵尸：原版缓存图里那只僵尸举着旗（`MakeCachedZombieFrame()` 额外画了一条
+			// `REANIM_FLAG` 的 `Zombie_flag` 层），只播 `anim_idle` 会画成一只空手的普通僵尸。
+			// 旗子按原版缓存取第 0 帧定格，不挥。
+			if (_zombie_animator.definition != null && _zombie_animator.definition.has_flag_pole())
+			{
+				_zombie_animator.install_flag_pole(false);
+			}
 			return;
 		}
 		if (def.plant_id == "")

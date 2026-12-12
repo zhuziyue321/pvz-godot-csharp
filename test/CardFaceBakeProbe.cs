@@ -17,6 +17,7 @@ namespace Pvz;
 ///
 /// 跑法（必须有窗口 / 渲染设备，`--headless` 截不出图）：
 ///   powershell -ExecutionPolicy Bypass -File tools/bake_card_faces.ps1
+///   只重烤某几张：先 `$env:CARD_FACE_ONLY="pvz:flag"`（可逗号分隔），再跑同一条脚本
 /// 产物要提交；跑完脚本会自动 `--import`，让新 PNG 进导入缓存。
 ///
 /// 叠色（爆炸坚果红 / 模仿者洗淡）**不烘进图里**：运行时按 `CardDef` 走
@@ -29,6 +30,12 @@ public partial class CardFaceBakeProbe : Node
 
 	/// <summary>烘焙时藏掉的节点：只留 PlantLayer 里的卡面内容</summary>
 	private static readonly string[] HIDDEN_NODES = { "CardBg", "CooldownMask", "CostLabel", "Button" };
+
+	/// <summary>
+	/// 只重烤点名的卡（`CARD_FACE_ONLY=pvz:flag` / 逗号分隔多张）：改了一张卡的卡面时用，
+	/// 免得整表重烤在 `git status` 里刷出一堆时间戳变了的 PNG。
+	/// </summary>
+	private static readonly string CARD_FACE_ONLY_ENV = "CARD_FACE_ONLY";
 
 	public override async void _Ready()
 	{
@@ -70,12 +77,18 @@ public partial class CardFaceBakeProbe : Node
 		var baked = 0;
 		var skipped = 0;
 		var failed = 0;
+		var only = _only_filter();
 		var seen = new System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal);
 		var ids = CardRegistry.get_ids(ModLoader.Instance.registries);
-		Log.Info($"[Bake] 卡表 {ids.Count} 张，开始逐张渲染到 {SeedPacketWidget.BAKED_FACE_DIR}");
+		Log.Info($"[Bake] 卡表 {ids.Count} 张{(only.Count > 0 ? $"（只烤 {string.Join(" / ", only)}）" : "")}，开始逐张渲染到 {SeedPacketWidget.BAKED_FACE_DIR}");
 
 		foreach (var id in ids)
 		{
+			if (only.Count > 0 && !only.Contains(id.ToString()))
+			{
+				skipped += 1;
+				continue;
+			}
 			var def = CardRegistry.find(ModLoader.Instance.registries, id);
 			var path = SeedPacketWidget.baked_face_path(def);
 			if (path == "")
@@ -143,6 +156,23 @@ public partial class CardFaceBakeProbe : Node
 
 		Log.Info($"[Bake] 完成：烘焙 {baked} 张 / 跳过 {skipped} 张 / 失败 {failed} 张");
 		GetTree().Quit(failed > 0 ? 1 : 0);
+	}
+
+	/// <summary>
+	/// `CARD_FACE_ONLY` 解析成卡 id 集合；没设就是空集合（整表烤）
+	/// </summary>
+	private static System.Collections.Generic.HashSet<string> _only_filter()
+	{
+		var set = new System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal);
+		foreach (var raw in OS.GetEnvironment(CARD_FACE_ONLY_ENV).Split(',', System.StringSplitOptions.RemoveEmptyEntries))
+		{
+			var id = raw.Trim();
+			if (id.Length > 0)
+			{
+				set.Add(id);
+			}
+		}
+		return set;
 	}
 
 	/// <summary>

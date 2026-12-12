@@ -1027,6 +1027,13 @@ public partial class AlmanacScreen : Control
             animator.Position = _thumb_position(zombie_id);
             _apply_thumbnail_pose(animator, zombie_id);
             _play_static(animator, def);
+            // 旗帜僵尸：原版缩略图是 `MakeCachedZombieFrame()` 的缓存图，里面另画了一条
+            // `REANIM_FLAG` 的 `Zombie_flag` 层（举着的旗）；只播待机就只剩一只空手的僵尸。
+            // 定格口径同上，旗子不挥。
+            if (def != null && def.has_flag_pole() && !_zombie_is_silhouette(zombie_id, profile))
+            {
+                animator.install_flag_pole(false);
+            }
             // 植物僵尸：图鉴只建 animator，植物头得手动挂（原版图鉴建的是真 `Zombie`）；
             // 剪影（还没解锁）不挂，否则黑身上顶着一颗彩色的头
             if (def != null && !_zombie_is_silhouette(zombie_id, profile))
@@ -1231,6 +1238,11 @@ public partial class AlmanacScreen : Control
             _zombie_clip.AddChild(animator);
             animator.Position = _zombie_detail_position(zombie_id);
             _play_zombie_detail(animator, def);
+            // 旗帜僵尸：展示页是活动画（原版是缓存图），旗子跟着 15fps 一起挥
+            if (def != null && def.has_flag_pole() && !silhouette)
+            {
+                animator.install_flag_pole();
+            }
             // 植物僵尸：同上，大头像页也要挂植物头
             if (def != null && !silhouette)
             {

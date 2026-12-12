@@ -536,8 +536,12 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// 旗杆 / 旗子两张 `Sprite2D` 在场景里是**空图、坐标 0**，全靠 `AnimLib` 的 `ALL_ANIMS`
 	/// 上贴图 + 摆位置：不播这条动画，整根旗杆是透明的，画面上只剩旗手一只「空握」的悬空手。
 	/// 基准姿势取**挂上去这一刻**的手部姿势（原版 `mFrameStart`），所以调用方要先播好动作再挂。
+	///
+	/// [param animate] 场上僵尸传 true（旗子按 15fps 挥，原版 `PlayReanim("Zombie_flag", LOOP, 0, 15)`）；
+	/// 卡面 / 图鉴缩略图这类定格的地方传 false —— 原版那两处用的是
+	/// `MakeCachedZombieFrame()` 画的静态缓存图，旗子只有 `Zombie_flag` 的第 0 帧。
 	/// </summary>
-	public void install_flag_pole()
+	public void install_flag_pole(bool animate = true)
 	{
 		if (_body_node() == null)
 		{
@@ -562,6 +566,12 @@ public partial class ZombieAnimator : ReanimAnimator
 		}
 		_install_flag_pole_loop(player);
 		player.Play(FLAG_POLE_ANIMATION, -1.0, FLAG_POLE_SPEED);
+		if (!animate)
+		{
+			// 定格：和卡面 / 缩略图那条 `play_static()` 同口径，旗子停在 `Zombie_flag` 第 0 帧
+			player.Seek(0.0, true);
+			player.Pause();
+		}
 		_flag_pole = pole;
 	}
 
