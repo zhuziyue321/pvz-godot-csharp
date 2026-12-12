@@ -1922,28 +1922,19 @@ public partial class Zombie : Entity
 	}
 
 	/// <summary>
-	/// 影子跟高度走的状态（原版 `aShadowOffsetY += mAltitude`）：
-	/// 弹跳中的跳跳 / 撑杆腾空 / 被抛的小鬼；**气球不在此列** ——
-	/// 原版那一下 `+= mAltitude` 正好抵消 `GetDrawPos()` 的 `mBodyY = -mAltitude`，
-	/// 飞行时影子一直贴在地面（本作影子不在动画器里、本来就不跟 body 抬，故直接返回 false）。
+	/// 影子跟不跟离地高度走：僵尸侧**一律不跟**，影子始终贴在脚下那条线。
+	///
+	/// 原版 `DrawShadow()` 里那句 `aShadowOffsetY += mAltitude`（跳跳弹跳 / `HEIGHT_FALLING` /
+	/// `HEIGHT_UP_LADDER` / 被抛的小鬼 / 蹦极 / 气球飞行）**不是把影子抬上去**，而是把
+	/// `GetDrawPos()` 已经减掉的 `mBodyY = -mAltitude` 补回来：加完正好回到 `mImageOffsetY`，
+	/// 影子一点没动。本作影子是根节点的兄弟、本来就没吃 `mBodyY`，再叠一次高度反而把它抬到
+	/// 半空（跳跳一弹影子跟着飞 —— 2026-12-12 修的就是这个）。
+	///
+	/// 高度只影响影子缩放的两处另算：蹦极 `_refresh_bungee_shadow_scale()`。
 	/// </summary>
 	public override bool _shadow_follows_altitude()
 	{
-		// 弹跳 / 崩断后 `HEIGHT_FALLING` 都跟着 `mAltitude` 走
-		// （原版 `DrawShadow()` 的 `aShadowOffsetY` 一直含 `mBodyY`）
-		if (pogo != null && (pogo.is_bouncing() || pogo.is_falling()))
-		{
-			return true;
-		}
-		// 气球：飞 / 爆气 / 落水整段影子都贴在地面（原版 `+= mAltitude` 抵消 `mBodyY`）
-		if (balloon != null && balloon.is_airborne_phase())
-		{
-			return false;
-		}
-		// 蹦极 / 气球不进这一支：原版 `DrawShadow()` 的 `aShadowOffsetY += mAltitude` 正好抵消
-		// `GetDrawPos()` 里的 `mBodyY = -mAltitude`，影子一直贴在地面，只有缩放随高度变
-		// （见 `_refresh_bungee_shadow_scale()`）。
-		return _airborne;
+		return false;
 	}
 
 	/// <summary>
