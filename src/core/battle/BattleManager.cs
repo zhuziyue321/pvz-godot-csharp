@@ -102,12 +102,6 @@ public partial class BattleManager : Node
 	public delegate void level_award_sourceEventHandler(Zombie zombie);
 
 	/// <summary>
-	/// 我是僵尸：吃掉一颗脑子（lane = 行号，total = 累计吃掉几颗）
-	/// </summary>
-	[Signal]
-	public delegate void brain_eatenEventHandler(int lane, int total);
-
-	/// <summary>
 	/// 我是僵尸：玩家放下一只僵尸（关卡脚本用它收提示条）
 	/// </summary>
 	[Signal]
@@ -304,14 +298,6 @@ public partial class BattleManager : Node
 	private Godot.Collections.Array<Plant> _plants = new Godot.Collections.Array<Plant> {  };
 
 	/// <summary>
-	/// 场上的保龄坚果（坚果保龄球模式；飞出棋盘 / 爆炸后自己摘掉）
-	/// 我是僵尸：场上 / 已吃掉的脑子
-	/// </summary>
-	private Godot.Collections.Array<IzombieBrain> _brains = new Godot.Collections.Array<IzombieBrain> {  };
-
-	private int _brains_eaten = 0;
-
-	/// <summary>
 	/// 场上的僵尸
 	/// </summary>
 	private Godot.Collections.Array<Zombie> _zombies = new Godot.Collections.Array<Zombie> {  };
@@ -348,9 +334,15 @@ public partial class BattleManager : Node
 	public float ice_trap_left = 0.0f;
 
 	/// <summary>
-	/// 弹坑：格子 key → `{"left": 剩余秒数, "node": Sprite2D}`（末日菇留 180 秒，期间不能种）
+	/// 弹坑：格子 key → `{"left": 剩余秒数, "span": 总时长, "node": Sprite2D, "lane"/"col": 格号,
+	/// "pool"/"fading": 状态, "base": 贴图左上角}`（末日菇留 180 秒，期间不能种）
 	/// </summary>
 	private GodotDictionary _craters = new GodotDictionary {  };
+
+	/// <summary>
+	/// 弹坑水面浮动的时钟（原版用 `mMainCounter`，100 tick 一个来回 = 1 秒一个周期）
+	/// </summary>
+	private float _crater_clock = 0.0f;
 
 	/// <summary>
 	/// 本场累计出过的僵尸数（清场判定的门槛：从没出过怪就不算「打完」）
@@ -445,12 +437,11 @@ public partial class BattleManager : Node
 		_graves.Clear();
 		graves_cleared = 0;
 		_ladders.Clear();
-		_brains.Clear();
-		_brains_eaten = 0;
 		_grave_rise_left = -1.0f;
 		_grave_rise_wave = 0;
 		ice_trap_left = 0.0f;
 		_craters.Clear();
+		_crater_clock = 0.0f;
 		_mowers.Clear();
 		_mowers_built = false;
 		_rake = null;
@@ -1268,8 +1259,9 @@ public partial class BattleManager : Node
 	/// <summary>
 	/// 记一个弹坑（末日菇 `mGridItemCounter = 18000`）：同一格重复覆盖计时
 	///
-	/// 弹坑只挡种植，不挡僵尸；画面用 `crater.png`（水面用 `crater_water_night.png`），
-	/// 最后 5 秒淡出（原版 `crater_fading.png` 的收尾）。
+	/// 弹坑只挡种植，不挡僵尸；画面照原版 `GridItem::DrawCrater()`：
+	/// 陆地分白天 / 夜晚两帧（`crater.png` cel0 / cel1），存在期后半段换成 `crater_fading.png` 的同号帧，
+	/// 泳池分白天夜晚上下浮动，屋顶按列换左 / 中两张图，最后 25 tick 线性淡出。
 	/// </summary>
 	public void add_crater(int lane, int col, float seconds)
 	{
@@ -1280,7 +1272,10 @@ public partial class BattleManager : Node
 		var key = cell_key(lane, col);
 		if (_craters.ContainsKey(key))
 		{
-			_craters[key].AsGodotDictionary()["left"] = seconds;
+			var existed = _craters[key].AsGodotDictionary();
+			existed["left"] = seconds;
+			existed["span"] = seconds;
+			_apply_crater_frame(existed, false);
 			return;
 		}
 		var sprite = new Sprite2D
@@ -1289,34 +1284,98 @@ public partial class BattleManager : Node
 			// 原版 `DrawImageCel` 的坐标是左上角，按图心摆会整块往左上串到上一格
 			Centered = false,
 		};
-		var pool = map != null && map.is_pool_row(lane);
-		var path = "res://pak/images/crater.png";
-		if (pool)
+		var entry = new GodotDictionary
 		{
-			path = "res://pak/images/crater_water_night.png";
-		}
-		var texture = AssetRegistry.get_texture(path);
-		if (texture != null)
-		{
-			// 原版按 cel 取一帧：陆地横排 3 帧（60x61）、泳池夜横排 2 帧（85x53），第 0 帧就是不裂的那张
-			var columns = pool ? 2 : 3;
-			sprite.Texture = new AtlasTexture
-			{
-				Atlas = texture,
-				Region = new Rect2(0.0f, 0.0f, texture.GetSize().X / columns, texture.GetSize().Y),
-			};
-		}
-		if (map != null)
-		{
-			sprite.Position = map.get_plant_anchor(col, lane) + CRATER_OFFSET;
-		}
+			{ "left", seconds },
+			{ "span", seconds },
+			{ "node", sprite },
+			{ "lane", lane },
+			{ "col", col },
+			{ "pool", false },
+			{ "fading", false },
+			{ "base", Vector2.Zero },
+		};
+		_apply_crater_frame(entry, false);
 		sprite.ZIndex = RenderLayers.row(lane, RenderLayers.ROW_GROUND);
 		get_battlefield().AddChild(sprite);
-		_craters[key] = new GodotDictionary { { "left", seconds }, { "node", sprite } };
+		_craters[key] = entry;
 	}
 
 	/// <summary>
-	/// 弹坑计时：到点删节点
+	/// 按原版 `GridItem::DrawCrater()` 选图 / 选帧 / 摆位（125~296 行）
+	///
+	/// 所有弹坑图在 `resources.xml` 里都是 `cols="2"`：陆地两张图是 [白天, 夜晚]，
+	/// 水面两张图是 [裂着, 收尾]，屋顶两张图是 [裂着, 收尾]。
+	/// </summary>
+	public void _apply_crater_frame(GodotDictionary entry, bool fading)
+	{
+		int lane = entry["lane"].AsInt32();
+		int col = entry["col"].AsInt32();
+		var sprite = entry["node"].As<Sprite2D>();
+		bool pool = map != null && map.is_pool_row(lane);
+		bool night = map != null && map.is_night();
+		bool roof = map != null && map.is_roof_stage();
+		string path = "res://pak/images/crater.png";
+		int cel = 0;
+		var shift = Vector2.Zero;
+		if (pool)
+		{
+			/* `IsPoolSquare` 分支：白天夜晚两张图，收尾换 cel1，另外叠一层 sin 上下浮动 */
+			path = night ? "res://pak/images/crater_water_night.png" : "res://pak/images/crater_water_day.png";
+			cel = fading ? 1 : 0;
+		}
+		else if (roof)
+		{
+			/* `StageHasRoof` 分支：左 / 中两张图，各自的补正不同 */
+			if (col < 5)
+			{
+				path = "res://pak/images/crater_roof_left.png";
+				shift = new Vector2(16.0f, -16.0f);
+			}
+			else
+			{
+				path = "res://pak/images/crater_roof_center.png";
+				shift = new Vector2(18.0f, -9.0f);
+			}
+			cel = fading ? 1 : 0;
+		}
+		else if (night)
+		{
+			/* 夜晚：`aCelCol = 1`，收尾同一帧号换成 `crater_fading.png` */
+			cel = 1;
+			if (fading)
+			{
+				path = "res://pak/images/crater_fading.png";
+			}
+		}
+		else if (fading)
+		{
+			path = "res://pak/images/crater_fading.png";
+		}
+		var texture = AssetRegistry.get_texture(path);
+		if (texture != null && sprite != null)
+		{
+			var size = texture.GetSize();
+			var cel_width = size.X / 2.0f;
+			sprite.Texture = new AtlasTexture
+			{
+				Atlas = texture,
+				Region = new Rect2(cel_width * cel, 0.0f, cel_width, size.Y),
+			};
+		}
+		var base_pos = map != null ? map.get_plant_anchor(col, lane) + CRATER_OFFSET : Vector2.Zero;
+		entry["base"] = base_pos + shift;
+		entry["pool"] = pool;
+		entry["fading"] = fading;
+		if (sprite != null)
+		{
+			sprite.Position = base_pos + shift;
+		}
+	}
+
+	/// <summary>
+	/// 弹坑计时：存在期后半段换收尾贴图、最后 0.25 秒淡出、到点删节点
+	/// （原版 `DrawCrater()` 的两条判据：`fading = mGridItemCounter &lt; 9000`、`mGridItemCounter &lt; 25` 时 alpha 255→0）
 	/// </summary>
 	public void _advance_craters(float delta)
 	{
@@ -1324,20 +1383,37 @@ public partial class BattleManager : Node
 		{
 			return;
 		}
+		_crater_clock += delta;
 		var expired = new System.Collections.Generic.List<int>();
 		foreach (var raw_key in _craters.Keys)
 		{
 			var key = raw_key.AsInt32();
 			var entry = _craters[raw_key].AsGodotDictionary();
-			entry["left"] = entry["left"].AsSingle() - delta;
+			var left = entry["left"].AsSingle() - delta;
+			entry["left"] = left;
+			var span = Mathf.Max(entry["span"].AsSingle(), 0.0001f);
+			bool fading = left < span * 0.5f;
+			if (fading != entry["fading"].AsBool())
+			{
+				_apply_crater_frame(entry, fading);
+			}
 			if (entry["node"].As<Sprite2D>() is Sprite2D sprite && IsInstanceValid(sprite))
 			{
-				var left = entry["left"].AsSingle();
 				var color = sprite.Modulate;
-				color.A = Mathf.Clamp(left / 5.0f, 0.0f, 1.0f);
+				color.A = Mathf.Clamp(left / 0.25f, 0.0f, 1.0f);
 				sprite.Modulate = color;
+				if (entry["pool"].AsBool())
+				{
+					/* 原版 `aYPos += sin(mGridY*PI + mGridX*PI*0.25 + mMainCounter*PI*2/200) * 2`：
+					   `mMainCounter` 是 tick（100/秒），每 tick 走 `2π/200` → 200 tick 一个整周期 = 2 秒 */
+					var base_pos = entry["base"].AsVector2();
+					float phase = entry["lane"].AsInt32() * Mathf.Pi
+						+ entry["col"].AsInt32() * Mathf.Pi * 0.25f
+						+ _crater_clock * Mathf.Pi;
+					sprite.Position = new Vector2(base_pos.X, base_pos.Y + Mathf.Sin(phase) * 2.0f);
+				}
 			}
-			if (entry["left"].AsSingle() <= 0.0f)
+			if (left <= 0.0f)
 			{
 				expired.Add(key);
 			}
@@ -1394,30 +1470,6 @@ public partial class BattleManager : Node
 	#region 植物
 
 	/// <summary>
-	/// 本关是不是坚果保龄球（点击草坪 = 发射坚果，不是种植）
-	/// </summary>
-	public bool is_bowling_level()
-	{
-		return level != null && level.is_bowling;
-	}
-
-	/// <summary>
-	/// 本关是不是打僵尸（空手点击草坪 = 挥锤；锤子光标与挥击演出在 `battle_screen`）
-	/// </summary>
-	public bool is_whack_level()
-	{
-		return level != null && level.is_whack_a_zombie;
-	}
-
-	/// <summary>
-	/// 本关是不是我是僵尸（点击草坪 = 放僵尸；卡槽里是僵尸卡）
-	/// </summary>
-	public bool is_izombie_level()
-	{
-		return level != null && level.is_izombie;
-	}
-
-	/// <summary>
 	/// 植物区占几列（我是僵尸的「红线」；僵尸只能放右侧）
 	/// </summary>
 	public int get_izombie_plant_columns()
@@ -1428,98 +1480,6 @@ public partial class BattleManager : Node
 		}
 		return Mathf.Clamp(level.izombie_plant_columns, 1, PLANT_COLUMNS - 1);
 	}
-
-	#region 我是僵尸
-
-	/// <summary>
-	/// 摆一颗脑子到某一行（原版 `Challenge::IZombieInitLevel()` 的 `AddGridItem`）
-	/// </summary>
-	public IzombieBrain spawn_brain(int lane)
-	{
-		if (map == null || lane < 0 || lane >= get_row_count())
-		{
-			return null;
-		}
-		var brain = new IzombieBrain
-		{
-			Name = $"IzombieBrain_{lane}",
-		};
-		var anchor = map.get_plant_anchor(0, lane);
-		brain.setup(lane, anchor + new Vector2(-40.0f, 40.0f));
-		brain.eaten += _on_brain_eaten;
-		get_battlefield().AddChild(brain);
-		_brains.Add(brain);
-		return brain;
-	}
-
-	/// <summary>
-	/// 某一行还活着的脑子（僵尸啃食 / 胜负判定用）
-	/// </summary>
-	public IzombieBrain get_brain_at(int lane)
-	{
-		foreach (var brain in _brains)
-		{
-			if (brain != null && IsInstanceValid(brain) && brain.is_alive() && brain.lane == lane)
-			{
-				return brain;
-			}
-		}
-		return null;
-	}
-
-	/// <summary>
-	/// 场上活着的脑子数 / 已经吃掉的脑子数（HUD 进度）
-	/// </summary>
-	public int get_brain_count()
-	{
-		var count = 0;
-		foreach (var brain in _brains)
-		{
-			if (brain != null && IsInstanceValid(brain) && brain.is_alive())
-			{
-				count += 1;
-			}
-		}
-		return count;
-	}
-
-	public int get_brains_eaten()
-	{
-		return _brains_eaten;
-	}
-
-	/// <summary>
-	/// 把「已吃掉的脑子数」清零（我是僵尸换轮用：原版 `IZombieInitLevel()` 每轮把
-	/// `mChallengeScore` 归零，进度条 / 「N/5」文字才回得到 0）
-	/// </summary>
-	public void reset_brains_eaten()
-	{
-		_brains_eaten = 0;
-	}
-
-	public void _on_brain_eaten(int lane)
-	{
-		_brains_eaten += 1;
-		Log.Info($"我是僵尸：第 {lane} 行的脑子被吃掉（{_brains_eaten}/{get_row_count()}）");
-		EmitSignal(SignalName.brain_eaten, lane, _brains_eaten);
-	}
-
-	/// <summary>
-	/// 清掉所有脑子（换轮 / 退出）
-	/// </summary>
-	public void clear_brains()
-	{
-		foreach (var brain in _brains)
-		{
-			if (brain != null && IsInstanceValid(brain))
-			{
-				brain.QueueFree();
-			}
-		}
-		_brains.Clear();
-	}
-
-	#endregion
 
 	/// <summary>
 	/// 这一格是不是「坚果愈合术」的对象：买过 + 同种坚果（坚果 / 高坚果 / 南瓜头）+ 已裂到 2/3 以下
@@ -2961,56 +2921,6 @@ public partial class BattleManager : Node
 
 	#endregion
 
-	#region 锤子（打僵尸）
-
-	/// <summary>
-	/// 锤子落点判定（原版 `Challenge::WhackAZombieMouseDown()`）：圆心 = 鼠标上方 20 px，半径 45
-	///
-	/// 从场上所有活僵尸里挑**画得最靠上**的一只（原版按 render order 从后往前找）：
-	/// 命中后调 `Zombie.take_hammer_hit()`（有头盔先吃 900，没有直接死），返回被砸的那只。
-	/// </summary>
-	public Zombie whack_zombie_at(Vector2 point, float radius = 45.0f)
-	{
-		if (_closing)
-		{
-			return null;
-		}
-		var center = point + new Vector2(0.0f, -20.0f);
-		Zombie best = null;
-		foreach (var zombie in _zombies)
-		{
-			if (zombie == null || !IsInstanceValid(zombie) || !zombie.is_alive())
-			{
-				continue;
-			}
-			if (!_circle_hits_rect(center, radius, zombie.get_hit_rect()))
-			{
-				continue;
-			}
-			if (best == null || zombie.ZIndex >= best.ZIndex)
-			{
-				best = zombie;
-			}
-		}
-		if (best == null)
-		{
-			return null;
-		}
-		best.take_hammer_hit();
-		return best;
-	}
-
-	/// <summary>
-	/// 圆与矩形是否相交（点到矩形最近点 ≤ 半径）
-	/// </summary>
-	public static bool _circle_hits_rect(Vector2 center, float radius, Rect2 rect)
-	{
-		var nearest = center.Clamp(rect.Position, rect.Position + rect.Size);
-		return center.DistanceTo(nearest) <= radius;
-	}
-
-	#endregion
-
 	#region 僵尸
 
 	/// <summary>
@@ -3020,6 +2930,11 @@ public partial class BattleManager : Node
 	/// 客户端的僵尸只从房主快照补（`from_host = true` 的那条路不经过它）。
 	/// </summary>
 	public static System.Func<StringName, int, bool> zombie_spawn_gate = null;
+
+	/// <summary>
+	/// 僵尸走到棋盘边缘的接管（我是僵尸挂）：返回 true = 这一段自己处理完，不再判负
+	/// </summary>
+	public System.Func<Zombie, bool> zombie_board_edge_hook = null;
 
 	/// <summary>
 	/// 僵尸**落地**的唯一收尾口（波次出场 / 关卡固定登场 / 召唤 / 墓碑 / 水面共用）
@@ -3037,11 +2952,10 @@ public partial class BattleManager : Node
 		zombie.set_shadow_night(is_night_stage());
 		_apply_level_zombie_scale(zombie);
 		zombie.from_wave = Mathf.Max(wave_number, 0);
-		// 原版初始化读 `mBoard->mLevel` / `IsWallnutBowlingLevel()` / `IsScaryPotterLevel()` 的几个特例，
-		// 由这里统一把当前关卡口径写进僵尸
-		zombie.adventure_level = level != null ? level.adventure_level : 0;
-		zombie.is_bowling_level = level != null && level.is_bowling;
-		zombie.is_potter_level = level != null && level.is_pot_mode;
+		// 原版初始化读 `mBoard->mLevel` / `IsWallnutBowlingLevel()` / `IsScaryPotterLevel()` 的几个特例：
+		// 关卡口径只挂引用，不抄值（`adventure_level` / `is_bowling_level` / `is_potter_level` /
+		// `is_izombie_mode` 都由僵尸现问 `level_def`）
+		zombie.level_def = level;
 		// 隐形战争：原版 `mBodyReanimID` 建了但整只不画（影子也不画），见 `Zombie.set_body_hidden()`
 		zombie.body_hidden = level != null && level.zombies_invisible;
 		// 全面冻结：一车 3 名队员（原版 `NUM_BOBSLED_FOLLOWERS`），下车 / 散架时各自下车
@@ -3552,15 +3466,10 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void _on_zombie_reached_house(Zombie zombie = null)
 	{
-		// 我是僵尸：走出左沿 = 从场上消失，不判负（原版 `CheckForBoardEdge()` 的
-		// `IsIZombieLevel()` 分支走 `DieNoLoot()`）
-		if (is_izombie_level())
+		// 模式接管（我是僵尸：「走出左沿 = 从场上消失，不判负」，原版 `CheckForBoardEdge()`
+		// 的 `IsIZombieLevel()` 分支走 `DieNoLoot()`）
+		if (zombie_board_edge_hook != null && zombie_board_edge_hook(zombie))
 		{
-			if (zombie != null && IsInstanceValid(zombie) && zombie.is_alive())
-			{
-				zombie.set_death_cause("izombie_exit");
-				zombie.die();
-			}
 			return;
 		}
 		CoreEvents.emit(CoreEvents.BATTLE_ZOMBIE_HOUSE_REACHED, new GodotDictionary
@@ -3667,9 +3576,8 @@ public partial class BattleManager : Node
 		}
 		// 地图是本类的兄弟节点，植物 / 僵尸从父链搜不到本类；把「冰川菇冻住没」这条问路接到地图上
 		map.manager = this;
-		// 浓雾的左沿按冒险关号分档（原版 `LeftFogColumn()`）：4-1 / 4-2~4-6 / 4-7 起各不同
-		map.set_fog_stage_level(level != null ? level.adventure_level : 0,
-			level != null ? level.fog_left_column() : 0);
+		// 浓雾的左沿由关卡数据给（原版 `LeftFogColumn()`）：4-1 / 4-2~4-6 / 4-7 起各不同
+		map.set_fog_left_column(level != null ? level.fog_left_column() : 0);
 		// 隐形战争：底图用浓雾的，但原版 `StageHasFog()` 对它是 false —— 雾层不建
 		map.fog_suppressed = level != null && level.suppress_fog;
 		if (!map.activate(scene))
