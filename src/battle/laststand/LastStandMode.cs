@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Threading.Tasks;
 
 namespace Pvz;
 
@@ -49,6 +50,9 @@ public partial class LastStandMode : Node
 	/// <summary>按钮节点（挂在宿主 `UILayer/Overlay` 上，屏幕坐标）</summary>
 	private PvzStoneButton _button;
 
+	/// <summary>摆阵态阳光不消失的静态闸门（离场要摘掉，别把下一关也罩住）</summary>
+	private Func<bool> _sun_hold_gate;
+
 	/// <summary>
 	/// 装配：建按钮并藏起来（真正显隐每帧按流程状态算，见 [method _Process]）
 	/// </summary>
@@ -60,6 +64,7 @@ public partial class LastStandMode : Node
 			Log.Error("坚不可摧：按钮装配缺宿主或关卡数据");
 			return;
 		}
+		_install_sun_hold();
 		var overlay = screen.get_ui_overlay();
 		if (overlay == null)
 		{
@@ -146,5 +151,121 @@ public partial class LastStandMode : Node
 		{
 			SoundManager.Instance.play_sfx_with_pool(stream);
 		}
+	}
+
+	/// <summary>
+	/// 摆阵态（没按「开始进攻」）落地的阳光不计消失时间
+	/// （原版 `Coin.cpp:618`：`mChallengeState != ONSLAUGHT` 时不涨 `mDisappearCounter`）
+	/// </summary>
+	private void _install_sun_hold()
+	{
+		_sun_hold_gate = () => IsInstanceValid(this) && IsInstanceValid(_screen)
+			&& _screen.get_battle_flow() is BattleFlowSurvival survival && survival.is_prep_phase();
+		Sun.linger_hold_gate = _sun_hold_gate;
+	}
+
+	public override void _ExitTree()
+	{
+		if (_sun_hold_gate != null && Sun.linger_hold_gate == _sun_hold_gate)
+		{
+			Sun.linger_hold_gate = null;
+		}
+		_sun_hold_gate = null;
+	}
+
+	/// <summary>
+	/// 摆阵：给刚种下的植物盖「本阶」戳（铲回时按这个判是不是本阶种的）
+	/// </summary>
+	public void stamp_placement(int lane, int col)
+	{
+		if (!IsInstanceValid(this) || !IsInstanceValid(_screen))
+		{
+			return;
+		}
+		var manager = _screen.get_battle_manager();
+		var plant = manager != null ? manager.get_plant_at(lane, col) : null;
+		if (plant != null && _screen.get_battle_flow() is BattleFlowSurvival survival)
+		{
+			plant.last_stand_stage_placed = survival.survival_stage;
+		}
+	}
+
+	/// <summary>
+	/// 铲掉**本阶**刚种的植物，把买价折成阳光撒回去
+	/// （原版 `Board::MouseDown` 铲子分支：`fullCoins = sunreback / 25` 枚 `COIN_SUN`）
+	///
+	/// 只在这一阶还没按「开始进攻 / 继续进攻」（摆阵态）时退；上一阶留下来的植物不退。
+	/// 退款额 = 卡面价 + 原版那截补贴（补贴表在 `Minigame30LastStand.shovel_refund_bonus()`），
+	/// 再按 25 一颗化整。
+	/// </summary>
+	public void refund_shovel(Plant plant)
+	{
+		if (!IsInstanceValid(this) || !IsInstanceValid(_screen) || plant == null || !IsInstanceValid(plant))
+		{
+			return;
+		}
+		if (_screen.get_battle_flow() is not BattleFlowSurvival survival || !survival.is_prep_phase())
+		{
+			return;
+		}
+		if (plant.last_stand_stage_placed != survival.survival_stage)
+		{
+			return;
+		}
+		var level = _screen.get_battle_level();
+		int refund = plant.get_sun_cost() + (level != null ? level.shovel_refund_bonus(plant.id) : 0);
+		int coins = refund / 25;
+		if (coins <= 0)
+		{
+			return;
+		}
+		Log.Info($"坚不可摧：摆阵铲回 {plant.id}，退 {coins * 25} 阳光");
+		for (int i = 0; i < coins; i++)
+		{
+			CoreEvents.emit(CoreEvents.BATTLE_SUN_SPAWN_REQUESTED, new GodotDictionary
+			{
+				{ (Variant)"position", (Variant)plant.Position },
+				{ (Variant)"value", (Variant)25 },
+				{ (Variant)"scale", (Variant)1.0f },
+			});
+		}
+	}
+
+	/// <summary>
+	/// 守完一阶到下一阶的过场（原版 `Challenge::LastStandCompletedStage()` +
+	/// `Board::UpdateLevelEndSequence()`）：不重选卡、不锁操作、不停音乐 ——
+	/// 只播「成功防守 N 面旗帜」+ 大波音，5 秒后「继续进攻」牌才亮出来。
+	/// </summary>
+	public async Task run_stage_interlude()
+	{
+		if (!IsInstanceValid(this) || !IsInstanceValid(_screen))
+		{
+			return;
+		}
+		var flags_completed = (_screen.get_battle_flow() as BattleFlowSurvival)?.get_flags_completed() ?? 0;
+		_screen.show_tutorial_hint($"成功防守 {flags_completed} 面旗帜！");
+		var stream = AssetRegistry.get_audio(BattleScreen.SFX_HUGE_WAVE);
+		if (stream != null)
+		{
+			SoundManager.Instance.play_sfx_with_pool(stream);
+		}
+		// `mSeedBank->RefreshAllPackets()`：卡面全部回可用（本关本来就不进冷却，这里只是照原版刷一遍）
+		_screen.get_seed_bank()?.refresh_all_packets();
+		// 大嘴花消化 / 玉米炮装填 / 磁力菇吸铁与充能：倒计时压到 200 tick（2 秒），赶在下一阶前就绪
+		var manager = _screen.get_battle_manager();
+		if (manager != null)
+		{
+			foreach (var plant in manager.get_plants())
+			{
+				plant.behavior?.cap_state_countdown(BattleScreen.LAST_STAND_STAGE_CLEAR_CAP_SECONDS);
+			}
+		}
+		Log.Info($"坚不可摧：守住第 {flags_completed} 面旗，{BattleScreen.SURVIVAL_INTERLUDE_SECONDS} 秒后亮「继续进攻」");
+		await ToSignal(GetTree().CreateTimer(BattleScreen.SURVIVAL_INTERLUDE_SECONDS), SceneTreeTimer.SignalName.Timeout);
+		if (!IsInstanceValid(this) || !IsInstanceValid(_screen))
+		{
+			return;
+		}
+		_screen.show_tutorial_hint("");
 	}
 }

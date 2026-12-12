@@ -24,8 +24,9 @@ namespace Pvz;
 ///   · 每阶清完不判胜、**也不重选卡**：`BattleFlowSurvival` 发 `stage_cleared`，宿主播
 ///     「成功防守 N 面旗帜」+ 5 秒过场 + 刷新全部卡，再回到摆阵等「继续进攻」。
 ///
-/// 「开始进攻」按钮与摆阵闸门在 `src/battle/laststand/LastStandMode.cs` +
-/// `BattleFlowSurvival.begin_onslaught()`；摆阵铲回阳光在 `BattleScreen._refund_last_stand_shovel()`。
+/// 「开始进攻」按钮、摆阵闸门、摆阵铲回阳光、阶间过场在
+/// `src/battle/laststand/LastStandMode.cs`（按钮 / 铲回 / 过场）+
+/// `BattleFlowSurvival.begin_onslaught()`（闸门）；本关只给补贴表 `shovel_refund_bonus()`。
 /// </summary>
 public partial class Minigame30LastStand : BattleLevel
 {
@@ -160,5 +161,48 @@ public partial class Minigame30LastStand : BattleLevel
 		await start_battle();
 		fast_hint($"你要守住 {STAGE_COUNT} 面旗帜！");
 		await gain();
+	}
+
+	/// <summary>
+	/// 坚不可摧：生存那套流程（每阶一波、旗后不结算）+ 波间隔固定 7.5 秒、
+	/// 旗后 45 秒，而且要等玩家按「开始进攻」才开波（原版 `Board::UpdateZombieSpawning()`）
+	/// </summary>
+	protected override void configure_mode_flow(BattleFlow flow)
+	{
+		base.configure_mode_flow(flow);
+		configure_survival_flow(flow);
+		flow.wave_interval_seconds = 7.5f;
+		flow.wave_interval_range_seconds = 0.0f;
+		flow.use_flag_wave_gap = true;
+		if (flow is BattleFlowSurvival survival_flow)
+			survival_flow.set_onslaught_gate(true);
+	}
+
+	/// <summary>
+	/// 摆阵铲回阳光时原版给特定植物加的那截补贴（`Board.cpp:4815`）
+	/// </summary>
+	public override int shovel_refund_bonus(StringName plant_id)
+	{
+		switch (plant_id.ToString())
+		{
+			case "pvz:cob_cannon":
+				return 200;
+			case "pvz:cattail":
+				return 25;
+			case "pvz:twin_sunflower":
+				return 50;
+			case "pvz:gatling_pea":
+				return 200;
+			case "pvz:spikerock":
+				return 100;
+			case "pvz:gold_magnet":
+				return 100;
+			case "pvz:gloom_shroom":
+				return 75;
+			case "pvz:winter_melon":
+				return 300;
+			default:
+				return 0;
+		}
 	}
 }

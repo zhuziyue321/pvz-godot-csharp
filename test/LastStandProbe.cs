@@ -181,6 +181,8 @@ public partial class LastStandProbe : Node2D
 			_fail($"never reached onslaught gate (waiting={flow.is_waiting_onslaught()} bank={bank != null})");
 			return;
 		}
+		// 卡槽数随玩家解锁的卡位变（6 ~ 10），阶间只要求「张数不变」，不写死 6
+		var cards_before = bank.get_count();
 		var button = screen.get_ui_overlay()?.GetNodeOrNull<PvzStoneButton>("LastStandButton");
 		Log.Info($"probe: prep sun={bank.sun} cards={bank.get_count()} no_cd={bank.no_cooldown} button={button != null} visible={button != null && button.Visible} label={(button != null ? button.label_text : "")}");
 		if (bank.sun != 5000 || !bank.no_cooldown || button == null || !button.Visible || button.label_text != LastStandMode.START_TEXT)
@@ -255,7 +257,7 @@ public partial class LastStandProbe : Node2D
 		var bank_after = screen.get_seed_bank();
 		var chooser_after = screen.get_chooser();
 		Log.Info($"probe: stage advanced={advanced} stage={flow.survival_stage} chooser={chooser_after != null} cards={bank_after?.get_count()} gated={flow.is_waiting_onslaught()}");
-		if (!advanced || chooser_after != null || bank_after == null || bank_after.get_count() != 6
+		if (!advanced || chooser_after != null || bank_after == null || bank_after.get_count() != cards_before
 			|| !flow.is_waiting_onslaught())
 		{
 			_fail("stage advance reopened seed chooser");
