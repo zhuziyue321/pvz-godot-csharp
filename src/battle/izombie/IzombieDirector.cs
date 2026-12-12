@@ -75,6 +75,16 @@ public partial class IzombieDirector : BattleMode
 	/// </summary>
 	private TextureRect _red_line = null;
 
+	/// <summary>
+	/// 场上还立着的脑子
+	/// </summary>
+	private Godot.Collections.Array<IzombieBrain> _brains = new Godot.Collections.Array<IzombieBrain> {  };
+
+	/// <summary>
+	/// 已吃掉的脑子数（原版 `mChallengeScore`；进度条与「N/5」都读它）
+	/// </summary>
+	private int _brains_eaten = 0;
+
 	public bool setup(BattleManager battle_manager, Node host_node, BattleLevel level_def)
 	{
 		if (level_def == null)
@@ -87,6 +97,8 @@ public partial class IzombieDirector : BattleMode
 			return false;
 		}
 		_rng.Randomize();
+		// 僵尸走出左沿 = 从场上消失，不判负（原版 `CheckForBoardEdge()` 的 IZombie 分支）
+		manager.zombie_board_edge_hook = _on_board_edge;
 		if (ModLoader.Instance.events != null)
 		{
 			ModLoader.Instance.events.subscribe(CoreEvents.ENTITY_DAMAGED, _on_plant_damaged, 0, this);
@@ -96,6 +108,10 @@ public partial class IzombieDirector : BattleMode
 
 	public override void _ExitTree()
 	{
+		if (manager != null && IsInstanceValid(manager))
+		{
+			manager.zombie_board_edge_hook = null;
+		}
 		if (ModLoader.Instance.events != null)
 		{
 			ModLoader.Instance.events.unsubscribe_owner(this);
@@ -247,14 +263,14 @@ public partial class IzombieDirector : BattleMode
 		}
 		clear_field();
 		// 原版 `IZombieInitLevel()` 每轮 `mChallengeScore = 0`：进度条和「N/5」跟着回零
-		manager.reset_brains_eaten();
+		reset_brains_eaten();
 		_place_layout(level.get_izombie_layout(stage));
 		for (var lane = 0; lane < manager.get_row_count(); lane++)
 		{
-			manager.spawn_brain(lane);
+			spawn_brain(lane);
 		}
 		var plants = manager.get_plants().Count;
-		var brains = manager.get_brain_count();
+		var brains = get_brain_count();
 		Log.Info($"我是僵尸：第 {stage + 1} 轮开局（植物 {plants} 株 / 脑子 {brains} 颗）");
 		return brains > 0;
 	}
@@ -304,7 +320,7 @@ public partial class IzombieDirector : BattleMode
 	/// </summary>
 	public bool is_round_cleared()
 	{
-		return manager == null || manager.get_brain_count() <= 0;
+		return manager == null || get_brain_count() <= 0;
 	}
 
 	/// <summary>
@@ -330,8 +346,121 @@ public partial class IzombieDirector : BattleMode
 			}
 		}
 		_paper.Clear();
-		manager.clear_brains();
+		clear_brains();
 		Log.Info("我是僵尸：换轮清场");
+	}
+
+	#endregion
+
+	#region 脑子
+
+	/// <summary>
+	/// 摆一颗脑子到某一行（原版 `Challenge::IZombieInitLevel()` 的 `AddGridItem`）
+	/// </summary>
+	public IzombieBrain spawn_brain(int lane)
+	{
+		var map = manager != null ? manager.get_map() : null;
+		if (map == null || lane < 0 || lane >= manager.get_row_count())
+		{
+			return null;
+		}
+		var brain = new IzombieBrain
+		{
+			Name = $"IzombieBrain_{lane}",
+		};
+		var anchor = map.get_plant_anchor(0, lane);
+		brain.setup(lane, anchor + new Vector2(-40.0f, 40.0f));
+		brain.eaten += _on_brain_eaten;
+		manager.get_battlefield().AddChild(brain);
+		_brains.Add(brain);
+		return brain;
+	}
+
+	/// <summary>
+	/// 某一行还活着的脑子（僵尸啃食 / 胜负判定用）
+	/// </summary>
+	public IzombieBrain get_brain_at(int lane)
+	{
+		foreach (var brain in _brains)
+		{
+			if (brain != null && IsInstanceValid(brain) && brain.is_alive() && brain.lane == lane)
+			{
+				return brain;
+			}
+		}
+		return null;
+	}
+
+	/// <summary>
+	/// 场上活着的脑子数 / 已经吃掉的脑子数（HUD 进度）
+	/// </summary>
+	public int get_brain_count()
+	{
+		var count = 0;
+		foreach (var brain in _brains)
+		{
+			if (brain != null && IsInstanceValid(brain) && brain.is_alive())
+			{
+				count += 1;
+			}
+		}
+		return count;
+	}
+
+	public int get_brains_eaten()
+	{
+		return _brains_eaten;
+	}
+
+	/// <summary>
+	/// 把「已吃掉的脑子数」清零（换轮用；原版每轮把 `mChallengeScore` 归零）
+	/// </summary>
+	public void reset_brains_eaten()
+	{
+		_brains_eaten = 0;
+	}
+
+	private void _on_brain_eaten(int lane)
+	{
+		_brains_eaten += 1;
+		Log.Info($"我是僵尸：第 {lane} 行的脑子被吃掉（{_brains_eaten}/{manager.get_row_count()}）");
+	}
+
+	/// <summary>
+	/// 探针用：手动记一次「脑子被吃掉」（只动计数器，不碰场上的脑子节点）
+	/// </summary>
+	public void debug_eat_brain(int lane)
+	{
+		_on_brain_eaten(lane);
+	}
+
+	/// <summary>
+	/// 清掉所有脑子（换轮 / 退出）
+	/// </summary>
+	public void clear_brains()
+	{
+		foreach (var brain in _brains)
+		{
+			if (brain != null && IsInstanceValid(brain))
+			{
+				brain.QueueFree();
+			}
+		}
+		_brains.Clear();
+	}
+
+	/// <summary>
+	/// 僵尸走到棋盘边缘：从场上消失，不判负（原版 `Zombie::CheckForBoardEdge()` 的 IZombie 分支
+	/// 走 `DieNoLoot()`）
+	/// </summary>
+	private bool _on_board_edge(Zombie zombie)
+	{
+		if (zombie != null && IsInstanceValid(zombie) && zombie.is_alive())
+		{
+			zombie.set_death_cause("izombie_exit");
+			zombie.die();
+		}
+		return true;
 	}
 
 	#endregion
@@ -453,8 +582,7 @@ public partial class IzombieDirector : BattleMode
 	/// </summary>
 	public void _apply_zombie_rules(Zombie zombie)
 	{
-		zombie.is_izombie_mode = true;
-		zombie.brain_target = manager.get_brain_at(zombie.lane);
+		zombie.brain_target = get_brain_at(zombie.lane);
 		zombie.plant_sun_drop_service = Callable.From((Plant plant, int count) => drop_plant_sun(plant, count));
 		// 只有 I, Zombie 关的小鬼是 70 血（普通关 270）
 		if (zombie.definition != null && zombie.definition.id == "pvz:imp")

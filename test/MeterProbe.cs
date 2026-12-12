@@ -84,8 +84,9 @@ public partial class MeterProbe : Node2D
 				+ $"head={_head(hud)} flags={_flags(hud)}");
 			return;
 		}
-		manager._on_brain_eaten(0);
-		manager._on_brain_eaten(1);
+		var director = screen.get_izombie_director();
+		director?.debug_eat_brain(0);
+		director?.debug_eat_brain(1);
 		for (int i = 0; i < 90 && (hud == null || !hud.get_meter_text().StartsWith("2/5")); i++)
 		{
 			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);

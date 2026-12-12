@@ -206,10 +206,10 @@ public partial class IzombieLevel : BattleLevel
 	/// </summary>
 	public override float get_progress_ratio_override()
 	{
-				var manager = _manager();
-		if (manager == null)
+				var director = _screen != null && GodotObject.IsInstanceValid(_screen) ? _screen.get_izombie_director() : null;
+		if (director == null)
 			return 0.0f;
-		return Mathf.Clamp((float)manager.get_brains_eaten() / BRAINS_TO_WIN, 0.0f, 1.0f);
+		return Mathf.Clamp((float)director.get_brains_eaten() / BRAINS_TO_WIN, 0.0f, 1.0f);
 	}
 
 	/// <summary>
@@ -218,10 +218,10 @@ public partial class IzombieLevel : BattleLevel
 	/// </summary>
 	public override string get_progress_meter_text()
 	{
-				var manager = _manager();
-		if (manager == null)
+				var director = _screen != null && GodotObject.IsInstanceValid(_screen) ? _screen.get_izombie_director() : null;
+		if (director == null)
 			return "";
-		int eaten = Mathf.Clamp(manager.get_brains_eaten(), 0, BRAINS_TO_WIN);
+		int eaten = Mathf.Clamp(director.get_brains_eaten(), 0, BRAINS_TO_WIN);
 		return $"{eaten}/{BRAINS_TO_WIN} {LawnStrings.get("BRAINS", "吃掉的脑子")}";
 	}
 
@@ -245,5 +245,15 @@ public partial class IzombieLevel : BattleLevel
 			return;
 		int record = ChallengeProgress.save_izombie_streak(challenge_index, round);
 		Log.Info($"我是僵尸无尽：第 {round} 轮清完，最高记录 {record}");
+	}
+
+	/// <summary>
+	/// 我是僵尸没有波次：胜负由脑子层判（5 颗吃完 / 无僵尸且没钱）
+	/// </summary>
+	protected override void configure_mode_flow(BattleFlow flow)
+	{
+		base.configure_mode_flow(flow);
+		flow.spawn_waves = false;
+		flow.use_flag_waves = false;
 	}
 }

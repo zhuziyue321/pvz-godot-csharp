@@ -166,7 +166,7 @@ public partial class ScenarioDriver : Node
         }
         // 我是僵尸：卡槽里全是僵尸卡，走 `BattleScreen.command_place_plant()` 验放怪路径，
         // 顺带确认红线左侧被拒（普通关没有僵尸卡，这一段不会进）
-        if (_manager.is_izombie_level() && GetTree().CurrentScene is BattleScreen izombie_screen)
+        if (_manager.level != null && _manager.level.is_izombie && GetTree().CurrentScene is BattleScreen izombie_screen)
         {
             RunIzombieAction(izombie_screen);
             return;
@@ -255,7 +255,9 @@ public partial class ScenarioDriver : Node
             left_tried = true;
             break;
         }
-        int brains = _manager.get_brain_count();
+        int brains = GetTree().CurrentScene is BattleScreen brain_screen
+            ? brain_screen.get_izombie_director()?.get_brain_count() ?? 0
+            : 0;
         int alive = _manager.get_living_zombie_count();
         string left = !left_tried ? "no-card" : (left_reason.Length == 0 ? "BAD-ok" : "rejected");
         _action_log = $"izombie card={card.id} right={(right_ok ? "ok" : right_reject)}"
@@ -332,9 +334,10 @@ public partial class ScenarioDriver : Node
                 data["plants"] = _manager.get_plants().Count;
                 data["zombies"] = _manager.get_living_zombie_count();
                 data["mowers"] = _manager.count_untriggered_mowers();
-                if (_manager.is_izombie_level())
+                if (_manager.level != null && _manager.level.is_izombie)
                 {
-                    data["brains"] = _manager.get_brain_count();
+                    var director = (GetTree().CurrentScene as BattleScreen)?.get_izombie_director();
+                    data["brains"] = director != null ? director.get_brain_count() : 0;
                     data["izombie_columns"] = _manager.get_izombie_plant_columns();
                     var map = _manager.get_map();
                     var lawn = map != null ? map.get_lawn() : null;
