@@ -83,11 +83,6 @@ public partial class RainingSeedsMode : BattleMode
 	public const string PACKET_SCENE = "res://src/battle/card/seed_packet_ui.tscn";
 
 	/// <summary>
-	/// 压在植物 / 僵尸之上（与拉霸奖励卡同一层）
-	/// </summary>
-	public const int PACKET_Z_INDEX = RenderLayers.WORLD_PACKET;
-
-	/// <summary>
 	/// 场上最多同时几张（原版不设上限；这里兜底防极端卡帧，正常 3~4 张）
 	/// </summary>
 	public const int MAX_PACKETS = 8;
@@ -253,11 +248,6 @@ public partial class RainingSeedsMode : BattleMode
 		{
 			return;
 		}
-		var battlefield = this.battlefield();
-		if (battlefield == null || !GodotObject.IsInstanceValid(battlefield))
-		{
-			return;
-		}
 		var card = _pick_card();
 		if (card == null)
 		{
@@ -270,9 +260,14 @@ public partial class RainingSeedsMode : BattleMode
 			return;
 		}
 		packet.Name = $"RainPacket_{card.plant_id.ToString()}";
-		packet.ZIndex = PACKET_Z_INDEX;
 		packet.Size = PACKET_SIZE;
-		battlefield.AddChild(packet);
+		// 挂 UI 侧（原版 `RENDER_LAYER_FOG, 0, 2`）：雾 / 雨都在世界层，留在草坪上会被盖掉
+		if (!add_lawn_packet(packet))
+		{
+			Log.Error("种子雨：种子包挂不上 UI 层，本张丢弃");
+			packet.QueueFree();
+			return;
+		}
 		if (!packet.setup(0, card))
 		{
 			packet.QueueFree();

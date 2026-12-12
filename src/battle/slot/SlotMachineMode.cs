@@ -110,7 +110,7 @@ public partial class SlotMachineMode : BattleMode
 	public const float PAIR_SUN_STEP = 15.0f;
 
 	/// <summary>
-	/// 免费种子包：卡面场景 / 存在时间 / 落地高度 / 层级
+	/// 免费种子包：卡面场景 / 存在时间 / 落地高度
 	/// </summary>
 	public const string PACKET_SCENE = "res://src/battle/card/seed_packet_ui.tscn";
 
@@ -119,8 +119,6 @@ public partial class SlotMachineMode : BattleMode
 	public static readonly Vector2 PACKET_SIZE = new Vector2(50.0f, 70.0f);
 
 	public const float PACKET_DROP_HEIGHT = 34.0f;
-
-	public const int PACKET_Z_INDEX = RenderLayers.WORLD_PACKET;
 
 	/// <summary>
 	/// 字幕文案（一律取 `LawnStrings.txt` 的同名 key，别在本文件里另写中文）
@@ -756,11 +754,6 @@ public partial class SlotMachineMode : BattleMode
 			Log.Error($"SlotMachineMode：{plant_id.ToString()} 没有登记卡片，免费种子包没有掉出来");
 			return;
 		}
-		var battlefield = manager.get_battlefield();
-		if (battlefield == null)
-		{
-			return;
-		}
 		var packet = AssetRegistry.instantiate(PACKET_SCENE) as SeedPacketWidget;
 		if (packet == null)
 		{
@@ -768,9 +761,14 @@ public partial class SlotMachineMode : BattleMode
 			return;
 		}
 		packet.Name = $"SlotPrizePacket_{plant_id.ToString()}";
-		packet.ZIndex = PACKET_Z_INDEX;
 		packet.Size = PACKET_SIZE;
-		battlefield.AddChild(packet);
+		// 挂 UI 侧（原版 `RENDER_LAYER_FOG, 0, 2`）：与钱币同一条不跟相机的屏幕坐标路子
+		if (!add_lawn_packet(packet))
+		{
+			Log.Error("SlotMachineMode：免费种子包挂不上 UI 层，本张丢弃");
+			packet.QueueFree();
+			return;
+		}
 		if (!packet.setup(0, card))
 		{
 			packet.QueueFree();

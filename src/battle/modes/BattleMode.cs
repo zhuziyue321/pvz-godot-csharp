@@ -203,6 +203,30 @@ public partial class BattleMode : Node
 	}
 
 	/// <summary>
+	/// 把一张「掉在草坪上的免费种子包」交给宿主挂到 UI 侧（种子雨 / 拉霸奖励 / 砸罐子共用）
+	///
+	/// 原版这类卡是 `COIN_USABLE_SEED_PACKET`，画在 `RENDER_LAYER_FOG, 0, 2`：压雾 / 暴雨 /
+	/// 全部行实体，让给钱库与光标。本作雾（`WORLD_FOG`）与雨（`WORLD_STORM`）都在世界层，
+	/// 所以统一走 `BattleScreen.add_lawn_packet()`（`UILayer/PacketLayer`，`RenderLayers.UI_PACKET`），
+	/// **别各模式自己 `battlefield.AddChild()`**，否则浓雾 / 种子雨里会被天气盖住。
+	///
+	/// 位置仍写草坪坐标（层节点钉在棋盘原点）；返回 `false` 时调用方自己 `QueueFree()`。
+	/// </summary>
+	public bool add_lawn_packet(Control packet)
+	{
+		if (packet == null)
+		{
+			return false;
+		}
+		if (host == null || !IsInstanceValid(host) || !host.HasMethod("add_lawn_packet"))
+		{
+			Log.Error($"{Name}：宿主没有 add_lawn_packet，草坪种子包挂不上去");
+			return false;
+		}
+		return (bool)host.Call("add_lawn_packet", packet);
+	}
+
+	/// <summary>
 	/// 戴夫台词（`process_always = false`，暂停时跟着停）
 	///
 	/// 源版 `await host.play_dave_dialog(lines)` 是等戴夫离场；C# 侧宿主的

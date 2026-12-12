@@ -186,11 +186,11 @@ public partial class SlotMachineProbe : Node2D
 			_fail($"triple diamond dropped {coins_after - coins_before} coins, want 5");
 		}
 
-		var battlefield = manager.get_battlefield();
-		int packets_before = _count_packets(battlefield);
+		var packet_layer = screen.get_packet_layer();
+		int packets_before = _count_packets(packet_layer);
 		mode._award_all_same((int)SlotMachineMode.Face.SUNFLOWER);
 		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-		int packets_after = _count_packets(battlefield);
+		int packets_after = _count_packets(packet_layer);
 		Log.Info($"probe: triple plant packets {packets_before}->{packets_after}");
 		if (packets_after != packets_before + 3)
 		{
@@ -203,9 +203,9 @@ public partial class SlotMachineProbe : Node2D
 		var map = screen.get_battle_map();
 		mode._drop_seed_packet("pvz:peashooter", 300.0f);
 		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-		int packets_live = _count_packets(battlefield);
+		int packets_live = _count_packets(packet_layer);
 		SeedPacketWidget reward = null;
-		foreach (Node child in battlefield.GetChildren())
+		foreach (Node child in packet_layer.GetChildren())
 		{
 			if (child is SeedPacketWidget candidate && candidate.card != null)
 			{
@@ -221,15 +221,15 @@ public partial class SlotMachineProbe : Node2D
 		}
 		reward.EmitSignal(SeedPacketWidget.SignalName.clicked, 0);
 		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-		if (!hand.has_item() || _count_packets(battlefield) != packets_live)
+		if (!hand.has_item() || _count_packets(packet_layer) != packets_live)
 		{
-			_fail($"slot take wrong: hand={hand.has_item()} packets={_count_packets(battlefield)}");
+			_fail($"slot take wrong: hand={hand.has_item()} packets={_count_packets(packet_layer)}");
 		}
 		hand.clear();
 		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-		if (hand.has_item() || _count_packets(battlefield) != packets_live)
+		if (hand.has_item() || _count_packets(packet_layer) != packets_live)
 		{
-			_fail($"slot drop wrong: hand={hand.has_item()} packets={_count_packets(battlefield)}");
+			_fail($"slot drop wrong: hand={hand.has_item()} packets={_count_packets(packet_layer)}");
 		}
 		reward.EmitSignal(SeedPacketWidget.SignalName.clicked, 0);
 		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -277,8 +277,8 @@ public partial class SlotMachineProbe : Node2D
 
 		hand._trigger(at);
 		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-		Log.Info($"probe: slot reward planted={cell_found} held={hand.has_item()} packets={_count_packets(battlefield)}");
-		if (!cell_found || hand.has_item() || _count_packets(battlefield) != packets_live - 1)
+		Log.Info($"probe: slot reward planted={cell_found} held={hand.has_item()} packets={_count_packets(packet_layer)}");
+		if (!cell_found || hand.has_item() || _count_packets(packet_layer) != packets_live - 1)
 		{
 			_fail("slot free packet was not consumed on planting");
 		}
@@ -339,14 +339,14 @@ public partial class SlotMachineProbe : Node2D
 		return null;
 	}
 
-	private static int _count_packets(Node battlefield)
+	private static int _count_packets(Node packet_layer)
 	{
-		if (battlefield == null)
+		if (packet_layer == null)
 		{
 			return -1;
 		}
 		int count = 0;
-		foreach (Node child in battlefield.GetChildren())
+		foreach (Node child in packet_layer.GetChildren())
 		{
 			if (child is SeedPacketWidget)
 			{
