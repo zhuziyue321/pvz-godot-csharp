@@ -23,7 +23,7 @@ namespace Pvz;
 ///
 /// 移植自 `src/core/battle/levels/minigame_15_whack_a_zombie.gd`（`extends BattleLevel`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>
-public partial class Minigame15WhackAZombie : BattleLevel
+public partial class Minigame15WhackAZombie : WhackLevel
 {
 	public Minigame15WhackAZombie()
 	{

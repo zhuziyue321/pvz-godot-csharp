@@ -288,6 +288,7 @@ public partial class WhackAZombieDirector : Node
 		{
 			manager.Connect(BattleManager.SignalName.wave_started, handler);
 		}
+		manager.sun_changed += _on_sun_changed;
 		Log.Info($"打僵尸：机关就绪（墓碑 {manager.get_graves().Count} 座）");
 		return true;
 	}
@@ -332,6 +333,13 @@ public partial class WhackAZombieDirector : Node
 
 	public override void _Process(double delta)
 	{
+		// 攒到第一颗阳光 → 整排卡闪（点中一张卡就结束；不依赖放怪窗口，先于下面几支判）
+		if (_seed_tutorial == 1 && manager != null && manager.seed_bank != null
+			&& manager.seed_bank.selected_index >= 0)
+		{
+			_seed_tutorial = 2;
+			_screen?.get_battle_hud()?.set_tutorial_flash_all(false);
+		}
 		if (manager == null || manager.flow == null)
 		{
 			return;
@@ -560,6 +568,106 @@ public partial class WhackAZombieDirector : Node
 	#region 锤子
 
 	/// <summary>
+	/// 攒阳光教程的进度：0 = 还没开始、1 = 卡面在闪、2 = 已选过卡（不再管）
+	/// （原版 `TUTORIAL_WHACK_A_ZOMBIE_BEFORE_PICK_SEED` → `..._COMPLETED`）
+	/// </summary>
+	private int _seed_tutorial = 0;
+
+	/// <summary>
+	/// 宿主（`BattleScreen`）：HUD 闪卡这些表现件在它身上
+	/// </summary>
+	private BattleScreen _screen
+	{
+		get
+		{
+			var screen = _host as BattleScreen;
+			return screen != null && IsInstanceValid(screen) ? screen : null;
+		}
+	}
+
+	/// <summary>
+	/// 攒到第一颗阳光时整排卡开始闪（原版 `Challenge::WhackAZombieUpdate()` 的 `mSunMoney &gt; 0`）
+	/// </summary>
+	private void _on_sun_changed(int value)
+	{
+		if (_seed_tutorial != 0 || value <= 0)
+		{
+			return;
+		}
+		_seed_tutorial = 1;
+		_screen?.get_battle_hud()?.set_tutorial_flash_all(true);
+	}
+
+	/// <summary>
+	/// 这是不是「最后一波」的预告（原版 `IsWhackAZombieLevel() &amp;&amp; mCurrentWave == mNumWaves - 1`）：
+	/// 打僵尸没有旗帜波，靠这一支单独响 SIREN
+	/// </summary>
+	public bool is_final_wave(int wave)
+	{
+		return manager != null && manager.flow != null && wave >= manager.flow.wave_count;
+	}
+
+	/// <summary>
+	/// 僵尸死亡的战利品：先走阳光支（成功就结束），没掷中交给调用方的普通金币那一段
+	/// （原版同一个 `aDropHit` 接着算，不是二选一）
+	/// </summary>
+	/// <returns>true = 已经处理完（含「本来就不该掉」），false = 调用方继续掉普通金币</returns>
+	public bool handle_loot(Zombie zombie)
+	{
+		if (zombie == null || !IsInstanceValid(zombie) || zombie.has_dropped_loot())
+		{
+			return true;
+		}
+		return drop_sun_for(zombie);
+	}
+
+	/// <summary>
+	/// 锤子落点判定（原版 `Challenge::WhackAZombieMouseDown()`）：圆心 = 鼠标上方 20 px，半径 45
+	///
+	/// 从场上所有活僵尸里挑**画得最靠上**的一只（原版按 render order 从后往前找）：
+	/// 命中后调 `Zombie.take_hammer_hit()`（有头盔先吃 900，没有直接死），返回被砸的那只。
+	/// </summary>
+	private Zombie _whack_zombie_at(Vector2 point, float radius)
+	{
+		if (manager == null)
+		{
+			return null;
+		}
+		var center = point + new Vector2(0.0f, -20.0f);
+		Zombie best = null;
+		foreach (var zombie in manager.get_zombies())
+		{
+			if (zombie == null || !IsInstanceValid(zombie) || !zombie.is_alive())
+			{
+				continue;
+			}
+			if (!_circle_hits_rect(center, radius, zombie.get_hit_rect()))
+			{
+				continue;
+			}
+			if (best == null || zombie.ZIndex >= best.ZIndex)
+			{
+				best = zombie;
+			}
+		}
+		if (best == null)
+		{
+			return null;
+		}
+		best.take_hammer_hit();
+		return best;
+	}
+
+	/// <summary>
+	/// 圆与矩形是否相交（点到矩形最近点 ≤ 半径）
+	/// </summary>
+	private static bool _circle_hits_rect(Vector2 center, float radius, Rect2 rect)
+	{
+		var nearest = center.Clamp(rect.Position, rect.Position + rect.Size);
+		return center.DistanceTo(nearest) <= radius;
+	}
+
+	/// <summary>
 	/// 鼠标点在板坐标 [param point] 上：挥一下锤子，命中最近 / 最上层的一只
 	///
 	/// `HammerCursor` 已经在宿主那边播过挥击；这里只放音效 / 粒子 / 掉阳光。
@@ -571,7 +679,7 @@ public partial class WhackAZombieDirector : Node
 			return;
 		}
 		_play_sfx(SFX_SWING, PITCH_SWING);
-		var zombie = manager.whack_zombie_at(point, HAMMER_RADIUS);
+		var zombie = _whack_zombie_at(point, HAMMER_RADIUS);
 		if (zombie == null)
 		{
 			return;
