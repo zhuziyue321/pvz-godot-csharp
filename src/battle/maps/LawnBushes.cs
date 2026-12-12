@@ -14,6 +14,8 @@ namespace Pvz;
 /// （`anim_rustle` 是 layer 标记，R2GA 烘成了零长动画），所以这里一律播 `ALL_ANIMS`。
 ///
 /// 开关：`GameplaySettings.is_show_lawn_bushes()`，关掉只是不画，出怪 / 判定都不读它。
+/// 只在 `BattleSceneSetting.has_lawn_bushes` 的四张草坪图（前院昼 / 夜、后院泳池 / 浓雾）上建，
+/// 屋顶 / 僵王 / 水族馆等图 `BattleMap._build_bushes()` 直接跳过。
 /// </summary>
 public partial class LawnBushes : Node2D
 {

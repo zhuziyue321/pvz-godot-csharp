@@ -237,6 +237,11 @@ public partial class BattleScenes : RefCounted
 		setting.is_fog = fog;
 		setting.is_day_sun = day_sun;
 		setting.has_lawn_mower = lawn_mower;
+		// 灌木丛只长在原版那四张草坪图上（`Board.cpp` 里 `switch (mBackground)` 的
+		// `BACKGROUND_1_DAY / 2_NIGHT / 3_POOL / 4_FOG`）；屋顶、僵王、水族馆不建 ——
+		// 设置页的开关也就只对这几张地图有意义。模组自定义场景要草就自己把这位置 true。
+		setting.has_lawn_bushes = scene_id == FRONT_DAY || scene_id == FRONT_NIGHT
+			|| scene_id == BACKYARD || scene_id == FOG;
 		setting.background_path = background;
 		setting.map_scene = map_scene;
 		// BGM 不走这个字段：曲子由 `MusicTracks` + `BattleScreen._battle_music_tune()` 按原版
