@@ -250,6 +250,12 @@ public partial class SeedChooserScreen : Control
 	private Label _menu_label = null;
 	private TextureButton _almanac_button = null;
 
+	/// <summary>「用上次的卡」按钮（`_build_reuse_button()` 建，设置关着 / 没记录时藏着）</summary>
+	private Button _reuse_button = null;
+
+	/// <summary>上一场开战的卡组（每项 `{id, imitater_target}`，宿主从当前用户档取来）</summary>
+	private GodotArray _last_cards = new();
+
 	/// <summary>
 	/// 选卡界面在 `MenuButton` 之外还要贴棋盘右沿的按钮：图鉴（原版 560..671，棋盘宽 800 → 右沿间隔 129）
 	/// </summary>
@@ -259,6 +265,14 @@ public partial class SeedChooserScreen : Control
 	/// 图鉴按钮宽（原版 111）
 	/// </summary>
 	public const float ALMANAC_WIDTH = 111.0f;
+
+	/// <summary>
+	/// 「用上次的卡」按钮（设置 `reuse_last_cards` 打开且本用户有上一场记录时才画）：
+	/// 贴在「一起摇滚！」(154..310) 右侧同高，右沿留 7 px 不越出面板底图（465）
+	/// </summary>
+	public static readonly Vector2 REUSE_BUTTON_POSITION = new Vector2(318.0f, 545.0f);
+
+	public static readonly Vector2 REUSE_BUTTON_SIZE = new Vector2(140.0f, 42.0f);
 
 	public override void _Ready()
 	{
@@ -284,6 +298,12 @@ public partial class SeedChooserScreen : Control
 		_menu_click.MouseExited += () => _on_menu_hover(false);
 		_almanac_button.Pressed += _on_almanac_pressed;
 		_start_glow.Hide();
+		_build_reuse_button();
+		// 设置面板能从暂停菜单盖进来，开关跟着走（切页 / 改值都重刷一次可见性）
+		if (GameplaySettings.Instance != null)
+		{
+			GameplaySettings.Instance.Changed += _on_gameplay_setting_changed;
+		}
 		_refresh_start_button();
 	}
 
@@ -451,6 +471,11 @@ public partial class SeedChooserScreen : Control
 		_start_glow.Hide();
 		_menu_click.Disabled = true;
 		_almanac_button.Disabled = true;
+		if (_reuse_button != null)
+		{
+			_reuse_button.Disabled = true;
+			_reuse_button.Hide();
+		}
 		var tween = CreateTween().SetParallel(true);
 		// 三条补间同一条曲线：面板往下 +620，木牌与卡槽层各自 -620，抵消成「留在棋盘坐标上」
 		tween.TweenProperty(this, "position:y", Position.Y + SLIDE_OFFSET, SLIDE_TIME)
@@ -572,6 +597,52 @@ public partial class SeedChooserScreen : Control
 			{
 				button.SetPressedNoSignal(i == _page);
 			}
+		}
+	}
+
+	/// <summary>
+	/// 「用上次的卡」按钮（本作扩展，原版没有）：位置贴在「一起摇滚！」右侧，
+	/// 面板滑入 / 滑出时跟着面板本体走；默认藏着，由 `_refresh_reuse_button()` 决定露不露
+	/// </summary>
+	public void _build_reuse_button()
+	{
+		_reuse_button = UiStyle.make_button("用上次的卡");
+		_reuse_button.Name = "ReuseButton";
+		_reuse_button.CustomMinimumSize = REUSE_BUTTON_SIZE;
+		_reuse_button.Size = REUSE_BUTTON_SIZE;
+		_reuse_button.Position = REUSE_BUTTON_POSITION;
+		_reuse_button.TooltipText = "把上一场开战时选的卡组填进卡槽";
+		_reuse_button.Pressed += _on_reuse_last_pressed;
+		AddChild(_reuse_button);
+		_refresh_reuse_button();
+	}
+
+	/// <summary>
+	/// 交来「上一场开战的卡组」（宿主在 `setup_pages()` 之后从当前用户档取；空表 = 没有记录）
+	/// </summary>
+	public void set_last_cards(GodotArray cards)
+	{
+		_last_cards = cards != null ? cards.Duplicate() : new GodotArray();
+		_refresh_reuse_button();
+	}
+
+	/// <summary>按钮只在「设置打开 + 有上一场记录」时露出；一张都套不出来的记录没意义，先藏掉</summary>
+	private void _refresh_reuse_button()
+	{
+		if (_reuse_button == null)
+		{
+			return;
+		}
+		var enabled = GameplaySettings.Instance != null && GameplaySettings.Instance.is_reuse_last_cards()
+			&& _last_cards.Count > 0;
+		_reuse_button.Visible = enabled && !_confirmed;
+	}
+
+	private void _on_gameplay_setting_changed(StringName key, bool value)
+	{
+		if (key == GameplaySettings.KEY_REUSE_LAST_CARDS)
+		{
+			_refresh_reuse_button();
 		}
 	}
 
@@ -1168,14 +1239,30 @@ public partial class SeedChooserScreen : Control
 	}
 
 	/// <summary>
+	/// 卡槽是否已经能开打：原版要求**填满**（没有空格）；设置里打开「开战不需要选满卡」后
+	/// 只要求至少挑了一张，空位留着也能确认（`GameplaySettings.start_without_full_bank`）
+	/// </summary>
+	private bool _is_bank_ready()
+	{
+		if (_bank_indices.Count == 0 || _count_in_bank() == 0)
+		{
+			return false;
+		}
+		if (GameplaySettings.Instance != null && GameplaySettings.Instance.is_start_without_full_bank())
+		{
+			return true;
+		}
+		return !_bank_indices.Contains(-1);
+	}
+
+	/// <summary>
 	/// 卡槽填满（没有空格）才让开打；原版还要等所有飞行动画落地
 	///
 	/// 按钮字色照原版 `EnableStartButton()`：可用 = 黄字亮色；不可用 = `Color(64, 64, 64)`。
 	/// </summary>
 	public void _refresh_start_button()
 	{
-		var ready = !_confirmed && _animating == 0
-			&& _bank_indices.Count > 0 && !_bank_indices.Contains(-1);
+		var ready = !_confirmed && _animating == 0 && _is_bank_ready();
 		_start_button.Disabled = !ready;
 		_start_label.AddThemeColorOverride("font_color",
 			ready ? READY_TEXT_COLOR : DISABLED_TEXT_COLOR);
@@ -1296,7 +1383,7 @@ public partial class SeedChooserScreen : Control
 	/// </summary>
 	public void confirm_now()
 	{
-		if (_confirmed || _opening || _animating > 0 || _bank_indices.Contains(-1) || _count_in_bank() == 0)
+		if (_confirmed || _opening || _animating > 0 || !_is_bank_ready())
 		{
 			return;
 		}
@@ -1332,7 +1419,7 @@ public partial class SeedChooserScreen : Control
 
 	public void _on_start_pressed()
 	{
-		if (_confirmed || _opening || _animating > 0 || _bank_indices.Contains(-1))
+		if (_confirmed || _opening || _animating > 0 || !_is_bank_ready())
 		{
 			return;
 		}
@@ -1340,7 +1427,13 @@ public partial class SeedChooserScreen : Control
 		var cards = new GodotArray();
 		for (var slot = 0; slot < _bank_indices.Count; slot++)
 		{
-			cards.Add(_candidates[_bank_indices[slot]]);
+			// 允许空位开打时，空格（-1）跳过；卡槽末尾的空位不影响卡组顺序
+			var index = _bank_indices[slot];
+			if (index < 0 || index >= _candidates.Count || _candidates[index] == null)
+			{
+				continue;
+			}
+			cards.Add(_candidates[index]);
 		}
 		// 联机：客户端这一下只是「报准备」，房主这一下要等所有人都准备好
 		if (start_gate != null && !start_gate(this, cards))
@@ -1377,6 +1470,171 @@ public partial class SeedChooserScreen : Control
 		_play_sfx(SFX_TAP);
 		EmitSignal(SignalName.almanac_requested,
 			card.is_imitater_copy ? new StringName("pvz:imitater") : card.plant_id);
+	}
+
+	/// <summary>
+	/// 点「用上次的卡」：把上一场开战的卡组套进卡槽（先退回当前没锁的卡，再按记录顺序落槽）
+	///
+	/// 一张都落不下（换关卡后候选里没有 / 全被挑走）就响 `buzzer`，卡槽保持原样。
+	/// </summary>
+	public void _on_reuse_last_pressed()
+	{
+		if (_confirmed || _opening || _animating > 0)
+		{
+			return;
+		}
+		if (!_apply_last_cards())
+		{
+			_play_sfx(SFX_BUZZER);
+			return;
+		}
+		_play_sfx(SFX_TAP);
+		_refresh_start_button();
+	}
+
+	/// <summary>
+	/// 把上一场开战的卡组填进卡槽；返回是否至少落下了一张
+	///
+	/// 记录里的卡不在本关候选 / 已经被别人挑走 / 模仿对象是紫卡，就跳过这一张；
+	/// 二周目戴夫锁住的槽不动。落槽走 `_place_in_bank()`，多张一起飞是允许的（`_animating` 计数）。
+	/// </summary>
+	private bool _apply_last_cards()
+	{
+		if (_last_cards.Count == 0)
+		{
+			return false;
+		}
+		_reset_bank_to_chooser();
+		var placed = 0;
+		foreach (var entry_variant in _last_cards)
+		{
+			if (entry_variant.VariantType != Variant.Type.Dictionary)
+			{
+				continue;
+			}
+			if (_bank_indices.IndexOf(-1) < 0)
+			{
+				break;
+			}
+			var index = _resolve_last_card(entry_variant.AsGodotDictionary());
+			if (index < 0)
+			{
+				continue;
+			}
+			_place_in_bank(index);
+			placed += 1;
+		}
+		return placed > 0;
+	}
+
+	/// <summary>
+	/// 把卡槽退回候选（不播飞回动画，直接摆回原位）：二周目锁住的槽留着；
+	/// 模仿者被退回时恢复成原始卡、清掉模仿对象（与 `_return_to_chooser()` 同口径）
+	/// </summary>
+	private void _reset_bank_to_chooser()
+	{
+		for (var slot = 0; slot < _bank_indices.Count; slot++)
+		{
+			var index = _bank_indices[slot];
+			if (index < 0 || _locked_slots.Contains(slot))
+			{
+				continue;
+			}
+			_bank_indices[slot] = -1;
+			_states[index] = (int)State.IN_CHOOSER;
+			_hide_grid_ghost(index);
+			var widget = index < _candidate_widgets.Count ? _candidate_widgets[index] : null;
+			if (index == _imitater_index && _imitater_original != null)
+			{
+				_candidates[index] = _imitater_original;
+				_imitater_source = -1;
+				_imitater_picking = false;
+				if (widget != null)
+				{
+					widget.apply_card(_imitater_original);
+				}
+			}
+			if (widget != null)
+			{
+				widget.Reparent(_candidate_layer, false);
+				widget.Position = _grid_position(index);
+				widget.ensure_thumbnail();
+			}
+		}
+		_update_bank_shadows();
+		_apply_grid_layout();
+	}
+
+	/// <summary>
+	/// 记录里的一条 → 候选下标（-1 = 本关没有这张卡 / 已经进卡槽 / 被挑走）
+	///
+	/// 带 `imitater_target` 的是模仿者复制卡：它的 id 也是 `pvz:imitater`，要按被模仿的那张
+	/// 重建复制卡（紫卡不能模仿，与 `_on_imitater_target_clicked()` 同规则）。
+	/// </summary>
+	private int _resolve_last_card(GodotDictionary entry)
+	{
+		var id = entry.ContainsKey("id") ? entry["id"].AsString() : "";
+		if (id.Length == 0)
+		{
+			return -1;
+		}
+		var imitater_target = entry.ContainsKey("imitater_target") ? entry["imitater_target"].AsString() : "";
+		if (id == "pvz:imitater" && imitater_target.Length > 0)
+		{
+			return _prepare_imitater_copy(imitater_target);
+		}
+		for (var i = 0; i < _candidates.Count; i++)
+		{
+			var card = _candidates[i];
+			if (card == null || card.is_imitater_copy || card.id.ToString() != id)
+			{
+				continue;
+			}
+			if (_states[i] == (int)State.IN_BANK || _is_taken(i))
+			{
+				return -1;
+			}
+			return i;
+		}
+		return -1;
+	}
+
+	/// <summary>按「被模仿的植物 id」重建模仿者复制卡，返回模仿者在候选里的下标（-1 = 造不出来）</summary>
+	private int _prepare_imitater_copy(string target_plant_id)
+	{
+		if (_imitater_index < 0 || _imitater_original == null
+			|| _states[_imitater_index] == (int)State.IN_BANK || _is_taken(_imitater_index))
+		{
+			return -1;
+		}
+		var target_index = -1;
+		for (var i = 0; i < _candidates.Count; i++)
+		{
+			var card = _candidates[i];
+			if (card != null && !card.is_imitater_copy && card.plant_id.ToString() == target_plant_id)
+			{
+				target_index = i;
+				break;
+			}
+		}
+		if (target_index < 0 || _candidates[target_index].is_upgrade())
+		{
+			return -1;
+		}
+		var copy = CardDef.make_imitater_copy(_candidates[target_index]);
+		if (copy == null)
+		{
+			return -1;
+		}
+		_candidates[_imitater_index] = copy;
+		_imitater_source = target_index;
+		_imitater_picking = false;
+		var widget = _imitater_index < _candidate_widgets.Count ? _candidate_widgets[_imitater_index] : null;
+		if (widget != null)
+		{
+			widget.apply_card(copy);
+		}
+		return _imitater_index;
 	}
 
 	public void _on_start_hover(bool hover)

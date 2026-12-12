@@ -222,6 +222,24 @@ public partial class SettingsScreen : Control
 		operation.add_content(_setting_toggle("一键收集掉落物", GameplaySettings.Instance.is_hotkey_collect(),
 			GameplaySettings.Instance.set_hotkey_collect));
 
+		// 选卡：打开后选卡界面「一起摇滚！」右侧多一颗按钮，点一下套用上一场开战的卡组
+		var seedChoice = page.add_section("选卡");
+		seedChoice.add_content(_setting_toggle("显示「用上次的卡」按钮（开始按钮右侧）",
+			GameplaySettings.Instance.is_reuse_last_cards(),
+			GameplaySettings.Instance.set_reuse_last_cards));
+		// 选卡便利：打开后卡槽有空位也能按「一起摇滚！」（默认关 = 原版必须选满）
+		operation.add_content(_setting_toggle("开战不需要选满卡", GameplaySettings.Instance.is_start_without_full_bank(),
+			GameplaySettings.Instance.set_start_without_full_bank));
+
+		// 道具：每件单独放行，关掉 = 战斗里不画那一格、也拿不起来（`BattleItems`）
+		var items = page.add_section("道具");
+		items.add_content(_setting_toggle("允许使用手套（搬植物，30 秒冷却）", GameplaySettings.Instance.is_item_glove(),
+			GameplaySettings.Instance.set_item_glove));
+		items.add_content(_setting_toggle("允许使用锤子（范围 1800 伤害，60 秒冷却）", GameplaySettings.Instance.is_item_hammer(),
+			GameplaySettings.Instance.set_item_hammer));
+		items.add_content(_setting_toggle("允许使用手推车（装 / 放植物，60 秒冷却）", GameplaySettings.Instance.is_item_wheelbarrow(),
+			GameplaySettings.Instance.set_item_wheelbarrow));
+
 		var battleShow = page.add_section("战斗显示");
 		battleShow.add_content(_setting_toggle("显示僵尸受伤", GameplaySettings.Instance.is_show_damage(),
 			GameplaySettings.Instance.set_show_damage));
