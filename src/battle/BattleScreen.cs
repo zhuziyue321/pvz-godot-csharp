@@ -29,6 +29,8 @@ namespace Pvz;
 /// 原版卡槽走 `RENDER_LAYER_UI_BOTTOM`(100000)、比草坪(200000)低，本作宽屏把棋盘居中后
 /// 草坪右沿的灌木和镜头右移会伸进卡槽区，所以按 UI 语义把 `HudLayer` 抬到世界层之上；
 /// 代价是阳光 / 雾不再压卡槽（原版会盖），卡槽永远在上。
+/// 想要原版那套压层：设置页「画面」组勾「卡槽栏使用世界层」，`_apply_card_slot_layer()` 把
+/// `HudLayer.Layer` 换回 `LAYER_HUD_WORLD`(-1，原版 `CanvasLayerCardSlot` 同值；设置面板战斗里打开也当场生效)。
 /// `z_index` 只在同一个 CanvasLayer 内比较，跨层只看 `layer`。
 ///
 /// 战斗画面上不挂自造文字：原版只有卡槽数字 / 菜单木牌字 / `APPROACHING` `FinalWave` 图片，
@@ -672,11 +674,6 @@ public partial class BattleScreen : Control
 	private HammerCursor _hammer = null;
 
 	/// <summary>
-	/// 打僵尸的选卡提示（原版 `TUTORIAL_WHACK_A_ZOMBIE_*`）：0 未触发 / 1 整排卡在闪 / 2 已点卡结束
-	/// </summary>
-	private int _whack_seed_tutorial = 0;
-
-	/// <summary>
 	/// 僵尸迷阵 / 旋风：整块三消盘面、拖动 / 旋转、配对结算、弹坑与升级包
 	/// </summary>
 	private BeghouledMode _beghouled = null;
@@ -690,11 +687,6 @@ public partial class BattleScreen : Control
 	/// 坚不可摧的「开始进攻」木牌（只有 `is_last_stand` 的关会建）
 	/// </summary>
 	private LastStandMode _last_stand_mode = null;
-
-	/// <summary>
-	/// 坚不可摧：挂在 `Sun.linger_hold_gate` 上的那个委托（离场按同一个引用摘掉）
-	/// </summary>
-	private System.Func<bool> _sun_hold_gate = null;
 
 	/// <summary>
 	/// 砸罐子：罐子层 + 整关批次流程（挂在本场景下，不占战斗管理器）
@@ -743,7 +735,9 @@ public partial class BattleScreen : Control
 	private SkySunSpawner _sun_spawner = null;
 	private BattleCamera _camera = null;
 	private Control _hud_slot = null;
+	private CanvasLayer _hud_layer = null;
 	private CanvasLayer _ui_layer = null;
+	private Control _packet_layer = null;
 	private Control _overlay = null;
 	private OptionsDialog _pause_dialog = null;
 	private PvzConfirmDialog _confirm_dialog = null;
@@ -820,6 +814,13 @@ public partial class BattleScreen : Control
 		_sun_spawner = GetNode<SkySunSpawner>("SunLayer/SkySunSpawner");
 		_camera = GetNode<BattleCamera>("BattleCamera");
 		_hud_slot = GetNode<Control>("HudLayer/HudSlot");
+		_hud_layer = GetNode<CanvasLayer>("HudLayer");
+		_apply_card_slot_layer();
+		// 设置面板战斗里也能开：改「卡槽栏使用世界层」当场换层，不用重进关
+		if (GameplaySettings.Instance != null)
+		{
+			GameplaySettings.Instance.Changed += _on_gameplay_setting_changed;
+		}
 		_ui_layer = GetNode<CanvasLayer>("UILayer");
 		_overlay = GetNode<Control>("UILayer/Overlay");
 		_pause_dialog = GetNode<OptionsDialog>("UILayer/Overlay/PauseDialog");
@@ -857,7 +858,6 @@ public partial class BattleScreen : Control
 		// 本关会出场的僵尸动画场景现在就丢给后台线程解析（`AssetWarmup`）：
 		// 一份僵尸场景要解析 2~5 s，等第一波真正出怪时再同步读，那一帧就硬卡几秒
 		_warm_level_zombie_scenes();
-		_install_last_stand_sun_hold();
 		// 进关装配开始前：模组想换卡池 / 改出怪表 / 调参数，挂这里
 		CoreEvents.emit(CoreEvents.BATTLE_PREPARING, new GodotDictionary
 		{
@@ -903,8 +903,13 @@ public partial class BattleScreen : Control
 		_create_operation_hints();
 		_create_debug_overlay();
 		_create_assists();
+		_create_packet_layer();
 		_place_layers();
 		GetViewport().SizeChanged += _place_layers;
+		// 安卓实机上 CanvasLayer 下的全屏 Control 可能停在 0 尺寸（暂停面板于是缩在屏幕左上角）：
+		// Overlay / 黑底补边各自钉住视口，改比例时自己跟（见 `PvzViewportFit`）
+		PvzViewportFit.attach(_overlay);
+		PvzViewportFit.attach(GetNode<ColorRect>("BackdropLayer/Letterbox"));
 		_create_house_name_notice();
 		_refresh_hud();
 		SetProcess(true);
@@ -939,11 +944,6 @@ public partial class BattleScreen : Control
 		{
 			_hud_accum = 0.0f;
 			_refresh_hud();
-		}
-		if (_whack_seed_tutorial == 1 && _seed_bank != null && _seed_bank.selected_index >= 0)
-		{
-			_whack_seed_tutorial = 2;
-			_hud?.set_tutorial_flash_all(false);
 		}
 	}
 
@@ -1346,6 +1346,30 @@ public partial class BattleScreen : Control
 		return true;
 	}
 
+	/// <summary>
+	/// 卡槽栏所在的 `HudLayer` 画在哪一层：默认世界层之上（`LAYER_HUD`，宽屏后草坪灌木 / 镜头右移
+	/// 会伸进卡槽区）；设置页「画面」组勾上「卡槽栏使用世界层」就回原版那层（`LAYER_HUD_WORLD`，
+	/// 原版 `CanvasLayerCardSlot` 的 -1），阳光 / 雾 / 植物会盖住卡槽。只改层号，卡槽状态 / 点击都不受影响。
+	/// </summary>
+	private void _apply_card_slot_layer()
+	{
+		if (_hud_layer == null)
+		{
+			return;
+		}
+		var world = GameplaySettings.Instance != null && GameplaySettings.Instance.is_card_slot_world_layer();
+		_hud_layer.Layer = world ? RenderLayers.LAYER_HUD_WORLD : RenderLayers.LAYER_HUD;
+	}
+
+	/// <summary>设置页开关改了立刻生效（同 `BattleMap._on_gameplay_setting_changed`，只认自己那条 key）</summary>
+	private void _on_gameplay_setting_changed(StringName key, bool value)
+	{
+		if (key == GameplaySettings.KEY_CARD_SLOT_WORLD_LAYER)
+		{
+			_apply_card_slot_layer();
+		}
+	}
+
 	private void _place_layers()
 	{
 		if (_manager == null)
@@ -1367,7 +1391,25 @@ public partial class BattleScreen : Control
 		{
 			_hud.place_at(origin);
 		}
+		if (_packet_layer != null && IsInstanceValid(_packet_layer))
+		{
+			_packet_layer.Position = origin;
+			_packet_layer.Size = BattleMap.BOARD_SIZE;
+		}
 		_position_chooser(origin);
+	}
+
+	/// <summary>
+	/// 把 `UILayer/Overlay` 按当前视口钉成全屏矩形。
+	///
+	/// 安卓实机上这个 CanvasLayer 下的 Control 会停在 `(0,0)` 尺寸：挂在它下面、靠 0.5 锚点
+	/// 居中的面板（暂停 / 确认 / 结算 / 失败 / 图鉴覆盖层）就整体落到屏幕左上角
+	/// （2026-12-11 APK 反馈：暂停菜单只剩右下四分之一）。引擎的 `size_changed` 在这条
+	/// 链路上补不回来，所以除了进关与改比例各钉一次，**每次弹面板之前**还要再钉一次。
+	/// </summary>
+	private void _fit_overlay_to_viewport()
+	{
+		PvzViewportFit.fit(_overlay);
 	}
 
 	private void _create_house_name_notice()
@@ -1391,6 +1433,8 @@ public partial class BattleScreen : Control
 		}
 		// 挂 `UILayer`（屏幕坐标）：原版字钉在屏幕上，镜头右移看僵尸时不跟草坪跑
 		_ui_layer.AddChild(notice);
+		// 这条字按整屏中线居中：CanvasLayer 下父级可能是 0 宽，把横向铺满自己的视口
+		PvzViewportFit.attach(notice, true);
 		notice.show_house_name(is_challenge ? _level_def.display_name : _house_name_text(),
 			_survival_flags_text());
 	}
@@ -1520,7 +1564,6 @@ public partial class BattleScreen : Control
 		_manager.zombie_died += _on_zombie_died_for_loot;
 		_manager.zombie_loot_requested += _on_zombie_loot_requested;
 		_manager.level_award_source += _on_level_award_source;
-		_manager.sun_changed += _on_sun_changed_whack_tutorial;
 		// 地图此时已 relayout，镜头停靠点才能按底图算准
 		if (_camera != null)
 		{
@@ -1592,6 +1635,14 @@ public partial class BattleScreen : Control
 	public ZombiquariumMode get_zombiquarium()
 	{
 		return _zombiquarium;
+	}
+
+	/// <summary>
+	/// 我是僵尸导演（脑子层 / 轮次 / 进度都在它身上；没建返回 null）
+	/// </summary>
+	public IzombieDirector get_izombie_director()
+	{
+		return _izombie != null && IsInstanceValid(_izombie) ? _izombie : null;
 	}
 
 	public void show_bowling_stripe(bool visible = true)
@@ -1769,31 +1820,17 @@ public partial class BattleScreen : Control
 	{
 		// 倍速是全局的（`Engine.TimeScale`）：中途退出 / 重开这一关也要还原，别把下一关带快
 		_restore_game_speed();
-		// 坚不可摧的「摆阵态阳光不消失」闸门是静态的，离场要摘掉，别把下一关也罩住
-		if (_sun_hold_gate != null && Sun.linger_hold_gate == _sun_hold_gate)
+		if (GameplaySettings.Instance != null)
 		{
-			Sun.linger_hold_gate = null;
+			GameplaySettings.Instance.Changed -= _on_gameplay_setting_changed;
 		}
-		_sun_hold_gate = null;
 		// 本场景注册的监听都挂了 owner = self，一条就能退干净
 		ModLoader.Instance.events.unsubscribe_owner(this);
 	}
 
 	/// <summary>
-	/// 坚不可摧：摆阵态（没按「开始进攻」）落地的阳光不计消失时间
-	/// （原版 `Coin.cpp:618`：`mChallengeState != ONSLAUGHT` 时不涨 `mDisappearCounter`）
+	/// 手（拿卡 / 拿铲子 / 拿锤子）与它的三个回调
 	/// </summary>
-	private void _install_last_stand_sun_hold()
-	{
-		if (_level_def == null || !_level_def.is_last_stand)
-		{
-			return;
-		}
-		_sun_hold_gate = () => IsInstanceValid(this) && _level_def != null && _level_def.is_last_stand
-			&& _flow is BattleFlowSurvival survival && survival.is_prep_phase();
-		Sun.linger_hold_gate = _sun_hold_gate;
-	}
-
 	private bool _create_hand()
 	{
 		_hand = new HandSystem
@@ -1944,6 +1981,17 @@ public partial class BattleScreen : Control
 		{
 			_slot_machine.QueueFree();
 			_slot_machine = null;
+		}
+	}
+
+	/// <summary>
+	/// 开战前的雾兜底：流程里没走到「小推车」那一拍（没有小推车的自制雾关）时直接把雾放到位
+	/// </summary>
+	public void finish_fog_roll_in()
+	{
+		if (_map != null && GodotObject.IsInstanceValid(_map))
+		{
+			_map.finish_fog_roll_in();
 		}
 	}
 
@@ -2267,6 +2315,57 @@ public partial class BattleScreen : Control
 		}
 	}
 
+	/// <summary>
+	/// 建「掉在草坪上的免费种子包」的表现层（原版 `COIN_USABLE_SEED_PACKET`）。
+	///
+	/// 与钱币 / 战利品同挂 `UILayer`（屏幕坐标、不跟相机）：原版这类卡画在
+	/// `RENDER_LAYER_FOG, 0, 2` —— 压雾 / 暴雨 / 全部行实体，让给钱库与光标；
+	/// 本作雾与雨都在世界层，留在草坪上就会被盖。层节点自身钉在棋盘原点，
+	/// 所以卡片的 `Position` 仍按草坪坐标写（更位置 / 补间都不用加 `get_battle_origin()`）。
+	/// </summary>
+	private void _create_packet_layer()
+	{
+		if (_ui_layer == null)
+		{
+			return;
+		}
+		_packet_layer = new Control
+		{
+			Name = "PacketLayer",
+			MouseFilter = Control.MouseFilterEnum.Ignore,
+		};
+		_packet_layer.ZIndex = RenderLayers.UI_PACKET;
+		_ui_layer.AddChild(_packet_layer);
+	}
+
+	/// <summary>
+	/// 挂一张「掉在草坪上的免费种子包」（种子雨 / 拉霸奖励 / 砸罐子共用）。
+	///
+	/// 位置按**草坪坐标**传给 [param packet]：层节点已经钉在棋盘原点，不再自己加
+	/// `get_battle_origin()`。`z_index` 由层统一给（`RenderLayers.UI_PACKET`），卡自己带的
+	/// 世界层 z 在这里没有意义（跨 CanvasLayer 只看 layer）。
+	///
+	/// 返回 `false` = 层没建好 / 正在离场，调用方自己 `QueueFree()`。
+	/// </summary>
+	public bool add_lawn_packet(Control packet)
+	{
+		if (packet == null || _packet_layer == null || !IsInstanceValid(_packet_layer) || _leaving)
+		{
+			return false;
+		}
+		packet.ZIndex = 0;
+		_packet_layer.AddChild(packet);
+		return true;
+	}
+
+	/// <summary>
+	/// 草坪种子包层（探针 / 模组用；没建出来返回 null）
+	/// </summary>
+	public Control get_packet_layer()
+	{
+		return _packet_layer;
+	}
+
 	private string _placement_reject_reason(int card_index, int lane, int col)
 	{
 		if (_bowling != null)
@@ -2556,6 +2655,11 @@ public partial class BattleScreen : Control
 				return;
 			}
 			await _wait(CINEMATIC_POLL_STEP);
+		}
+		// 浓雾还在从右沿漫进来时也挡住（原版开战 / 出字卡都排在雾到位之后）
+		if (_map != null && GodotObject.IsInstanceValid(_map) && _map.is_fog_rolling_in())
+		{
+			await _map.wait_fog_roll_in();
 		}
 	}
 
@@ -3240,9 +3344,10 @@ public partial class BattleScreen : Control
 	}
 
 	/// <summary>
-	/// 砸罐子换批：全屏闪白（原版 `PARTICLE_SCREEN_FLASH`：50 tick、alpha .5→0、偏黄）
+	/// 全屏闪一下（原版 `PARTICLE_SCREEN_FLASH`：50 tick、alpha .5→0、偏黄）：
+	/// 砸罐子换批 / 观星 / 水族馆共用这一支
 	/// </summary>
-	public void play_pot_screen_flash()
+	public void play_screen_flash()
 	{
 		if (_ui_layer == null || _leaving)
 		{
@@ -3250,12 +3355,13 @@ public partial class BattleScreen : Control
 		}
 		var flash = new ColorRect
 		{
-			Name = "PotScreenFlash",
+			Name = "ScreenFlash",
 			Color = new Color(1.0f, 1.0f, 0.8f, 0.5f),
 			MouseFilter = Control.MouseFilterEnum.Ignore,
 		};
 		_ui_layer.AddChild(flash);
 		flash.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+		PvzViewportFit.attach(flash);
 		flash.SetOffsetsPreset(Control.LayoutPreset.FullRect);
 		var tween = CreateTween();
 		tween.TweenProperty(flash, "modulate:a", 0.0f, 0.5f);
@@ -3263,70 +3369,36 @@ public partial class BattleScreen : Control
 	}
 
 	/// <summary>
-	/// 砸罐子无尽奖励轮：原版 `PuzzlePhaseComplete()` 的 15% 盆栽 / 15% 巧克力 / 70% 钱袋
-	///
-	/// 盆栽 / 巧克力走 `GardenPresent`；钱袋是 `AwardBagCoin`（本体 0 元），点开时扇出
-	/// 5 枚金币（金币袋）或 1 颗钻石（钻石袋）。掉在 `GridToPixelX/Y + 40`
-	/// （调用方已经算好棋盘坐标），捡到 / 15 秒过期后由导演接下一轮。
+	/// 在棋盘坐标掉一件战利品币（钱袋 / 盆栽 / 巧克力…），给模式节点用的通用口
 	/// </summary>
-	public CoinBase spawn_pot_award_coin(Vector2 board_at)
+	public CoinBase drop_coin_at(StringName kind, Vector2 board_at, float ground_y, bool bounce = true,
+		string present_content = "", bool diamond_bag = false)
 	{
-		if (_ui_layer == null || _leaving)
-		{
-			return null;
-		}
-		var garden = _garden_save();
-		var hit = (int)(_battle_randi() % 100);
-		var present = "";
-		if (hit < 15 && garden != null && garden.has_empty_greenhouse())
-		{
-			present = "plant";
-		}
-		else if (hit < 30 && garden != null
-			&& garden.get_tool_num(GardenDefs.Tool.CHOCOLATE) < 10)
-		{
-			present = "chocolate";
-		}
-		// 原版：15% 盆栽 / 15% 巧克力都没掉出来时，前 30% 是金币袋，后面 70% 是钻石袋
-		var diamond = present == "" && hit >= 30;
-		var coin = _drop_coin_at(present == "" ? KIND_AWARD_BAG : default, board_at, board_at.Y + 55.0f,
-			true, present, diamond);
-		if (coin == null)
-		{
-			return null;
-		}
-		// 点开那一拍先扇币（原版 `FanOutCoins()`：5 金币 / 1 钻石），本体再飞钱库
-		if (coin is AwardBagCoin bag)
-		{
-			bag.opened_bag += (Vector2 at) =>
-				_fan_out_pot_award(at + new Vector2(20.0f, 0.0f),
-					diamond ? "diamond" : "gold", diamond ? 1 : 5);
-		}
-		Log.Info($"砸罐子：无尽奖励掉落（{coin.get_label()}）");
-		return coin;
+		return _drop_coin_at(kind, board_at, ground_y, bounce, present_content, diamond_bag);
 	}
 
 	/// <summary>
-	/// 钱袋点开时扇币（原版 `Coin::FanOutCoins()`）：角度 `PI/2 + PI*(i+1)/(n+1)`，
-	/// 初速 5 px/tick；每枚都是独立可点的钱，入账走各自的 `scored`。
+	/// 扇出的一枚币：从屏幕坐标出生、收走时飞钱库（原版 `Coin::FanOutCoins()` 的单枚）
 	/// </summary>
-	private void _fan_out_pot_award(Vector2 at, StringName kind, int count)
+	public CoinBase spawn_fanout_coin(StringName kind, Vector2 at)
 	{
-		if (_ui_layer == null || count <= 0)
-		{
-			return;
-		}
-		var bank = _coin_bank_target();
-		for (var index = 0; index < count; index++)
-		{
-			var coin = _spawn_coin(kind, at, bank);
-			if (coin == null)
-			{
-				return;
-			}
-			var angle = Mathf.Pi * 0.5f + Mathf.Pi * (index + 1) / (count + 1);
-			coin.launch(new Vector2(Mathf.Sin(angle), Mathf.Cos(angle)) * COIN_FAN_SPEED);
-		}
+		return _spawn_coin(kind, at, _coin_bank_target());
+	}
+
+	/// <summary>
+	/// 本场战斗随机（掉币 / 抽卡同一条序列）
+	/// </summary>
+	public uint battle_random()
+	{
+		return _battle_randi();
+	}
+
+	/// <summary>
+	/// 花园存档（砸罐子奖励判空位 / 巧克力上限）
+	/// </summary>
+	public GardenSave garden_save()
+	{
+		return _garden_save();
 	}
 
 	private void _add_coins(int value)
@@ -3622,25 +3694,6 @@ public partial class BattleScreen : Control
 			: zombie_rect.Position + zombie_rect.Size * 0.5f;
 	}
 
-	/// <summary>
-	/// 打僵尸：攒到第一颗阳光时整排卡开始闪（原版 `Challenge::WhackAZombieUpdate()` 的
-	/// `mSunMoney &gt; 0` → `TUTORIAL_WHACK_A_ZOMBIE_BEFORE_PICK_SEED`）；
-	/// 点中一张卡就结束（`SeedPacket::MouseDown()` 置 `..._COMPLETED`）
-	/// </summary>
-	private void _on_sun_changed_whack_tutorial(int value)
-	{
-		if (_whack_seed_tutorial != 0 || value <= 0)
-		{
-			return;
-		}
-		if (_level_def == null || !_level_def.is_whack_a_zombie)
-		{
-			return;
-		}
-		_whack_seed_tutorial = 1;
-		_hud?.set_tutorial_flash_all(true);
-	}
-
 	private void _on_zombie_loot_requested(Zombie zombie, StringName reason)
 	{
 		if (zombie == null || !IsInstanceValid(zombie))
@@ -3649,13 +3702,9 @@ public partial class BattleScreen : Control
 		}
 		// 打僵尸：任何死亡路径（锤 / 樱桃 / 土豆雷）都先走原版 `DropLootPiece()` 的阳光支；
 		// 掷不中再落到普通金币那一段（原版同一个 aDropHit 接着算，不是二选一）
-		if (_level_def != null && _level_def.is_whack_a_zombie)
+		if (_whack != null)
 		{
-			if (zombie.has_dropped_loot())
-			{
-				return;
-			}
-			if (_whack != null && _whack.drop_sun_for(zombie))
+			if (_whack.handle_loot(zombie))
 			{
 				return;
 			}
@@ -3686,7 +3735,11 @@ public partial class BattleScreen : Control
 		{
 			if (reason == "mind_control" || !zombie.is_mind_controlled())
 			{
-				_drop_yeti_diamonds(zombie);
+				var dropped = YetiLoot.drop(this, zombie);
+				if (dropped > 0)
+				{
+					Log.Info($"战斗场景：雪人掉钻石 ×{dropped}");
+				}
 				zombie.mark_loot_dropped();
 			}
 			return;
@@ -3827,28 +3880,12 @@ public partial class BattleScreen : Control
 		_drop_coin_at(kind, board_at, _coin_ground_y(board_at, false));
 	}
 
-	private void _drop_yeti_diamonds(Zombie zombie)
+	/// <summary>
+	/// 在棋盘坐标掉一枚币，地面高度按落点算：`YetiLoot` 这类「按僵尸位置掉」的走它
+	/// </summary>
+	public CoinBase drop_coin_here(StringName kind, Vector2 board_at)
 	{
-		if (_ui_layer == null)
-		{
-			return;
-		}
-		// 原版 `StartMindControlled()` 的雪人分支：先 `FOLEY_SPAWN_SUN` 再撒 4 颗钻
-		SoundManager.Instance.play_foley(AssetRegistry.get_audio(PlantSunComponent.SPAWN_SUN_SOUND));
-		var rect = zombie.get_zombie_rect();
-		var center = rect.Position + new Vector2(rect.Size.X * 0.5f, rect.Size.Y * 0.25f);
-		var board_at = center + ZOMBIE_COIN_OFFSET;
-		var dropped = 0;
-		for (var index = 0; index < YETI_DIAMOND_COUNT; index++)
-		{
-			var spawn = board_at + new Vector2((index - 1) * 18.0f, -index * 8.0f);
-			if (_drop_coin_at("diamond", spawn, _coin_ground_y(spawn)) == null)
-			{
-				return;
-			}
-			dropped += 1;
-		}
-		Log.Info($"战斗场景：雪人掉钻石 ×{dropped}");
+		return _drop_coin_at(kind, board_at, _coin_ground_y(board_at));
 	}
 
 	private bool _is_first_zombie_coin()
@@ -3982,6 +4019,8 @@ public partial class BattleScreen : Control
 		};
 		_fade_rect.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
 		_ui_layer.AddChild(_fade_rect);
+		// 转场白幕：CanvasLayer 下可能停在 0 尺寸 → 只盖住一个点，自己钉住视口
+		PvzViewportFit.attach(_fade_rect);
 		return _fade_rect;
 	}
 
@@ -4013,15 +4052,8 @@ public partial class BattleScreen : Control
 		var profile = UserManager.Instance?.get_current_profile();
 		var finished = profile?.finished_adventure ?? 0;
 		var level = _entry_int("level");
-		if (finished == 0 && level < 50)
-		{
-			return true;
-		}
-		if (level == 50)
-		{
-			return finished == 1;
-		}
-		return LootAwards.note_index(level) > 0;
+		// 判定表在 `LootAwards`，和「第 50 关 / 纸条关」那一套同一处
+		return LootAwards.adventure_award_visible(level, finished);
 	}
 
 	private void _enter_award_scene(GodotDictionary result)
@@ -4252,10 +4284,8 @@ public partial class BattleScreen : Control
 			{
 				return MusicTracks.MUSIC_TUNE_MINIGAME_LOONBOON;
 			}
-			var adventure_level = level.adventure_level > 0 ? level.adventure_level : _entry_int("level");
-			// 原版只在冒险模式的第 10 / 20 / 30 关（1-10 / 2-10 / 3-10）用传送带曲；
-			// 挑战关里排山倒海（整列种植）也用这一支，靠关卡标记 `plays_conveyor_music`
-			if (adventure_level == 10 || adventure_level == 20 || adventure_level == 30 || level.plays_conveyor_music)
+			// 冒险 1-10 / 2-10 / 3-10 与排山倒海（整列种植）共用传送带曲；哪几关用写在关卡数据里
+			if (level.plays_conveyor_music)
 			{
 				return MusicTracks.MUSIC_TUNE_CONVEYER;
 			}
@@ -4366,24 +4396,11 @@ public partial class BattleScreen : Control
 		{
 			_play_sfx(SFX_AWOOGA);
 		}
-		else if (is_flag || _is_whack_final_wave(wave))
+		// 打僵尸没有旗帜波，原版靠 `mCurrentWave == mNumWaves - 1` 单独放这一声警报
+		else if (is_flag || _whack?.is_final_wave(wave) == true)
 		{
-			// 打僵尸没有旗帜波，原版靠 `mCurrentWave == mNumWaves - 1` 单独放这一声警报
 			_play_sfx(SFX_SIREN);
 		}
-	}
-
-	/// <summary>
-	/// 打僵尸关的最后一波（原版 `Board::NextWaveComing()` 的 `IsWhackAZombieLevel() &amp;&amp;
-	/// mCurrentWave == mNumWaves - 1` 一支：预告的是最后一波，照样响 SIREN）
-	/// </summary>
-	private bool _is_whack_final_wave(int wave)
-	{
-		if (_level_def == null || !_level_def.is_whack_a_zombie || _flow == null)
-		{
-			return false;
-		}
-		return wave >= _flow.wave_count;
 	}
 
 	private void _on_final_wave_incoming()
@@ -4442,33 +4459,11 @@ public partial class BattleScreen : Control
 
 	private async Task _run_survival_interlude_flow()
 	{
-		var survival = _flow as BattleFlowSurvival;
-		var is_last_stand = _level_def != null && _level_def.is_last_stand;
-		var flags_completed = survival?.get_flags_completed() ?? 0;
-		// 坚不可摧（原版 `Challenge::LastStandCompletedStage()` + `Board::UpdateLevelEndSequence()`）：
-		// 不重选卡、不锁操作、不停音乐 —— 只播「成功防守 N 面旗帜」+ 大波音，
-		// 500 tick（5 秒）后 `mNextSurvivalStageCounter` 归零，「继续进攻」牌才亮出来。
-		if (is_last_stand)
+		// 坚不可摧的阶间过场整个交给模式节点（原版 `Challenge::LastStandCompletedStage()`）：
+		// 不重选卡、不锁操作、不停音乐，只播「成功防守 N 面旗帜」+ 大波音
+		if (_last_stand_mode != null)
 		{
-			show_tutorial_hint($"成功防守 {flags_completed} 面旗帜！");
-			_play_sfx(SFX_HUGE_WAVE);
-			// `mSeedBank->RefreshAllPackets()`：卡面全部回可用（本关本来就不进冷却，这里只是照原版刷一遍）
-			_seed_bank?.refresh_all_packets();
-			// 大嘴花消化 / 玉米炮装填 / 磁力菇吸铁与充能：倒计时压到 200 tick（2 秒），赶在下一阶前就绪
-			if (_manager != null)
-			{
-				foreach (var plant in _manager.get_plants())
-				{
-					plant.behavior?.cap_state_countdown(LAST_STAND_STAGE_CLEAR_CAP_SECONDS);
-				}
-			}
-			Log.Info($"战斗场景：坚不可摧守住第 {flags_completed} 面旗，{SURVIVAL_INTERLUDE_SECONDS} 秒后亮「继续进攻」");
-			await _wait(SURVIVAL_INTERLUDE_SECONDS);
-			if (!IsInstanceValid(this) || _leaving)
-			{
-				return;
-			}
-			show_tutorial_hint("");
+			await _last_stand_mode.run_stage_interlude();
 			return;
 		}
 		_hand?.clear();
@@ -4789,7 +4784,7 @@ public partial class BattleScreen : Control
 			reject = "种不下去（位置或状态在执行时变了）";
 			return false;
 		}
-		_stamp_last_stand_placement(lane, col);
+		_last_stand_mode?.stamp_placement(lane, col);
 		return true;
 	}
 
@@ -4832,7 +4827,7 @@ public partial class BattleScreen : Control
 			reject = "咬咬碑拔不掉（等它自己啃完）";
 			return false;
 		}
-		_refund_last_stand_shovel(plant);
+		_last_stand_mode?.refund_shovel(plant);
 		_manager.remove_plant(plant);
 		return true;
 	}
@@ -4972,7 +4967,7 @@ public partial class BattleScreen : Control
 		{
 			return false;
 		}
-		_stamp_last_stand_placement(cell.Y, cell.X);
+		_last_stand_mode?.stamp_placement(cell.Y, cell.X);
 		return true;
 	}
 
@@ -5115,93 +5110,9 @@ public partial class BattleScreen : Control
 			_play_drop_sfx();
 			return true;
 		}
-		_refund_last_stand_shovel(plant);
+		_last_stand_mode?.refund_shovel(plant);
 		_manager.remove_plant(plant);
 		return true;
-	}
-
-	/// <summary>
-	/// 坚不可摧摆阵：记下这株是第几阶种下的（原版 `mLastStandFlagPlaced`）
-	/// </summary>
-	private void _stamp_last_stand_placement(int lane, int col)
-	{
-		if (_level_def == null || !_level_def.is_last_stand || _manager == null)
-		{
-			return;
-		}
-		var plant = _manager.get_plant_at(lane, col);
-		if (plant != null && _flow is BattleFlowSurvival survival)
-		{
-			plant.last_stand_stage_placed = survival.survival_stage;
-		}
-	}
-
-	/// <summary>
-	/// 坚不可摧摆阵：铲掉**本阶**刚种的植物，把买价折成阳光撒回去
-	/// （原版 `Board::MouseDown` 铲子分支：`fullCoins = sunreback / 25` 枚 `COIN_SUN`）
-	///
-	/// 只在这一阶还没按「开始进攻 / 继续进攻」（摆阵态）时退；上一阶留下来的植物不退。
-	/// 退款额 = 卡面价 + 原版那截补贴（`Board.cpp:4815`：玉米炮 +200、香蒲 +25、双子向日葵 +50、
-	/// 机枪豌豆 +200、地刺王 +100、吸金磁 +100、忧郁菇 +75、冰西瓜 +300），再按 25 一颗化整。
-	/// </summary>
-	private void _refund_last_stand_shovel(Plant plant)
-	{
-		if (_level_def == null || !_level_def.is_last_stand || plant == null)
-		{
-			return;
-		}
-		if (_flow is not BattleFlowSurvival survival || !survival.is_prep_phase())
-		{
-			return;
-		}
-		if (plant.last_stand_stage_placed != survival.survival_stage)
-		{
-			return;
-		}
-		int refund = plant.get_sun_cost() + _last_stand_refund_bonus(plant.id);
-		int coins = refund / 25;
-		if (coins <= 0)
-		{
-			return;
-		}
-		Log.Info($"坚不可摧：摆阵铲回 {plant.id}，退 {coins * 25} 阳光");
-		for (int i = 0; i < coins; i++)
-		{
-			CoreEvents.emit(CoreEvents.BATTLE_SUN_SPAWN_REQUESTED, new GodotDictionary
-			{
-				{ (Variant)"position", (Variant)plant.Position },
-				{ (Variant)"value", (Variant)25 },
-				{ (Variant)"scale", (Variant)1.0f },
-			});
-		}
-	}
-
-	/// <summary>
-	/// 原版 `Board.cpp:4815` 铲回阳光时给特定植物加的那截补贴（植物 id → 额外阳光）
-	/// </summary>
-	private static int _last_stand_refund_bonus(StringName plant_id)
-	{
-		switch (plant_id.ToString())
-		{
-			case "pvz:cob_cannon":
-				return 200;
-			case "pvz:cattail":
-				return 25;
-			case "pvz:twin_sunflower":
-				return 50;
-			case "pvz:gatling_pea":
-				return 200;
-			case "pvz:spikerock":
-				return 100;
-			case "pvz:gold_magnet":
-				return 100;
-			case "pvz:gloom_shroom":
-				return 75;
-			case "pvz:winter_melon":
-				return 300;
-			default:
-				return 0;
-		}
 	}
 
 	private void _play_drop_sfx()
@@ -5359,6 +5270,7 @@ public partial class BattleScreen : Control
 	private void _show_result(string text)
 	{
 		_result_label.Text = text;
+		_fit_overlay_to_viewport();
 		_result_panel.Show();
 		_set_modal(true);
 		_result_button.GrabFocus();
@@ -5382,6 +5294,7 @@ public partial class BattleScreen : Control
 	/// </summary>
 	private void _show_game_over()
 	{
+		_fit_overlay_to_viewport();
 		_game_over_dialog.Show();
 		// 右上角「主菜单」是屏幕坐标，跟着棋盘原点走
 		var origin = _map != null ? _map.get_battle_origin() : Vector2.Zero;
@@ -5436,12 +5349,8 @@ public partial class BattleScreen : Control
 	/// </summary>
 	private string _simple_lose_message()
 	{
-		if (_level_def != null && _level_def.is_last_stand)
-		{
-			var flags = (_flow as BattleFlowSurvival)?.get_flags_completed() ?? 0;
-			return $"僵尸吃掉了你的脑子……\n你守住了 {flags} 面旗帜。";
-		}
-		return ZombiquariumConst.ADVICE_DEATH;
+		var flags = (_flow as BattleFlowSurvival)?.get_flags_completed() ?? 0;
+		return _level_def != null ? _level_def.simple_lose_message(flags) : ZombiquariumConst.ADVICE_DEATH;
 	}
 
 	/// <summary>
@@ -5596,6 +5505,8 @@ public partial class BattleScreen : Control
 		};
 		rect.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
 		_ui_layer.AddChild(rect);
+		// 失败过场黑幕：同 `_ensure_fade_rect()`，自己钉住视口
+		PvzViewportFit.attach(rect);
 		_zombies_won_fade = rect;
 		var tween = rect.CreateTween();
 		tween.TweenProperty(rect, "color:a", ZOMBIES_WON_FADE_ALPHA, ZOMBIES_WON_FADE_SECONDS);
@@ -5960,6 +5871,13 @@ public partial class BattleScreen : Control
 	public void play_lawn_mower_intro()
 	{
 		_manager?.play_lawn_mower_intro();
+		// 原版 `CutScene` 的「浓雾漫进来」就在小推车这一拍（`TimeFogRollIn` = 5950ms 起、
+		// 200 tick EASE_OUT）：进关时雾停在屏外，从右沿滑进来，2 秒到位。
+		// 挂在这里，4-x / 种子雨 / 生存雾关 / 自制 JSON 关都能自动对上拍子。
+		if (_map != null && GodotObject.IsInstanceValid(_map))
+		{
+			_map.roll_in_fog();
+		}
 	}
 
 	/// <summary>
@@ -5985,6 +5903,17 @@ public partial class BattleScreen : Control
 
 	private async Task _play_ready_set_plant_flow()
 	{
+		// 原版这一刻雾刚好漫到位（`aTimeReadySetPlant` = 开雾那一拍 + 2000ms）：
+		// 没开过就先开（没有小推车的雾关），然后等它滑进来再出字卡
+		if (_map != null && GodotObject.IsInstanceValid(_map))
+		{
+			_map.roll_in_fog();
+			await _map.wait_fog_roll_in();
+			if (_leaving || !IsInstanceValid(this))
+			{
+				return;
+			}
+		}
 		// 原版这一刻 `mMusic->FadeOut(150)`：选卡曲在字卡出现的同时淡掉（150 帧 @100fps = 1.5 秒），
 		// 之后开战再把本关的曲子接上
 		SoundManager.Instance.stop_music(1.5f);
@@ -6478,19 +6407,8 @@ public partial class BattleScreen : Control
 
 	private string[] _restart_confirm_texts()
 	{
-		if (_level_def != null && _level_def.is_survival)
-		{
-			return new[] { "重新开始生存挑战？", "你想要再次从头\n进行这次生存挑战么？" };
-		}
-		if (_level_def != null && (_level_def.is_pot_mode || _level_def.is_izombie))
-		{
-			return new[] { "重新开始？", "你想要再次从头\n进行这个益智游戏么？" };
-		}
-		if (_level_def != null && _level_def.adventure_level > 0)
-		{
-			return new[] { "重新开始本关？", "你想要再次从头\n进行这一关卡么？" };
-		}
-		return new[] { "重新开始挑战？", "你想要再次从头\n进行这次挑战么？" };
+		// 文案按模式写在关卡数据里（`BattleLevel.restart_confirm_texts()`）
+		return _level_def != null ? _level_def.restart_confirm_texts() : new[] { "重新开始挑战？", "你想要再次从头\n进行这次挑战么？" };
 	}
 
 	private void _on_confirm_accepted()
@@ -6550,6 +6468,8 @@ public partial class BattleScreen : Control
 			_pause_dialog.Visible = false;
 		}
 		_overlay.AddChild(_almanac);
+		// 图鉴整页按视口铺自己（与暂停面板同一条链路，父级可能是 0 尺寸）
+		PvzViewportFit.fit(_almanac);
 	}
 
 	private void _on_almanac_closed()

@@ -156,6 +156,8 @@ public partial class SettingsPanel : CanvasLayer
 
     public void open()
     {
+        // 面板按视口摆（安卓上 CanvasLayer 下的父级可能停在 0 尺寸）：开之前再钉一次
+        PvzViewportFit.fit(screen);
         screen.open();
         Log.Info("设置面板：打开（" + KeyBindings.Instance.action_text(KeyBindings.ACTION_TOGGLE_SETTINGS) + " 关闭）");
     }

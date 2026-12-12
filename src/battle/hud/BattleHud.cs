@@ -47,6 +47,8 @@ namespace Pvz;
 /// 卡槽 / 铲子 / 菜单木牌都留在 `Board` 下；进度条 / 钱库 / 大字原版走 `RENDER_LAYER_UI_TOP`(700000) /
 /// `RENDER_LAYER_COIN_BANK`(600000)，压在草坪之上、让给 `CursorObject`，所以挪进场景自己的
 /// `TopHudLayer`（CanvasLayer 9）。`z_index` 只在同一 CanvasLayer 内比较，跨层只看 `layer`。
+/// 设置页「卡槽栏使用世界层」可把宿主 `HudLayer` 换回 `LAYER_HUD_WORLD`(-1，原版 `CanvasLayerCardSlot`
+/// 同值；恢复被阳光 / 雾 / 植物盖住的表现），本场景节点不动，只由宿主改层号。
 ///
 /// 本类只做表现与点击：卡槽状态在 `SeedBank`（`src/core/card/seed_bank.gd`），
 /// 波次状态在 `BattleFlow`，宿主每帧/每波把值写进来。种植 / 出怪还没接，

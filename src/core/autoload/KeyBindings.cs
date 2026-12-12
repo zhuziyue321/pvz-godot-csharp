@@ -434,6 +434,9 @@ public partial class KeyBindings : Node
         margin.AddThemeConstantOverride("margin_bottom", (int)SCREEN_MARGIN.Y);
         margin.AddThemeConstantOverride("margin_right", (int)SCREEN_MARGIN.X);
         _screenLayer.AddChild(margin);
+        // 安卓实机：CanvasLayer 下的全屏 Control 可能停在 0 尺寸 —— 整列会跑到左上角，
+        // 自己钉住视口（右下角对齐靠这个矩形），见 `PvzViewportFit`
+        PvzViewportFit.attach(margin);
 
         _screenButtons = new VBoxContainer
         {
