@@ -2786,6 +2786,7 @@ public partial class BattleScreen : Control
 		else
 		{
 			_apply_chosen_cards(chosen);
+			_remember_last_seed_cards(chosen);
 		}
 		var card_ids = new Godot.Collections.Array<StringName>();
 		foreach (var item in chosen)
@@ -2893,6 +2894,11 @@ public partial class BattleScreen : Control
 			_chooser = null;
 			return new GodotArray();
 		}
+		// 「用上次的卡」按钮的数据源：本用户上一场开战的卡组（没有记录就是空表，按钮不画）
+		var chooser_profile = UserManager.Instance?.get_current_profile();
+		_chooser.set_last_cards(chooser_profile != null
+			? chooser_profile.last_seed_cards.Duplicate()
+			: new GodotArray());
 		CoreEvents.emit(CoreEvents.BATTLE_CARD_CHOOSE_OPENED, new GodotDictionary
 		{
 			{ "level_id", _level_def.level_id },
@@ -2989,6 +2995,41 @@ public partial class BattleScreen : Control
 			ids.Add(card.id.ToString());
 		}
 		Log.Info($"战斗场景：选卡完成（{cards.Count} 张：{string.Join(", ", ids)}）");
+	}
+
+	/// <summary>
+	/// 记住这一场开战的卡组（选卡界面「用上次的卡」的数据源）：写进当前用户档并落盘
+	///
+	/// 每项 `{id, imitater_target}`：模仿者复制卡的 id 都是 `pvz:imitater`，
+	/// 要靠后一个字段才知道它模仿的是哪一株（见 `SeedChooserScreen._resolve_last_card()`）。
+	/// </summary>
+	private void _remember_last_seed_cards(GodotArray chosen)
+	{
+		var profile = UserManager.Instance?.get_current_profile();
+		if (profile == null)
+		{
+			return;
+		}
+		var entries = new GodotArray();
+		foreach (var item in chosen)
+		{
+			if (item.Obj is not CardDef card || card == null)
+			{
+				continue;
+			}
+			entries.Add(new GodotDictionary
+			{
+				{ "id", card.id.ToString() },
+				// 只有模仿者复制卡才有模仿对象；普通卡的 `imitater_target` 是空壳 StringName，不去碰它
+				{ "imitater_target", card.is_imitater_copy ? card.imitater_target.ToString() : "" },
+			});
+		}
+		if (entries.Count == 0)
+		{
+			return;
+		}
+		profile.last_seed_cards = entries;
+		UserManager.Instance.save_users();
 	}
 
 	private void _position_chooser(Vector2 origin = default)

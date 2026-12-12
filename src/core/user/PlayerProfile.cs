@@ -125,6 +125,12 @@ public partial class PlayerProfile : RefCounted
     /// 只影响派生判断，不改 `level / completed / *_records` 这些真实进度，关掉即回到原样。
     /// </summary>
     public bool creator_mode = false;
+    /// <summary>
+    /// 上一场开战时选定的卡组（选卡界面「用上次的卡」按钮用）：每项 `{id, imitater_target}`。
+    /// 存 id 而不是下标 / 对象：换关卡后候选表不同，按 id 重新在候选里找；模仿者复制卡的 id
+    /// 都是 `pvz:imitater`，要靠 `imitater_target` 才知道它模仿的是哪一株。
+    /// </summary>
+    public GodotArray last_seed_cards = new();
 
     /// <summary>序列化成用户档的 JSON 对象（字段名就是落盘字段名，顺序与原版一致）</summary>
     public GodotDictionary to_dict()
@@ -154,6 +160,7 @@ public partial class PlayerProfile : RefCounted
             { (Variant)"earned_achievements", (Variant)earned_achievements.Duplicate() },
             { (Variant)"defeated_zombies", (Variant)defeated_zombies.Duplicate() },
             { (Variant)"creator_mode", (Variant)creator_mode },
+            { (Variant)"last_seed_cards", (Variant)last_seed_cards.Duplicate() },
         };
     }
 
@@ -193,6 +200,11 @@ public partial class PlayerProfile : RefCounted
             profile.defeated_zombies = raw_defeated.AsGodotArray().Duplicate();
         }
         profile.creator_mode = gd_bool(data.GetValueOrDefault("creator_mode", false));
+        var raw_last_cards = data.GetValueOrDefault("last_seed_cards", new GodotArray());
+        if (raw_last_cards.VariantType == Variant.Type.Array)
+        {
+            profile.last_seed_cards = raw_last_cards.AsGodotArray().Duplicate();
+        }
         return profile;
     }
 

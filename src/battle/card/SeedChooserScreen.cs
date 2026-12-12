@@ -626,16 +626,18 @@ public partial class SeedChooserScreen : Control
 		_refresh_reuse_button();
 	}
 
-	/// <summary>按钮只在「设置打开 + 有上一场记录」时露出；一张都套不出来的记录没意义，先藏掉</summary>
+	/// <summary>
+	/// 设置打开就露出按钮；还没有上一场记录时置灰（点不动），打过一场可选卡的关之后才有得套
+	/// </summary>
 	private void _refresh_reuse_button()
 	{
 		if (_reuse_button == null)
 		{
 			return;
 		}
-		var enabled = GameplaySettings.Instance != null && GameplaySettings.Instance.is_reuse_last_cards()
-			&& _last_cards.Count > 0;
-		_reuse_button.Visible = enabled && !_confirmed;
+		var shown = GameplaySettings.Instance != null && GameplaySettings.Instance.is_reuse_last_cards();
+		_reuse_button.Visible = shown && !_confirmed;
+		_reuse_button.Disabled = _last_cards.Count == 0;
 	}
 
 	private void _on_gameplay_setting_changed(StringName key, bool value)
