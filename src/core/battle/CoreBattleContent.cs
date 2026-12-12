@@ -40,6 +40,7 @@ public partial class CoreBattleContent : RefCounted
 			{
 				{ "death_method", 0 }, { "battle_scene", 0 }, { "battle_flow", 0 }, { "level", 0 },
 				{ "plant", 0 }, { "zombie", 0 }, { "bullet", 0 }, { "card", 0 }, { "loot", 0 },
+				{ "item", 0 },
 			};
 		}
 		// 死亡方法最先登记：实体 `die()` 的派发不依赖别的表
@@ -57,14 +58,16 @@ public partial class CoreBattleContent : RefCounted
 		cards += ZombieCardData.register_into(registries);
 		// 战利品要排在植物之后：种子包类是一株植物派生一条（见 `LootRegistry`）
 		var loots = LootRegistry.register_into(registries);
-		Log.Info(string.Format("CoreBattleContent：核心战斗内容已登记（死亡方法 {0} 条 / 场景 {1} 条 / 战斗段 {2} 条 / 整场流程 {3} 条 / 关卡 {4} 条 / 植物 {5} 条 / 僵尸 {6} 条 / 子弹 {7} 条 / 卡片 {8} 条 / 战利品 {9} 条）",
-			deaths, scenes, flow_count, level_flow_count, levels, plants, zombies, bullets, cards, loots));
+		// 道具（手套 / 锤子 / 手推车）只登记数据，行为在战斗侧 `BattleItems`
+		var items = ItemRegistry.register_into(registries);
+		Log.Info(string.Format("CoreBattleContent：核心战斗内容已登记（死亡方法 {0} 条 / 场景 {1} 条 / 战斗段 {2} 条 / 整场流程 {3} 条 / 关卡 {4} 条 / 植物 {5} 条 / 僵尸 {6} 条 / 子弹 {7} 条 / 卡片 {8} 条 / 战利品 {9} 条 / 道具 {10} 条）",
+			deaths, scenes, flow_count, level_flow_count, levels, plants, zombies, bullets, cards, loots, items));
 		return new GodotDictionary
 		{
 			{ "death_method", deaths }, { "battle_scene", scenes },
 			{ "battle_flow", flow_count }, { "level_flow", level_flow_count },
 			{ "level", levels }, { "plant", plants }, { "zombie", zombies }, { "bullet", bullets },
-			{ "card", cards }, { "loot", loots },
+			{ "card", cards }, { "loot", loots }, { "item", items },
 		};
 	}
 
@@ -151,6 +154,15 @@ public partial class CoreBattleContent : RefCounted
 		var plants = registries.get_registry(PlantRegistry.TABLE);
 		var cards = registries.get_registry(CardRegistry.TABLE);
 		var loots = registries.get_registry(LootRegistry.TABLE);
+		// 道具表：三件本体道具在设置页各有开关，缺一条只是那一件用不了，这里一并报出来
+		var items = registries.get_registry(ItemRegistry.TABLE);
+		foreach (var item_id in new[] { ItemRegistry.GLOVE, ItemRegistry.HAMMER, ItemRegistry.WHEELBARROW })
+		{
+			if (items == null || !items.has(item_id))
+			{
+				problems.Add($"道具 {item_id} 没登记");
+			}
+		}
 		foreach (GodotDictionary data in PlantData.PLANTS)
 		{
 			var plant_id = new StringName(data.TryGetValue("id", out var id_value) ? id_value.AsString() : "");
