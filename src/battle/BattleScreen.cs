@@ -484,6 +484,11 @@ public partial class BattleScreen : Control
 	private HandSystem _hand = null;
 
 	/// <summary>
+	/// 道具系统（手套 / 锤子 / 手推车）：道具栏点击 → `HeldItem` → 三件道具的点击行为与冷却
+	/// </summary>
+	private BattleItems _items = null;
+
+	/// <summary>
 	/// 玉米加农炮的防误点：点炮身那一拍的时间 / 位置（原版 `mCobCannonCursorDelayCounter = 30` tick、半径 100）
 	/// </summary>
 	private int _cob_aim_ms = 0;
@@ -894,6 +899,7 @@ public partial class BattleScreen : Control
 		_create_bullet_collision();
 		_connect_sun_requests();
 		_create_hand();
+		_create_item_system();
 		_create_whack_system();
 		_create_beghouled_system();
 		_create_portal_system();
@@ -1339,6 +1345,7 @@ public partial class BattleScreen : Control
 		_hud.packet_rejected += _on_packet_rejected;
 		_hud.menu_pressed += _open_pause_menu;
 		_hud.shovel_toggled += _on_shovel_toggled;
+		_hud.item_pressed += _on_item_pressed;
 		if (_level_def.is_final_boss)
 		{
 			_hud.set_boss_mode(true);
@@ -1367,6 +1374,11 @@ public partial class BattleScreen : Control
 		if (key == GameplaySettings.KEY_CARD_SLOT_WORLD_LAYER)
 		{
 			_apply_card_slot_layer();
+		}
+		else if (GameplaySettings.is_item_key(key))
+		{
+			// 道具开关：刚关掉的那件如果正拿在手上，`BattleItems` 会放下（手推车里的植物放回原格）
+			_items?.refresh_enabled();
 		}
 	}
 
@@ -1842,6 +1854,42 @@ public partial class BattleScreen : Control
 		_hand.item_cleared += _on_hand_item_cleared;
 		_hand.item_triggered += _on_hand_item_triggered;
 		return true;
+	}
+
+	/// <summary>
+	/// 道具系统：挂在场景树上（不进 `UILayer`，它自己不需要画东西，UI 在 `BattleHud` 的道具栏里）
+	///
+	/// 三件道具的开关在设置页，关掉的那件连格子都不画；没有道具栏（HUD 建失败）也照常装，
+	/// 只是少一个点击入口，手持物仍可由模组 / 调试直接 `take()`。
+	/// </summary>
+	private void _create_item_system()
+	{
+		_items = new BattleItems
+		{
+			Name = "BattleItems",
+		};
+		AddChild(_items);
+		if (!_items.setup(this, _hand, _hud != null ? _hud.get_item_bar() : null))
+		{
+			_items.QueueFree();
+			_items = null;
+		}
+	}
+
+	/// <summary>
+	/// 道具栏点了某一格：交给 `BattleItems`（冷却 / 拿起来 / 放下都在那里）
+	/// </summary>
+	private void _on_item_pressed(StringName item_id)
+	{
+		_items?.press(item_id);
+	}
+
+	/// <summary>
+	/// 现在能不能用道具：与拿植物卡 / 铲子同一条门槛（过场 / 失败 / 通关后都不行）
+	/// </summary>
+	public bool can_use_items()
+	{
+		return _operation_allowed && !_leaving && !_level_finished && _manager != null;
 	}
 
 	private void _create_whack_system()

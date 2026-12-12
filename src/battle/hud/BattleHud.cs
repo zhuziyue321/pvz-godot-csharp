@@ -92,6 +92,12 @@ public partial class BattleHud : Control
 	public delegate void shovel_toggledEventHandler(bool held);
 
 	/// <summary>
+	/// 道具栏点了某一格（`pvz:item` 的 id；拿起来 / 放下由 `BattleItems` 决定）
+	/// </summary>
+	[Signal]
+	public delegate void item_pressedEventHandler(StringName item_id);
+
+	/// <summary>
 	/// 原版棋盘尺寸（`BOARD_WIDTH` / `BOARD_HEIGHT`）
 	/// </summary>
 	public static readonly Vector2 BOARD_SIZE = new Vector2(800.0f, 600.0f);
@@ -138,6 +144,11 @@ public partial class BattleHud : Control
 	/// 菜单木牌右沿离棋盘右沿的距离（原版 4:3 下按钮在 681..798，棋盘宽 800 → 2）
 	/// </summary>
 	public const float MENU_RIGHT_INSET = 2.0f;
+
+	/// <summary>
+	/// 道具栏纵向位置：菜单木牌（y = -10，高 46）底下再空 6 像素，整条仍压在草地顶线（y = 80）之上
+	/// </summary>
+	public const float ITEM_BAR_Y = 42.0f;
 
 	/// <summary>
 	/// 进度条宽（原版 `FlagMeter.png` 158）
@@ -569,6 +580,10 @@ public partial class BattleHud : Control
 	private TextureRect _shovel_cursor = null;
 	private Control _menu_button = null;
 	private Button _menu_click = null;
+	/// <summary>
+	/// 道具栏（手套 / 锤子 / 手推车）：代码建在 `Board` 下，位置随菜单木牌走（`_layout_corners()`）
+	/// </summary>
+	private ItemBar _item_bar = null;
 	private Godot.Collections.Array<TextureRect> _menu_segments = new();
 	private Label _menu_label = null;
 	private Control _progress = null;
@@ -652,6 +667,7 @@ public partial class BattleHud : Control
 		_rng ??= new RandomNumberGenerator();
 		_rng.Randomize();
 		_layout_level_label();
+		_create_item_bar();
 		hide_coin_bank();
 		// 过场里卡槽整条在屏幕上方，由宿主在对应时机 `introduce_seed_bank()` 放下来
 		hide_seed_bank();
@@ -748,7 +764,45 @@ public partial class BattleHud : Control
 		{
 			_menu_button.Visible = !_chooser_mode && !_zombies_won_mode;
 		}
+		if (_item_bar != null && IsInstanceValid(_item_bar))
+		{
+			// 道具栏与菜单木牌同进同出：选卡 / 失败过场里收起来
+			_item_bar.set_bar_visible(!_chooser_mode && !_zombies_won_mode);
+		}
 		_sync_shovel_visible();
+	}
+
+	/// <summary>
+	/// 道具栏节点（`BattleScreen` 建 `BattleItems` 时接过去推冷却 / 接点击）
+	/// </summary>
+	public ItemBar get_item_bar()
+	{
+		return _item_bar;
+	}
+
+	/// <summary>
+	/// 道具栏：三件道具各一格，右对齐挂在菜单木牌下面（整条落在草地顶线 y=80 之上，不挡第一行植物）
+	///
+	/// 建在 `Board` 下而不是 `TopHudLayer`：它要和卡槽 / 铲子 / 菜单用同一套 800x600 棋盘坐标，
+	/// 宽屏铺开时跟着草坪走（见 `_layout_corners()`）。
+	/// </summary>
+	private void _create_item_bar()
+	{
+		_item_bar = new ItemBar
+		{
+			Name = "ItemBar",
+		};
+		_board.AddChild(_item_bar);
+		if (!_item_bar.setup())
+		{
+			Log.Warn("战斗 HUD：道具栏一格都没建出来（注册表里没有道具？）");
+		}
+		_item_bar.slot_pressed += item_id => EmitSignal(SignalName.item_pressed, item_id);
+		_item_bar.set_bar_visible(!_chooser_mode && !_zombies_won_mode);
+		_layout_corners();
+		Log.Info($"战斗 HUD：道具栏 {_item_bar.get_slot_count()} 格，"
+			+ $"{(int)_item_bar.Size.X}x{(int)_item_bar.Size.Y} @ ({_item_bar.Position.X:0},{_item_bar.Position.Y:0})，"
+			+ $"显示 {_item_bar.Visible}");
 	}
 
 	/// <summary>
@@ -786,6 +840,11 @@ public partial class BattleHud : Control
 		_shovel_button.Position = new Vector2(SHOVEL_BANK_X + extra, _shovel_button.Position.Y);
 		_menu_button.Position = new Vector2(
 			BOARD_SIZE.X - MENU_RIGHT_INSET - MENU_WIDTH, _menu_button.Position.Y);
+		if (_item_bar != null && IsInstanceValid(_item_bar))
+		{
+			// 右沿贴菜单木牌右沿，纵向压在木牌下面（y = 42..80）
+			_item_bar.place(BOARD_SIZE.X - MENU_RIGHT_INSET, ITEM_BAR_Y);
+		}
 		_progress.Position = new Vector2(
 			BOARD_SIZE.X - METER_RIGHT_INSET - METER_WIDTH, _progress.Position.Y);
 		_place_coin_bank();
