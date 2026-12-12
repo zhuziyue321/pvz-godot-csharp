@@ -1677,6 +1677,12 @@ public partial class AlmanacScreen : Control
             animator.set_frozen(true);
             return;
         }
+        else if (def.id == "pvz:imp")
+        {
+            // 小鬼没有 `anim_idle`：`idle` 的别名表会掉到 `land`（被扔出来那段），第 0 帧还在半空。
+            // 原版缓存图是站姿，和卡面（`ZombieCardData` 那只点名 `walk`）保持一致。
+            anim_name = def.get_animation_name(ZombieDef.ROLE_WALK);
+        }
         if (anim_name.ToString().Length == 0)
         {
             anim_name = def.get_animation_name(ZombieDef.ROLE_WALK);

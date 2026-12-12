@@ -48,7 +48,12 @@ public partial class ZombieCardData : RefCounted
 		{ (Variant)"pvz:pole_vaulter", (Variant)new GodotArray { (Variant)75, (Variant)0.35f, (Variant)new Vector2(-8.0f, -12.0f), (Variant)new Vector2(40.0f, 40.0f), (Variant)ZombieDef.ROLE_WALK } },
 		{ (Variant)"pvz:football", (Variant)new GodotArray { (Variant)175, (Variant)0.33f, (Variant)new Vector2(-7.0f, -9.0f) } },
 		{ (Variant)"pvz:dancer", (Variant)new GodotArray { (Variant)350, (Variant)0.35f, (Variant)new Vector2(-3.0f, -7.0f) } },
-		{ (Variant)"pvz:imp", (Variant)new GodotArray { (Variant)50, (Variant)0.40f, (Variant)new Vector2(-12.0f, -17.0f) } },
+		// 小鬼：`Zombie_imp.reanim` 里没有 `anim_idle`（只有 land / thrown / walk / eat / death），
+		// 原版那张缓存图是「没 idle 可设帧」的默认姿势；这里点名 `walk` 的第 0 帧 ——
+		// 它的站姿就是原版小鬼那副（探着身子、双手垂在身前）。
+		// 不点名会顺着 `idle` 的别名表掉到 `land`（= 被巨人扔出来那段的落地动作，第 0 帧还在半空：
+		// 举着一只手、两腿叉开），卡面和图鉴里那只对不上（2026-12-12 修的）。
+		{ (Variant)"pvz:imp", (Variant)new GodotArray { (Variant)50, (Variant)0.40f, (Variant)new Vector2(-12.0f, -17.0f), (Variant)new Vector2(40.0f, 40.0f), (Variant)ZombieDef.ROLE_WALK } },
 		// 读报：和普通僵尸同档（`SEED_ZOMBIE_NEWSPAPER` 落在 494-506 那一组）
 		{ (Variant)"pvz:newspaper", (Variant)new GodotArray { (Variant)50, (Variant)0.35f, (Variant)new Vector2(-3.0f, -7.0f) } },
 		// 跳跳：卡面定格取 `anim_pogo`（`MakeCachedZombieFrame()` 的 `aTrackName` 特例），不是待机首帧；
