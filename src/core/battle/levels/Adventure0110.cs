@@ -37,6 +37,8 @@ public partial class Adventure0110 : BattleLevel
 		starting_sun = 0;
 		drop_sky_sun = false;
 		conveyor_mode = true;
+		// 冒险第 10 / 20 / 30 关的原版 `StartGameMusic()` 用传送带曲（写在本关，宿主不再比关号）
+		plays_conveyor_music = true;
 		// 迷你 boss 关：原版 `Challenge::InitLevel()` 的 `IsMiniBossLevel()` 分支把
 		// `mConveyorBeltCounter` 压成 200 tick —— 皮带开转 2 秒就来第一张新卡（不是默认 4 秒）
 		conveyor_initial_delay = 2.0f;
