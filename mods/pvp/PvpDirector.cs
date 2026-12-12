@@ -378,7 +378,15 @@ public partial class PvpDirector : BattleMode
             _reselect_plant_card();
             _refresh_plant_cursor();
         }
+        // 对战窗口打开：这一刻之后出生的普通小鬼（含巨人扔出来的）都要装自灭
+        PvpRules.vs_active = true;
         return true;
+    }
+
+    /// <summary>离开战斗树就关窗口：下一局在 setup() 里重新置位</summary>
+    public override void _ExitTree()
+    {
+        PvpRules.vs_active = false;
     }
 
     /// <summary>

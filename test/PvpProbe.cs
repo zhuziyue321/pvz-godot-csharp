@@ -1947,6 +1947,38 @@ public partial class PvpProbe : Node2D
 
         fan.QueueFree();
 
+        // 普通小鬼（`pvz:imp`）：对战里出生就装自灭 —— 11~16.5 秒倒计时，啃着植物归零 → 定格 0.20 秒 →
+        // `DieNoLoot()`（不掉血、不掉战利品）。巨人扔出来的那只不走 `apply_vs_zombie_balance()`，靠同一路出生事件。
+        var imp_pop = PvpImpPopComponent.of(plain_imp);
+
+        if (imp_pop == null)
+        {
+            _fail("普通小鬼出生后没挂上自灭组件（`battle.zombie_spawned` 监听）");
+        }
+        else
+        {
+            if (PvpRules.vs_active && !imp_pop.is_pop_armed())
+            {
+                _fail("对战窗口里普通小鬼出生就该开自灭计时");
+            }
+            // 直接推表：倒计时归零 + 正在啃 → 定格 → 消失
+            plain_imp.state = Zombie.State.EAT;
+            imp_pop.arm(0, 0);
+            imp_pop._advance(0.05f);
+            bool popping = imp_pop.is_popping();
+            imp_pop._advance(PvpImpPopComponent.POP_HOLD_SECONDS + 0.01f);
+            bool gone = plain_imp.IsQueuedForDeletion();
+            Log.Info($"probe: plain_imp vs_active={PvpRules.vs_active} popping={popping} gone={gone}");
+            if (!popping)
+            {
+                _fail("普通小鬼啃食中倒计时归零应进 0.20 秒定格（`PHASE_IMP_POPPING`）");
+            }
+            if (!gone)
+            {
+                _fail("普通小鬼定格走完应自灭（`DieNoLoot()`）");
+            }
+        }
+
         plain_imp.QueueFree();
 
         // 植物头（窝瓜 / 辣椒）：电视版这两只在 VS 下另有口径        //   · 窝瓜：本体半血及以下才碾压（`mBodyHealth <= mBodyMaxHealth / 2`）；        //   · 辣椒：出生改走 PRE_BURN 倒计时，到点还得「前方有目标」或「啃到有效植物」才炸。

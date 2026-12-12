@@ -63,6 +63,17 @@ public static class PvpRules
         return START_BRAINS;
     }
 
+    /// <summary>
+    /// 对战正在跑（`PvpDirector.setup()` 置位、`_ExitTree()` 清掉）。
+    ///
+    /// 普通小鬼的自灭只在窗口里装：巨人扔出来的小鬼不走 `apply_vs_zombie_balance()`，
+    /// 只能靠 `battle.zombie_spawned` 那一拍问这个标志。
+    /// </summary>
+    public static bool vs_active = false;
+
+    /// <summary>普通小鬼 id（VS 里落地后倒计时，啃着啃着就自灭）</summary>
+    public static readonly StringName IMP_ID = "pvz:imp";
+
     /// <summary>场上同时最多的墓碑数（含开局那几座）</summary>
     public const int MAX_GRAVES = 8;
 
@@ -878,6 +889,13 @@ public static class PvpRules
         if (zombie.jackbox != null)
         {
             zombie.jackbox.set_vs_mode(mode == BalanceMode.Legacy);
+        }
+        // 普通小鬼：VS 里落地后开始 11~16.5 秒倒计时，啃着植物归零就自灭（不掉血、不掉战利品）
+        if (zombie.definition.id == IMP_ID)
+        {
+            PvpImpPopComponent.arm_on(zombie);
+
+            return;
         }
         if (zombie.balloon == null || !zombie.definition.is_balloon())
         {

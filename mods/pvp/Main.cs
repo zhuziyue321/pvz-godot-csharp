@@ -46,13 +46,27 @@ public partial class Main : ModBase
         PvpExtraZombies.unregister_from(this);
     }
 
-    /// <summary>爆炸小鬼一出生就挂组件；只有对战配平（`apply_vs_zombie_balance()`）才会打开计时</summary>
+    /// <summary>爆炸小鬼 / 普通小鬼一出生就挂组件；普通小鬼的自灭只在 `PvpRules.vs_active` 时打开计时</summary>
     private void _on_zombie_spawned(GodotDictionary payload)
     {
-        if (payload["zombie"].AsGodotObject() is Zombie zombie && zombie.definition != null
-            && zombie.definition.has_flag("is_super_fan_imp"))
+        if (payload["zombie"].AsGodotObject() is not Zombie zombie || zombie.definition == null)
+        {
+            return;
+        }
+        if (zombie.definition.has_flag("is_super_fan_imp"))
         {
             PvpSuperFanImpComponent.attach(zombie);
+
+            return;
+        }
+        // 普通小鬼（巨人扔出来的那只也走这条路）：对战里出生即开 11~16.5 秒自灭计时
+        if (zombie.definition.id == PvpRules.IMP_ID)
+        {
+            PvpImpPopComponent.attach(zombie);
+            if (PvpRules.vs_active)
+            {
+                PvpImpPopComponent.arm_on(zombie);
+            }
         }
     }
 
