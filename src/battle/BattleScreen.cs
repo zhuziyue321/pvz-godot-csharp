@@ -190,6 +190,14 @@ public partial class BattleScreen : Control
 	public static readonly Vector2 GAME_OVER_MENU_OFFSET = new Vector2(635.0f, -10.0f);
 
 	/// <summary>
+	/// 原版 `CursorObject` 这个 80x80 Widget 的左上角相对鼠标的位置
+	/// （`CursorObject::Update()`：`mX = mLastMouseX - 25`、`mY = mLastMouseY - 35`）。
+	///
+	/// `CursorObject::Draw()` 里的坐标全部以这个原点为零点，项目里凡是照抄那套偏移的都得先减掉它。
+	/// </summary>
+	public static readonly Vector2 HAND_PREVIEW_CURSOR_ORIGIN = new Vector2(-25.0f, -35.0f);
+
+	/// <summary>
 	/// 手持植物卡时，跟手预览相对鼠标的偏移（照原版 `CursorObject`）
 	///
 	/// 原版 `CursorObject::Update()` 把光标框摆在鼠标 `(-25, -35)`，`Draw()` 里植物再落在框内
@@ -197,7 +205,19 @@ public partial class BattleScreen : Control
 	/// 植物锚点 = 格子左上（R2GA 场景原点就是 reanim 原点），所以悬停格子中心时它正对格子。
 	/// 缩放保持 1.0：跟手这株必须和种下去的**一样大**，原版也不缩。
 	/// </summary>
-	public static readonly Vector2 HAND_PREVIEW_OFFSET = new Vector2(-35.0f, -60.0f);
+	public static readonly Vector2 HAND_PREVIEW_OFFSET = HAND_PREVIEW_CURSOR_ORIGIN + new Vector2(-10.0f, -25.0f);
+
+	/// <summary>
+	/// 玉米炮准星（`CobCannon_target.png`，70x63）相对鼠标的**中心**偏移。
+	///
+	/// 原版 `CursorObject::Draw()`：`DrawImageCel(IMAGE_COBCANNON_TARGET, -11, 7, 0)` 画在光标框里，
+	/// 按左上角口径 → 贴图左上角 = 鼠标 + `(-25 - 11, -35 + 7)` = `(-36, -28)`；
+	/// 预览是居中精灵，换成中心就是 `(-36 + 35, -28 + 31.5)` = `(-1, 3.5)`，靶心正压光标。
+	/// （此前漏了光标框原点，直接把 `-11, 7` 补成中心，准星整体偏了右下 `(25, 35)`。）
+	/// </summary>
+	public static readonly Vector2 COB_TARGET_PREVIEW_OFFSET = new Vector2(
+		HAND_PREVIEW_CURSOR_ORIGIN.X - 11.0f + 35.0f,
+		HAND_PREVIEW_CURSOR_ORIGIN.Y + 7.0f + 31.5f);
 
 	/// <summary>
 	/// 僵尸卡放到草坪时的水平偏移（原版 `mPosX = GridToPixelX(col) - 30`，我是僵尸同口径）
@@ -2147,9 +2167,9 @@ public partial class BattleScreen : Control
 			Callable.From((HeldItem held, Vector2 at) => _on_hand_fire_cob(held, at)));
 		item.payload = cannon;
 		item.preview_node = _make_cob_target_preview();
-		// 原版 `CursorObject::Draw()`：`DrawImageCel(IMAGE_COBCANNON_TARGET, -11, 7, 0)`
-		// （左上角口径），预览节点是居中的 70x63 → 补成 (24, 38.5)
-		item.cursor_offset = new Vector2(-11.0f + 35.0f, 7.0f + 31.5f);
+		// 原版 `CursorObject::Draw()`：`DrawImageCel(IMAGE_COBCANNON_TARGET, -11, 7, 0)`（左上角口径），
+		// 但那坐标是在 80x80 光标框里 —— 得先减框原点 `(-25, -35)` 再换成居中精灵的中心，见常量注释
+		item.cursor_offset = COB_TARGET_PREVIEW_OFFSET;
 		if (!_hand.take(item))
 		{
 			// 没拿起来就别把炮留在「瞄准中」的提亮里，也别挂着 removed 连接
