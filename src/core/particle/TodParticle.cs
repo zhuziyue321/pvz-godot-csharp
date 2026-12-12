@@ -65,9 +65,14 @@ namespace Pvz;
 ///     每颗粒子出生抽一个固定 interp、节点值 = `lerp(低, 高, interp)`；
 ///     `MindControl.xml` 的 `ParticleScale [.3 .6] [.4 .8] [.3 .6]` 用它，粒子的粗细才不齐；
 ///   · `alpha_track`：同上语义，作用在 `ParticleAlpha` 上（`alpha` / 两个 fade 键的替代品）；
+///   · `alpha_range_track`：区间版 `ParticleAlpha`（`LanternShine.xml` 的 `.5 Bounce [.3 .5]`），
+///     节点 `[[低, 高, 时间, 曲线?]]`，每颗抽一个固定 interp，适合「每次脉动谷值各不相同」；
 ///   · `spawn_min_active_track`：同上语义，但进度是 **系统寿命的百分比**，
 ///     值是小数（原版取整），所以「1→4 在 20% 里长开」会一档一档补出来。
 ///   它们在场时优先于对应的旧键；旧键不动，别处的发射器照旧。
+///
+/// 常驻光点（`LanternShine.xml`）还用到一个原版标志：
+///   · `random_start_time`（`RandomStartTime`）：每颗粒子出生时随机一个年龄，整把不会同相一起闪。
 ///
 /// 朝向的两个原版标志：`random_launch_spin`（`RandomLaunchSpin`，随机 [0,2π)）与
 /// `align_launch_spin`（`AlignLaunchSpin`，直接取发射角）；`spin_start` 是
@@ -89,7 +94,11 @@ namespace Pvz;
 ///   · `stretch` / `stretch_track`：`ParticleStretch`，只压 Y 轴（`TodScaleRotateTransformMatrix`）；
 ///   · `scale_ramp_from`：缩放爬升段的起点进度（`ParticleScale [.2 .3] [.6 .8],70` 从 70% 开始长）；
 ///   · `scale_ramp_end`：爬升段的终点进度（`ParticleScale 0,0 [.7 .9],10` 爬到 10% 就到位，省略 = 1.0）；
-///   · `shake_x` / `shake_y`：`FieldType.Shake` 的起始振幅（`2 0` = 出生 ±2 px、随寿命线性收到 0）；
+///   · `shake_x` / `shake_y`：`FieldType.Shake` 的起始振幅（`2` = 整段寿命一直 ±2 px，`2 0` = 收到 0）；
+///   · `shake_x_end` / `shake_y_end`：`FieldType.Shake` 的终点振幅（省略 = 0，即旧行为随寿命收到 0；
+///     原版 `DoomWord` 的 `X 2 / Y 2` 是**恒抖 2 px**，写 `shake_x 2` + `shake_x_end 2`）；
+///   · `brightness_min` / `brightness_max`：`ParticleBrightness [.3 .6]`，每颗粒子出生抽一个亮度
+///     乘进 RGB（原版 `mRed = mRed * 亮度`，不动 alpha）；省略 = 1（不改色）；
 ///   · `pos_x_track` / `pos_y_track`：`FieldType.Position`，节点写 `[低, 高, 时间, 曲线?]`，
 ///     每颗粒子抽一次 `interp`（`X 0 EaseOut [10 20]` = 随机漂 10~20 px）；
 ///     只写了 `[值, 时间]` 的旧参数表也认（高 = 低，时间读第 2 位）；
@@ -216,6 +225,12 @@ public partial class TodParticle : Node2D
 
 	private GodotArray _alpha_track = null;
 
+	/// <summary>
+	/// `ParticleAlpha .5 Bounce [.3 .5]` 这种「每颗粒子随机区间」的不透明度轨道
+	/// （节点 `[低, 高, 时间, 曲线?]`，每颗粒子出生抽一个固定 interp）
+	/// </summary>
+	private GodotArray _alpha_range_track = null;
+
 	private GodotArray _spin_track = null;
 
 	private GodotArray _stretch_track = null;
@@ -276,6 +291,7 @@ public partial class TodParticle : Node2D
 		_scale_track = _get_array_or_null("scale_track");
 		_scale_range_track = _get_array_or_null("scale_range_track");
 		_alpha_track = _get_array_or_null("alpha_track");
+		_alpha_range_track = _get_array_or_null("alpha_range_track");
 		_spin_track = _get_array_or_null("spin_track");
 		_stretch_track = _get_array_or_null("stretch_track");
 		_pos_x_track = _get_array_or_null("pos_x_track");
@@ -408,6 +424,9 @@ public partial class TodParticle : Node2D
 			? (float)GD.RandRange(_get_float("offset_y_min", 0.0f), _get_float("offset_y_max", 0.0f))
 			: _get_float("offset_y", 0.0f);
 		particle.offset += new Vector2(emitter_x, emitter_y);
+		/* 原版 `ParticleBrightness [.3 .6]`：每颗粒子出生抽一次亮度，乘进 RGB（不动 alpha） */
+		particle.brightness = (float)GD.RandRange(
+			_get_float("brightness_min", 1.0f), _get_float("brightness_max", 1.0f));
 		particle.spawn_origin = Position;
 		particle.pos_interp_x = GD.Randf();
 		particle.pos_interp_y = GD.Randf();
@@ -426,6 +445,13 @@ public partial class TodParticle : Node2D
 		float duration_max = _get_float("duration_max", duration_min);
 		float duration_ticks = (float)GD.RandRange(duration_min, duration_max);
 		particle.duration = Mathf.Max(duration_ticks, 1.0f) / TICKS_PER_SECOND;
+		/* 原版 `RandomStartTime`：出生年龄随机（`Sexy::Rand(mParticleDuration)`），
+		   整把光点一开始就错开相位，不会同时亮灭 */
+		if (_get_bool("random_start_time", false))
+		{
+			int duration_int = Mathf.Max(Mathf.RoundToInt(particle.duration * TICKS_PER_SECOND), 1);
+			particle.age = (float)GD.RandRange(0, duration_int - 1) / TICKS_PER_SECOND;
+		}
 		particle.scale_ramp = Mathf.Max(_get_float("scale_ramp_ticks", duration_ticks), 1.0f) / TICKS_PER_SECOND;
 		particle.scale = particle.scale_start;
 		if (_scale_range_track != null)
@@ -437,6 +463,10 @@ public partial class TodParticle : Node2D
 		else if (_scale_track != null)
 		{
 			particle.scale = _track_eval(_scale_track, 0.0f);
+		}
+		if (_alpha_range_track != null)
+		{
+			particle.alpha_interp = GD.Randf();
 		}
 		if (_stretch_track != null)
 		{
@@ -675,16 +705,18 @@ public partial class TodParticle : Node2D
 			particle.pos_field_last = current;
 			particle.pos_field_started = true;
 		}
-		/* 原版 `FieldType.Shake`（`Shake 2 0`）：每个 tick 先撤掉上一 tick 的随机偏移，
-		   再按当前振幅抽一个新的（振幅随寿命线性收到 0） */
+		/* 原版 `FieldType.Shake`（`Shake 2 0` / `Shake 2`）：每个 tick 先撤掉上一 tick 的随机偏移，
+		   再按当前振幅抽一个新的。振幅是**轨道**：`X 2` 单个值 = 整段寿命恒 2，`X 2 0` = 收到 0，
+		   所以这里按 `shake_*_end`（缺省 0）在寿命内插值，别写死成「一定衰减」 */
 		float shake_x = _get_float("shake_x", 0.0f);
 		float shake_y = _get_float("shake_y", 0.0f);
 		if (!Mathf.IsZeroApprox(shake_x) || !Mathf.IsZeroApprox(shake_y))
 		{
-			float shake_amp = Mathf.Max(0.0f, 1.0f - particle.time_value);
+			float shake_x_now = Mathf.Lerp(shake_x, _get_float("shake_x_end", 0.0f), particle.time_value);
+			float shake_y_now = Mathf.Lerp(shake_y, _get_float("shake_y_end", 0.0f), particle.time_value);
 			Vector2 shaken = new Vector2(
-				(GD.Randf() * 2.0f - 1.0f) * shake_x * shake_amp,
-				(GD.Randf() * 2.0f - 1.0f) * shake_y * shake_amp);
+				(GD.Randf() * 2.0f - 1.0f) * shake_x_now,
+				(GD.Randf() * 2.0f - 1.0f) * shake_y_now);
 			particle.offset += shaken - particle.shake_last;
 			particle.shake_last = shaken;
 		}
@@ -1028,7 +1060,7 @@ public partial class TodParticle : Node2D
 	}
 
 	/// <summary>
-	/// 原版 `TodCurveEvaluate` 的四种曲线（`EaseIn` = t²、`EaseOut` = 2t-t²）。
+	/// 原版 `TodCurveEvaluate` 的几种曲线（`EaseIn` = t²、`EaseOut` = 2t-t²、`Bounce` = 1-|2t-1|）。
 	/// 节点里曲线名可以落在第 3 位（`[值, 时间, 曲线]`）或第 4 位（`[低, 高, 时间, 曲线]`）。
 	/// </summary>
 	public static float _track_curve(GodotArray node, float t, float from_value, float to_value)
@@ -1054,6 +1086,11 @@ public partial class TodParticle : Node2D
 		else if (curve == "constant")
 		{
 			warped = 0.0f;
+		}
+		else if (curve == "bounce")
+		{
+			/* 原版 `TodCurveBounce`：1 - |2t-1|，到中点再折回来 */
+			warped = 1.0f - Mathf.Abs(2.0f * t - 1.0f);
 		}
 		return from_value + (to_value - from_value) * warped;
 	}
@@ -1140,6 +1177,11 @@ public partial class TodParticle : Node2D
 				/* 原版 `ParticleAlpha` 轨道（`ParticleAlpha .7 .9,50`） */
 				particle_alpha = _track_eval(_alpha_track, particle.time_value);
 			}
+			else if (_alpha_range_track != null)
+			{
+				/* 原版 `ParticleAlpha .5 Bounce [.3 .5]`：每颗抽一个固定 interp 的区间轨道 */
+				particle_alpha = _track_eval_range(_alpha_range_track, particle.time_value, particle.alpha_interp);
+			}
 			else if (particle_fade_from < 1.0f)
 			{
 				float life = Mathf.Clamp(particle.age / Mathf.Max(particle.duration, 0.0001f), 0.0f, 1.0f);
@@ -1157,6 +1199,10 @@ public partial class TodParticle : Node2D
 				continue;
 			}
 			Color color = tint;
+			/* 原版 `ParticleBrightness` 乘进 RGB，alpha 另算 */
+			color.R *= particle.brightness;
+			color.G *= particle.brightness;
+			color.B *= particle.brightness;
 			color.A = final_alpha;
 			Vector2 draw_offset = particle.offset;
 			if (_dont_follow)
@@ -1234,6 +1280,10 @@ public partial class TodParticle : Node2D
 		/// </summary>
 		public Vector2 offset = Vector2.Zero;
 		/// <summary>
+		/// 出生抽定的亮度（原版 `ParticleBrightness`，乘进 RGB，缺省 1）
+		/// </summary>
+		public float brightness = 1.0f;
+		/// <summary>
 		/// 速度（px/秒），原版 `mVelocity` 是 px/tick
 		/// </summary>
 		public Vector2 velocity = Vector2.Zero;
@@ -1295,6 +1345,10 @@ public partial class TodParticle : Node2D
 		/// 原版 `mParticleTimeValue` = age / (duration - 1 tick)，轨道求值都用它
 		/// </summary>
 		public float time_value = 0.0f;
+		/// <summary>
+		/// `alpha_range_track` 的每颗粒子固定插值（原版 `mParticleInterp[TRACK_PARTICLE_ALPHA]`）
+		/// </summary>
+		public float alpha_interp = 0.5f;
 		/// <summary>
 		/// 动画时间值（原版 `mAnimationTimeValue`，`AnimationRate` 时按 0~1 循环）
 		/// </summary>
