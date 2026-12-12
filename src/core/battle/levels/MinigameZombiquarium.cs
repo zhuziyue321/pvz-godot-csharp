@@ -120,4 +120,18 @@ public partial class MinigameZombiquarium : BattleLevel
     {
         return false;
     }
+
+    /// <summary>
+    /// 僵尸水族馆：没有波次（僵尸是养在缸里的宠物），胜负由水族馆自己判
+    /// </summary>
+    protected override void configure_mode_flow(BattleFlow flow)
+    {
+        base.configure_mode_flow(flow);
+        if (!is_zombiquarium)
+            return;
+        flow.spawn_waves = false;
+        flow.use_flag_waves = false;
+        flow.use_final_wave_banner = false;
+        flow.meter_flags_enabled = false;
+    }
 }

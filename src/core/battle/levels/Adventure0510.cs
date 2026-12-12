@@ -207,4 +207,18 @@ public partial class Adventure0510 : BattleLevel
 		}
 		return count;
 	}
+
+	/// <summary>
+	/// 僵王战：僵尸全部由僵王投放，没有自然波次 / 旗帜波 / 最后一波大字
+	/// （迷你游戏「僵尸博士的复仇」继承本关，同一套）
+	/// </summary>
+	protected override void configure_mode_flow(BattleFlow flow)
+	{
+		base.configure_mode_flow(flow);
+		if (!is_final_boss)
+			return;
+		flow.spawn_waves = false;
+		flow.use_flag_waves = false;
+		flow.use_final_wave_banner = false;
+	}
 }

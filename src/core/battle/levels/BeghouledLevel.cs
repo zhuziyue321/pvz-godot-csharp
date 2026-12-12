@@ -170,4 +170,18 @@ public partial class BeghouledLevel : BattleLevel
 	{
 				return false;
 	}
+
+	/// <summary>
+	/// 僵尸迷阵：连续挑战，进度条换成「配对次数 / 75」，没有旗帜刻度
+	/// （比例 / 文字由 `get_progress_ratio_override()` / `get_progress_meter_text()` 给）
+	/// </summary>
+	protected override void configure_mode_flow(BattleFlow flow)
+	{
+		base.configure_mode_flow(flow);
+		if (!(is_beghouled || is_beghouled_twist))
+			return;
+		flow.continuous_waves = true;
+		flow.use_final_wave_banner = false;
+		flow.meter_flags_enabled = false;
+	}
 }

@@ -138,4 +138,14 @@ public partial class Adventure0405 : BattleLevel
 		await pot_battle();
 		await gain();
 	}
+
+	/// <summary>
+	/// 4-5 是冒险里的砸罐子教学关：和益智砸罐子同一套流程（无波次，罐空 + 无活僵尸判胜）
+	/// </summary>
+	protected override void configure_mode_flow(BattleFlow flow)
+	{
+		base.configure_mode_flow(flow);
+		flow.spawn_waves = false;
+		flow.use_flag_waves = false;
+	}
 }

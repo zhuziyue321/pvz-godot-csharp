@@ -168,4 +168,16 @@ public partial class Minigame03SlotMachine : BattleLevel
 	{
 				return false;
 	}
+
+	/// <summary>
+	/// 拉霸：原版 `IsContinuousChallenge()` 的关，最后一波发完继续发；没有最后一波大字
+	/// </summary>
+	protected override void configure_mode_flow(BattleFlow flow)
+	{
+		base.configure_mode_flow(flow);
+		if (!is_slot_machine)
+			return;
+		flow.repeat_last_wave = true;
+		flow.use_final_wave_banner = false;
+	}
 }

@@ -92,4 +92,13 @@ public partial class SurvivalLevel : BattleLevel
 		await start_battle();
 		await gain();
 	}
+
+	/// <summary>
+	/// 生存：每阶 10 / 20 波、旗间不结算（流程换成 `BattleFlowSurvival`）
+	/// </summary>
+	protected override void configure_mode_flow(BattleFlow flow)
+	{
+		base.configure_mode_flow(flow);
+		configure_survival_flow(flow);
+	}
 }
