@@ -53,6 +53,9 @@ public partial class BattleEventStartBattle : BattleTimelineEvent
 		if (screen.is_flow_cancelled())
 			return;
 
+		// 雾关兜底：流程没走小推车那一拍时，开战前把雾直接放到位（原版 `CancelIntro()` 同口径）
+		screen.finish_fog_roll_in();
+
 		// 覆盖在开打前一刻应用（重新配流程 / 重生成出怪计划），排到 `start_battle()` 之后就不生效了
 		if (wave_count > 0 || allowed_zombies.Count > 0)
 			screen.apply_battle_overrides(wave_count, allowed_zombies);

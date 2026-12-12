@@ -21,7 +21,8 @@ namespace Pvz;
 /// 一关一个脚本：场景 / 波数 / 特殊标记都写在这里，改这一关的节奏只动本文件。
 /// 二周目的波数换算在 `BattleLevel.get_wave_count()`，不要在这里展开。
 ///
-/// 雾左沿 37~40 关都是第 4 列（`Board::LeftFogColumn()`），本关不写列号；
+/// 雾：原版 `Board::StageHasFog()` 对暴雨夜返回假，本关**不画雾层**（`suppress_fog`），
+/// `LeftFogColumn()` 不参与；底图仍是 `background4`、仍按夜晚算。
 /// 小丑 / 气球 / 矿工 / 跳跳的机制见 `docs/模块/迷雾僵尸.md`。
 ///
 /// 移植自 `src/core/battle/levels/adventure_04_10.gd`（`extends BattleLevel`）；签名由 C0 契约波次冻结，实现层只改函数体。
@@ -63,6 +64,10 @@ public partial class Adventure0410 : BattleLevel
 		is_mini_boss = true;
 		// 暴雨夜：雨 + 黑幕 + 闪电整关挂上（原版 `IsStormyNightLevel()`）
 		has_storm = true;
+		// 原版 `Board::StageHasFog()` 对暴雨夜返回假：底图是浓雾版，但**整片雾不画**。
+		// 雾平时被 alpha 255 的黑幕完全盖住，只有闪电亮起那一瞬露出来 —— 不收掉的话
+		// 闪的那一下草坪上会多一层原版没有的雾（隐形战争是同一个例外，见 `模块/迷你游戏-隐形战争.md`）。
+		suppress_fog = true;
 		// 传送带关：不选卡、没有阳光账户、不掉天降阳光（原版传送带卡不花阳光）
 		can_choose_cards = false;
 		starting_sun = 0;
