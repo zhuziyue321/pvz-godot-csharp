@@ -184,6 +184,8 @@ public partial class ZombieDef : RefCounted
 	///
 	/// 还没登记的：投石车 `(-25, -18)` —— 原版不画影子（`Zombie::HasShadow()` 为 false），
 	/// 本作也按无影子处理；它的**身体**位置等哪天要修再补（补法同冰车，加一行即可）。
+	/// 蹦极另有一条 `mImageOffsetX -= 18`（`GetDrawPos()` 结尾，`mZombieType == ZOMBIE_BUNGEE` 那支），
+	/// 和这里的类型表等价，一起写进来。
 	/// </summary>
 	public static readonly GodotDictionary DRAW_OFFSETS = new GodotDictionary
 	{
@@ -194,7 +196,9 @@ public partial class ZombieDef : RefCounted
 		{ (Variant)"pvz:yeti", (Variant)new Vector2(0.0f, -20.0f) },
 		{ (Variant)"pvz:gargantuar", (Variant)new Vector2(0.0f, -8.0f) },
 		{ (Variant)"pvz:redeye_gargantuar", (Variant)new Vector2(0.0f, -8.0f) },
+		{ (Variant)"pvz:bobsled", (Variant)new Vector2(0.0f, -12.0f) },
 		{ (Variant)"pvz:zomboni", (Variant)new Vector2(68.0f, -23.0f) },
+		{ (Variant)"pvz:bungee", (Variant)new Vector2(-18.0f, 0.0f) },
 	};
 
 	/// <summary>
@@ -896,6 +900,12 @@ public partial class ZombieDef : RefCounted
 	{
 		Variant value = _var(data, key, fallback);
 		return value.VariantType == Variant.Type.Nil ? fallback : value.AsSingle();
+	}
+
+	private static bool _bool(GodotDictionary data, string key, bool fallback)
+	{
+		Variant value = _var(data, key, fallback);
+		return value.VariantType == Variant.Type.Nil ? fallback : value.AsBool();
 	}
 
 	#endregion

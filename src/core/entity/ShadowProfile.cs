@@ -45,6 +45,12 @@ public partial class ShadowProfile : RefCounted
 	public static readonly Vector2 ZOMBIE_DEFAULT_OFFSET = new Vector2(8.0f, 100.0f);
 
 	/// <summary>
+	/// 僵尸倒着走（`IsWalkingBackwards()`）的默认偏移：原版通用 reanim 那一支 `aShadowOffsetX += 11`
+	/// → 11 − 15 = −4，Y 不变
+	/// </summary>
+	public static readonly Vector2 ZOMBIE_DEFAULT_BACKWARDS_OFFSET = new Vector2(-4.0f, 100.0f);
+
+	/// <summary>
 	/// 植物例外表：id → `{offset, scale, visible}`
 	/// </summary>
 	public static readonly GodotDictionary PLANT_OVERRIDES = new GodotDictionary
@@ -82,8 +88,12 @@ public partial class ShadowProfile : RefCounted
 	};
 
 	/// <summary>
-	/// 僵尸例外表：id → `{offset, scale, visible}`；`offset` 只含原版类型分支那一段
+	/// 僵尸例外表：id → `{offset, back, scale, visible}`；`offset` 只含原版类型分支那一段
 	/// （`DrawShadow()` 里的 ±11 / 20+21s / 36 / 29……），`mImageOffset` 归 `Zombie._shadow_profile()`
+	///
+	/// `back` = 原版 `IsWalkingBackwards()` 那一支（魅惑 / 矿工出土 / 雪人逃跑 / 掉头走）的偏移，
+	/// 没写就走 `ZOMBIE_DEFAULT_BACKWARDS_OFFSET`（通用 reanim 的 +11）；原版正反两面同值的
+	/// （巨人 / 气球 / 蹦极）必须显式写成和 `offset` 一样，否则会掉到默认那一支。
 	///
 	/// 已知近似：橄榄球正面的 `20 + 21 * mScaleZombie` 里那一项随缩放走，这里按 s = 1 写死 41，
 	/// 所以「小小大僵尸」（s = 0.5）时影子比原版偏右约 10 px。
@@ -93,19 +103,19 @@ public partial class ShadowProfile : RefCounted
 		{ (Variant)"pvz:zomboni", (Variant)new GodotDictionary { { (Variant)"visible", (Variant)false } } },
 		{ (Variant)"pvz:catapult", (Variant)new GodotDictionary { { (Variant)"visible", (Variant)false } } },
 		{ (Variant)"pvz:boss", (Variant)new GodotDictionary { { (Variant)"visible", (Variant)false } } },
-		{ (Variant)"pvz:football", (Variant)new GodotDictionary { { (Variant)"offset", (Variant)new Vector2(26.0f, 116.0f) } } },
-		{ (Variant)"pvz:newspaper", (Variant)new GodotDictionary { { (Variant)"offset", (Variant)new Vector2(14.0f, 104.0f) } } },
-		{ (Variant)"pvz:pole_vaulter", (Variant)new GodotDictionary { { (Variant)"offset", (Variant)new Vector2(21.0f, 111.0f) } } },
-		{ (Variant)"pvz:bobsled", (Variant)new GodotDictionary { { (Variant)"offset", (Variant)new Vector2(5.0f, 113.0f) } } },
-		{ (Variant)"pvz:imp", (Variant)new GodotDictionary { { (Variant)"offset", (Variant)new Vector2(10.0f, 107.0f) }, { (Variant)"scale", (Variant)0.6f } } },
-		{ (Variant)"pvz:digger", (Variant)new GodotDictionary { { (Variant)"offset", (Variant)new Vector2(2.0f, 105.0f) } } },
-		{ (Variant)"pvz:snorkel", (Variant)new GodotDictionary { { (Variant)"offset", (Variant)new Vector2(20.0f, 105.0f) } } },
-		{ (Variant)"pvz:dolphin_rider", (Variant)new GodotDictionary { { (Variant)"offset", (Variant)new Vector2(4.0f, 111.0f) } } },
-		{ (Variant)"pvz:yeti", (Variant)new GodotDictionary { { (Variant)"offset", (Variant)new Vector2(-12.0f, 120.0f) } } },
-		{ (Variant)"pvz:gargantuar", (Variant)new GodotDictionary { { (Variant)"offset", (Variant)new Vector2(12.0f, 107.0f) }, { (Variant)"scale", (Variant)1.5f } } },
-		{ (Variant)"pvz:redeye_gargantuar", (Variant)new GodotDictionary { { (Variant)"offset", (Variant)new Vector2(12.0f, 107.0f) }, { (Variant)"scale", (Variant)1.5f } } },
-		{ (Variant)"pvz:balloon", (Variant)new GodotDictionary { { (Variant)"offset", (Variant)new Vector2(8.0f, 113.0f) } } },
-		{ (Variant)"pvz:bungee", (Variant)new GodotDictionary { { (Variant)"offset", (Variant)new Vector2(-4.0f, 100.0f) } } },
+		{ (Variant)"pvz:football", (Variant)new GodotDictionary { { (Variant)"offset", (Variant)new Vector2(26.0f, 116.0f) }, { (Variant)"back", (Variant)new Vector2(-26.0f, 116.0f) } } },
+		{ (Variant)"pvz:newspaper", (Variant)new GodotDictionary { { (Variant)"offset", (Variant)new Vector2(14.0f, 104.0f) }, { (Variant)"back", (Variant)new Vector2(-10.0f, 104.0f) } } },
+		{ (Variant)"pvz:pole_vaulter", (Variant)new GodotDictionary { { (Variant)"offset", (Variant)new Vector2(21.0f, 111.0f) }, { (Variant)"back", (Variant)new Vector2(-20.0f, 111.0f) } } },
+		{ (Variant)"pvz:bobsled", (Variant)new GodotDictionary { { (Variant)"offset", (Variant)new Vector2(5.0f, 113.0f) }, { (Variant)"back", (Variant)new Vector2(-2.0f, 113.0f) } } },
+		{ (Variant)"pvz:imp", (Variant)new GodotDictionary { { (Variant)"offset", (Variant)new Vector2(10.0f, 107.0f) }, { (Variant)"back", (Variant)new Vector2(-2.0f, 107.0f) }, { (Variant)"scale", (Variant)0.6f } } },
+		{ (Variant)"pvz:digger", (Variant)new GodotDictionary { { (Variant)"offset", (Variant)new Vector2(2.0f, 105.0f) }, { (Variant)"back", (Variant)new Vector2(-1.0f, 105.0f) } } },
+		{ (Variant)"pvz:snorkel", (Variant)new GodotDictionary { { (Variant)"offset", (Variant)new Vector2(20.0f, 105.0f) }, { (Variant)"back", (Variant)new Vector2(-17.0f, 105.0f) } } },
+		{ (Variant)"pvz:dolphin_rider", (Variant)new GodotDictionary { { (Variant)"offset", (Variant)new Vector2(4.0f, 111.0f) }, { (Variant)"back", (Variant)new Vector2(0.0f, 111.0f) } } },
+		{ (Variant)"pvz:yeti", (Variant)new GodotDictionary { { (Variant)"offset", (Variant)new Vector2(-12.0f, 120.0f) }, { (Variant)"back", (Variant)new Vector2(5.0f, 120.0f) } } },
+		{ (Variant)"pvz:gargantuar", (Variant)new GodotDictionary { { (Variant)"offset", (Variant)new Vector2(12.0f, 107.0f) }, { (Variant)"back", (Variant)new Vector2(12.0f, 107.0f) }, { (Variant)"scale", (Variant)1.5f } } },
+		{ (Variant)"pvz:redeye_gargantuar", (Variant)new GodotDictionary { { (Variant)"offset", (Variant)new Vector2(12.0f, 107.0f) }, { (Variant)"back", (Variant)new Vector2(12.0f, 107.0f) }, { (Variant)"scale", (Variant)1.5f } } },
+		{ (Variant)"pvz:balloon", (Variant)new GodotDictionary { { (Variant)"offset", (Variant)new Vector2(8.0f, 113.0f) }, { (Variant)"back", (Variant)new Vector2(8.0f, 113.0f) } } },
+		{ (Variant)"pvz:bungee", (Variant)new GodotDictionary { { (Variant)"offset", (Variant)new Vector2(-4.0f, 100.0f) }, { (Variant)"back", (Variant)new Vector2(-4.0f, 100.0f) } } },
 	};
 
 	/// <summary>
@@ -129,7 +139,17 @@ public partial class ShadowProfile : RefCounted
 	public float scale_y_factor = 1.0f;
 
 	/// <summary>
-	/// 植物影子参数（按 `plant` 表 id）
+	/// 倒着走（`IsWalkingBackwards()`）时用的左上角偏移；`has_backwards_offset` 为 false 时无效
+	/// </summary>
+	public Vector2 backwards_offset = Vector2.Zero;
+
+	/// <summary>
+	/// 原版有没有 `IsWalkingBackwards()` 那一支（植物全部没有，位置不随朝向变）
+	/// </summary>
+	public bool has_backwards_offset = false;
+
+	/// <summary>
+	/// 植物影子参数（按 `plant` 表 id）：原版 `Plant::DrawShadow()` 与朝向无关，没有反向那一支
 	/// </summary>
 	public static ShadowProfile for_plant(StringName plant_id)
 	{
@@ -137,17 +157,21 @@ public partial class ShadowProfile : RefCounted
 	}
 
 	/// <summary>
-	/// 僵尸影子参数（按 `zombie` 表 id）
+	/// 僵尸影子参数（按 `zombie` 表 id）：默认带通用 reanim 的反向偏移，表里可覆盖
 	/// </summary>
 	public static ShadowProfile for_zombie(StringName zombie_id)
 	{
-		return _build(ZOMBIE_DEFAULT_OFFSET, ZOMBIE_OVERRIDES.ContainsKey(zombie_id) ? ZOMBIE_OVERRIDES[zombie_id] : default);
+		return _build(ZOMBIE_DEFAULT_OFFSET, ZOMBIE_OVERRIDES.ContainsKey(zombie_id) ? ZOMBIE_OVERRIDES[zombie_id] : default,
+			true, ZOMBIE_DEFAULT_BACKWARDS_OFFSET);
 	}
 
-	public static ShadowProfile _build(Vector2 default_offset, Variant @override)
+	public static ShadowProfile _build(Vector2 default_offset, Variant @override,
+		bool has_backwards = false, Vector2 backwards_default = default)
 	{
 		var profile = new ShadowProfile();
 		profile.offset = default_offset;
+		profile.has_backwards_offset = has_backwards;
+		profile.backwards_offset = backwards_default;
 		if (@override.VariantType == Variant.Type.Dictionary)
 		{
 			var data = @override.AsGodotDictionary();
@@ -155,6 +179,10 @@ public partial class ShadowProfile : RefCounted
 			if (data.ContainsKey("offset") && data["offset"].VariantType == Variant.Type.Vector2)
 			{
 				profile.offset = data["offset"].AsVector2();
+			}
+			if (data.ContainsKey("back") && data["back"].VariantType == Variant.Type.Vector2)
+			{
+				profile.backwards_offset = data["back"].AsVector2();
 			}
 			profile.scale_factor = data.ContainsKey("scale") ? data["scale"].AsSingle() : 1.0f;
 		}

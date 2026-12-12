@@ -65,7 +65,34 @@ public partial class PlantLayerProbe : Node
 				Log.Info($"dump:   anim {anim_name} len={anim.Length:0.###} tracks={anim.GetTrackCount()} nodes={string.Join(",", nodes)}");
 			}
 		}
+		_dump_sub_anims(path);
 		root.QueueFree();
+	}
+
+	/// 同目录下的 `&lt;Reanim&gt;_&lt;动画&gt;.res`：分层实例真正按名字播的是这些子动画，
+	/// 长度决定「一次动作要播多久」（原版按 `SetFramesForLayer()` 的帧窗口切出来）
+	private static void _dump_sub_anims(string scene_path)
+	{
+		string dir = scene_path.GetBaseDir();
+		string base_name = scene_path.GetFile().GetBaseName();
+		DirAccess access = DirAccess.Open(dir);
+		if (access == null)
+		{
+			return;
+		}
+		foreach (string file in access.GetFiles())
+		{
+			if (!file.EndsWith(".res") || !file.StartsWith(base_name + "_"))
+			{
+				continue;
+			}
+			var anim = ResourceLoader.Load<Animation>(dir.PathJoin(file));
+			if (anim == null)
+			{
+				continue;
+			}
+			Log.Info($"dump:   sub {file.GetBaseName()} len={anim.Length:0.###} ({anim.Length * 12.0f:0.#} 帧@12fps) tracks={anim.GetTrackCount()} loop={anim.LoopMode}");
+		}
 	}
 
 	private static void _collect_sprites(Node node, Godot.Collections.Array<string> names)

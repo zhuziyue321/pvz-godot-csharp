@@ -363,8 +363,9 @@ public partial class Entity : Node2D
 		}
 		if (shadow != null)
 		{
-			// 影子不挂在 Body 下，镜像得跟着走一遍（植物被魅惑 / 僵尸掉头）
-			shadow.set_mirrored(mirrored);
+			// 影子不挂在 Body 下，「倒着走」得单独告诉它：僵尸改用 `IsWalkingBackwards()` 那一支偏移，
+			// 植物原版没有这一支（`Plant::DrawShadow` 与朝向无关），所以位置不动
+			shadow.set_backwards(mirrored);
 		}
 	}
 

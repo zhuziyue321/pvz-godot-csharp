@@ -19,9 +19,11 @@ namespace Pvz;
 /// 为什么挂在角色根节点下、排在动画播放器前面：原版是「先画影子再画身体」，
 /// 同层同 z 的兄弟节点按子节点顺序绘制，先加的就是后面那层。
 ///
-/// 朝向翻转：原版僵尸往回走时影子偏移另有手调值（`IsWalkingBackwards()` 分支），
-/// 这里统一按「镜像」近似 —— 身体镜像时中心 x 取反 + 水平翻转，贴图本身左右对称。
-/// 只有 `facing` 掉头（`Entity._apply_facing()`）才翻；舞王太空步那种「只翻画面」不许带着影子走。
+/// 朝向翻转：原版僵尸往回走时 `DrawShadow()` 走 `IsWalkingBackwards()` 那一支，**另有一套手调偏移**
+/// （普通 +11、读报 +5、橄榄球 −11s、撑杆 −5……），不是把正面偏移镜像过来。本类照抄：
+/// `set_backwards(true)` 时改用 `ShadowProfile.backwards_offset`；原版没有单独这一支的（植物全部，
+/// 巨人 / 气球 / 蹦极的正反两面本来同值）就沿用正面偏移，贴图也不翻。
+/// 翻转只由 `facing` / `Zombie.set_walking_backwards()` 驱动；舞王太空步那种「只翻画面」不许带着影子走。
 ///
 /// 移植自 `src/core/entity/shadow_sprite.gd`（`extends Sprite2D`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>
@@ -76,6 +78,16 @@ public partial class ShadowSprite : Sprite2D
 	private Vector2 _offset = Vector2.Zero;
 
 	/// <summary>
+	/// 原版 `IsWalkingBackwards()` 那一支的左上角偏移（只有僵尸有）
+	/// </summary>
+	private Vector2 _backwards_offset = Vector2.Zero;
+
+	/// <summary>
+	/// 这张表给没给反向那一支；没给（植物、巨人 / 气球 / 蹦极这类正反同值）就沿用正面
+	/// </summary>
+	private bool _has_backwards_offset = false;
+
+	/// <summary>
 	/// 影子缩放（原版 `aScale`）
 	/// </summary>
 	private float _scale_factor = 1.0f;
@@ -86,9 +98,9 @@ public partial class ShadowSprite : Sprite2D
 	private float _scale_y_factor = 1.0f;
 
 	/// <summary>
-	/// 身体是否镜像（`facing` 与原画朝向相反）
+	/// 角色是否在「倒着走」（原版 `IsWalkingBackwards()`）：改用反向那一支偏移，贴图不翻
 	/// </summary>
-	private bool _mirrored = false;
+	private bool _backwards = false;
 
 	/// <summary>
 	/// 是否夜晚场景
@@ -108,7 +120,9 @@ public partial class ShadowSprite : Sprite2D
 		// 原版按中心摆、按中心缩放
 		Centered = true;
 		_offset = profile.offset;
-		_center = _center_for(_offset);
+		_backwards_offset = profile.backwards_offset;
+		_has_backwards_offset = profile.has_backwards_offset;
+		_center = _center_for(_active_offset());
 		_scale_factor = profile.scale_factor;
 		_scale_y_factor = profile.scale_y_factor;
 		_apply_position();
@@ -116,12 +130,21 @@ public partial class ShadowSprite : Sprite2D
 	}
 
 	/// <summary>
-	/// 身体镜像时把影子镜像到另一边（影子不跟着 Body 的 scale 翻）
+	/// 倒着走时换 `IsWalkingBackwards()` 那一支的偏移（影子不跟着 Body 的 scale 翻）
 	/// </summary>
-	public void set_mirrored(bool mirrored)
+	public void set_backwards(bool backwards)
 	{
-		_mirrored = mirrored;
+		_backwards = backwards;
+		_center = _center_for(_active_offset());
 		_apply_position();
+	}
+
+	/// <summary>
+	/// 当前该用的左上角偏移：反向有单独一支就用它，否则一直用正面
+	/// </summary>
+	private Vector2 _active_offset()
+	{
+		return _backwards && _has_backwards_offset ? _backwards_offset : _offset;
 	}
 
 	/// <summary>
@@ -140,7 +163,18 @@ public partial class ShadowSprite : Sprite2D
 	public void set_shadow_offset(Vector2 offset)
 	{
 		_offset = offset;
-		_center = _center_for(offset);
+		_center = _center_for(_active_offset());
+		_apply_position();
+	}
+
+	/// <summary>
+	/// 改反向（`IsWalkingBackwards()`）那一支的偏移；`available=false` = 原版没这一支、照用正面
+	/// </summary>
+	public void set_shadow_backwards_offset(Vector2 offset, bool available)
+	{
+		_backwards_offset = offset;
+		_has_backwards_offset = available;
+		_center = _center_for(_active_offset());
 		_apply_position();
 	}
 
@@ -167,7 +201,7 @@ public partial class ShadowSprite : Sprite2D
 			return;
 		}
 		_water = water;
-		_center = _center_for(_offset);
+		_center = _center_for(_active_offset());
 		_apply_texture();
 		_apply_position();
 	}
@@ -191,15 +225,9 @@ public partial class ShadowSprite : Sprite2D
 
 	public void _apply_position()
 	{
-		var center = new Vector2(_center.X, _center.Y - _altitude);
-		if (_mirrored)
-		{
-			Scale = new Vector2(-_scale_factor, _scale_factor * _scale_y_factor);
-			Position = new Vector2(-center.X, center.Y);
-			return;
-		}
+		// 原版从不水平翻影子贴图（左右对称），反向只换偏移 —— 别再用 `-center.X` 猜
 		Scale = new Vector2(_scale_factor, _scale_factor * _scale_y_factor);
-		Position = center;
+		Position = new Vector2(_center.X, _center.Y - _altitude);
 	}
 
 	public void _apply_texture()

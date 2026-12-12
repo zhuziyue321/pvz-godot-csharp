@@ -790,9 +790,9 @@ public partial class Zombie : Entity
 
 	/// <summary>
 	/// 本场冒险关序号（原版 `mBoard->mLevel`）：巨人电线杆换牌的 48 关特例读它。
-	/// 由 `BattleManager.spawn_zombie()` 按当前关卡写；非冒险关留 0。
+	/// 现问现答（`level_def`），不再由管理器抄一份进来；非冒险关是 0。
 	/// </summary>
-	public int adventure_level = 0;
+	public int adventure_level => level_def != null ? level_def.adventure_level : 0;
 
 	/// <summary>
 	/// 雪橇车散架 / 下车时跟着下来的队员数（原版 `NUM_BOBSLED_FOLLOWERS = 3`）；
@@ -809,14 +809,20 @@ public partial class Zombie : Entity
 	public bool body_hidden = false;
 
 	/// <summary>
+	/// 本关定义（只读引用，由 `BattleManager._admit_zombie()` 挂上）：
+	/// 「是不是保龄球 / 砸罐子 / 我是僵尸」这些口径直接问它，别再把布尔抄到僵尸身上
+	/// </summary>
+	public BattleLevel level_def = null;
+
+	/// <summary>
 	/// 本场是不是坚果保龄球（原版 `IsWallnutBowlingLevel()`）：撑杆跳的攻击框换 `(-229,0,270,115)`
 	/// </summary>
-	public bool is_bowling_level = false;
+	public bool is_bowling_level => level_def != null && level_def.is_bowling;
 
 	/// <summary>
 	/// 本场是不是砸罐子（原版 `IsScaryPotterLevel()`）：小丑僵尸落地 10 tick 即炸
 	/// </summary>
-	public bool is_potter_level = false;
+	public bool is_potter_level => level_def != null && level_def.is_pot_mode;
 
 	/// <summary>
 	/// 原版 `mIsAllergicToNuts`：普通僵尸 0.1%（`RandRangeInt(0,1000)==0`）「对坚果过敏」，
@@ -1035,11 +1041,12 @@ public partial class Zombie : Entity
 
 	/// <summary>
 	/// 我是僵尸：这一只属于解谜关（咬植物掉阳光、到左沿不判负、只吃脑子）
+	/// —— 直接读关卡定义，不再由经理在出生时抄一份布尔
 	/// </summary>
-	public bool is_izombie_mode = false;
+	public bool is_izombie_mode => level_def != null && level_def.is_izombie;
 
 	/// <summary>
-	/// 我是僵尸：本行的脑子（由 `BattleManager` 在出生时接上；吃完 / 被换轮清掉后失效）
+	/// 我是僵尸：本行的脑子（由 `IzombieDirector` 在出生时接上；吃完 / 被换轮清掉后失效）
 	/// </summary>
 	public IzombieBrain brain_target = null;
 
@@ -1495,12 +1502,36 @@ public partial class Zombie : Entity
 			_scale_offset.Y = 20.0f * (1.0f - value);
 		}
 		_apply_rise_offset(_body_offset_y);
-		ShadowProfile profile = _shadow_profile();
-		if (shadow != null && profile != null)
+		if (shadow != null)
 		{
-			shadow.set_scale_factor(profile.scale_factor * value);
-			shadow.set_shadow_offset(profile.offset + new Vector2(20.0f * value - 20.0f, 0.0f));
+			ShadowProfile profile = _shadow_profile();
+			if (profile != null)
+			{
+				shadow.set_scale_factor(profile.scale_factor * value);
+			}
+			_refresh_shadow_offset();
 		}
+	}
+
+	/// <summary>
+	/// 按当前 `_shadow_profile()` 重算影子正 / 反两支偏移：补上原版 `DrawShadow()` 的
+	/// `aShadowOffsetX += mScaleZombie * 20 - 20`（缩小后影子往左收），
+	/// 其余（类型分支 + `GetDrawPos()` 的贴图偏移）已经在 profile 里。
+	/// </summary>
+	private void _refresh_shadow_offset()
+	{
+		if (shadow == null || !IsInstanceValid(shadow))
+		{
+			return;
+		}
+		ShadowProfile profile = _shadow_profile();
+		if (profile == null)
+		{
+			return;
+		}
+		var scale_offset = new Vector2(20.0f * body_scale - 20.0f, 0.0f);
+		shadow.set_shadow_offset(profile.offset + scale_offset);
+		shadow.set_shadow_backwards_offset(profile.backwards_offset + scale_offset, profile.has_backwards_offset);
 	}
 
 	/// <summary>
@@ -1729,8 +1760,8 @@ public partial class Zombie : Entity
 		{
 			return;
 		}
-		// 原版 `GetDrawPos()` 的按类型绘制偏移（撑杆跳 -6/-11）：只挪画面，不动逻辑坐标，
-		// 影子是按 `mPos` 另算的，所以挪 Animator 这一个节点就够
+		// 原版 `GetDrawPos()` 的按类型绘制偏移（撑杆跳 -6/-11）：只挪画面，不动逻辑坐标；
+		// 影子也吃这份偏移（`DrawShadow()` 的起点同样是 `mImageOffset`），见 `_shadow_profile()`
 		if (animator != null)
 		{
 			animator.Position = ZombieDef.get_draw_offset(id) + _scale_offset;
@@ -1741,17 +1772,17 @@ public partial class Zombie : Entity
 			Callable.From(() => _eat_anim_speed()));
 		anim_state.register(ANIM_VAULT, ZombieDef.ROLE_JUMP, false, JUMP_ANIM_SPEED);
 		anim_state.register(ANIM_DIE, ZombieDef.ROLE_DIE, false,
-			Callable.From(() => _die_anim_speed()), "", true);
+			Callable.From(() => _die_anim_speed(ZombieDef.ROLE_DIE)), "", true);
 		// 倒地另两支：只给真的转了这两段动画的僵尸登记（普通僵尸有，冰车 / 蹦极没有）
 		if (definition != null && definition.has_animation(ZombieDef.ROLE_DIE_2))
 		{
 			anim_state.register(ANIM_DIE_2, ZombieDef.ROLE_DIE_2, false,
-				Callable.From(() => _die_anim_speed()), "", true);
+				Callable.From(() => _die_anim_speed(ZombieDef.ROLE_DIE_2)), "", true);
 		}
 		if (definition != null && definition.has_animation(ZombieDef.ROLE_DIE_LONG))
 		{
 			anim_state.register(ANIM_DIE_LONG, ZombieDef.ROLE_DIE_LONG, false,
-				SUPERLONG_DEATH_RATE / REANIM_FPS, "", true);
+				Callable.From(() => _role_anim_rate(ZombieDef.ROLE_DIE_LONG, SUPERLONG_DEATH_RATE)), "", true);
 		}
 		// 读报：看傻是「播一次停住」（原版 `REANIM_PLAY_ONCE_AND_HOLD`, rate 8）
 		anim_state.register(ANIM_GASP, ZombieDef.ROLE_GASP, false, 8.0f / REANIM_FPS);
@@ -1834,11 +1865,14 @@ public partial class Zombie : Entity
 			anim_state.register(ANIM_CATAPULT_BOUNCE, "bounce", false, 12.0f / REANIM_FPS);
 		}
 		// 冰车爆胎：`anim_wheelie1` 12fps / `anim_wheelie2` 10fps，都是播一次停住
-		// （`Zombie_zamboni.reanim` 里真有这两条，`ZamboniDeath()` 抽 `Rand(4)` 选一支）
+		// （`Zombie_zamboni.reanim` 里真有这两条，`ZamboniDeath()` 抽 `Rand(4)` 选一支）。
+		// 倍率现算：这段资源按 30 fps 烘，除 30 才是原版的帧率，见 [method _zamboni_wheelie_anim_speed]
 		if (definition != null && definition.is_zamboni())
 		{
-			anim_state.register(ANIM_ZAMBONI_WHEELIE1, "wheelie1", false, 12.0f / REANIM_FPS);
-			anim_state.register(ANIM_ZAMBONI_WHEELIE2, "wheelie2", false, 10.0f / REANIM_FPS);
+			anim_state.register(ANIM_ZAMBONI_WHEELIE1, ZombieZamboniComponent.WHEELIE1_ROLE, false,
+				Callable.From(() => _zamboni_wheelie_anim_speed(false)));
+			anim_state.register(ANIM_ZAMBONI_WHEELIE2, ZombieZamboniComponent.WHEELIE2_ROLE, false,
+				Callable.From(() => _zamboni_wheelie_anim_speed(true)));
 		}
 		// 巨人 / 红眼：smash 16fps、throw 24fps，都是播一次停住（原版混 20 tick）
 		if (definition != null && definition.is_gargantuar())
@@ -1861,7 +1895,7 @@ public partial class Zombie : Entity
 			&& definition.has_animation(ZombieDef.ROLE_WATER_DEATH))
 		{
 			anim_state.register(ANIM_DIE_WATER, ZombieDef.ROLE_WATER_DEATH, false,
-				Callable.From(() => _die_anim_speed()), "", true);
+				Callable.From(() => _die_anim_speed(ZombieDef.ROLE_WATER_DEATH)), "", true);
 		}
 	}
 
@@ -1907,10 +1941,23 @@ public partial class Zombie : Entity
 	/// <summary>
 	/// 影子参数：原版 `Zombie::DrawShadow()` / `HasShadow()` 的偏移、缩放与无影子类型，
 	/// 见 `ShadowProfile`；冰车 / 投石车 / 僵王本来就没有影子。
+	///
+	/// 原版 `DrawShadow()` 的 `aShadowOffsetX/Y` 起点就是 `GetDrawPos()` 的 `mImageOffsetX/Y`
+	/// （撑杆跳 `-6/-11`、橄榄球 `-16`、气球 `17`……），所以这里要把 `ZombieDef.get_draw_offset()`
+	/// 叠进去 —— 漏掉它影子就会比原版低/偏出这么多（`ShadowProfile` 表里只写类型分支那一段）。
+	/// 运行时随状态变的 `mImageOffset`（海豚 `±70`）走 `set_image_draw_offset()` 再补。
 	/// </summary>
 	public override ShadowProfile _shadow_profile()
 	{
-		return ShadowProfile.for_zombie(id);
+		ShadowProfile profile = ShadowProfile.for_zombie(id);
+		if (profile != null)
+		{
+			// 原版 `DrawShadow()` 的起点 `mImageOffset` 正反两支都含，一起叠
+			Vector2 draw_offset = ZombieDef.get_draw_offset(id) + _image_draw_offset;
+			profile.offset += draw_offset;
+			profile.backwards_offset += draw_offset;
+		}
+		return profile;
 	}
 
 	/// <summary>
@@ -1951,6 +1998,22 @@ public partial class Zombie : Entity
 	public override int _native_facing()
 	{
 		return -1;
+	}
+
+	/// <summary>
+	/// 影子的正 / 反两支跟着原版 `IsWalkingBackwards()` 走，不跟 `facing != _native_facing()`
+	///
+	/// 两者大部分时候同值（掉头 / 魅惑 / 矿工出土都会 `set_facing(±1)`），但原版判据是
+	/// `mMindControlled || mZombieHeight == HEIGHT_UP_FROM_GRAVE || ...`，`facing` 只是它的副作用；
+	/// 舞王太空步那种「只翻画面」的 `set_draw_mirror()` 又刻意不动 `facing`，所以这里按原版谓词补一次。
+	/// </summary>
+	public override void _apply_facing()
+	{
+		base._apply_facing();
+		if (shadow != null)
+		{
+			shadow.set_backwards(is_walking_backwards());
+		}
 	}
 
 	/// <summary>
@@ -2664,6 +2727,20 @@ public partial class Zombie : Entity
 		StringName name = flipped ? ANIM_ZAMBONI_WHEELIE2 : ANIM_ZAMBONI_WHEELIE1;
 		return play_state(name, false, false, AnimationStateMachine.NO_SPEED,
 			TRANSITION_BLEND_SECONDS);
+	}
+
+	/// <summary>
+	/// 爆胎两支的播放倍率：原版 `ZamboniDeath()` 给 `anim_wheelie1` 的是 12.0f、
+	/// `anim_wheelie2` 是 10.0f（帧/秒）；`Zombie_zamboni.reanim` 头里是 `<fps>30</fps>`，
+	/// R2GA 按 30 fps 烘的关键帧，所以倍率 = 帧率 / 30，不然这两段会快 2.5~3 倍
+	/// （`wheelie1` 16 帧应是 1.33 秒，`wheelie2` 33 帧应是 3.3 秒）
+	/// </summary>
+	public float _zamboni_wheelie_anim_speed(bool flipped)
+	{
+		StringName role = flipped ? ZombieZamboniComponent.WHEELIE2_ROLE : ZombieZamboniComponent.WHEELIE1_ROLE;
+		StringName name = animator != null ? animator.resolve_role_name(role) : new StringName("");
+		float fps = flipped ? ZombieZamboniComponent.WHEELIE2_ANIM_FPS : ZombieZamboniComponent.WHEELIE1_ANIM_FPS;
+		return _anim_rate_for(name, fps);
 	}
 
 	/// <summary>
@@ -3471,6 +3548,7 @@ public partial class Zombie : Entity
 	{
 		_image_draw_offset = offset;
 		_apply_rise_offset(_body_offset_y);
+		_refresh_shadow_offset();
 	}
 
 	public Vector2 get_image_draw_offset()
@@ -3711,6 +3789,19 @@ public partial class Zombie : Entity
 	}
 
 	/// <summary>
+	/// 原版「这段动画按 [param fps] 帧/秒 播」折成本作 `play()` 的倍率 —— 除的是**这段资源自己**的帧率
+	///
+	/// R2GA 按各 `.reanim` 头的 `<fps>` 烘关键帧（普通僵尸 12、矿工 16、雪人 20、舞王 24、冰车 30），
+	/// 所以不能一律除 `REANIM_FPS`：冰车的 `drive` 是按 30 fps 烘的，除 12 会快 2.5 倍
+	/// （13 帧的摇摆循环 0.4 秒转一圈，原版是 1.083 秒）。见 `ReanimAnimator.get_native_frame_rate()`。
+	/// </summary>
+	public float _anim_rate_for(StringName anim_name, float fps)
+	{
+		float native = animator != null ? animator.get_native_frame_rate(anim_name) : REANIM_FPS;
+		return fps / Mathf.Max(native, 1.0f);
+	}
+
+	/// <summary>
 	/// 走路动画倍率：原版 `Zombie::UpdateAnimSpeed()`
 	///
 	/// 走路动画带 `_ground` 轨道时（普通 / 旗帜 / 撑杆跳…全部都是），帧率由 `mVelX` 反算
@@ -3730,14 +3821,24 @@ public partial class Zombie : Entity
 		// 泳姿固定 12fps（原版 `PHASE_SNORKEL_WALKING_IN_POOL` 走 `mOriginalAnimRate`，不吃冰冻）
 		if (is_swimming())
 		{
-			return SWIM_ANIM_RATE / REANIM_FPS;
+			return _role_anim_rate(get_walk_role(), SWIM_ANIM_RATE);
+		}
+		// 冰车：原版 `ZombieInitialize()` 是 `PlayZombieReanim("anim_drive", ..., 12.0f)`，而
+		// `UpdateAnimSpeed()` 对它一句都不改 —— 它没有 `_ground` 轨道（走 `mVelX` 位移那一支），
+		// 也不在「按 `mOriginalAnimRate` 走」的白名单里，所以车速再慢动画也是恒 12 fps。
+		// 注意这段资源是按 `<fps>30</fps>` 烘的：倍率要除 30，播出来才是原版那 12 帧/秒
+		//（`drive` 只有 13 帧，原版一循环 = 13/12 = 1.083 秒，轮子是原地来回摆 ±10°，不是整圈转）。
+		if (definition != null && definition.is_zamboni())
+		{
+			StringName drive = animator != null ? animator.resolve_role_name(get_walk_role()) : new StringName("");
+			return _anim_rate_for(drive, ZombieZamboniComponent.DRIVE_ANIM_FPS);
 		}
 		// 投石车：原版初始化 `PlayZombieReanim("anim_walk", ..., 5.5f)`，打完 20 发后是 `6.0f`；
 		// 两条都是硬编码，不走 `_ground` 轨道反算
 		if (definition != null && definition.is_catapult())
 		{
 			float catapult_rate = (catapult != null && catapult.get_ammo() < ZombieCatapultComponent.AMMO) ? 6.0f : 5.5f;
-			return catapult_rate / REANIM_FPS;
+			return _role_anim_rate(get_walk_role(), catapult_rate);
 		}
 		float rate = walk != null ? walk.get_anim_rate() : 0.0f;
 		if (rate <= 0.0f)
@@ -3765,7 +3866,8 @@ public partial class Zombie : Entity
 			// 原版 `ApplyAnimRate()`：`IsMovingAtChilledSpeed()` 为真时整条动画倍率减半
 			rate *= 0.5f;
 		}
-		return rate / REANIM_FPS;
+		// 除的是这段走路动画**自己**的帧率（舞王 / 伴舞 24fps、矿工 16、雪人 20），不是 `REANIM_FPS`
+		return _role_anim_rate(get_walk_role(), rate);
 	}
 
 	/// <summary>
@@ -3785,7 +3887,9 @@ public partial class Zombie : Entity
 			rate = definition.eat_rate;
 		}
 		// 原版啃食倍率同样过 `ApplyAnimRate()`，舞王全组的寒冷口径
-		return rate * (is_moving_at_chilled_speed() ? 0.5f : 1.0f) / REANIM_FPS;
+		// 除的是这段啃食动画**自己**的帧率（舞王 / 伴舞 24fps），除 12 会啃快一倍
+		float fps = rate * (is_moving_at_chilled_speed() ? 0.5f : 1.0f);
+		return _role_anim_rate(_state_eat_role(), fps);
 	}
 
 	/// <summary>
@@ -3801,11 +3905,35 @@ public partial class Zombie : Entity
 	}
 
 	/// <summary>
-	/// 倒地动画倍率：原版 `PlayDeathAnim()` 的 `aDeathAnimRate`（默认 24~30 fps）
+	/// 原版 `mAnimRate`（帧/秒）折成 `play()` 倍率：先拿角色对应的完整动画名，再除**这段资源自己**的帧率
+	///
+	/// 不能一律除 `REANIM_FPS`（12）：舞王 / 伴舞的 `.reanim` 头是 `&lt;fps&gt;24&lt;/fps&gt;`，R2GA 照 24 烘，
+	/// 除 12 会让舞王全组的走 / 啃 / 倒地动画快一倍 —— 走路位移是拿 `_ground` 逐帧差算的，
+	/// 动画快一倍世界速度也跟着快一倍（舞王会把伴舞甩开、咀嚼声、脚步都乱）。
+	/// 12fps 的资源（普通僵尸等）算出来仍是原值，行为不变；矿工 16 / 雪人 20 一并算对。
 	/// </summary>
-	public float _die_anim_speed()
+	public float _role_anim_rate(StringName role, float fps)
 	{
-		return get_death_anim_rate() / REANIM_FPS;
+		if (animator == null)
+		{
+			return fps / REANIM_FPS;
+		}
+		float native = animator.get_native_frame_rate(animator.resolve_role_name(role));
+		return fps / Mathf.Max(native, 1.0f);
+	}
+
+	/// <summary>
+	/// 倒地动画倍率：原版 `PlayDeathAnim()` 的 `aDeathAnimRate`（默认 24~30 fps）
+	///
+	/// 除的是**倒地动画自己**的帧率：舞王 / 伴舞资源按 24fps 烘，除 12 会倒快一倍
+	/// </summary>
+	public float _die_anim_speed(StringName role = default)
+	{
+		if (role.ToString().Length == 0)
+		{
+			role = ZombieDef.ROLE_DIE;
+		}
+		return _role_anim_rate(role, get_death_anim_rate());
 	}
 
 	/// <summary>
@@ -3967,6 +4095,16 @@ public partial class Zombie : Entity
 		_stop_actions_for_mow();
 		_clear_butter_for_mow();
 		_drop_gear_for_mow();
+		// 跳跳的 `PogoBreak()` 里带一句 `StartWalkAnim(0)`，本作的 `play_walk()` 会顺手把
+		// `State` 写回 `WALK`，把上面那句 MOWERED 顶掉。原版 `MowDown()` 是**先** PogoBreak、
+		// **后**写 `PHASE_ZOMBIE_MOWERED`（相位只有一个，不会被覆盖），所以这里按原版顺序补回：
+		// 漏了它 `_Process()` 就不进 `_advance_mowed()` —— 跳跳被碾后既不翻滚也不死，
+		// 还按 PogoBreak 重抽的步速继续往前走，最后自己走进房子判负。
+		state = State.MOWERED;
+		if (walk != null)
+		{
+			walk.passive = true;
+		}
 		_freeze_shadow_in_place();
 		_mow_elapsed = 0.0f;
 		_mow_start_pos = Position;
@@ -4534,9 +4672,12 @@ public partial class Zombie : Entity
 		{
 			animator.set_facing_left(mirrored);
 		}
+		// 影子**不吃**这一翻：原版 `DrawShadow()` 只读 `IsWalkingBackwards()`，
+		// 舞王太空步那种「画朝右、人朝左」的 `anOpposite` 不改影子偏移 —— 跟着翻会把影子
+		// 甩到脚下左边 100 多像素。影子只跟 `is_walking_backwards()`（魅惑 / 矿工出土 / 雪人逃跑）。
 		if (shadow != null)
 		{
-			shadow.set_mirrored(mirrored);
+			shadow.set_backwards(is_walking_backwards());
 		}
 	}
 
@@ -5907,6 +6048,17 @@ public partial class Zombie : Entity
 	public override int _modify_damage(GodotDictionary damage)
 	{
 		int amount = DamageKeys.amount(damage);
+		// 地刺扎载具（原版 `Plant::DoRowAreaDamage()` 的 1800 + `DAMAGE_SPIKE` 位）：在
+		// `Zombie::TakeBodyDamage()` 里这两支只看 spike 位就进「爆胎 → 2.8 秒后爆车」，
+		// 血量归不归零**不参与判断**（`ZamboniDeath()` / `CatapultDeath()` 在 `mBodyHealth <= 0`
+		// 那一支之前）。这里同样不落本体血量，交给载具组件自己数那 280 tick —— 否则 1800 一发
+		// 就把 1350 血打穿，wheelie / 翘头那段演出会被当场爆车的分支顶掉。
+		if (definition != null && (definition.is_zamboni() || definition.is_catapult())
+			&& damage.ContainsKey(DamageKeys.TYPE)
+			&& damage[DamageKeys.TYPE].AsStringName() == DamageKeys.TYPE_SPIKE)
+		{
+			return 0;
+		}
 		if (boss != null)
 		{
 			return boss.modify_damage(amount);
@@ -6014,6 +6166,13 @@ public partial class Zombie : Entity
 		if (applied > 0 && boss == null)
 		{
 			_update_damage_states();
+		}
+		// 原版 `TakeBodyDamage()` 的冰车分支：车壳是铁皮，**每挨一下**都 `PlayFoley(FOLEY_SHIELD_HIT)`
+		// （`DAMAGE_DOESNT_CAUSE_FLASH` 的那几支不响：残血流失 / 直伤）。豌豆打上去是金属声，不是肉声。
+		if (definition != null && definition.is_zamboni()
+			&& !DamageKeys.has_flag(damage, (int)DamageFlag.NO_FLASH))
+		{
+			BulletImpactEffect._play_one(BulletImpactEffect.SHIELD_FOLEY);
 		}
 		if (damage.ContainsKey(DamageKeys.CHILL))
 		{
@@ -6728,7 +6887,8 @@ public partial class Zombie : Entity
 		bool drown = _in_pool && anim_state != null && anim_state.has_state(ANIM_DIE_WATER);
 		StringName die_state = drown ? ANIM_DIE_WATER : _pick_death_state();
 		float rate = die_state == ANIM_DIE_LONG ? SUPERLONG_DEATH_RATE : get_death_anim_rate();
-		float speed = rate / REANIM_FPS;
+		// 除的是倒地动画**自己**的帧率（舞王 / 伴舞 24fps），不是 `REANIM_FPS`
+		float speed = _role_anim_rate(ZombieDef.ROLE_DIE, rate);
 		float blend = pole_dropped ? 0.0f : TRANSITION_BLEND_SECONDS;
 		if (!play_state(die_state, false, false, speed, blend))
 		{
