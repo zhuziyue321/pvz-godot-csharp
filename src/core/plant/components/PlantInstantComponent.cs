@@ -117,74 +117,6 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 		{ (Variant)"spin_max", (Variant)600.0f },
 	};
 
-	/// <summary>
-	/// `Doom.xml` 的主体（简化成 3 个发射器：茎 / 底座 / 蘑菇云，加「轰」字与全屏橙闪）
-	/// </summary>
-	public static readonly GodotDictionary DOOM_STEM = new GodotDictionary
-	{
-		{ (Variant)"texture", (Variant)"res://pak/particles/DoomShroom_Explosion_Stem.png" },
-		{ (Variant)"count", (Variant)1 },
-		{ (Variant)"duration", (Variant)150.0f },
-		{ (Variant)"system_duration", (Variant)400 },
-		/* `ParticleScale 1.15 .9`：整段寿命从 1.15 缩到 .9；`ParticleStretch .6 1` 压 Y 轴 */
-		{ (Variant)"scale_start_min", (Variant)1.15f },
-		{ (Variant)"scale_start_max", (Variant)1.15f },
-		{ (Variant)"scale_min", (Variant)0.9f },
-		{ (Variant)"scale_max", (Variant)0.9f },
-		{ (Variant)"stretch_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)0.6f, (Variant)0.0f }, (Variant)new GodotArray { (Variant)1.0f, (Variant)1.0f } } },
-		{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f, (Variant)"linear" }, (Variant)new GodotArray { (Variant)1.0f, (Variant)0.9f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
-	};
-
-	public static readonly GodotDictionary DOOM_BASE = new GodotDictionary
-	{
-		{ (Variant)"texture", (Variant)"res://pak/particles/DoomShroom_Explosion_Base.png" },
-		{ (Variant)"cols", (Variant)3 },
-		{ (Variant)"rows", (Variant)1 },
-		{ (Variant)"row", (Variant)0 },
-		{ (Variant)"frames", (Variant)3 },
-		{ (Variant)"count", (Variant)1 },
-		{ (Variant)"duration", (Variant)150.0f },
-		{ (Variant)"system_duration", (Variant)400 },
-	};
-
-	public static readonly GodotDictionary DOOM_CAP = new GodotDictionary
-	{
-		{ (Variant)"texture", (Variant)"res://pak/particles/DoomShroom_Explosion_Top.png" },
-		{ (Variant)"count_min", (Variant)12 },
-		{ (Variant)"count_max", (Variant)16 },
-		{ (Variant)"duration", (Variant)150.0f },
-		{ (Variant)"system_duration", (Variant)400 },
-		{ (Variant)"box_x", (Variant)new GodotArray { (Variant)(-90.0f), (Variant)90.0f } },
-		{ (Variant)"box_y", (Variant)new GodotArray { (Variant)(-160.0f), (Variant)(-60.0f) } },
-		{ (Variant)"scale_min", (Variant)0.5f },
-		{ (Variant)"scale_max", (Variant)0.8f },
-		{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f, (Variant)"linear" }, (Variant)new GodotArray { (Variant)1.0f, (Variant)0.9f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
-		{ (Variant)"random_launch_spin", (Variant)true },
-		{ (Variant)"spin_min", (Variant)(-300.0f) },
-		{ (Variant)"spin_max", (Variant)300.0f },
-	};
-
-	public static readonly GodotDictionary DOOM_WORD = new GodotDictionary
-	{
-		{ (Variant)"texture", (Variant)"res://pak/particles/Doom.png" },
-		{ (Variant)"count", (Variant)1 },
-		{ (Variant)"duration", (Variant)150.0f },
-		{ (Variant)"system_duration", (Variant)400 },
-		{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f, (Variant)"linear" }, (Variant)new GodotArray { (Variant)1.0f, (Variant)0.9f }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
-	};
-
-	public static readonly GodotDictionary DOOM_FLASH = new GodotDictionary
-	{
-		{ (Variant)"texture", (Variant)"res://pak/particles/WhitePixel.png" },
-		{ (Variant)"count", (Variant)1 },
-		{ (Variant)"duration", (Variant)50.0f },
-		{ (Variant)"system_duration", (Variant)50 },
-		{ (Variant)"scale_min", (Variant)1600.0f },
-		{ (Variant)"scale_max", (Variant)1600.0f },
-		{ (Variant)"alpha_track", (Variant)new GodotArray { (Variant)new GodotArray { (Variant)1.0f, (Variant)0.0f, (Variant)"linear" }, (Variant)new GodotArray { (Variant)0.0f, (Variant)1.0f } } },
-		{ (Variant)"tint", (Variant)new Color(1.0f, 0.45f, 0.2f) },
-	};
-
 	public enum Kind
 	{
 		FREEZE,
@@ -382,11 +314,9 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 		var parent = plant.GetParent();
 		if (parent != null)
 		{
-			TodParticle.spawn(parent, center, DOOM_FLASH);
-			TodParticle.spawn(parent, center + new Vector2(0.0f, -75.0f), DOOM_STEM);
-			TodParticle.spawn(parent, center + new Vector2(-4.0f, 10.0f), DOOM_BASE);
-			TodParticle.spawn(parent, center + new Vector2(0.0f, -60.0f), DOOM_CAP);
-			TodParticle.spawn(parent, center + new Vector2(0.0f, -20.0f), DOOM_WORD);
+			/* 原版 `AddTodParticle(aPosX, aPosY, RENDER_LAYER_TOP, PARTICLE_DOOM)`：11 个发射器共用一个圆心，
+			   整条特效在 `DoomExplosion` 里按 `Doom.xml` 逐 tick 复现（含菌柄 / 花边 / 云 / 「轰隆!!」/ 全屏闪） */
+			DoomExplosion.play(parent, center);
 		}
 		_shake_board();
 		_request_crater();
