@@ -1252,6 +1252,24 @@ public partial class Zombie : Entity
 	private bool _motion_hold = false;
 
 	/// <summary>
+	/// 舞王 / 伴舞共用的「全局拍」（秒）
+	///
+	/// 原版 `Zombie::GetDancerFrame()` 读的是 `mBoard->mMainCounter`（整局共用的 100 Hz 计数），
+	/// 所以场上所有舞者天然同拍、伴舞一出土就落在老大那一拍上。本作没有 `mMainCounter`
+	/// （见 `模块/僵尸.md`），这里由 `_Process()` 每帧推进一次当成替代：暂停时没有 `_Process`，
+	/// 时钟跟着停，和原版一致。
+	/// </summary>
+	private static float _dance_beat = 0.0f;
+
+	private static ulong _dance_beat_frame = ulong.MaxValue;
+
+	/// <summary>舞王 / 伴舞的全局拍（秒，只增不减）</summary>
+	public static float get_dance_beat()
+	{
+		return _dance_beat;
+	}
+
+	/// <summary>
 	/// 读报僵尸：报纸已破、进入暴走（原版 `PHASE_NEWSPAPER_MAD`）
 	/// </summary>
 	private bool _newspaper_mad = false;
@@ -2068,6 +2086,13 @@ public partial class Zombie : Entity
 	public override void _Process(double delta)
 	{
 		float dt = (float)delta;
+		// 舞王 / 伴舞的全局拍：一帧只推一次（原版 `mMainCounter`，同一帧进 `_Process` 的僵尸共用）
+		ulong process_frame = Engine.GetProcessFrames();
+		if (process_frame != _dance_beat_frame)
+		{
+			_dance_beat_frame = process_frame;
+			_dance_beat += dt;
+		}
 		_seconds_since_damage += dt;
 		_refresh_shadow_state();
 		if (bungee != null)
@@ -3254,7 +3279,11 @@ public partial class Zombie : Entity
 	{
 		return !_eat_blocked && is_alive() && has_head() && state != State.VAULT
 			&& state != State.MOWERED && state != State.STUN
-			&& state != State.RISE && !is_yucky();
+			&& state != State.RISE && !is_yucky()
+			// 原版 `CheckIfPreyCaught()` 把 `SNAPPING_FINGERS*` / `DANCER_RISING` 都挡在门外：
+			// 舞王太空步（撞到植物走 `EatPlant()` 的例外分支）、指天、定格三拍都不开啃
+			&& !(dancer != null && dancer.blocks_eating())
+			&& !(backup_dancer != null && backup_dancer.blocks_eating());
 	}
 
 	/// <summary>
@@ -3733,8 +3762,9 @@ public partial class Zombie : Entity
 			}
 			rate = LOGIC_TICKS_PER_SECOND / ticks_per_frame;
 		}
-		if (is_chilled())
+		if (is_moving_at_chilled_speed())
 		{
+			// 原版 `ApplyAnimRate()`：`IsMovingAtChilledSpeed()` 为真时整条动画倍率减半
 			rate *= 0.5f;
 		}
 		return rate / REANIM_FPS;
@@ -3756,7 +3786,8 @@ public partial class Zombie : Entity
 		{
 			rate = definition.eat_rate;
 		}
-		return rate * (is_chilled() ? 0.5f : 1.0f) / REANIM_FPS;
+		// 原版啃食倍率同样过 `ApplyAnimRate()`，舞王全组的寒冷口径
+		return rate * (is_moving_at_chilled_speed() ? 0.5f : 1.0f) / REANIM_FPS;
 	}
 
 	/// <summary>
@@ -4494,6 +4525,59 @@ public partial class Zombie : Entity
 	}
 
 	/// <summary>
+	/// 只翻画面、不翻走位（原版 `DrawZombie()` 里的 `anOpposite`）
+	///
+	/// 舞王太空步是「画朝右、人朝左」，原版只改绘制矩阵、`mFacing` 不动；本作 `facing` 同时决定
+	/// 行走组件往哪边走（`_forward_sign()`），所以不能拿 `set_facing()` 兼职，否则舞王一入场就往右走。
+	/// </summary>
+	public void set_draw_mirror(bool mirrored)
+	{
+		if (animator != null)
+		{
+			animator.set_facing_left(mirrored);
+		}
+		if (shadow != null)
+		{
+			shadow.set_mirrored(mirrored);
+		}
+	}
+
+	/// <summary>
+	/// 按当前 `facing` 重新应用镜像（撤掉 [method set_draw_mirror] 的临时翻转时用）
+	/// </summary>
+	public void refresh_facing_mirror()
+	{
+		_apply_facing();
+	}
+
+	/// <summary>
+	/// 召唤出来的同类直接带上老大的阵营（原版 `SummonBackupDancer()` 里
+	/// `aZombie->mMindControlled = mMindControlled`）
+	///
+	/// 和 [method start_mind_controlled] 的区别：原版这里只是**拷标志**，不放 `mindcontrolled.ogg`、
+	/// 不重抽速度、也不判胜 —— 被策反的舞王补出来的伴舞是「一出生就站在植物这边」。
+	/// </summary>
+	public void inherit_mind_control()
+	{
+		if (mind_controlled)
+		{
+			return;
+		}
+		mind_controlled = true;
+		set_faction(Faction.PLANT);
+		if (animator != null)
+		{
+			animator.SetBodyTint(MIND_CONTROL_TINT);
+		}
+		set_facing(1);
+		if (walk != null)
+		{
+			walk.passive = false;
+		}
+		_refresh_anim_speed();
+	}
+
+	/// <summary>
 	/// 策反僵尸走出右沿：直接消失（原版 `DieNoLoot()`，不掉战利品）
 	/// </summary>
 	public void leave_field()
@@ -4558,7 +4642,57 @@ public partial class Zombie : Entity
 	}
 
 	/// <summary>
-	/// 冰冻减速倍率（走路 / 啃食间隔都乘它）；冰封 = 0（完全不动）
+	/// 原版 `Zombie::IsMovingAtChilledSpeed()`：自己冷，或者（舞王 / 伴舞）**全组**有一只冷。
+	///
+	/// 原版 `ApplyAnimRate()` 与 `UpdateZombieWalking()` 的减速分支都读它 —— 寒冰打中一只伴舞，
+	/// 整组连同动画一起慢半拍；只让自己走 `is_chilled()` 会变成「老大动画快、伴舞位移慢」的脱节。
+	/// </summary>
+	public bool is_moving_at_chilled_speed()
+	{
+		if (is_chilled())
+		{
+			return true;
+		}
+		if (dancer == null && backup_dancer == null)
+		{
+			return false;
+		}
+		Zombie leader = this;
+		if (backup_dancer != null)
+		{
+			leader = backup_dancer.get_leader();
+		}
+		if (leader == null || !GodotObject.IsInstanceValid(leader) || !leader.is_alive())
+		{
+			return false;
+		}
+		if (leader.is_chilled())
+		{
+			return true;
+		}
+		if (leader.dancer == null)
+		{
+			return false;
+		}
+		for (int i = 0; i < ZombieDancerComponent.BACKUP_ROW_OFFSETS.Count; i++)
+		{
+			Zombie backup = leader.dancer.get_backup_slot(i);
+			if (backup == null || !GodotObject.IsInstanceValid(backup) || !backup.is_alive())
+			{
+				continue;
+			}
+			if (backup.is_chilled())
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/// <summary>
+	/// 冰冻减速倍率（啃食间隔 / 提前量这类「按自己冷不冷」的地方读它）；冰封 = 0（完全不动）
+	///
+	/// 走位与动画倍率读的是 [method is_moving_at_chilled_speed]（舞王全组口径），别混用。
 	/// </summary>
 	public float get_chill_speed_factor()
 	{
@@ -4579,7 +4713,12 @@ public partial class Zombie : Entity
 		{
 			return is_frozen() ? 0.0f : 1.0f;
 		}
-		return get_chill_speed_factor();
+		if (is_frozen())
+		{
+			return 0.0f;
+		}
+		// 原版 `UpdateZombieWalking()` 的减速分支读 `IsMovingAtChilledSpeed()`（舞王全组）
+		return is_moving_at_chilled_speed() ? 0.5f : 1.0f;
 	}
 
 	/// <summary>

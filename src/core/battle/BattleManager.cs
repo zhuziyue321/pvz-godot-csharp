@@ -3216,8 +3216,11 @@ public partial class BattleManager : Node
 		zombie.removed += () => _on_zombie_removed(zombie);
 		zombie.reached_house += () => _on_zombie_reached_house(zombie);
 		// 业务组件（舞王）只拿一个 Callable，不反向 import BattleManager
-		zombie.summon_service = Callable.From((StringName id, int lane, Vector2 at) =>
-			spawn_summoned_zombie(id, lane, at));
+		// 四个参数与 `Zombie.request_summon()` / 巨人投小鬼的调用点一一对应：
+		// Callable 的形参个数必须和 `Call()` 传的一致，少一个就是运行时报
+		// 「Invalid argument count」并返回 null（伴舞一只都召不出来）
+		zombie.summon_service = Callable.From((StringName id, int lane, Vector2 at, int wave) =>
+			spawn_summoned_zombie(id, lane, at, wave));
 		// 蹦极同样只拿三个口子：选目标格 / 拎起一株植物 / 没抓成放回
 		zombie.bungee_target_service = Callable.From((GodotArray excluded, int column) =>
 			pick_bungee_target(excluded, column));
