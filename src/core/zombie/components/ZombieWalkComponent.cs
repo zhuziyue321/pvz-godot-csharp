@@ -117,6 +117,18 @@ public partial class ZombieWalkComponent : Node
 	}
 
 	/// <summary>
+	/// 停死（原版 `mVelX = 0` 那种「就该停住」的场合，目前只有冰车被地刺扎破轮胎）：
+	/// 不走 [method set_speed] 的 0.01 夹取 —— 那档是给「极慢但还在走」用的，
+	/// 0.01 会让车带着 1px/s 往前蹭。
+	/// 摆回 `_last_ground_x` = NaN，免得下次起步把这一整段静止读成 `_ground` 位移。
+	/// </summary>
+	public void halt()
+	{
+		speed = 0.0f;
+		_last_ground_x = float.NaN;
+	}
+
+	/// <summary>
 	/// 平均每 tick 位移（px/tick；实际推进逐帧读动画，这里只给量级 / 回归用）
 	///
 	/// 有 `_ground` 轨道：一个循环走完整段位移的距离除以循环时长（= `0.47 × mVelX × 帧数/(帧数-1)`），

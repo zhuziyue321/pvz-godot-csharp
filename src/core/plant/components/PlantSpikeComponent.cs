@@ -349,17 +349,22 @@ public partial class PlantSpikeComponent : PlantBehaviorComponent
 				}
 				damage = pierce_damages[i];
 			}
-			// 原版 `TakeDamage(..., DAMAGE_SPIKE)`：冰车第一次被地刺扎到就爆胎（普通地刺也能扎破）
+			// 扎到载具（原版 `DoRowAreaDamage()` 的载具分支）：载具吃 1800 + `DAMAGE_SPIKE` 位，
+			// 冰车 / 投石车在这一支里才进「爆胎 / 翘头 → 2.8 秒后自己爆」。类型必须是 spike：
+			// `Zombie._modify_damage()` 对载具的 spike 不落本体血量（1800 会把 1350 血打穿，
+			// 当场爆车会把那 2.8 秒的演出顶掉）。
+			if (_vehicle_damage > 0 && _is_vehicle(zombie))
+			{
+				zombie.notify_spike_hit();
+				zombie.take_damage(DamageKeys.create(_vehicle_damage, plant, 0,
+						DamageKeys.TYPE_SPIKE));
+				_hurt_self_by_vehicle(zombie);
+				return;
+			}
+			// 普通地刺（没配 `vehicle_damage` 的模组品种）照样能扎破冰车轮胎
 			if (zombie.definition != null && zombie.definition.is_zamboni())
 			{
 				zombie.notify_spike_hit();
-			}
-			if (_vehicle_damage > 0 && _is_vehicle(zombie))
-			{
-				zombie.take_damage(DamageKeys.create(_vehicle_damage, plant, 0,
-						DamageKeys.TYPE_NORMAL));
-				_hurt_self_by_vehicle(zombie);
-				return;
 			}
 			zombie.take_damage(DamageKeys.create(damage, plant, 0, DamageKeys.TYPE_NORMAL));
 		}
