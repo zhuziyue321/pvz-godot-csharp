@@ -783,7 +783,7 @@ public partial class AwardScreen : Control
 			GlobalUtils.Instance.change_scene(CREDITS_SCENE);
 			return;
 		}
-		if (_adventure && _level == 50)
+		if (_adventure && BattleLevels.is_final_boss_level(_level))
 		{
 			present(_loot, _level, _adventure, (int)LootDef.Award.CREDITS_NOTE);
 			return;
