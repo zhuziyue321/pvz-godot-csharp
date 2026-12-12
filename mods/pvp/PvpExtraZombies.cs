@@ -89,14 +89,17 @@ public static class PvpExtraZombies
     };
 
     /// <summary>
-    /// 两只扩展僵尸的卡面行：`[阳光价, 缩放, 落点]`（与 `ZombieCardData` 同口径）。
+    /// 两只扩展僵尸的卡面行：`[阳光价, 缩放, 落点, 画布锚点, 定格动作]`（与 `ZombieCardData` 同口径）。
     ///
     /// 放在模组里而不是本体卡表：本体卡表只登记冒险 / 我是僵尸用得上的卡，
     /// 对战卡由 [PvpRules.make_zombie_spec] 现拼。
     /// </summary>
     public static readonly GodotDictionary CARD_ROWS = new()
     {
-        { (Variant)SUPER_FAN_IMP, (Variant)new GodotArray { (Variant)50, (Variant)0.40f, (Variant)new Vector2(-12.0f, -17.0f) } },
+        // 爆炸小鬼：`Zombie_super_fan_imp` 也没有 `anim_idle`（land / thrown / walk / eat /
+        // death / whistle / explode），别名表会掉到 `land`（被扔出来那段的落地帧，还在半空），
+        // 和本体小鬼同一处坑；点名 `walk` 第 0 帧才是原版那只探身站姿
+        { (Variant)SUPER_FAN_IMP, (Variant)new GodotArray { (Variant)50, (Variant)0.40f, (Variant)new Vector2(-12.0f, -17.0f), (Variant)new Vector2(40.0f, 40.0f), (Variant)new StringName("walk") } },
         { (Variant)TRASH_CAN, (Variant)new GodotArray { (Variant)50, (Variant)0.35f, (Variant)new Vector2(-3.0f, -10.0f) } },
     };
 
