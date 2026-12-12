@@ -647,7 +647,7 @@ public partial class BattleFlow : RefCounted
 			return false;
 		if (!use_flag_waves)
 			return false;
-		if (round <= 1 && level == 1)
+		if (round <= 1 && BattleLevels.is_one_of(level, BattleLevels.FIRST_LEVEL_IDS))
 			return false;
 		var waves_per_flag = get_waves_per_flag();
 		if (waves_per_flag <= 0)
@@ -708,7 +708,7 @@ public partial class BattleFlow : RefCounted
 	{
 		if (!meter_flags_enabled || !use_flag_waves)
 			return false;
-		return !(round <= 1 && level == 1);
+		return !(round <= 1 && BattleLevels.is_one_of(level, BattleLevels.FIRST_LEVEL_IDS));
 	}
 
 	/// <summary>

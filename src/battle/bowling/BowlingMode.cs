@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Collections.Generic;
 
 namespace Pvz;
 
@@ -31,14 +32,16 @@ public partial class BowlingMode : BattleMode
 	public const int MAX_COL = 2;
 
 	/// <summary>
-	/// 首周目 1-5 的关号：那一关的红线要等戴夫说到「我们去玩保龄球！」才出现
+	/// 首周目 1-5：那一关的红线要等戴夫说到「我们去玩保龄球！」才出现
 	/// </summary>
-	public const int FIRST_ADVENTURE_LEVEL = 5;
+	public static readonly HashSet<StringName> FIRST_ADVENTURE_LEVEL_IDS = BattleLevels.make_id_set(5);
 
 	/// <summary>
-	/// 首周目「命中掉钱」开闸的关号（原版 `!IsFirstTimeAdventureMode() || level &gt; 10`）
+	/// 首周目「命中掉钱」的关（原版 `!IsFirstTimeAdventureMode() || level &gt; 10`：
+	/// 1-1~1-10 之外、以及重打都掉钱）
 	/// </summary>
-	public const int COIN_REWARD_LEVEL = 10;
+	public static readonly HashSet<StringName> COIN_REWARD_LEVEL_IDS = BattleLevels.make_id_set(
+		1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
 
 	private TextureRect _stripe = null;
 
@@ -69,7 +72,7 @@ public partial class BowlingMode : BattleMode
 		{
 			return true;
 		}
-		if (level_def.adventure_level > COIN_REWARD_LEVEL)
+		if (!BattleLevels.is_one_of(level_def.adventure_level, COIN_REWARD_LEVEL_IDS))
 		{
 			return true;
 		}
@@ -100,7 +103,8 @@ public partial class BowlingMode : BattleMode
 		stripe.MouseFilter = Control.MouseFilterEnum.Ignore;
 		stripe.ZIndex = -1;
 		// 首周目 1-5 先藏（原版由戴夫那句台词的 on_talk_event 打开）
-		stripe.Visible = !(level != null && level.adventure_level == FIRST_ADVENTURE_LEVEL
+		stripe.Visible = !(level != null
+			&& BattleLevels.is_one_of(level.adventure_level, FIRST_ADVENTURE_LEVEL_IDS)
 			&& !_is_level_cleared());
 		_stripe = stripe;
 		var lawn = map.get_lawn();

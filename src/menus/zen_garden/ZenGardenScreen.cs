@@ -103,6 +103,11 @@ public partial class ZenGardenScreen : Control
     public const int TUT_FERTILIZE = 5;
     public const int TUT_COMPLETED = 6;
 
+    /// <summary>
+    /// 首访戴夫教程的触发关：进度停在 5-5（刚通关 5-4、还没进 5-5）—— 按关卡 id 判，不写关号
+    /// </summary>
+    private static readonly StringName DAVE_TUTORIAL_LEVEL_ID = "pvz:adventure_05_05";
+
     public const string SFX_TAP = "res://pak/sounds/tap.ogg";
     public const string SFX_BLEEP = "res://pak/sounds/bleep.ogg";
     public const string SFX_GRAVE = "res://pak/sounds/gravebutton.ogg";
@@ -2564,7 +2569,7 @@ public partial class ZenGardenScreen : Control
         }
         _dave_dialog_open = _profile != null
             && _profile.finished_adventure == 0
-            && _profile.level == 45
+            && BattleLevels.resolve_id(_profile.level) == DAVE_TUTORIAL_LEVEL_ID
             && _save.count_plants() == 0;
         if (_dave_dialog_open)
         {

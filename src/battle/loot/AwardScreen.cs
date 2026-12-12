@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Collections.Generic;
 
 namespace Pvz;
 
@@ -93,6 +94,18 @@ public partial class AwardScreen : Control
 	/// 禅境花园（原版 45 关 `PreNewGame(GAMEMODE_CHALLENGE_ZEN_GARDEN)` + `SetupForZenTutorial()`）
 	/// </summary>
 	public const string ZEN_GARDEN_SCENE = "res://src/menus/zen_garden/zen_garden_screen.tscn";
+
+	/// <summary>刚通关 2-4：颁奖屏先叠图鉴，关掉后同一按压继续</summary>
+	public static readonly HashSet<StringName> ALMANAC_AFTER_CLEAR_IDS = BattleLevels.make_id_set(14);
+
+	/// <summary>刚通关 3-4 / 4-4 / 5-1：颁奖屏按「继续」先进商店，关掉再续打下一关</summary>
+	public static readonly HashSet<StringName> STORE_AFTER_CLEAR_IDS = BattleLevels.make_id_set(24, 34, 41);
+
+	/// <summary>刚通关 5-4：颁奖屏按「继续」进禅境花园（首访教程）</summary>
+	public static readonly HashSet<StringName> GARDEN_AFTER_CLEAR_IDS = BattleLevels.make_id_set(44);
+
+	/// <summary>按钮文案是「继续」的那几关（3-4 / 4-4 / 5-4；5-1 的商店仍显示「下一关！」）</summary>
+	public static readonly HashSet<StringName> CONTINUE_LABEL_CLEAR_IDS = BattleLevels.make_id_set(24, 34, 44);
 
 	/// <summary>
 	/// 标题 / 奖励名的**基线**（原版 `DrawBottom()` 的 `TodDrawString(..., 400, 58)` / `(..., 400, 326)`；
@@ -706,11 +719,11 @@ public partial class AwardScreen : Control
 			_menu.Visible = false;
 			return;
 		}
-		if (next_level == 15)
+		if (BattleLevels.is_one_of(_level, ALMANAC_AFTER_CLEAR_IDS))
 		{
 			_start_label.Text = "查看图鉴";
 		}
-		else if (next_level == 25 || next_level == 35 || next_level == 45)
+		else if (BattleLevels.is_one_of(_level, CONTINUE_LABEL_CLEAR_IDS))
 		{
 			_start_label.Text = "继续";
 		}
@@ -789,13 +802,13 @@ public partial class AwardScreen : Control
 			return;
 		}
 		// 原版第 15 关：先弹图鉴（`DoAlmanacDialog()->WaitForResult()`），关掉后同一次按压继续进下一关
-		if (_adventure && _next_level == 15 && !_has_finished_adventure())
+		if (_adventure && BattleLevels.is_one_of(_level, ALMANAC_AFTER_CLEAR_IDS) && !_has_finished_adventure())
 		{
 			_open_almanac_then_next();
 			return;
 		}
 		// 原版 25 / 35 / 42：先进商店（`ShowStoreScreen()->SetupForIntro()`），关掉商店再续打这一关
-		if (_adventure && (_next_level == 25 || _next_level == 35 || _next_level == 42))
+		if (_adventure && BattleLevels.is_one_of(_level, STORE_AFTER_CLEAR_IDS))
 		{
 			StoreScreen.award_next_level = _next_level;
 			GardenDefs.store_return_scene = "";
@@ -805,7 +818,7 @@ public partial class AwardScreen : Control
 		}
 		// 原版 45：`PreNewGame(GAMEMODE_CHALLENGE_ZEN_GARDEN)` + `SetupForZenTutorial()`，
 		// 首访教程在花园里走完；离开花园回主菜单，再从冒险续打 5-5
-		if (_adventure && _next_level == 45)
+		if (_adventure && BattleLevels.is_one_of(_level, GARDEN_AFTER_CLEAR_IDS))
 		{
 			_closing = true;
 			GlobalUtils.Instance.change_scene(ZEN_GARDEN_SCENE);

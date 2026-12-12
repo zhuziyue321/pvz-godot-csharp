@@ -1338,7 +1338,7 @@ public partial class BattleScreen : Control
 		_hud.setup(_seed_bank);
 		// 铲子要通关 1-4 才解锁；非冒险模式照原版直接画
 		_hud.set_shovel_enabled(_level_def.show_shovel
-			&& (_level_def.adventure_level <= 0 || _level_def.adventure_level > 4
+			&& (!BattleLevels.is_one_of(_level_def.adventure_level, BattleLevels.TUTORIAL_LEVEL_IDS)
 				|| AdventureProgress.is_shovel_unlocked()));
 		_hud.packet_selected += _on_packet_selected;
 		_hud.packet_deselected += _on_packet_deselected;
