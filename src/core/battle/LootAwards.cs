@@ -65,6 +65,19 @@ public partial class LootAwards : RefCounted
 	}
 
 	/// <summary>
+	/// 冒险关打完要不要弹颁奖屏（原版 `LawnApp::ShowAwardScreen()` 的判定）：
+	/// 首周目普通关都弹；第 50 关只在首次通关弹；其余只有纸条关弹。
+	/// </summary>
+	public static bool adventure_award_visible(int level, int finished_adventure)
+	{
+		if (finished_adventure == 0 && level < 50)
+			return true;
+		if (level == 50)
+			return finished_adventure == 1;
+		return note_index(level) > 0;
+	}
+
+	/// <summary>
 	/// 点开这件奖励时飞散出来的币（原版 `Coin::Collect()` 末尾的 `FanOutCoins()`）
 	///
 	/// 返回 `[{"kind": "gold"|"diamond", "count": n}, …]`；空数组 = 这件奖励不散币。
