@@ -114,37 +114,32 @@ public partial class LootAwards : RefCounted
 	}
 
 	/// <summary>
+	/// 冒险的里程碑奖励：关卡 id → 奖励 id（原版第 5~6 步的固定几关）
+	///
+	/// 纸条关（每大关第 9 小关）不写进表，按 `BattleLevels.NOTE_LEVEL_IDS` 的顺序现取。
+	/// </summary>
+	public static readonly GodotDictionary MILESTONE_LOOT_BY_LEVEL_ID = new GodotDictionary
+	{
+		{ "pvz:adventure_01_04", LootRegistry.SHOVEL },
+		{ "pvz:adventure_02_04", LootRegistry.ALMANAC },
+		{ "pvz:adventure_03_04", LootRegistry.CAR_KEYS },
+		{ "pvz:adventure_04_04", LootRegistry.TACO },
+		{ "pvz:adventure_05_04", LootRegistry.WATERING_CAN },
+		{ "pvz:adventure_05_10", LootRegistry.SILVER_SUNFLOWER },
+	};
+
+	/// <summary>
 	/// 冒险第 [param level] 关的表内奖励 id（第 5~6 步：里程碑道具 + 种子包）
 	///
 	/// 关卡号非法（&lt;=0 或超出表）时退回奖杯，不抛错。
 	/// </summary>
 	public static StringName adventure_loot(int level)
 	{
-		switch (level)
-		{
-			case 4:
-				return LootRegistry.SHOVEL;
-			case 9:
-				return LootRegistry.note_id(1);
-			case 14:
-				return LootRegistry.ALMANAC;
-			case 19:
-				return LootRegistry.note_id(2);
-			case 24:
-				return LootRegistry.CAR_KEYS;
-			case 29:
-				return LootRegistry.note_id(3);
-			case 34:
-				return LootRegistry.TACO;
-			case 39:
-				return LootRegistry.note_id(4);
-			case 44:
-				return LootRegistry.WATERING_CAN;
-			case 49:
-				return LootRegistry.note_id(5);
-			case 50:
-				return LootRegistry.SILVER_SUNFLOWER;
-		}
+		var note = note_index(level);
+		if (note > 0)
+			return LootRegistry.note_id(note);
+		if (MILESTONE_LOOT_BY_LEVEL_ID.TryGetValue(BattleLevels.resolve_id(level).ToString(), out var loot))
+			return loot.AsStringName();
 		var plant_id = award_plant_id(level);
 		if (plant_id == "")
 			return LootRegistry.DEFAULT_LOOT;
@@ -186,13 +181,17 @@ public partial class LootAwards : RefCounted
 	/// <summary>
 	/// 这一关的纸条是第几张（1..5；不是纸条关返回 0）
 	///
-	/// 纸条关 = 每大关第 9 小关（9/19/29/39/49），张号就是大关号 —— 不再逐个写死。
+	/// 顺序即纸条号，来自 `BattleLevels.NOTE_LEVEL_IDS`（9/19/29/39/49），不再逐个写死。
 	/// </summary>
 	public static int note_index(int level)
 	{
-		if (level <= 0 || BattleLevels.sub_of(level) != 9)
-			return 0;
-		return BattleLevels.area_of(level);
+		var level_id = BattleLevels.resolve_id(level);
+		for (var index = 0; index < BattleLevels.NOTE_LEVEL_IDS.Count; index++)
+		{
+			if (BattleLevels.NOTE_LEVEL_IDS[index] == level_id)
+				return index + 1;
+		}
+		return 0;
 	}
 
 	#endregion

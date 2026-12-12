@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 
 namespace Pvz;
@@ -87,21 +88,16 @@ public partial class BattleLevel : RefCounted
 	public const int LEVELS_PER_AREA = BattleLevels.LEVELS_PER_AREA;
 
 	/// <summary>
-	/// 首周目「关卡自己定卡槽」的最后一关（原版 `Board::ChooseSeedsOnCurrentLevel()` 的 `mLevel &gt; 7`）
+	/// 戴夫在进关前推销卡槽扩充的关卡（原版 `CutScene::StartLevelIntro()` 的 12~24 关，
+	/// 跳过 2-5 打僵尸 / 2-10 迷你 boss / 3-1 泳池开场这三关）——按关卡 id 判，不写关号区间
 	/// </summary>
-	public const int FIXED_BANK_LAST_LEVEL = 7;
+	public static readonly HashSet<StringName> DAVE_SELL_LEVEL_IDS =
+		BattleLevels.make_id_set(12, 13, 14, 16, 17, 18, 19, 22, 23, 24);
 
 	/// <summary>
-	/// 戴夫在进关前推销卡槽扩充的关卡范围（原版 `CutScene::StartLevelIntro()`：12~24 关）
+	/// 2-2（第 12 关）：钱不够时戴夫念一句提示
 	/// </summary>
-	public const int DAVE_SELL_FIRST_LEVEL = 12;
-
-	public const int DAVE_SELL_LAST_LEVEL = 24;
-
-	/// <summary>
-	/// 这几关戴夫另有台词（2-5 打僵尸 / 2-10 迷你 boss / 3-1 泳池开场），原版不插推销
-	/// </summary>
-	public static readonly Godot.Collections.Array<int> DAVE_SELL_SKIP_LEVELS = new Godot.Collections.Array<int> { 15, 20, 21 };
+	public static readonly HashSet<StringName> DAVE_SELL_HINT_LEVEL_IDS = BattleLevels.make_id_set(12);
 
 	/// <summary>
 	/// 戴夫最多卖两档（6→7、7→8）；9 / 10 格留给商店，原版 `CanGetPacketUpgrade()` 只看前两档
@@ -109,9 +105,10 @@ public partial class BattleLevel : RefCounted
 	public const int DAVE_SELL_MAX_UPGRADES = 2;
 
 	/// <summary>
-	/// 第二档（7→8）从第 16 关（2-6）起才报，原版 `CanGetSecondPacketUpgrade()` 的 `aLevel &gt;= 16`
+	/// 第二档（7→8）从 2-6 起才报，原版 `CanGetSecondPacketUpgrade()` 的 `aLevel &gt;= 16`
 	/// </summary>
-	public const int DAVE_SELL_SECOND_FIRST_LEVEL = 16;
+	public static readonly HashSet<StringName> DAVE_SELL_SECOND_LEVEL_IDS =
+		BattleLevels.make_id_set(16, 17, 18, 19, 20, 21, 22, 23, 24);
 
 	/// <summary>
 	/// 注册表 key（`pvz:adventure_01_01`；由 `BattleLevels.create()` 填）
@@ -607,7 +604,7 @@ public partial class BattleLevel : RefCounted
 	/// </summary>
 	public bool is_note_level()
 	{
-		return adventure_level > 0 && BattleLevels.sub_of(adventure_level) == 9;
+		return adventure_level > 0 && BattleLevels.is_one_of(adventure_level, BattleLevels.NOTE_LEVEL_ID_SET);
 	}
 
 	/// <summary>
@@ -715,7 +712,7 @@ public partial class BattleLevel : RefCounted
 	/// </summary>
 	public bool is_first_time_early_level()
 	{
-		if (adventure_level < 1 || adventure_level > FIXED_BANK_LAST_LEVEL)
+		if (!BattleLevels.is_one_of(adventure_level, BattleLevels.FIXED_BANK_LEVEL_IDS))
 			return false;
 		return AdventureProgress.get_round() <= 1;
 	}
@@ -1301,7 +1298,7 @@ public partial class BattleLevel : RefCounted
 		if (!can_sell_card_slot())
 			return;
 		var battle_event = new BattleEventDaveSell();
-		battle_event.money_hint_level = adventure_level == DAVE_SELL_FIRST_LEVEL;
+		battle_event.money_hint_level = BattleLevels.is_one_of(adventure_level, DAVE_SELL_HINT_LEVEL_IDS);
 		await _run_event(battle_event, "戴夫推销卡槽");
 	}
 
@@ -1312,9 +1309,7 @@ public partial class BattleLevel : RefCounted
 	{
 		if (!can_choose_cards)
 			return false;
-		if (adventure_level < DAVE_SELL_FIRST_LEVEL || adventure_level > DAVE_SELL_LAST_LEVEL)
-			return false;
-		if (DAVE_SELL_SKIP_LEVELS.Contains(adventure_level))
+		if (!BattleLevels.is_one_of(adventure_level, DAVE_SELL_LEVEL_IDS))
 			return false;
 		// 原版 `IsFirstTimeAdventureMode()`：只有首周目才推销
 		if (AdventureProgress.get_round() > 1)
@@ -1332,7 +1327,7 @@ public partial class BattleLevel : RefCounted
 			case 0:
 				return true;
 			case 1:
-				return adventure_level >= DAVE_SELL_SECOND_FIRST_LEVEL;
+				return BattleLevels.is_one_of(adventure_level, DAVE_SELL_SECOND_LEVEL_IDS);
 			default:
 				return false;
 		}

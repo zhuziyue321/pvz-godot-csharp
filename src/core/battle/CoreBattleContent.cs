@@ -124,6 +124,15 @@ public partial class CoreBattleContent : RefCounted
 				problems.Add($"生存关卡 {level_id} 没登记");
 			}
 		}
+		// 手写 id 的规则表也核一遍：里程碑奖励是唯一直接写字符串的一处，写错就是静默少奖励
+		foreach (var level_id in LootAwards.MILESTONE_LOOT_BY_LEVEL_ID.Keys)
+		{
+			var key = level_id.AsString();
+			if (levels == null || !levels.has(new StringName(key)))
+			{
+				problems.Add($"里程碑奖励表里的 {key} 不是已登记的冒险关");
+			}
+		}
 
 		var flows = registries.get_registry(BattleFlows.TABLE);
 		foreach (var flow_id in new[] { BattleFlows.ADVENTURE, BattleFlows.SURVIVAL })

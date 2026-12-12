@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Collections.Generic;
 
 namespace Pvz;
 
@@ -171,6 +172,87 @@ public partial class BattleLevels : RefCounted
 	{
 		return adventure_level == LEVEL_COUNT;
 	}
+
+	#region 关卡 id 规则表（特定关卡的判断走 id，不写关号）
+
+	/// <summary>
+	/// 冒险序号 → id 列表（保序；顺序本身有意义时用，例如纸条号 = 第几张）
+	/// </summary>
+	public static Godot.Collections.Array<StringName> make_ids(params int[] adventure_levels)
+	{
+		var ids = new Godot.Collections.Array<StringName>();
+		foreach (var adventure_level in adventure_levels)
+		{
+			if (adventure_level < 1 || adventure_level > LEVEL_COUNT)
+			{
+				Log.Error(string.Format("BattleLevels：关卡号 {0} 越界，规则表里这一条被跳过", adventure_level));
+				continue;
+			}
+			ids.Add(make_id(adventure_level));
+		}
+		return ids;
+	}
+
+	/// <summary>
+	/// 冒险序号 → id 集合（O(1) 判定，配 `is_one_of()` 用）
+	/// </summary>
+	public static HashSet<StringName> make_id_set(params int[] adventure_levels)
+	{
+		var ids = new HashSet<StringName>();
+		foreach (var adventure_level in adventure_levels)
+		{
+			if (adventure_level < 1 || adventure_level > LEVEL_COUNT)
+			{
+				Log.Error(string.Format("BattleLevels：关卡号 {0} 越界，规则表里这一条被跳过", adventure_level));
+				continue;
+			}
+			ids.Add(make_id(adventure_level));
+		}
+		return ids;
+	}
+
+	/// <summary>
+	/// 关卡（id，或冒险序号；0 / 非冒险关）是不是 id 集合里的
+	/// </summary>
+	public static bool is_one_of(Variant level, HashSet<StringName> ids)
+	{
+		if (ids == null || ids.Count == 0)
+			return false;
+		if (level.VariantType == Variant.Type.Int || level.VariantType == Variant.Type.Float)
+		{
+			var number = level.AsInt32();
+			if (number < 1 || number > LEVEL_COUNT)
+				return false;
+		}
+		var key = _normalize_id(level);
+		return !string.IsNullOrEmpty(key) && ids.Contains(new StringName(key));
+	}
+
+	/// <summary>
+	/// 关卡（id 或冒险序号）→ 完整 id；非法返回空
+	/// </summary>
+	public static StringName resolve_id(Variant level)
+	{
+		var key = _normalize_id(level);
+		return string.IsNullOrEmpty(key) ? new StringName("") : new StringName(key);
+	}
+
+	/// <summary>纸条关：每大关第 9 小关（9 / 19 / 29 / 39 / 49），顺序即纸条号</summary>
+	public static readonly Godot.Collections.Array<StringName> NOTE_LEVEL_IDS = make_ids(9, 19, 29, 39, 49);
+
+	/// <summary>纸条关的集合版（判定用）</summary>
+	public static readonly HashSet<StringName> NOTE_LEVEL_ID_SET = make_id_set(9, 19, 29, 39, 49);
+
+	/// <summary>教程关 1-1~1-4（铲子 / 铺草 / 卡槽教学）</summary>
+	public static readonly HashSet<StringName> TUTORIAL_LEVEL_IDS = make_id_set(1, 2, 3, 4);
+
+	/// <summary>冒险第一关 1-1（首周目没有旗帜波）</summary>
+	public static readonly HashSet<StringName> FIRST_LEVEL_IDS = make_id_set(1);
+
+	/// <summary>固定卡槽关 1-1~1-7（原版 `ChooseSeedsOnCurrentLevel()` 的 `mLevel &lt;= 7`）</summary>
+	public static readonly HashSet<StringName> FIXED_BANK_LEVEL_IDS = make_id_set(1, 2, 3, 4, 5, 6, 7);
+
+	#endregion
 
 	/// <summary>
 	/// 冒险序号 → 关卡 id（1 → `pvz:adventure_01_01`）
