@@ -516,6 +516,26 @@ public partial class ZombieAnimator : ReanimAnimator
 	}
 
 	/// <summary>
+	/// 只显隐**本体**（`Body` 那棵 reanim），动画器根节点与挂在根上的附件（冰封的两层冰块）不动。
+	///
+	/// 隐形战争走这条：原版 `Zombie::Draw()` 跳过的是 `DrawReanim()`，而 `DrawIceTrap()`
+	/// 在模式判断**之前 / 之后**各画一遍（`Zombie.cpp:7300 / 7315`），所以冰块照样看得见。
+	/// 整只连附件一起藏（矿工入地）仍走 `Node2D.Visible`（`Zombie.set_animator_hidden()`）。
+	///
+	/// 返回 false = 场景里没解析出 `Body`（动画没搭起来），调用方要退回整只藏，别让本体露出来。
+	/// </summary>
+	public bool set_body_visible(bool visible)
+	{
+		Node2D body = _body_node();
+		if (body == null)
+		{
+			return false;
+		}
+		body.Visible = visible;
+		return true;
+	}
+
+	/// <summary>
 	/// 整只倒地后旗杆不再画（原版 `mHasObject` 清掉、旗杆随尸体不再显示）
 	/// </summary>
 	public void set_attachments_visible(bool visible)

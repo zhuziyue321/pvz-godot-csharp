@@ -2844,13 +2844,20 @@ public partial class Zombie : Entity
 	}
 
 	/// <summary>
-	/// 整只连同影子一起藏起来（原版 `Zombie::Draw()` 在隐形战争里直接 return）：
-	/// 冰封 / 黄油之类挂在动画节点上的附件也一起看不见（原版这几种仍画，差异记在模块文档里）
+	/// 本体连同影子一起藏起来（原版 `Zombie::Draw()` 在隐形战争里跳过 `DrawReanim()`）：
+	/// 只藏 reanim 那一棵（`Body`），动画器根上的冰封两层冰块照样画 —— 原版 `DrawIceTrap()`
+	/// 排在这个判断前后各一遍（`Zombie.cpp:7300 / 7315`），所以「一块冰在路上飘」是对的。
+	/// 黄油 / 旗杆挂在 `Body` 里，仍跟着一起看不见（原版这几种也画，差异记在模块文档）。
 	/// </summary>
 	public void set_body_hidden(bool hidden)
 	{
 		body_hidden = hidden;
-		set_animator_hidden(hidden);
+		var zombie_animator = animator as ZombieAnimator;
+		// 解析不出 `Body`（动画没搭起来）时退回整只藏，宁可不画也别让本体露出来
+		if (zombie_animator == null || !zombie_animator.set_body_visible(!hidden))
+		{
+			set_animator_hidden(hidden);
+		}
 		if (shadow != null && GodotObject.IsInstanceValid(shadow))
 		{
 			shadow.Visible = !hidden;
