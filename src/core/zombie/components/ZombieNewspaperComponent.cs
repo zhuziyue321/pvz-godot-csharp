@@ -18,6 +18,10 @@ namespace Pvz;
 ///      `eat_nopaper`、头部覆盖成疯脸、速度重抽 0.89~0.91；
 ///   3. 场上僵尸 ≤ 10 且有头才播 `newspaper_rarrgh`（原版 `CountZombiesOnScreen() &lt;= 10`）。
 ///
+/// 破纸那一下 `Zombie._drop_shield()` 会把 `Zombie_paper_hands` / `Zombie_paper_hands2` 一起藏掉，
+/// 本组件在看傻开始前把两条手放回来（原版 `DetachShield()` 只把 `Zombie_paper_hands` 从
+/// OVER_SHIELD 放回 NORMAL），否则暴走期整只手都不见了。
+///
 /// 掉报纸的粒子在 `Zombie._drop_shield()` 里喷（按破盾前的破损档取 paper1/2/3），
 /// 这里不重复。
 ///
@@ -80,6 +84,16 @@ public partial class ZombieNewspaperComponent : Node
 		{
 			// 原版没头就不进 MADDENING：报纸照掉，人还是慢悠悠地走
 			return;
+		}
+		// `Zombie._drop_shield()` 按 `NEWSPAPER_HIDDEN` 把报纸连同两条「拿报纸的手」一起摁进隐藏遮罩。
+		// 原版 `DetachShield()` 只把 `Zombie_paper_hands` 从 OVER_SHIELD 放回 NORMAL —— 两条手后面全靠
+		// `gasp` / `walk_nopaper` / `eat_nopaper` 的 `visible` 轨自己亮（`hands` 换成空手贴图 hands3，
+		// `hands2` 是空手那只拳头）。一直摁着就是「报纸破了，手也没了」，见 `docs/模块/僵尸.md` §4。
+		// 没头的分支不走这里：它还留在带报纸的 walk / eat 上（原版也没换动作），放开只会多出两只握空的手。
+		if (_zombie.animator is ZombieAnimator zombie_animator)
+		{
+			zombie_animator.remove_hidden_prefix("Zombie_paper_hands");
+			zombie_animator.remove_hidden_prefix("Zombie_paper_hands2");
 		}
 		_zombie.stop_eating();
 		// 原版 `TakeDamage()` 的 `SHIELDTYPE_NEWSPAPER` 分支：破纸时连 `mYuckyFace` 一起清掉
