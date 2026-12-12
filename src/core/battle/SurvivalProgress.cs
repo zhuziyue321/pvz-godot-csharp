@@ -49,19 +49,19 @@ public partial class SurvivalProgress : RefCounted
 	}
 
 	/// <summary>
-	/// 生存页一共几格（第三行四格是空位，见 `ChallengeDefs` 的 `blank`）
+	/// 生存页一共几格（含空位）：由挑战表里 `page == PAGE_SURVIVAL` 的条数派生，不手写 15
 	/// </summary>
-	public const int ENTRY_COUNT = 15;
+	public static readonly int ENTRY_COUNT = ChallengeDefs.slot_count_of_page(ChallengeDefs.PAGE_SURVIVAL);
 
 	/// <summary>
-	/// 真正能进的关：5 普通 + 5 困难 + 1 无限（泳池）
+	/// 真正能进的关：5 普通 + 5 困难 + 1 无限（不算空位，派生自挑战表）
 	/// </summary>
-	public const int LEVEL_COUNT = 11;
+	public static readonly int LEVEL_COUNT = ChallengeDefs.level_count_of_page(ChallengeDefs.PAGE_SURVIVAL);
 
 	/// <summary>
-	/// 唯一的无限关落在挑战表第几格（第三行中间 = 泳池）
+	/// 唯一的无限关落在挑战表第几格（数据里 `endless = true` 的那条；原版 = 12）
 	/// </summary>
-	public const int ENDLESS_INDEX = 12;
+	public static readonly int ENDLESS_INDEX = _find_endless_index();
 
 	/// <summary>
 	/// 普通 / 困难要守住的旗数（原版 `SURVIVAL_NORMAL_FLAGS / SURVIVAL_HARD_FLAGS`）
@@ -136,37 +136,46 @@ public partial class SurvivalProgress : RefCounted
 
 	/// <summary>
 	/// 是不是能进的生存关（**无限只有泳池一座**：原版第三行只有「泳池(无限)」，
-	/// 另外四格是空位；空位不算关，进不去、也不登记关卡）
+	/// 另外四格是空位；空位不算关，进不去、也不登记关卡）——按挑战表的 `blank` 判，不写死下标
 	/// </summary>
 	public static bool is_survival_index(int index)
 	{
 		if (index < 0 || index >= ENTRY_COUNT)
 			return false;
-		return index < 10 || index == ENDLESS_INDEX;
+		return !ChallengeDefs.is_blank(index);
 	}
 
 	/// <summary>
-	/// 下标 → 场地（前 5 张按白天~屋顶排，三种难度各占一行）
+	/// 下标 → 场地（挑战表每行 5 格 = 白天~屋顶，取自 `col`，不靠取模）
 	/// </summary>
 	public static int area_of(int index)
 	{
 		if (index < 0 || index >= ENTRY_COUNT)
 			return 0;
-		return index % 5 + 1;
+		return ChallengeDefs.col_of(index) + 1;
 	}
 
 	/// <summary>
-	/// 下标 → 难度
+	/// 下标 → 难度（挑战表三行 = 普通 / 困难 / 无限，取自 `row`）
 	/// </summary>
 	public static int difficulty_of(int index)
 	{
 		if (index < 0 || index >= ENTRY_COUNT)
 			return 0;
-		if (index < 5)
-			return (int)Difficulty.NORMAL;
-		if (index < 10)
-			return (int)Difficulty.HARD;
-		return (int)Difficulty.ENDLESS;
+		return ChallengeDefs.row_of(index) + 1;
+	}
+
+	/// <summary>
+	/// 唯一那座无限关（挑战表里 `endless = true` 的生存格）；数据坏了返回 -1
+	/// </summary>
+	private static int _find_endless_index()
+	{
+		for (var index = 0; index < ENTRY_COUNT; index++)
+		{
+			if (ChallengeDefs.is_endless(index))
+				return index;
+		}
+		return -1;
 	}
 
 	/// <summary>

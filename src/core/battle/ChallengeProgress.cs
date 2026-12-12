@@ -67,9 +67,10 @@ public partial class ChallengeProgress : RefCounted
 	};
 
 	/// <summary>
-	/// 挑战表总条数（`ChallengeDefs.ENTRIES` 现有 55 条：生存 15 + 迷你 20 + 解谜 20）
+	/// 挑战表总条数 = `ChallengeDefs.ENTRIES.Count`（当前 55：生存 15 + 迷你 20 + 解谜 20）。
+	/// 派生而非手写常量：往挑战表加一条不用回来改这里。
 	/// </summary>
-	public const int CHALLENGE_COUNT = 55;
+	public static int CHALLENGE_COUNT => ChallengeDefs.ENTRIES.Count;
 
 	/// <summary>
 	/// 拿满金向日葵奖杯要几座奖杯（原版 `TrophiesNeedForGoldSunflower()` = 48 - 已拿）
@@ -103,7 +104,8 @@ public partial class ChallengeProgress : RefCounted
 		if (profile == null)
 			return GOLD_SUNFLOWER_TROPHIES;
 		var got = 0;
-		for (int index = 0; index < CHALLENGE_COUNT; index++)
+		var count = CHALLENGE_COUNT;
+		for (int index = 0; index < count; index++)
 		{
 			if (SurvivalProgress.is_survival_slot(index))
 			{

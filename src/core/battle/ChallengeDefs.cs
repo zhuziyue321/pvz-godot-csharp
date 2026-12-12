@@ -168,13 +168,64 @@ public static class ChallengeDefs
 		return ENTRIES[entry_index].AsGodotDictionary();
 	}
 
+	/// <summary>某条记录属于哪一页（越界返回 -1）；不要在调用方读字典里的 `page`</summary>
+	public static int page_of(int entry_index)
+	{
+		if (entry_index < 0 || entry_index >= ENTRIES.Count)
+			return -1;
+		var entry = Entry(entry_index);
+		return entry.TryGetValue("page", out var value) ? value.AsInt32() : -1;
+	}
+
+	/// <summary>某条记录在页里第几行（0 起；越界返回 -1）</summary>
+	public static int row_of(int entry_index)
+	{
+		if (entry_index < 0 || entry_index >= ENTRIES.Count)
+			return -1;
+		var entry = Entry(entry_index);
+		return entry.TryGetValue("row", out var value) ? value.AsInt32() : -1;
+	}
+
+	/// <summary>某条记录在页里第几列（0 起，每行 5 个；越界返回 -1）</summary>
+	public static int col_of(int entry_index)
+	{
+		if (entry_index < 0 || entry_index >= ENTRIES.Count)
+			return -1;
+		var entry = Entry(entry_index);
+		return entry.TryGetValue("col", out var value) ? value.AsInt32() : -1;
+	}
+
+	/// <summary>某页一共几格（含空位；生存页 = 15，第三行四格是空位）</summary>
+	public static int slot_count_of_page(int page)
+	{
+		var count = 0;
+		for (var i = 0; i < ENTRIES.Count; i++)
+		{
+			if (page_of(i) == page)
+				count += 1;
+		}
+		return count;
+	}
+
+	/// <summary>某页能进的关卡数（不算空位；生存页 = 11）</summary>
+	public static int level_count_of_page(int page)
+	{
+		var count = 0;
+		for (var i = 0; i < ENTRIES.Count; i++)
+		{
+			if (page_of(i) == page && !is_blank(i))
+				count += 1;
+		}
+		return count;
+	}
+
 	/// <summary>某页的全部关卡下标（按原版数组顺序；空位不算关）</summary>
 	public static Godot.Collections.Array<int> indices_of_page(int page)
 	{
 		var result = new Godot.Collections.Array<int>();
 		for (var i = 0; i < ENTRIES.Count; i++)
 		{
-			if (Entry(i)["page"].AsInt32() != page || is_blank(i))
+			if (page_of(i) != page || is_blank(i))
 			{
 				continue;
 			}
