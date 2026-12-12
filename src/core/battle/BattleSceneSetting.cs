@@ -84,6 +84,13 @@ public partial class BattleSceneSetting : RefCounted
 	public bool has_lawn_mower = true;
 
 	/// <summary>
+	/// 草坪右沿有没有那 6 丛灌木（原版 `Board::InitBushes()` 只认 `BACKGROUND_1_DAY / 2_NIGHT /
+	/// 3_POOL / 4_FOG` 这四张底图；屋顶 5、僵王 6boss、水族馆都没有）。
+	/// 设置页的「宽屏额外元素」开关也只对这几张图有意义。
+	/// </summary>
+	public bool has_lawn_bushes = false;
+
+	/// <summary>
 	/// 底图（`res://` 绝对路径；原版 background1~5）
 	/// </summary>
 	public string background_path = "";

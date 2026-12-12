@@ -29,6 +29,7 @@ public partial class GameplaySettings : Node
     public const string KEY_SHOW_ZOMBIE_BOX = "show_zombie_box";
     public const string KEY_SHOW_PERF = "show_perf";
     public const string KEY_SHOW_LAWN_BUSHES = "show_lawn_bushes";
+    public const string KEY_CARD_SLOT_WORLD_LAYER = "card_slot_world_layer";
     public const string KEY_HOTKEY_CARD_SLOTS = "hotkey_card_slots";
     public const string KEY_HOTKEY_SHOVEL = "hotkey_shovel";
     public const string KEY_HOTKEY_COLLECT = "hotkey_collect";
@@ -46,6 +47,7 @@ public partial class GameplaySettings : Node
     private bool _showZombieBox;
     private bool _showPerf;
     private bool _showLawnBushes = true;
+    private bool _cardSlotWorldLayer;
     private bool _hotkeyCardSlots;
     private bool _hotkeyShovel;
     private bool _hotkeyCollect;
@@ -79,7 +81,8 @@ public partial class GameplaySettings : Node
             + " / 植物框 " + OnOff(_showPlantBox)
             + " / 僵尸框 " + OnOff(_showZombieBox) + "）"
             + " / 性能显示 " + OnOff(_showPerf)
-            + " / 每行右侧灌木丛 " + OnOff(_showLawnBushes));
+            + " / 宽屏额外元素 " + OnOff(_showLawnBushes)
+            + " / 卡槽栏世界层 " + OnOff(_cardSlotWorldLayer));
     }
 
     //region 读取
@@ -96,6 +99,12 @@ public partial class GameplaySettings : Node
 
     /// <summary>每行右侧的灌木丛（原版 `Board::InitBushes()`）；关掉 = 只少一层装饰，不影响出怪</summary>
     public bool is_show_lawn_bushes() => _showLawnBushes;
+
+    /// <summary>
+    /// 卡槽栏（连同铲子 / 菜单木牌）画在世界层：默认关 = 抬在世界层之上（`RenderLayers.LAYER_HUD`），
+    /// 打开 = 回原版同层（`RenderLayers.LAYER_HUD_WORLD`，-1），阳光 / 雾 / 植物会盖住卡槽
+    /// </summary>
+    public bool is_card_slot_world_layer() => _cardSlotWorldLayer;
 
     /// <summary>四组调试显示里有没有一项开着</summary>
     public bool is_any_debug_show()
@@ -239,7 +248,20 @@ public partial class GameplaySettings : Node
         _showLawnBushes = enabled;
         Save();
         EmitSignal(SignalName.Changed, KEY_SHOW_LAWN_BUSHES, enabled);
-        Log.Info($"玩法：每行右侧灌木丛 {OnOff(enabled)}");
+        Log.Info($"玩法：宽屏额外元素 {OnOff(enabled)}");
+    }
+
+    /// <summary>卡槽栏改用世界层：只改 `HudLayer` 的层号，卡槽状态 / 点击都不受影响</summary>
+    public void set_card_slot_world_layer(bool enabled)
+    {
+        if (_cardSlotWorldLayer == enabled)
+        {
+            return;
+        }
+        _cardSlotWorldLayer = enabled;
+        Save();
+        EmitSignal(SignalName.Changed, KEY_CARD_SLOT_WORLD_LAYER, enabled);
+        Log.Info($"玩法：卡槽栏使用世界层 {OnOff(enabled)}");
     }
 
     public void set_hotkey_card_slots(bool enabled)
@@ -297,6 +319,7 @@ public partial class GameplaySettings : Node
         cfg.SetValue(SECTION, KEY_SHOW_ZOMBIE_BOX, _showZombieBox);
         cfg.SetValue(SECTION, KEY_SHOW_PERF, _showPerf);
         cfg.SetValue(SECTION, KEY_SHOW_LAWN_BUSHES, _showLawnBushes);
+        cfg.SetValue(SECTION, KEY_CARD_SLOT_WORLD_LAYER, _cardSlotWorldLayer);
         cfg.SetValue(SECTION, KEY_HOTKEY_CARD_SLOTS, _hotkeyCardSlots);
         cfg.SetValue(SECTION, KEY_HOTKEY_SHOVEL, _hotkeyShovel);
         cfg.SetValue(SECTION, KEY_HOTKEY_COLLECT, _hotkeyCollect);
@@ -326,6 +349,8 @@ public partial class GameplaySettings : Node
         _showPerf = GetBool(cfg, KEY_SHOW_PERF);
         // 没写过这一项的老存档按「开着」处理（原版本来就有这层草，别默认把功能关掉）
         _showLawnBushes = cfg.GetValue(SECTION, KEY_SHOW_LAWN_BUSHES, true).AsBool();
+        // 默认关 = 卡槽栏抬在世界层之上（宽屏后草坪灌木会伸进卡槽区），与改开关之前的现行为一致
+        _cardSlotWorldLayer = GetBool(cfg, KEY_CARD_SLOT_WORLD_LAYER);
         _hotkeyCardSlots = GetBool(cfg, KEY_HOTKEY_CARD_SLOTS);
         _hotkeyShovel = GetBool(cfg, KEY_HOTKEY_SHOVEL);
         _hotkeyCollect = GetBool(cfg, KEY_HOTKEY_COLLECT);
