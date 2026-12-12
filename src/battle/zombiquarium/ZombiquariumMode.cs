@@ -331,7 +331,7 @@ public partial class ZombiquariumMode : Node2D
         // 原版 `SpawnLevelAward()`：`PARTICLE_SCREEN_FLASH` 全屏闪一下
         if (_screen != null && GodotObject.IsInstanceValid(_screen))
         {
-            _screen.play_pot_screen_flash();
+            _screen.play_screen_flash();
         }
         foreach (var pet in _pets)
         {

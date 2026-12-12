@@ -225,7 +225,7 @@ public partial class Minigame07SeeingStars : BattleLevel
 		{
 			_victory_flash_played = true;
 			if (_screen != null && GodotObject.IsInstanceValid(_screen))
-				_screen.play_pot_screen_flash();
+				_screen.play_screen_flash();
 		}
 		return true;
 	}
