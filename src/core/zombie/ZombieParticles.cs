@@ -1091,6 +1091,9 @@ public partial class ZombieParticles : RefCounted
 	/// `DiggerTunnel.xml` 的「Tossed Rocks」：`IMAGE_DIRTSMALL` = `pak/images/dirtsmall.png`
 	/// （320×80 = 8 列 × 2 行，每格 40×40，`ImageRow 0` / `ImageFrames 8`）
 	/// 原版 `SpawnRate 20` + `SystemLoops 1`；这里靠组件每 0.1 秒撒一把 2 颗 ≈ 20 颗/秒
+	///
+	/// `LaunchAngle [140 175]` 是往斜上方甩的锥形（180° = 正上），**不能**按全向圆处理；
+	/// `Field Shake X 1 0 / Y 1 0` = 出生抖 1 px、随寿命收到 0。
 	/// </summary>
 	public static readonly GodotDictionary DIGGER_DIRT = new GodotDictionary
 	{
@@ -1104,11 +1107,11 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"duration_max", (Variant)50.0f },
 		{ (Variant)"system_duration", (Variant)50 },
 		{ (Variant)"box_x", (Variant)new GodotArray { (Variant)(-35.0f), (Variant)10.0f } },
-		{ (Variant)"box_y", (Variant)new GodotArray { (Variant)(-2.0f), (Variant)2.0f } },
+		/* `EmitterBoxY -2` 是「单值 = 固定偏移」，不是区间 */
+		{ (Variant)"box_y", (Variant)new GodotArray { (Variant)0.0f, (Variant)0.0f } },
 		{ (Variant)"scale_min", (Variant)0.5f },
 		{ (Variant)"scale_max", (Variant)0.8f },
-		{ (Variant)"alpha_fade_from", (Variant)0.7f },
-		{ (Variant)"random_angle", (Variant)true },
+		{ (Variant)"particle_alpha_fade_from", (Variant)0.7f },
 		{ (Variant)"angle_min", (Variant)140.0f },
 		{ (Variant)"angle_max", (Variant)175.0f },
 		{ (Variant)"speed_min", (Variant)150.0f },
@@ -1116,14 +1119,71 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"friction_x", (Variant)0.02f },
 		{ (Variant)"friction_y", (Variant)0.02f },
 		{ (Variant)"accel_y", (Variant)10.0f },
+		{ (Variant)"shake_x", (Variant)1.0f },
+		{ (Variant)"shake_y", (Variant)1.0f },
 		{ (Variant)"spin_min", (Variant)(-720.0f) },
 		{ (Variant)"spin_max", (Variant)720.0f },
 		{ (Variant)"random_launch_spin", (Variant)true },
 	};
 
 	/// <summary>
+	/// `DiggerTunnel.xml` 的「Ground Rocks」：`IMAGE_DIRTBIG` = `pak/images/dirtbig.png`
+	/// （320×160 = 4 列 × 2 行，每格 80×80，`ImageRow 0` / `ImageFrames 4`）
+	///
+	/// 挖出来的大块土疙瘩：从 `[-40 -10] × [14 20]`（脚下偏左）起、`ParticlesDontFollow 1` 钉在原地，
+	/// `Field Velocity X -1 0` = 每 tick 左移 1 px（这里折成 `vel_x -100`），`Shake 2 0` 抖 2 px。
+	/// `ParticleScale 0,0 [.3 .5],10`：出生 0、10% 寿命长到 0.3~0.5 后不再变。
+	/// </summary>
+	public static readonly GodotDictionary DIGGER_GROUND_CLUMPS = new GodotDictionary
+	{
+		{ (Variant)"texture", (Variant)"res://pak/images/dirtbig.png" },
+		{ (Variant)"cols", (Variant)4 },
+		{ (Variant)"rows", (Variant)2 },
+		{ (Variant)"row", (Variant)0 },
+		{ (Variant)"frames", (Variant)4 },
+		{ (Variant)"count", (Variant)2 },
+		{ (Variant)"duration_min", (Variant)60.0f },
+		{ (Variant)"duration_max", (Variant)80.0f },
+		{ (Variant)"system_duration", (Variant)80 },
+		{ (Variant)"box_x", (Variant)new GodotArray { (Variant)(-40.0f), (Variant)(-10.0f) } },
+		{ (Variant)"box_y", (Variant)new GodotArray { (Variant)14.0f, (Variant)20.0f } },
+		{ (Variant)"scale_start_min", (Variant)0.0f },
+		{ (Variant)"scale_start_max", (Variant)0.0f },
+		{ (Variant)"scale_min", (Variant)0.3f },
+		{ (Variant)"scale_max", (Variant)0.5f },
+		{ (Variant)"scale_ramp_from", (Variant)0.0f },
+		{ (Variant)"scale_ramp_end", (Variant)0.1f },
+		{ (Variant)"particle_alpha_fade_from", (Variant)0.7f },
+		{ (Variant)"dont_follow", (Variant)true },
+		{ (Variant)"vel_x", (Variant)(-100.0f) },
+		{ (Variant)"shake_x", (Variant)2.0f },
+		{ (Variant)"shake_y", (Variant)2.0f },
+		{ (Variant)"spin_min", (Variant)(-700.0f) },
+		{ (Variant)"spin_max", (Variant)(-100.0f) },
+		{ (Variant)"random_launch_spin", (Variant)true },
+	};
+
+	/// <summary>
+	/// `REANIM_DIGGER_DIRT`：钻出地面时拱起来的那堆土（8 帧，原 reanim 12 fps → 24 fps 播）
+	/// </summary>
+	public const string DIGGER_RISING_DIRT_SCENE = "res://assets/reanim/zombies/digger_rising_dirt/Digger_rising_dirt.scn";
+
+	/// <summary>
+	/// 原版 `AddReanimation(mPosX + 13, mPosY + 97, ...)`
+	/// </summary>
+	public static readonly Vector2 DIGGER_RISING_DIRT_OFFSET = new Vector2(13.0f, 97.0f);
+
+	/// <summary>
+	/// 原版 `aDirtReanim->mAnimRate = 24`（reanim 内建 12 fps，即两倍速）
+	/// </summary>
+	public const float DIGGER_RISING_DIRT_RATE = 2.0f;
+
+	/// <summary>
 	/// `DiggerRise.xml` 的「Rocks」：钻出地面的一大把土
 	/// `SpawnMinActive 20,0 0,5`（50% 寿命内从 20 颗衰减到 0，这里按 20 颗一次撒替代）
+	///
+	/// `LaunchAngle [140 220]` 是绕正上方展开的扇形（180° = 正上），不能按全向圆撒；
+	/// `EmitterBoxY -14` 单值 = 固定偏移；`ParticleAlpha 1,70 0` + `SystemAlpha 1,92 0` 两条淡出都接。
 	/// </summary>
 	public static readonly GodotDictionary DIGGER_RISE_DIRT = new GodotDictionary
 	{
@@ -1137,11 +1197,11 @@ public partial class ZombieParticles : RefCounted
 		{ (Variant)"duration_max", (Variant)40.0f },
 		{ (Variant)"system_duration", (Variant)500 },
 		{ (Variant)"box_x", (Variant)new GodotArray { (Variant)(-35.0f), (Variant)35.0f } },
-		{ (Variant)"box_y", (Variant)new GodotArray { (Variant)(-16.0f), (Variant)(-12.0f) } },
+		{ (Variant)"box_y", (Variant)new GodotArray { (Variant)(-14.0f), (Variant)(-14.0f) } },
 		{ (Variant)"scale_min", (Variant)0.7f },
 		{ (Variant)"scale_max", (Variant)0.9f },
-		{ (Variant)"alpha_fade_from", (Variant)0.7f },
-		{ (Variant)"random_angle", (Variant)true },
+		{ (Variant)"particle_alpha_fade_from", (Variant)0.7f },
+		{ (Variant)"alpha_fade_from", (Variant)0.92f },
 		{ (Variant)"angle_min", (Variant)140.0f },
 		{ (Variant)"angle_max", (Variant)220.0f },
 		{ (Variant)"speed_min", (Variant)50.0f },
@@ -1205,7 +1265,11 @@ public partial class ZombieParticles : RefCounted
 	}
 
 	/// <summary>
-	/// 地下挖掘时脚下冒的土（跟随僵尸位置）
+	/// 地下挖掘时脚下冒的土（原版 `AddAttachedParticle(60, 100, PARTICLE_DIGGER_TUNNEL)`）
+	///
+	/// 原版是挂在僵尸身上的一台常驻发射器，钻出地面时 `AttachmentDetachCrossFadeParticleType` 才摘掉；
+	/// 这里靠组件每 0.1 秒在当前位置补一把，等效持续冒土。两路发射器都要发：
+	/// 「Tossed Rocks」飞出去的小碎土（`dirtsmall`）+「Ground Rocks」留在原地的大土块（`dirtbig`）。
 	/// </summary>
 	public static void digger_tunnel(Zombie zombie)
 	{
@@ -1218,13 +1282,24 @@ public partial class ZombieParticles : RefCounted
 		{
 			return;
 		}
-		GodotDictionary definition = (GodotDictionary)DIGGER_DIRT.Duplicate();
-		definition["z_index"] = zombie.ZIndex + 1;
-		TodParticle.spawn(parent, zombie.Position + new Vector2(60.0f, 110.0f), definition);
+		int z = zombie.ZIndex + 1;
+		Vector2 at = zombie.Position + new Vector2(60.0f, 100.0f);
+		GodotDictionary flying = (GodotDictionary)DIGGER_DIRT.Duplicate();
+		flying["z_index"] = z;
+		TodParticle.spawn(parent, at, flying);
+		GodotDictionary clumps = (GodotDictionary)DIGGER_GROUND_CLUMPS.Duplicate();
+		clumps["z_index"] = z;
+		TodParticle.spawn(parent, at, clumps);
 	}
 
 	/// <summary>
 	/// 从地下钻出时的一大把土（原版出生点是 `mPosX + 60, mPosY + 118`）
+	///
+	/// 原版这一段是「粒子 + 一条 reanim」两件事：
+	/// `AddTodParticle(..., PARTICLE_DIGGER_RISE)` 撒碎土，另
+	/// `AddReanimation(mPosX + 13, mPosY + 97, mRenderOrder + 1, REANIM_DIGGER_DIRT)`
+	/// 以 24 fps（原 reanim 12 fps 的两倍速）播 8 帧的土堆拱起 —— 那条土堆才是肉眼看到的主体，
+	/// 缺了它只剩零散碎土在飞。场景 `Digger_rising_dirt.scn` 只带 `ALL_ANIMS`。
 	/// </summary>
 	public static void digger_rise(Zombie zombie)
 	{
@@ -1240,6 +1315,9 @@ public partial class ZombieParticles : RefCounted
 		GodotDictionary definition = (GodotDictionary)DIGGER_RISE_DIRT.Duplicate();
 		definition["z_index"] = zombie.ZIndex + 1;
 		TodParticle.spawn(parent, zombie.Position + new Vector2(60.0f, 118.0f), definition);
+		OneShotEffect.spawn(parent, DIGGER_RISING_DIRT_SCENE,
+			zombie.Position + DIGGER_RISING_DIRT_OFFSET, OneShotEffect.SPLASH_ANIM,
+			DIGGER_RISING_DIRT_RATE, 1.0f, zombie.ZIndex + 1);
 	}
 
 	/// <summary>
