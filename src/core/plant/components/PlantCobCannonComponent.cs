@@ -263,6 +263,9 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 	/// <summary>
 	/// 点击点 → 伤害圈圆心（原版 `mCobTargetX + 80` / `GridToPixelY(落点列, 落点行) + 40`）
 	///
+	/// 落点列按 **`mCobTargetX`**（`点击 x − 87`）反算，和原版
+	/// `aCobTargetCol = PixelToGridXKeepOnBoard(mCobTargetX, 0)` 一致：屋顶斜面上格高按列变，
+	/// 拿点击点那一列去取会差出一格的高度。
 	/// 对不上棋盘（不在战场里）就退回点击点本身，至少保证伤害落在玩家点的地方。
 	/// </summary>
 	public Vector2 get_impact_point(Vector2 click, int row)
@@ -273,8 +276,9 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 		{
 			return new Vector2(x, click.Y);
 		}
+		float target_x = x - Bullet.COB_TARGET_OFFSET_X;
 		int col = Mathf.Clamp(
-			Mathf.FloorToInt((click.X - BattleMap.LAWN_XMIN) / map.cell_width),
+			Mathf.FloorToInt((target_x - BattleMap.LAWN_XMIN) / map.cell_width),
 			0, BattleMap.COLUMNS - 1);
 		return new Vector2(x, map.grid_to_pixel(col, row).Y + COB_IMPACT_OFFSET_Y);
 	}

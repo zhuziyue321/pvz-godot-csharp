@@ -128,6 +128,17 @@ public partial class Bullet : Entity
 	public const float COB_SCALE_HEIGHT = 200.0f;
 
 	/// <summary>
+	/// 落点格左上角（原版 `mCobTargetX`）到爆炸圈圆心的横向距离：
+	/// `KillAllZombiesInRadius(mRow, mPosX + 80, mPosY + 40, ...)`
+	/// </summary>
+	public const float COB_TARGET_OFFSET_X = 80.0f;
+
+	/// <summary>
+	/// 落点格顶（原版 `mPosY = GridToPixelY(落点列, 落点行)`）到爆炸圈圆心的纵向距离（`mPosY + 40`）
+	/// </summary>
+	public const float COB_TARGET_OFFSET_Y = 40.0f;
+
+	/// <summary>
 	/// 子弹影子的贴图（原版 `IMAGE_PEA_SHADOWS`：42x9，两列 = 白天 / 夜晚，每格 21x9）
 	/// </summary>
 	public const string SHADOW_TEXTURE = "res://pak/images/pea_shadows.png";
@@ -229,11 +240,9 @@ public partial class Bullet : Entity
 	private Sprite2D _sprite = null;
 
 	/// <summary>
-	/// 贴图原始尺寸（未乘缩放）：`centered` 精灵按它补到中心
+	/// 贴图原始尺寸（未乘缩放）：`centered` 精灵按它补到中心，也是原版 `mWidth / mHeight` 的口径
 	/// </summary>
 	private Vector2 _cel_size = Vector2.Zero;
-
-	private Vector2 _base_size = Vector2.Zero;
 
 	/// <summary>
 	/// 拖尾粒子（原版 `AttachParticle()`）：跟着弹体走，播完自毁
@@ -411,7 +420,6 @@ public partial class Bullet : Entity
 			_sprite.Centered = true;
 			_sprite.Scale = new Vector2(definition.scale_factor, definition.scale_factor);
 			_cel_size = texture.GetSize();
-			_base_size = _cel_size * definition.scale_factor;
 			_setup_bullet_shadow();
 			return true;
 		}
@@ -861,7 +869,12 @@ public partial class Bullet : Entity
 	/// （`mPosZ += mVelZ + 0.5 * mAccZ`、`mVelZ += mAccZ`，都是每 tick 一步）
 	///
 	/// 上升段只动 y，不做任何命中判定；越过 `COB_RISE_LIMIT_Z` 后传到落点上方转下落，
-	/// 落进 `COB_GROUND_Z` 就引爆。下落段的画面位置：伤害圈圆心 + `(0, mPosZ + 40)`。
+	/// 落进 `COB_GROUND_Z` 就引爆。
+	///
+	/// 下落段的位置口径照原版：`mPosX = mCobTargetX`、`mPosY = GridToPixelY(落点列, 落点行)`，
+	/// 只有 `mPosZ` 在动 —— 节点原点是**未缩放贴图左上角**（`_sprite.Position = cel 中心`），
+	/// 贴图围绕自己的中心缩放，所以不能拿爆炸圈圆心减半张贴图去反推位置。
+	/// 原版绘制中心 = `(mPosX + celW/2, mPosY + mPosZ + celH/2)`，`mPosZ = -40` 时正好停在落点格顶。
 	/// </summary>
 	public void _drive_cob(float delta)
 	{
@@ -883,8 +896,9 @@ public partial class Bullet : Entity
 		}
 		_cob_pos_z += _cob_vel_z * ticks;
 		_cob_vel_z += _cob_acc_z * ticks;
-		Vector2 center = _cob_impact + new Vector2(0.0f, _cob_pos_z + 40.0f);
-		Position = center - _base_size * 0.5f;
+		Position = new Vector2(
+				_cob_impact.X - COB_TARGET_OFFSET_X,
+				_cob_impact.Y - COB_TARGET_OFFSET_Y + _cob_pos_z);
 		if (_cob_pos_z > COB_GROUND_Z && !_cob_arrived)
 		{
 			_explode_cob();
@@ -1356,7 +1370,8 @@ public partial class Bullet : Entity
 		}
 		if (definition.id == "pvz:cobbig")
 		{
-			return new Rect2(Position + _base_size * 0.5f - new Vector2(115.0f, 115.0f), new Vector2(230.0f, 230.0f));
+			/* 原版 `Rect(mX + mWidth/2 - 115, mY + mHeight/2 - 115, 230, 230)`：mWidth / mHeight 是贴图原始尺寸 */
+			return new Rect2(Position + _cel_size * 0.5f - new Vector2(115.0f, 115.0f), new Vector2(230.0f, 230.0f));
 		}
 		return new Rect2(Position, new Vector2(40.0f, 40.0f));
 	}
