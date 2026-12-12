@@ -49,6 +49,11 @@ public partial class BattleLevels : RefCounted
 	public const int LEVELS_PER_AREA = 10;
 
 	/// <summary>
+	/// 冒险总关数（50）；序号合法范围是 1..LEVEL_COUNT，0 是非冒险哨兵
+	/// </summary>
+	public const int LEVEL_COUNT = AREA_COUNT * LEVELS_PER_AREA;
+
+	/// <summary>
 	/// 关卡 id 的命名空间前缀
 	/// </summary>
 	public const string ID_NAMESPACE = "pvz";
@@ -120,6 +125,54 @@ public partial class BattleLevels : RefCounted
 	#region id / 路径
 
 	/// <summary>
+	/// 冒险序号 → 大关号（1-1 → 1，5-10 → 5；非正数返回 0）。
+	/// **编号换算只在这里做**：显示名 / 木牌 / 存档派生都调它，别在各处重算 `(level-1)/10`。
+	/// </summary>
+	public static int area_of(int adventure_level)
+	{
+		if (adventure_level < 1)
+			return 0;
+		return (adventure_level - 1) / LEVELS_PER_AREA + 1;
+	}
+
+	/// <summary>
+	/// 冒险序号 → 大关内的小关号（1-1 → 1，5-10 → 10；非正数返回 0）
+	/// </summary>
+	public static int sub_of(int adventure_level)
+	{
+		if (adventure_level < 1)
+			return 0;
+		return (adventure_level - 1) % LEVELS_PER_AREA + 1;
+	}
+
+	/// <summary>
+	/// 是不是某大关的最后一小关（1-10 / 2-10 / 3-10 / 4-10 / 5-10）
+	/// </summary>
+	public static bool is_area_final_level(int adventure_level)
+	{
+		return adventure_level >= 1 && adventure_level <= LEVEL_COUNT
+			&& sub_of(adventure_level) == LEVELS_PER_AREA;
+	}
+
+	/// <summary>
+	/// 迷你 boss：每大关第 10 关，但 5-10 是最终 boss，不算迷你（原版 `IsMiniBossLevel()`）
+	/// </summary>
+	public static bool is_mini_boss_level(int adventure_level)
+	{
+		if (!is_area_final_level(adventure_level))
+			return false;
+		return area_of(adventure_level) < AREA_COUNT;
+	}
+
+	/// <summary>
+	/// 最终 boss：冒险最后一关（5-10 = 第 50 关）
+	/// </summary>
+	public static bool is_final_boss_level(int adventure_level)
+	{
+		return adventure_level == LEVEL_COUNT;
+	}
+
+	/// <summary>
 	/// 冒险序号 → 关卡 id（1 → `pvz:adventure_01_01`）
 	/// </summary>
 	public static StringName make_id(int adventure_level)
@@ -134,9 +187,7 @@ public partial class BattleLevels : RefCounted
 	{
 		if (adventure_level < 1)
 			return "";
-		var area = Mathf.FloorToInt((float)(adventure_level - 1) / (float)LEVELS_PER_AREA) + 1;
-		var sub = (adventure_level - 1) % LEVELS_PER_AREA + 1;
-		return string.Format("adventure_{0:D2}_{1:D2}", area, sub);
+		return string.Format("adventure_{0:D2}_{1:D2}", area_of(adventure_level), sub_of(adventure_level));
 	}
 
 	/// <summary>
@@ -191,7 +242,7 @@ public partial class BattleLevels : RefCounted
 	public static Godot.Collections.Array<StringName> get_all_ids()
 	{
 		var ids = new Godot.Collections.Array<StringName>();
-		for (int adventure_level = 1; adventure_level <= AREA_COUNT * LEVELS_PER_AREA; adventure_level++)
+		for (int adventure_level = 1; adventure_level <= LEVEL_COUNT; adventure_level++)
 			ids.Add(make_id(adventure_level));
 		return ids;
 	}
@@ -213,7 +264,7 @@ public partial class BattleLevels : RefCounted
 		registries.define_schema(TABLE, EntrySchema.ForDictionary("level",
 			("script", Variant.Type.String), ("display_name", Variant.Type.String)));
 		var registered = 0;
-		for (int adventure_level = 1; adventure_level <= AREA_COUNT * LEVELS_PER_AREA; adventure_level++)
+		for (int adventure_level = 1; adventure_level <= LEVEL_COUNT; adventure_level++)
 		{
 			var path = script_path(adventure_level);
 			if (string.IsNullOrEmpty(path) || !ResourceLoader.Exists(path))
@@ -325,9 +376,7 @@ public partial class BattleLevels : RefCounted
 	{
 		if (adventure_level < 1)
 			return "";
-		var area = Mathf.FloorToInt((float)(adventure_level - 1) / (float)LEVELS_PER_AREA) + 1;
-		var sub = (adventure_level - 1) % LEVELS_PER_AREA + 1;
-		return string.Format("{0}-{1}", area, sub);
+		return string.Format("{0}-{1}", area_of(adventure_level), sub_of(adventure_level));
 	}
 
 	#endregion
@@ -420,7 +469,7 @@ public partial class BattleLevels : RefCounted
 	/// </summary>
 	public static BattleLevel create_adventure(ModRegistries registries, int adventure_level, int round_index = 1)
 	{
-		if (adventure_level < 1 || adventure_level > AREA_COUNT * LEVELS_PER_AREA)
+		if (adventure_level < 1 || adventure_level > LEVEL_COUNT)
 		{
 			Log.Error(string.Format("BattleLevels：冒险序号越界（{0}）", adventure_level));
 			return null;

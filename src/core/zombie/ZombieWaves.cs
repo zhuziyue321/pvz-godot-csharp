@@ -236,7 +236,8 @@ public partial class ZombieWaves : RefCounted
 	/// </summary>
 	public static bool is_mini_boss_level(int adventure_level)
 	{
-		return adventure_level > 0 && adventure_level % 10 == 0 && adventure_level < 50;
+		// 换算只有一份：`BattleLevels.is_mini_boss_level()`（每大关第 10 关，5-10 是最终 boss 不算）
+		return BattleLevels.is_mini_boss_level(adventure_level);
 	}
 
 	/// <summary>

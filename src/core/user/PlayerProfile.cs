@@ -21,10 +21,10 @@ public partial class PlayerProfile : RefCounted
 {
     /// <summary>原版 `PlayerInfo::AddCoins` 的上限</summary>
     public const int MAX_COINS = 99999;
-    /// <summary>冒险模式总关数（5-10 = 50）</summary>
-    public const int MAX_LEVEL = 50;
-    /// <summary>一个大关 10 小关</summary>
-    public const int LEVELS_PER_AREA = 10;
+    /// <summary>冒险模式总关数（5-10 = 50；口径在 `BattleLevels.LEVEL_COUNT`，这里只做常量别名）</summary>
+    public const int MAX_LEVEL = BattleLevels.LEVEL_COUNT;
+    /// <summary>一个大关 10 小关（口径在 `BattleLevels`，别在这里另写一份）</summary>
+    public const int LEVELS_PER_AREA = BattleLevels.LEVELS_PER_AREA;
     /// <summary>
     /// 主菜单图鉴 / 商店 / 花园入口的解锁关口（原版 LawnApp::CanShowAlmanac / CanShowStore / CanShowZenGarden）：
     /// `level` 是「下一关序号」，所以 >=15 表示已通关 2-4、>=25 表示已通关 3-4、>=45 表示已通关 5-4。
@@ -427,8 +427,8 @@ public partial class PlayerProfile : RefCounted
         {
             return total;
         }
-        var area = Mathf.FloorToInt((float)(level - 1) / (float)LEVELS_PER_AREA) + 1;
-        var sub = (level - 1) % LEVELS_PER_AREA + 1;
+        var area = BattleLevels.area_of(level);
+        var sub = BattleLevels.sub_of(level);
         var count = (area - 1) * 8 + sub;
         if (sub >= 10)
         {
@@ -493,13 +493,13 @@ public partial class PlayerProfile : RefCounted
     /// <summary>当前该打的冒险关卡在木牌上的大关号（1-1 -> 1，5-10 -> 5）</summary>
     public int get_adventure_stage()
     {
-        return Mathf.FloorToInt((float)(level - 1) / (float)LEVELS_PER_AREA) + 1;
+        return BattleLevels.area_of(level);
     }
 
     /// <summary>当前该打的冒险关卡在木牌上的小关号（1-1 -> 1，5-10 -> 10）</summary>
     public int get_adventure_sub_level()
     {
-        return (level - 1) % LEVELS_PER_AREA + 1;
+        return BattleLevels.sub_of(level);
     }
 
     /// <summary>通关冒险模式后三个模式全开（原版 `GameSelector::SyncProfile` 的 `HasFinishedAdventure()` 分支）</summary>

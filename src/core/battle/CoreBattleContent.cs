@@ -109,7 +109,7 @@ public partial class CoreBattleContent : RefCounted
 		}
 
 		var levels = registries.get_registry(BattleLevels.TABLE);
-		for (var adventure_level = 1; adventure_level <= BattleLevels.AREA_COUNT * BattleLevels.LEVELS_PER_AREA; adventure_level++)
+		for (var adventure_level = 1; adventure_level <= BattleLevels.LEVEL_COUNT; adventure_level++)
 		{
 			var level_id = BattleLevels.make_id(adventure_level);
 			if (levels == null || !levels.has(level_id))

@@ -82,9 +82,9 @@ public partial class BattleLevel : RefCounted
 	public const int SECOND_ROUND_EXTRA_WAVES = 10;
 
 	/// <summary>
-	/// 每个大关几小关（原版 `LEVELS_PER_AREA`）
+	/// 每个大关几小关（原版 `LEVELS_PER_AREA`；口径在 `BattleLevels`，这里只是常量别名）
 	/// </summary>
-	public const int LEVELS_PER_AREA = 10;
+	public const int LEVELS_PER_AREA = BattleLevels.LEVELS_PER_AREA;
 
 	/// <summary>
 	/// 首周目「关卡自己定卡槽」的最后一关（原版 `Board::ChooseSeedsOnCurrentLevel()` 的 `mLevel &gt; 7`）
@@ -607,7 +607,7 @@ public partial class BattleLevel : RefCounted
 	/// </summary>
 	public bool is_note_level()
 	{
-		return adventure_level > 0 && adventure_level % 10 == 9;
+		return adventure_level > 0 && BattleLevels.sub_of(adventure_level) == 9;
 	}
 
 	/// <summary>

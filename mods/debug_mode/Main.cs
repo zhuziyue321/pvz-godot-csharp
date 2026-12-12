@@ -400,10 +400,8 @@ public partial class Main : ModBase
     /// <summary>关卡序号 →「大关-小关」文案（1 → 1-1，50 → 5-10）</summary>
     private static string _level_text(int level)
     {
-        var clamped = Mathf.Clamp(level, 1, PlayerProfile.MAX_LEVEL);
-        var stage = (clamped - 1) / PlayerProfile.LEVELS_PER_AREA + 1;
-        var sub = (clamped - 1) % PlayerProfile.LEVELS_PER_AREA + 1;
-        return $"{stage}-{sub}";
+        var clamped = Mathf.Clamp(level, 1, BattleLevels.LEVEL_COUNT);
+        return $"{BattleLevels.area_of(clamped)}-{BattleLevels.sub_of(clamped)}";
     }
 
     /// <summary>

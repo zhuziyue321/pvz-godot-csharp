@@ -24,9 +24,9 @@ namespace Pvz;
 public partial class LootAwards : RefCounted
 {
 	/// <summary>
-	/// 一大关几小关（原版 `LEVELS_PER_AREA`）
+	/// 一大关几小关（原版 `LEVELS_PER_AREA`；口径在 `BattleLevels`，这里只是常量别名）
 	/// </summary>
-	public const int LEVELS_PER_AREA = 10;
+	public const int LEVELS_PER_AREA = BattleLevels.LEVELS_PER_AREA;
 
 	/// <summary>
 	/// 公式封顶（原版 `if (aSeedsHasGot &gt; 40) aSeedsHasGot = 40;`）
@@ -50,14 +50,14 @@ public partial class LootAwards : RefCounted
 	/// </summary>
 	public static StringName adventure_reward(int level, bool is_replay, bool finished_adventure)
 	{
-		if (level > 50)
+		if (level > BattleLevels.LEVEL_COUNT)
 			return LootRegistry.MONEY_BAG;
 		if (is_replay)
 			return LootRegistry.MONEY_BAG;
 		var note = note_index(level);
 		if (note > 0)
 			return LootRegistry.note_id(note);
-		if (level == 50)
+		if (level == BattleLevels.LEVEL_COUNT)
 			return finished_adventure ? LootRegistry.MONEY_BAG : LootRegistry.SILVER_SUNFLOWER;
 		if (finished_adventure)
 			return LootRegistry.MONEY_BAG;
@@ -70,9 +70,9 @@ public partial class LootAwards : RefCounted
 	/// </summary>
 	public static bool adventure_award_visible(int level, int finished_adventure)
 	{
-		if (finished_adventure == 0 && level < 50)
+		if (finished_adventure == 0 && level < BattleLevels.LEVEL_COUNT)
 			return true;
-		if (level == 50)
+		if (level == BattleLevels.LEVEL_COUNT)
 			return finished_adventure == 1;
 		return note_index(level) > 0;
 	}
@@ -173,8 +173,8 @@ public partial class LootAwards : RefCounted
 	{
 		if (level <= 0)
 			return -1;
-		var area = (level - 1) / LEVELS_PER_AREA + 1;
-		var sub = (level - 1) % LEVELS_PER_AREA + 1;
+		var area = BattleLevels.area_of(level);
+		var sub = BattleLevels.sub_of(level);
 		var index = (area - 1) * 8 + sub;
 		if (sub >= 10)
 			index -= 2;
@@ -185,23 +185,14 @@ public partial class LootAwards : RefCounted
 
 	/// <summary>
 	/// 这一关的纸条是第几张（1..5；不是纸条关返回 0）
+	///
+	/// 纸条关 = 每大关第 9 小关（9/19/29/39/49），张号就是大关号 —— 不再逐个写死。
 	/// </summary>
 	public static int note_index(int level)
 	{
-		switch (level)
-		{
-			case 9:
-				return 1;
-			case 19:
-				return 2;
-			case 29:
-				return 3;
-			case 39:
-				return 4;
-			case 49:
-				return 5;
-		}
-		return 0;
+		if (level <= 0 || BattleLevels.sub_of(level) != 9)
+			return 0;
+		return BattleLevels.area_of(level);
 	}
 
 	#endregion
