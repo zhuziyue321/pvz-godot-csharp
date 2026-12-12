@@ -1581,9 +1581,10 @@ public partial class SeedChooserScreen : Control
 			return -1;
 		}
 		var imitater_target = entry.ContainsKey("imitater_target") ? entry["imitater_target"].AsString() : "";
-		if (id == "pvz:imitater" && imitater_target.Length > 0)
+		if (id == "pvz:imitater")
 		{
-			return _prepare_imitater_copy(imitater_target);
+			// 模仿者进卡槽的永远是复制卡；没有模仿对象的记录（手改 / 坏档）不还原
+			return imitater_target.Length > 0 ? _prepare_imitater_copy(imitater_target) : -1;
 		}
 		for (var i = 0; i < _candidates.Count; i++)
 		{
