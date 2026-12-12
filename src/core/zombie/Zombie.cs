@@ -4290,7 +4290,7 @@ public partial class Zombie : Entity
 	///
 	/// 原版口径：泳池里的、僵王都不画；摆位默认 `(mX+46, mBodyY+92)`、缩放 1，
 	/// 撑杆跳 / 巨人 / 蹦极 / 矿工 / 投石车 / 气球各有一组偏移（见 `_ice_trap_pose()`）。
-	/// 贴图用 `TodDrawImageScaledF` 的居中口径，所以这里 `Sprite2D.Centered = true`。
+	/// 锚点跟着缩放走（1 倍左上角、放大居中，见下方注释），冰块也不随 `mScaleZombie` 缩放。
 	/// </summary>
 	public void _show_ice_trap()
 	{
@@ -4304,13 +4304,19 @@ public partial class Zombie : Entity
 			return;
 		}
 		(Vector2 offset, float extra_scale) = _ice_trap_pose();
-		float draw_scale = animator.get_draw_scale();
-		Vector2 position = offset * draw_scale;
-		Vector2 scale = Vector2.One * (extra_scale * draw_scale);
-		_ice_trap_back.Position = position;
+		/* 原版 `DrawIceTrap()` 两档走的是**两套锚点**：
+		   · `aScale == 1` → `TodDrawImageScaledF` 抄近路调 `DrawImageF`，贴图**左上角**落在 (x, y)；
+		   · `aScale != 1`（巨人 1.6 / 蹦极 1.2）→ 走 `TodBltMatrix`，贴图**中心**落在 (x, y)。
+		   一律居中会让默认那档整体偏左上半个贴图（54x30 → 差 27 / 15 px），冰块就跑到小腿上；
+		   一律左上又会把巨人 / 蹦极的冰块甩到右下。按缩放分开设才是原版位置。 */
+		bool centered = !Mathf.IsEqualApprox(extra_scale, 1.0f);
+		Vector2 scale = Vector2.One * extra_scale;
+		_ice_trap_back.Centered = centered;
+		_ice_trap_back.Position = offset;
 		_ice_trap_back.Scale = scale;
 		_ice_trap_back.Visible = true;
-		_ice_trap_front.Position = position;
+		_ice_trap_front.Centered = centered;
+		_ice_trap_front.Position = offset;
 		_ice_trap_front.Scale = scale;
 		_ice_trap_front.Visible = true;
 	}
@@ -4349,7 +4355,8 @@ public partial class Zombie : Entity
 		var sprite = new Sprite2D();
 		sprite.Name = node_name;
 		sprite.Texture = AssetRegistry.get_texture(texture_path);
-		sprite.Centered = true;
+		// 锚点由 `_show_ice_trap()` 按该体型的缩放决定（原版 1 倍走左上角、放大才走中心）
+		sprite.Centered = false;
 		sprite.ZIndex = z;
 		sprite.Visible = false;
 		animator.AddChild(sprite);
