@@ -60,11 +60,14 @@ public partial class Ladder : Node2D
 	/// <summary>
 	/// 原版 `Board::KillAllZombiesInRadius()` 的收尾段：圆心格切比雪夫 ≤ [param range] 的梯子全部拆掉。
 	/// 樱桃（115 / ±1 行）、毁灭菇（250 / ±3 行）、玉米炮（115 / ±1 行）都靠这条清梯子。
-	/// [param context] 只用来往上找 `BattleManager`（植物 / 子弹都行）。
+	///
+	/// [param context] 只用来找 `BattleManager`（植物 / 子弹都行）：管理器是地图的**兄弟**节点，
+	/// 植物 / 子弹沿父链先碰到的是 `BattleMap`，所以碰不到管理器就改问地图要（`manager` 是注入的）。
 	/// </summary>
 	public static void die_in_area(Node context, int lane, int col, int range)
 	{
 		BattleManager manager = null;
+		BattleMap map = null;
 		Node node = context;
 		while (node != null)
 		{
@@ -73,7 +76,15 @@ public partial class Ladder : Node2D
 				manager = found;
 				break;
 			}
+			if (node is BattleMap found_map)
+			{
+				map ??= found_map;
+			}
 			node = node.GetParent();
+		}
+		if (manager == null && map != null)
+		{
+			manager = map._resolve_manager() as BattleManager;
 		}
 		if (manager == null || manager.get_battlefield() == null)
 		{
