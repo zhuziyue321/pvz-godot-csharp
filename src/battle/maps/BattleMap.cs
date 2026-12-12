@@ -235,9 +235,10 @@ public partial class BattleMap : Control
 	public const float FOG_RETURN_SECONDS = 20.0f;
 
 	/// <summary>
-	/// 入场时雾的淡入时长（秒）
+	/// 雾漫进来的时长（秒）：原版 `CutScene` 在 `TimeFogRollIn` 那一拍把
+	/// `mFogBlownCountDown` 置 200 tick，`Board::UpdateGame()` 按 200→0 走 EASE_OUT
 	/// </summary>
-	public const float FOG_INTRO_TIME = 0.8f;
+	public const float FOG_ROLL_IN_SECONDS = 2.0f;
 
 	/// <summary>
 	/// 草皮闪烁：一轮闪烁的秒数（原版 `GetFlashingColor(.., 75)` = 75 tick）
@@ -401,9 +402,28 @@ public partial class BattleMap : Control
 	private float _fog_seconds = 0.0f;
 
 	/// <summary>
-	/// 入场淡入倍率 0~1
+	/// 整体浓度倍率 0~1（默认 1；原版没有这么一层，这里只给 `set_fog_alpha()` 留口子）
 	/// </summary>
-	private float _fog_fade = 0.0f;
+	private float _fog_fade = 1.0f;
+
+	/// <summary>
+	/// 雾漫进来还剩多少秒（0 = 已停到位；原版 `mFogBlownCountDown`）
+	/// </summary>
+	private float _fog_roll_in_left = 0.0f;
+
+	/// <summary>
+	/// 这一轮漫进来的总时长（秒），用来算 EASE_OUT 进度
+	/// </summary>
+	private float _fog_roll_in_total = 1.0f;
+
+	/// <summary>
+	/// 进关后雾还停在屏外等「漫进来」那一拍。
+	///
+	/// **必须单独记状态**：只看 `_fog_roll_in_left == 0` 会把「还没开滚」和「已经滚完」混为一谈，
+	/// 偏移缓动就会在进关第一帧把雾从屏外一路拉到 0（错的那一次起雾），等到小推车那拍
+	/// `roll_in_fog()` 再把它甩回屏外重滚一遍（雾消失 → 又起一次）。
+	/// </summary>
+	private bool _fog_parked = true;
 
 	/// <summary>
 	/// 当前雾偏移（原版 `mFogOffset`，px）：0 = 停在左侧，越大雾越往右被推走
@@ -416,14 +436,9 @@ public partial class BattleMap : Control
 	private float _fog_blow_left = 0.0f;
 
 	/// <summary>
-	/// 本关雾从第几列开始（原版 `LeftFogColumn()`：4-1 = 6、4-2~4-6 = 5、4-7 起 = 4）
+	/// 本关雾从第几列开始（原版 `LeftFogColumn()`：非冒险 5、4-1 = 6、4-2~4-6 = 5、4-7 起 = 4）
 	/// </summary>
 	private int _fog_left_column = 5;
-
-	/// <summary>
-	/// 本关冒险关号（31 = 4-1 … 40 = 4-10；由 `BattleManager` 在 `activate()` 前写）
-	/// </summary>
-	private int _fog_stage_level = 0;
 
 	/// <summary>
 	/// 冰道（冰车铺出来的那条；只有冰车走过的行才有内容，节点本身常驻）
@@ -434,6 +449,11 @@ public partial class BattleMap : Control
 	/// 每行右侧的灌木丛（原版 `Board::InitBushes()`；前院 / 泳池四张底图才有，屋顶没有）
 	/// </summary>
 	private LawnBushes _bushes = null;
+
+	/// <summary>
+	/// 屋顶右侧的树影 + 电线杆（Android TV 版 `Board::DrawCoverLayer()`；只有屋顶三张图有）
+	/// </summary>
+	private RoofCover _roof_cover = null;
 
 	/// <summary>
 	/// 暴雨夜（4-10 专用；平时为 null）
@@ -522,13 +542,21 @@ public partial class BattleMap : Control
 	}
 
 	/// <summary>
-	/// 设置页的开关改了立刻生效（不必退出战斗）：只切灌木丛的可见性，出怪与判定都不受影响
+	/// 设置页的开关改了立刻生效（不必退出战斗）：只切灌木丛 / 屋顶电线杆的可见性，出怪与判定都不受影响
 	/// </summary>
 	private void _on_gameplay_setting_changed(StringName key, bool value)
 	{
-		if (key == GameplaySettings.KEY_SHOW_LAWN_BUSHES && _bushes != null && GodotObject.IsInstanceValid(_bushes))
+		if (key != GameplaySettings.KEY_SHOW_LAWN_BUSHES)
+		{
+			return;
+		}
+		if (_bushes != null && GodotObject.IsInstanceValid(_bushes))
 		{
 			_bushes.set_enabled(value);
+		}
+		if (_roof_cover != null && GodotObject.IsInstanceValid(_roof_cover))
+		{
+			_roof_cover.set_enabled(value);
 		}
 	}
 
@@ -608,7 +636,7 @@ public partial class BattleMap : Control
 		_build_pool_water();
 		_build_fog();
 		_build_ice();
-		_build_bushes();
+		_build_cover_layer();
 		_teardown_storm();
 		relayout();
 		_play_intro();
@@ -927,6 +955,20 @@ public partial class BattleMap : Control
 	}
 
 	/// <summary>
+	/// 末日菇留弹坑（原版 `Board::AddACrater(mPlantCol, mRow)->mGridItemCounter = 18000`）：
+	/// 弹坑节点与计时都在 `BattleManager`，地图只做转发 —— 管理器不是植物的祖先，
+	/// 植物（挂在 `Lawn` 下）沿父链找过去只会找到本节点，由本节点递给它。
+	/// </summary>
+	public void note_crater(int lane, int col, float seconds)
+	{
+		Node controller = _resolve_manager();
+		if (controller != null)
+		{
+			controller.Call("add_crater", lane, col, seconds);
+		}
+	}
+
+	/// <summary>
 	/// 水面时间轴：照原版 `mPoolCounter` 按 100 tick/秒累加，再写进 shader。
 	///
 	/// 不用 shader 的 `TIME`：原版这个计数器是**逻辑帧**，暂停 / 判负过场会停表；
@@ -1024,11 +1066,13 @@ public partial class BattleMap : Control
 	}
 
 	/// <summary>
-	/// 入场：雾从透明淡入、月夜屋顶从原色压到场景染色
+	/// 入场：月夜屋顶从原色压到场景染色
+	///
+	/// 雾**不在这里**：原版进关时雾还在屏外（`InitLevel()` 把 `mFogOffset` 吹到
+	/// `1065 - 左沿列 * 80`），过场末段才由 `roll_in_fog()` 漫进来（见 `模块/迷雾.md` §3）。
 	/// </summary>
 	public void _play_intro()
 	{
-		_fog_fade = 0.0f;
 		if (setting != null && setting.color_tint != Colors.White && background != null)
 		{
 			Tween tint_tween = CreateTween();
@@ -1347,10 +1391,13 @@ public partial class BattleMap : Control
 				_fog_sprites.Add(sprite);
 			}
 		}
-		_fog_offset = 0.0f;
+		_fog_offset = _fog_max_offset();
 		_fog_blow_left = 0.0f;
-		_fog_fade = 0.0f;
+		_fog_fade = 1.0f;
 		_fog_seconds = 0.0f;
+		_fog_roll_in_left = 0.0f;
+		_fog_roll_in_total = FOG_ROLL_IN_SECONDS;
+		_fog_parked = true;
 		_place_fog_field();
 		_apply_fog();
 		SetProcess(true);
@@ -1377,11 +1424,10 @@ public partial class BattleMap : Control
 	}
 
 	/// <summary>
-	/// 由 `BattleManager` 在进关前写（左沿列由关卡数据 `BattleLevel.fog_left_column()` 给，地图不再认关号）
+	/// 由 `BattleManager` 在进关前写（左沿列由关卡数据 `BattleLevel.fog_left_column()` 给，地图不认关号）
 	/// </summary>
-	public void set_fog_stage_level(int level, int left_column = 0)
+	public void set_fog_left_column(int left_column)
 	{
-		_fog_stage_level = level;
 		if (left_column > 0)
 		{
 			_fog_left_column = left_column;
@@ -1397,7 +1443,7 @@ public partial class BattleMap : Control
 	}
 
 	/// <summary>
-	/// 设置整体雾浓度（0 = 无雾，1 = 全浓）；没有雾层时忽略
+	/// 设置整体雾浓度（0 = 无雾，1 = 正常）；没有雾层时忽略
 	/// </summary>
 	public void set_fog_alpha(float alpha)
 	{
@@ -1437,6 +1483,61 @@ public partial class BattleMap : Control
 	}
 
 	/// <summary>
+	/// 雾漫进来（原版 `CutScene` 的「浓雾的更新」那一拍，`TimeFogRollIn` = 5950ms + 铺草 / 墓碑 /
+	/// 戴夫时长）：`mFogBlownCountDown` 压到 200，`Board::UpdateGame()` 用 EASE_OUT 把
+	/// `mFogOffset` 从 `aMaxFogOffset` 推回 0 —— 雾从棋盘右沿滑进来，2 秒到位。
+	///
+	/// 进关时雾停在屏外，所以要等流程走到小推车那一拍才调这里；重复调用是幂等的
+	/// （已经在漫 / 已经到位就什么都不做），`init_lawn_mover()` 与「准备安放植物」两处都可以调。
+	/// </summary>
+	public void roll_in_fog(float seconds = FOG_ROLL_IN_SECONDS)
+	{
+		// 只从「停在屏外」那一次起滚：已经在滚 / 已经到位（`_fog_parked == false`）都别再来一次，
+		// 否则会把它从 0 甩回屏外重滚（小推车之后隔了几秒再调到本函数就会看见「雾消失又起一次」）
+		if (_fog_field == null || !_fog_parked || _fog_roll_in_left > 0.0f)
+		{
+			return;
+		}
+		_fog_parked = false;
+		_fog_roll_in_total = Mathf.Max(seconds, 0.01f);
+		_fog_roll_in_left = _fog_roll_in_total;
+	}
+
+	/// <summary>
+	/// 雾还在漫进来（过场演出要等它到位再开战 / 出字卡）
+	/// </summary>
+	public bool is_fog_rolling_in()
+	{
+		return _fog_field != null && _fog_roll_in_left > 0.0f;
+	}
+
+	/// <summary>
+	/// 等雾漫到位；没有雾 / 已经到位时立即返回
+	/// </summary>
+	public async System.Threading.Tasks.Task wait_fog_roll_in()
+	{
+		while (is_fog_rolling_in() && IsInsideTree())
+		{
+			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+		}
+	}
+
+	/// <summary>
+	/// 开战兜底：雾还停在屏外（这关流程没走小推车那一拍，比如没有小推车的自制雾关）
+	/// 就直接放到位 —— 原版 `CutScene::CancelIntro()` 也是 `mFogBlownCountDown = 0; mFogOffset = 0`
+	/// </summary>
+	public void finish_fog_roll_in()
+	{
+		if (_fog_field == null || _fog_roll_in_left > 0.0f)
+		{
+			return;
+		}
+		_fog_parked = false;
+		_fog_offset = 0.0f;
+		_apply_fog();
+	}
+
+	/// <summary>
 	/// 三叶草吹雾（原版 `mFogBlownCountDown = 4000`）：雾被推到棋盘右侧，前 20 秒全透、后 20 秒滑回来
 	/// </summary>
 	public void blow_fog(float seconds)
@@ -1445,11 +1546,12 @@ public partial class BattleMap : Control
 		{
 			return;
 		}
+		_fog_parked = false;
 		_fog_blow_left = Mathf.Max(seconds, 0.0f);
 	}
 
 	/// <summary>
-	/// 每帧推进雾：入场淡入 → 偏移缓动 → 逐格回长 → 写回每个雾 cel
+	/// 每帧推进雾：漫进来 → 偏移缓动 → 逐格回长 → 写回每个雾 cel
 	/// </summary>
 	public void _advance_fog(float delta)
 	{
@@ -1457,25 +1559,38 @@ public partial class BattleMap : Control
 		{
 			return;
 		}
-		if (_fog_fade < 1.0f)
-		{
-			_fog_fade = Mathf.Min(_fog_fade + delta / FOG_INTRO_TIME, 1.0f);
-		}
 		_fog_seconds += delta;
 		float target_offset = 0.0f;
-		if (_fog_blow_left > 0.0f)
+		if (_fog_roll_in_left > 0.0f)
 		{
-			_fog_blow_left = Mathf.Max(_fog_blow_left - delta, 0.0f);
-			if (_fog_blow_left > FOG_RETURN_SECONDS)
-			{
-				target_offset = _fog_max_offset();
-			}
-			else
-			{
-				target_offset = _fog_max_offset() * (_fog_blow_left / FOG_RETURN_SECONDS);
-			}
+			// 原版 `TodAnimateCurveFloat(200, 0, countdown, aMaxFogOffset, 0, CURVE_EASE_OUT)`：
+			// `TodCurveInvQuad(t) = 2t - t²`，位置 = aMax·(1-t)²，t 从 0 走到 1
+			_fog_roll_in_left = Mathf.Max(_fog_roll_in_left - delta, 0.0f);
+			float progress = 1.0f - _fog_roll_in_left / _fog_roll_in_total;
+			float remain = 1.0f - progress;
+			_fog_offset = _fog_max_offset() * remain * remain;
 		}
-		_fog_offset = Mathf.MoveToward(_fog_offset, target_offset, delta * 1800.0f);
+		else if (_fog_parked)
+		{
+			// 还没到「漫进来」那一拍：钉在屏外，别让下面的「目标偏移 0」把它拉进来
+			_fog_offset = _fog_max_offset();
+		}
+		else
+		{
+			if (_fog_blow_left > 0.0f)
+			{
+				_fog_blow_left = Mathf.Max(_fog_blow_left - delta, 0.0f);
+				if (_fog_blow_left > FOG_RETURN_SECONDS)
+				{
+					target_offset = _fog_max_offset();
+				}
+				else
+				{
+					target_offset = _fog_max_offset() * (_fog_blow_left / FOG_RETURN_SECONDS);
+				}
+			}
+			_fog_offset = Mathf.MoveToward(_fog_offset, target_offset, delta * 1800.0f);
+		}
 		int regrow = (int)(FOG_REGROW_RATE * delta);
 		if (regrow > 0)
 		{
@@ -1503,11 +1618,12 @@ public partial class BattleMap : Control
 	}
 
 	/// <summary>
-	/// 雾被完全推走时的偏移：让最左一列雾团也滑出棋盘右沿（原版 `1065 - LeftFogColumn()*80`）
+	/// 雾被完全推走时的偏移：让最左一列雾团也滑出棋盘右沿
+	/// （原版 `Board::UpdateGame()` 的 `aMaxFogOffset = 1065 + 170 - LeftFogColumn() * 80`）
 	/// </summary>
 	public float _fog_max_offset()
 	{
-		return 1065.0f - (float)_fog_left_column * FOG_CELL_SIZE.X;
+		return 1065.0f + 170.0f - (float)_fog_left_column * FOG_CELL_SIZE.X;
 	}
 
 	/// <summary>
@@ -1605,10 +1721,21 @@ public partial class BattleMap : Control
 
 	#endregion
 
-	#region 灌木丛（原版 `Board::InitBushes()` / `Board::DrawBushes()`）
+	#region 覆盖层（原版 `Board::InitBushes()` / Android TV 版 `Board::DrawCoverLayer()` 的灌木丛与屋顶电线杆）
 
 	/// <summary>
-	/// 建 6 丛灌木：只有前院 / 泳池四张底图有（屋顶、Boss 场地没有，同原版 `InitBushes()` 的 switch）
+	/// 建本关的右侧覆盖层：草坪四张图 = 6 丛灌木；屋顶三张图 = 树影 + 电线杆。
+	/// 两者共用同一个开关（设置页「宽屏额外元素」），所以统一从这里装配。
+	/// </summary>
+	public void _build_cover_layer()
+	{
+		_build_bushes();
+		_build_roof_cover();
+	}
+
+	/// <summary>
+	/// 建 6 丛灌木：只有前院 / 泳池四张底图有（`setting.has_lawn_bushes`；屋顶、僵王、水族馆没有，
+	/// 同原版 `Board::InitBushes()` 的 `switch (mBackground)`）
 	///
 	/// 挂在 `Lawn` 里（行实体层），原版是 `RENDER_LAYER_ZOMBIE` + 行序，本作按行的 `z_index` 对齐。
 	/// 重开 / 换关时先 `clear()` 旧的一批（`build()` 自己会清）。
@@ -1619,20 +1746,56 @@ public partial class BattleMap : Control
 		{
 			return;
 		}
+		if (setting == null || !setting.has_lawn_bushes)
+		{
+			// 这张图本来就不长灌木：连节点都不留，`rustle_bushes()` 自然空转
+			if (_bushes != null && GodotObject.IsInstanceValid(_bushes))
+			{
+				_bushes.clear();
+			}
+			return;
+		}
 		if (_bushes == null || !GodotObject.IsInstanceValid(_bushes))
 		{
 			_bushes = new LawnBushes();
 			_bushes.Name = "Bushes";
 			lawn.AddChild(_bushes);
 		}
-		if (setting == null || setting.is_roof_stage())
-		{
-			_bushes.clear();
-			return;
-		}
 		var built = _bushes.build(setting.get_rows(), setting.is_night());
 		_bushes.set_enabled(GameplaySettings.Instance == null || GameplaySettings.Instance.is_show_lawn_bushes());
 		Log.Info($"战场：灌木丛 {built} 丛（{(setting.is_night() ? "夜" : "昼")}）");
+	}
+
+	/// <summary>
+	/// 建屋顶右侧的树影 + 电线杆（Android TV 版 `Board::DrawCoverLayer()` 的 row 6 分支）：
+	/// 只有屋顶三类场景（白天 / 月夜 / 僵王，`setting.is_roof_stage()`）有，昼夜换素材。
+	///
+	/// 原版这两张图不算实体、不进 render order，只随 cover layer 画在最后一行之后；
+	/// 这里挂 `Lawn` + `RenderLayers.WORLD_COVER`，重开 / 换关先 `clear()` 旧的一批。
+	/// </summary>
+	public void _build_roof_cover()
+	{
+		if (lawn == null)
+		{
+			return;
+		}
+		if (setting == null || !setting.is_roof_stage())
+		{
+			if (_roof_cover != null && GodotObject.IsInstanceValid(_roof_cover))
+			{
+				_roof_cover.clear();
+			}
+			return;
+		}
+		if (_roof_cover == null || !GodotObject.IsInstanceValid(_roof_cover))
+		{
+			_roof_cover = new RoofCover();
+			_roof_cover.Name = "RoofCover";
+			lawn.AddChild(_roof_cover);
+		}
+		var built = _roof_cover.build(setting.is_night());
+		_roof_cover.set_enabled(GameplaySettings.Instance == null || GameplaySettings.Instance.is_show_lawn_bushes());
+		Log.Info($"战场：屋顶树影 / 电线杆 {built} 件（{(setting.is_night() ? "夜" : "昼")}）");
 	}
 
 	/// <summary>

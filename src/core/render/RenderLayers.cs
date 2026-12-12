@@ -12,12 +12,15 @@ namespace Pvz;
 ///      （5000 越界静默失效、4096 贴边没法再加都踩过，见 `docs/模块/实体.md` §3 渲染层级）。
 ///
 /// 世界层（`Layer = 0`，草坪所在画布）：
-///   行实体 `lane * ROW_STEP + ROW_*`（最高 296）→ 种子包 500 → 花瓶锤 800 → 顶层层 1000
+///   行实体 `lane * ROW_STEP + ROW_*`（最高 296）→ 右侧覆盖 340 → 花瓶锤 800 → 顶层层 1000
 ///   → 僵王粒子 1010 → 雾 1100 → 阳光 1200 → 调试 1500。
 ///
 /// UI 层（`Layer = 10`，`BattleScreen/UILayer`）：
-///   戴夫 / Pow 100 → 锤子 / 房名 110 → 手持物 120 → 战利品 / 胜利压暗 130
+///   戴夫 / Pow 100 → 锤子 / 房名 110 → 草坪种子包 115 → 手持物 120 → 战利品 / 胜利压暗 130
 ///   → 金币 / 奖杯 140 → 白场 150 → Overlay / 结算 160。
+///
+/// 卡槽栏（`HudLayer`）默认在 <see cref="LAYER_HUD"/>(1)、世界层之上；设置页可切
+/// <see cref="LAYER_HUD_WORLD"/>(-1) 回原版垫层，被草坪 / 阳光 / 雾盖住。
 ///
 /// 花园 / 商店 / 主菜单各自只有一块画布，数值本来就在 0~300 且不跨模块，不并入本表。
 /// 实体内部贴片（黄油、SleepZ 等）用相对自身的小整数，也不进本表。
@@ -36,8 +39,22 @@ public static class RenderLayers
 	/// 本作宽屏把棋盘居中后，草坪右沿的灌木（第 0 丛 `(710,-20)`）和镜头右移都会伸进卡槽区，
 	/// 于是「UI 被草盖」。按 UI 语义把整条卡槽抬到世界层之上，不再复刻那个会被自己场景盖住的层号。
 	/// 代价：阳光 / 雾 / 植物僵尸溢出不再压卡槽（原版会盖），卡槽永远在上。
+	///
+	/// 设置页「画面」组的「卡槽栏使用世界层」（`GameplaySettings.is_card_slot_world_layer()`）会把
+	/// `HudLayer` 调回 <see cref="LAYER_HUD_WORLD"/>，恢复原版「被阳光 / 雾 / 植物盖住」的表现；
+	/// 4-10 雷雨黑幕的挖洞（`BattleHud.get_storm_blackout_rects()`）就是给这个形态留的兜底。
 	/// </summary>
 	public const int LAYER_HUD = 1;
+
+	/// <summary>
+	/// 卡槽栏的「世界层」形态（设置页「卡槽栏使用世界层」打开时 `HudLayer` 用这一层）。
+	/// 原版 `CanvasLayerCardSlot` 就是 -1，垫在草坪 / 植物 / 僵尸 / 雾 / 阳光之下。
+	///
+	/// 不直接用 <see cref="LAYER_WORLD"/>(0)：Godot 只保证「比默认画布(0)小就垫在下面」，
+	/// **同号 0 的 CanvasLayer 跟世界画布的先后是未定义行为**（同一层号谁在前不确定），
+	/// 所以「被世界盖住」只有 -1 是稳定的。
+	/// </summary>
+	public const int LAYER_HUD_WORLD = -1;
 
 	/// <summary>世界层：行实体 / 粒子 / 雾 / 阳光</summary>
 	public const int LAYER_WORLD = 0;
@@ -101,7 +118,18 @@ public static class RenderLayers
 
 	#region 世界层顶部（行实体之上、UI 之下）
 
+	/// <summary>
+	/// 屋顶右侧的树影 / 电线杆（Android TV 版 `Board::DrawCoverLayer()` 画在最后一行之后）：
+	/// 压过全部行实体（最高 `ROW_MOWER` = 296），让给种子包 / 雾 / 阳光。
+	/// </summary>
+	public const int WORLD_COVER = 340;
+
 	/// <summary>种子包 / 花瓶 / 拉霸零件：压过全部行实体</summary>
+	/// <remarks>
+	/// 内置调用已清空：掉在草坪上的免费种子包（种子雨 / 拉霸奖励 / 砸罐子）改挂
+	/// `UILayer` 的 <see cref="UI_PACKET"/>（见 `BattleScreen.add_lawn_packet()`）。
+	/// 常量留着给模组用，别再往世界层挂种子包 —— 世界层在雾（<see cref="WORLD_FOG"/>）之下，会被盖掉。
+	/// </remarks>
 	public const int WORLD_PACKET = 500;
 
 	/// <summary>花瓶锤子：压过种子包、让给顶层层</summary>
@@ -153,6 +181,16 @@ public static class RenderLayers
 
 	/// <summary>房名横幅：压阳光、让手持物</summary>
 	public const int UI_HOUSE_NAME = 110;
+
+	/// <summary>
+	/// 掉在草坪上的免费种子包（种子雨 / 拉霸奖励 / 砸罐子）。
+	///
+	/// 原版 `COIN_USABLE_SEED_PACKET` 走 `MakeRenderOrder(RENDER_LAYER_FOG, 0, 2)`：压雾 / 暴雨 /
+	/// 全部行实体，让给钱库与光标。本作雾（<see cref="WORLD_FOG"/>）与雨（<see cref="WORLD_STORM"/>）
+	/// 都在世界层，所以这类卡必须挂 UI 侧（`BattleScreen/UILayer/PacketLayer`）才盖不过去；
+	/// 层内压在锤子 / 房名之上、手持物（<see cref="UI_HAND"/>）与钱币（<see cref="UI_COIN"/>）之下。
+	/// </summary>
+	public const int UI_PACKET = 115;
 
 	/// <summary>跟手预览（手持物）</summary>
 	public const int UI_HAND = 120;
