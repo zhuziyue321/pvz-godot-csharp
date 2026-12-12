@@ -35,6 +35,11 @@ LIB_KEY_RE = re.compile(r'&"([^"]+)"')
 RES_NAME_RE = re.compile(r'^resource_name = "([^"]*)"', re.MULTILINE)
 TEX_PATH_RE = re.compile(r'path="res://pak/reanim/([^"]+)"')
 
+# 动画名保留的前缀（默认空 = 旧口径「只留后缀」）。僵尸数据按
+# `<reanim>_<后缀>` 取完整动画名（见 `ZombieDef.get_animation_name()`），
+# 给僵尸烘场景时要传 `--anim-prefix "Zombie_"`，否则动画名和代码对不上。
+ANIM_PREFIX = ""
+
 
 def parse_tscn(path):
     """Return (header_lines, ext_headers, sub_blocks, node_blocks) of one baked scene."""
@@ -141,6 +146,11 @@ def main():
     ap.add_argument("--chunks", nargs="+", required=True, help="R2Ga 烘出来的 .tscn（老二进制切成多份时按顺序全传）")
     ap.add_argument("--root-name", required=True, help="重建的根节点名（R2Ga 自己那个根会被丢掉）")
     ap.add_argument("--res-dir", required=True, help="res:// dir that will hold the .tres files")
+    ap.add_argument(
+        "--anim-prefix",
+        default="",
+        help="动画名保留的前缀（僵尸按 `<reanim>_<后缀>` 取名，传如 `Zombie_`；默认只留后缀）",
+    )
     ap.add_argument("--pak-reanim", required=True, help="disk path of pak/reanim (for texture case)")
     ap.add_argument(
         "--map",
@@ -167,6 +177,9 @@ def main():
         "否则 14 MB 的 .tres 会拖到进树那一下卡 6 秒）",
     )
     args = ap.parse_args()
+
+    global ANIM_PREFIX
+    ANIM_PREFIX = args.anim_prefix
 
     scene_path = Path(args.scene)
     out_dir = scene_path.parent
@@ -237,7 +250,7 @@ def main():
             if 'type="Animation"' not in block[1] or not path_match:
                 continue
             source = Path(path_match.group(1))
-            anim_name = source.stem.split("_", 1)[1] if "_" in source.stem else source.stem
+            anim_name = _anim_name(source.stem)
             target = out_dir / f"{anim_name}.tres"
             body = source.read_text(encoding="utf-8")
             body = RES_NAME_RE.sub(f'resource_name = "{anim_name}"', body, count=1)
@@ -259,7 +272,7 @@ def main():
         if 'type="Animation"' in line:
             path_match = re.search(r'path="([^"]+)"', line)
             source = Path(path_match.group(1))
-            anim_name = source.stem.split("_", 1)[1] if "_" in source.stem else source.stem
+            anim_name = _anim_name(source.stem)
             line = line.replace(path_match.group(1), f"{args.res_dir.rstrip('/')}/{anim_name}.tres")
         else:
             ext_id = EXT_ID_RE.search(line)
@@ -291,7 +304,7 @@ def main():
 
 
 def _anim_name(key):
-    return key.split("_", 1)[1] if "_" in key else key
+    return ANIM_PREFIX + (key.split("_", 1)[1] if "_" in key else key)
 
 
 def _fix(name, case_map, missing, override=None):
