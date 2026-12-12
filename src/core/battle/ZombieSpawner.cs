@@ -99,7 +99,7 @@ public partial class ZombieSpawner : Node
 		_rng.Randomize();
 		_allowed = manager.level.get_allowed_zombies(registries);
 		// 打僵尸没有常规出怪表：僵尸由关卡脚本从墓碑里一只只放（见 `WhackAZombieDirector`）
-		if (manager.is_whack_level())
+		if (manager.level != null && manager.level.is_whack_a_zombie)
 		{
 			_wave_plan.Clear();
 			Log.Info("出怪系统：打僵尸关跳过常规出怪表（墓碑放怪由关卡接管）");
@@ -242,6 +242,7 @@ public partial class ZombieSpawner : Node
 					{ "final_boss", manager.level.is_final_boss },
 					{ "flag_wave_plain", manager.level.flag_wave_spawns_plain_zombies },
 					{ "ignore_zombie_value", manager.level.ignore_zombie_value },
+					{ "bowling", manager.level.is_bowling },
 				});
 			var decorated = manager.level.decorate_wave(ids, wave, total, manager.round_index);
 			var wave_array = new GodotArray();
@@ -302,6 +303,7 @@ public partial class ZombieSpawner : Node
 					{ "final_boss", manager.level.is_final_boss },
 					{ "flag_wave_plain", manager.level.flag_wave_spawns_plain_zombies },
 					{ "ignore_zombie_value", manager.level.ignore_zombie_value },
+					{ "bowling", manager.level.is_bowling },
 				});
 			var decorated = manager.level.decorate_wave(ids, wave, total, manager.round_index);
 			var wave_array = new GodotArray();
@@ -335,6 +337,7 @@ public partial class ZombieSpawner : Node
 					{ "final_boss", manager.level.is_final_boss },
 					{ "flag_wave_plain", manager.level.flag_wave_spawns_plain_zombies },
 					{ "ignore_zombie_value", manager.level.ignore_zombie_value },
+					{ "bowling", manager.level.is_bowling },
 				});
 			ids = manager.level.decorate_wave(ids, wave, total, manager.round_index);
 		}

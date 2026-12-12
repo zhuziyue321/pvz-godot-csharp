@@ -619,12 +619,47 @@ public partial class BattleLevel : RefCounted
 	}
 
 	/// <summary>
-	/// 浓雾左沿列（原版 4-1~4-4 是 6、4-5~4-9 是 5、4-10 起 4；非迷雾关不参与）
+	/// 坚不可摧摆阵：铲掉本阶植物时，卡面价之外原版那截补贴
+	/// （`Board.cpp:4815` 的植物分支）。默认 0，补贴表住在本模式的关卡类里
+	/// </summary>
+	public virtual int shovel_refund_bonus(StringName _plant_id)
+	{
+		return 0;
+	}
+
+	/// <summary>
+	/// 重开确认框的 [标题, 正文]（原版按模式换文案：生存 / 益智 / 冒险 / 其余挑战）
+	/// </summary>
+	public string[] restart_confirm_texts()
+	{
+		if (is_survival)
+			return new[] { "重新开始生存挑战？", "你想要再次从头\n进行这次生存挑战么？" };
+		if (is_pot_mode || is_izombie)
+			return new[] { "重新开始？", "你想要再次从头\n进行这个益智游戏么？" };
+		if (adventure_level > 0)
+			return new[] { "重新开始本关？", "你想要再次从头\n进行这一关卡么？" };
+		return new[] { "重新开始挑战？", "你想要再次从头\n进行这次挑战么？" };
+	}
+
+	/// <summary>
+	/// 走「直接弹结算框」那条路的失败正文：坚不可摧带守住的旗数，其余是水族馆那句
+	/// </summary>
+	public string simple_lose_message(int flags_completed = 0)
+	{
+		if (is_last_stand)
+			return $"僵尸吃掉了你的脑子……\n你守住了 {flags_completed} 面旗帜。";
+		return ZombiquariumConst.ADVICE_DEATH;
+	}
+
+	/// <summary>
+	/// 浓雾左沿列（原版 `Board::LeftFogColumn()`）：
+	///   空袭 6（本作未做）、**不是冒险模式（挑战 / 生存 / 迷你游戏）一律 5**、
+	///   冒险 31 关（4-1）6、32~36 关（4-2~4-6）5、37~40 关（4-7~4-10）4；非迷雾关不参与
 	/// </summary>
 	public int fog_left_column()
 	{
 		if (adventure_level <= 0)
-			return 4;
+			return 5;
 		if (adventure_level <= 31)
 			return 6;
 		if (adventure_level <= 36)
@@ -1766,68 +1801,8 @@ public partial class BattleLevel : RefCounted
 		flow.use_flag_wave_gap = flag_wave_gap;
 		// 排山倒海：原版开局就把 `mCurrentWave` 推到 9，流程这边从第 10 波起发
 		flow.start_wave = Mathf.Max(start_wave, 1);
-		// 生存：每阶 10 / 20 波、旗间不结算（流程换成 `BattleFlowSurvival`）
-		// C# 没有鸭子类型：源版 `flow.has_method("configure_survival")` 在这里等价于「流程本身是不是生存流程」
-		if ((is_survival || is_last_stand) && flow is BattleFlowSurvival survival_flow)
-			survival_flow.configure_survival(this);
-		// 坚不可摧：波间隔固定 7.5 秒、旗后 45 秒（原版 `Board::UpdateZombieSpawning()` 的这一支），
-		// 而且要等玩家按「开始进攻」才开波
-		if (is_last_stand && flow is BattleFlowSurvival last_stand_flow)
-		{
-			flow.wave_interval_seconds = 7.5f;
-			flow.wave_interval_range_seconds = 0.0f;
-			flow.use_flag_wave_gap = true;
-			last_stand_flow.set_onslaught_gate(true);
-		}
-		// 砸罐子关没有波次：僵尸全从罐子里出来，胜负由罐子层按「罐空 + 无活僵尸」判
-		if (is_pot_mode)
-		{
-			flow.spawn_waves = false;
-			flow.use_flag_waves = false;
-		}
-		// 我是僵尸同样没有波次：胜负由脑子层判（5 颗吃完 / 无僵尸且没钱）
-		if (is_izombie)
-		{
-			flow.spawn_waves = false;
-			flow.use_flag_waves = false;
-		}
-		// 僵王战：僵尸全部由僵王投放，没有自然波次 / 旗帜波 / 最后一波大字
-		if (is_final_boss)
-		{
-			flow.spawn_waves = false;
-			flow.use_flag_waves = false;
-			flow.use_final_wave_banner = false;
-		}
-		// 打僵尸（冒险 2-5 / 迷你游戏 15）：原版把波写成**固定 20 秒窗口**
-		if (is_whack_a_zombie)
-		{
-			flow.use_flag_waves = false;
-			flow.use_health_skip = false;
-			flow.wave_interval_seconds = 20.0f;
-			flow.wave_interval_range_seconds = 0.0f;
-		}
-		// 拉霸：原版 `IsContinuousChallenge()` 的关，最后一波发完继续发
-		if (is_slot_machine)
-		{
-			flow.repeat_last_wave = true;
-			flow.use_final_wave_banner = false;
-		}
-		// 僵尸迷阵：同样是连续挑战，进度条换成「配对次数 / 75」，没有旗帜刻度
-		// （比例 / 文字由 `BeghouledLevel.get_progress_ratio_override()` / `get_progress_meter_text()` 给）
-		if (is_beghouled || is_beghouled_twist)
-		{
-			flow.continuous_waves = true;
-			flow.use_final_wave_banner = false;
-			flow.meter_flags_enabled = false;
-		}
-		// 僵尸水族馆：没有波次（僵尸是养在缸里的宠物），胜负由水族馆自己判
-		if (is_zombiquarium)
-		{
-			flow.spawn_waves = false;
-			flow.use_flag_waves = false;
-			flow.use_final_wave_banner = false;
-			flow.meter_flags_enabled = false;
-		}
+		// 各模式自己的流程口径：模式基类覆写这一处，基类不再认任何模式
+		configure_mode_flow(flow);
 		// 关卡自定义判胜（观星：轮廓点种满就赢，不等最后一波）：接上就每帧问一次
 		if (has_custom_victory())
 		{
@@ -1839,6 +1814,24 @@ public partial class BattleLevel : RefCounted
 	}
 
 	#region 流程钩子（子类按需覆写；默认什么都不做）
+
+	/// <summary>
+	/// 本模式的流程口径（波次开关 / 间隔 / 连续挑战…）：
+	/// 由各模式基类覆写（`ScaryPotterLevel` / `IzombieLevel` / `WhackLevel` …），
+	/// 基类 `BattleLevel` 不认任何模式，加新模式只动模式自己的类。
+	/// </summary>
+	protected virtual void configure_mode_flow(BattleFlow _flow)
+	{
+	}
+
+	/// <summary>
+	/// 生存 / 坚不可摧共用的流程口径：每阶 10 / 20 波、旗间不结算（`BattleFlowSurvival`）
+	/// </summary>
+	protected void configure_survival_flow(BattleFlow flow)
+	{
+		if (flow is BattleFlowSurvival survival_flow)
+			survival_flow.configure_survival(this);
+	}
 
 	/// <summary>
 	/// 流程开始（入场）时

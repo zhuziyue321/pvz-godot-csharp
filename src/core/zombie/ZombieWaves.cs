@@ -130,7 +130,8 @@ public partial class ZombieWaves : RefCounted
 		/* 坚不可摧：原版点数按 `mSurvivalStage * 10 + aWave + 10` 算，比生存多顺延 10 波 */
 		points_index += Math.Max(_opt_int(options, "wave_point_offset", 0), 0);
 		int points = base_wave_points(points_index, round_index, adventure_level,
-			_opt_bool(options, "survival_points", false));
+			_opt_bool(options, "survival_points", false),
+			_opt_bool(options, "bowling", false));
 		var ids = new Godot.Collections.Array<StringName>();
 
 		// 旗帜波：普僵 + 旗帜僵尸（原版先写死这两批，再让剩余点数随机）
@@ -213,11 +214,14 @@ public partial class ZombieWaves : RefCounted
 	///
 	/// 原版三条分支在本作只剩这几条：
 	///   生存 → `wave * 2 / 5 + 1`（原版 `IsSurvivalMode()` 那一支，波号是跨阶累计的）；
-	///   二周目冒险且不是 1-5 → 同上；其余 → `wave / 3 + 1`。
+	///   二周目冒险且不是 1-5（坚果保龄球）→ 同上；其余 → `wave / 3 + 1`。
+	///
+	/// [param bowling] 本关是不是保龄球（关卡数据 `BattleLevel.is_bowling`）：
+	/// 原版这里比的是「关号 != 5」，等价于排除 1-5；改用关卡标记后不再认关号。
 	/// </summary>
-	public static int base_wave_points(int wave_index, int round_index, int adventure_level, bool survival = false)
+	public static int base_wave_points(int wave_index, int round_index, int adventure_level, bool survival = false, bool bowling = false)
 	{
-		if (survival || (round_index > 1 && adventure_level != 5))
+		if (survival || (round_index > 1 && !bowling))
 		{
 			return Mathf.FloorToInt((float)wave_index * 2.0f / 5.0f) + 1;
 		}
