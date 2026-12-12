@@ -78,6 +78,13 @@ public partial class ZombieCardData : RefCounted
 		{ (Variant)"pvz:bungee", (Variant)new GodotArray { (Variant)125, (Variant)0.30f, (Variant)new Vector2(1.0f, -1.0f) } },
 		// 巨人：原版 `MakeCachedZombieFrame()` 对巨人系把画布锚点下移到 `aPosY = 60`
 		{ (Variant)"pvz:gargantuar", (Variant)new GodotArray { (Variant)300, (Variant)0.23f, (Variant)new Vector2(4.0f, 3.0f), (Variant)new Vector2(40.0f, 60.0f) } },
+		// 两只植物头僵尸（电视版 VS 卡 `SEED_ZOMBIE_JALAPENO_HEAD` / `SEED_ZOMBIE_SQUASH_HEAD`）：
+		// 卡面缩放 / 落点照 `SeedPacket.cpp` 595-601 那一组（0.35 / (-3,-7)，与普通僵尸同档）。
+		// 价取不到 `mSeedCost`（电视版 `gPlantDefs` 只有植物行），按 VS 新表 `Plant.cpp` `GetVSCost`
+		// 的 125 / 75 填 —— 对战选卡界面显示的就是这一档（VS 下 `Plant::GetCost` 走 VS 分支）。
+		// 头上那株植物由 `ZombiePreview.attach_zombotany_head()` 在卡面里补，缓存图只画僵尸本体。
+		{ (Variant)"pvz:jalapeno_head", (Variant)new GodotArray { (Variant)125, (Variant)0.35f, (Variant)new Vector2(-3.0f, -7.0f) } },
+		{ (Variant)"pvz:squash_head", (Variant)new GodotArray { (Variant)75, (Variant)0.35f, (Variant)new Vector2(-3.0f, -7.0f) } },
 		// 僵尸水族馆的「购买潜水僵尸」卡（原版 `SEED_ZOMBIQUARIUM_SNORKLE`，100 阳光）
 		{ (Variant)"pvz:snorkel", (Variant)new GodotArray { (Variant)100, (Variant)0.35f, (Variant)new Vector2(-3.0f, -7.0f) } },
 	};

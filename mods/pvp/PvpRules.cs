@@ -653,7 +653,7 @@ public static class PvpRules
     /// 电视版僵尸卡（`GetVSCost` + `GetVSRefreshTime`，不洗牌）。
     /// 顺序无意义（卡槽顺序由 BP 或 `DEFAULT_ZOMBIE_IDS` 定）。
     ///
-    /// 全部 25 只都是 `Challenge::IsMPSeedType()` 认的 MP 池（所有僵尸种子），
+    /// 全部 27 只都是 `Challenge::IsMPSeedType()` 认的 MP 池（所有僵尸种子），
     /// 价 / 冷却照抄源码，注释里写了来源档位。
     ///
     /// **冷却单位**：源码 `mRefreshTime` 是 1/100 秒（`SeedPacket::Update()` 每拍 +1），
@@ -688,6 +688,10 @@ public static class PvpRules
             { new StringName("pvz:yeti"), (50, 30.0f) },         // 50；3000
             { new StringName("pvz:bobsled"), (50, 30.0f) },      // 50；3000
             { new StringName("pvz:dolphin_rider"), (75, 30.0f) }, // 75；3000
+            // 两只植物头僵尸（窝瓜 / 辣椒）：新表 `GetVSCost` 2961-2965 = 75、2993-2995 = 125；
+            // 冷却 `GetVSRefreshTime` 3076 → 1500、3089 → 3000
+            { new StringName("pvz:squash_head"), (75, 15.0f) },
+            { new StringName("pvz:jalapeno_head"), (125, 30.0f) },
         };
 
     /// <summary>
@@ -726,6 +730,10 @@ public static class PvpRules
             { new StringName("pvz:yeti"), (50, 7.5f) },
             { new StringName("pvz:bobsled"), (50, 7.5f) },
             { new StringName("pvz:dolphin_rider"), (75, 7.5f) },
+            // 两只植物头僵尸：旧表价没列 → 落 `mSeedCost`（二进制里取不到，按卡面 75 / 125 填）；
+            // `IsMPSeedType` 分支的默认冷却 750（= 7.5 秒）
+            { new StringName("pvz:squash_head"), (75, 7.5f) },
+            { new StringName("pvz:jalapeno_head"), (125, 7.5f) },
         };
 
     /// <summary>墓碑卡：50 脑 / 7.5s（原作 `SEED_ZOMBIE_GRAVESTONE` 走 MP 默认 750）</summary>

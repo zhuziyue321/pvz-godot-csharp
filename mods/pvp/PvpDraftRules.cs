@@ -57,12 +57,12 @@ public static class PvpDraftRules
     public const int BANS_PER_SIDE = BANS_PER_ROUND * BAN_ROUNDS;
 
     /// <summary>
-    /// 僵尸方 BP 池（顺序 = 界面上的摆放顺序，**5 列 × 4 行**）。第一格是墓碑卡
+    /// 僵尸方 BP 池（顺序 = 界面上的摆放顺序，**5 列 × 5 行**）。第一格是墓碑卡
     /// （[member PvpRules.GRAVE_KEY]），后面是各只僵尸 —— 原生对战池里墓碑本身就是一张可选卡
     /// （`SEED_ZOMBIE_GRAVESTONE`，AI 牌面的第一张也恒是它）。
     ///
     /// 顺序照 `SeedType` 枚举（`GetZombieSeedType()` 就是 `index + SEED_ZOMBIE_GRAVESTONE`）。
-    /// 池子按这一局要摆的 4 行裁剪，裁掉的是雪人 / 雪橇 / 潜水 / 海豚骑士 / 小鬼 / 气球 /
+    /// 池子按这一局要摆的行数裁剪，裁掉的是雪人 / 雪橇 / 潜水 / 海豚骑士 / 小鬼 / 气球 /
     /// 爆炸小鬼；伴舞（舞王召唤出来的那只）本来就不是种子，池里没有它。
     /// 裁掉的卡在 `PvpRules` 的配平表里还留着行，将来放回池子就能直接用。
     ///
@@ -95,6 +95,9 @@ public static class PvpDraftRules
         "pvz:ladder",
         "pvz:catapult",
         "pvz:gargantuar",
+        // 第 5 行：两只植物头僵尸（电视版 VS 卡 `SEED_ZOMBIE_JALAPENO_HEAD` / `_SQUASH_HEAD` 的枚举序）
+        "pvz:jalapeno_head",
+        "pvz:squash_head",
     };
 
     /// <summary>

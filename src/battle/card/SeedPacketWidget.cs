@@ -933,6 +933,10 @@ public partial class SeedPacketWidget : Control
 			{
 				_zombie_animator.install_flag_pole(false);
 			}
+			// 植物头僵尸（窝瓜 / 辣椒）：那株植物头是 `ZombieZombotanyComponent` 运行时挂上去的，
+			// 缓存图里只画僵尸本体，不补这一手卡面就是一只没头的僵尸。
+			// 复用开场展示 / 图鉴那条预览通路（只挂头 + 对位，不推战斗状态机）。
+			ZombiePreview.attach_zombotany_head(_plant_layer, _zombie_animator, _zombie_animator.definition);
 			return;
 		}
 		if (def.plant_id == "")

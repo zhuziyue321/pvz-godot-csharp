@@ -238,6 +238,9 @@ public partial class PvpProbe : Node2D
             ("pvz:yeti", 50, 30.0f),
             ("pvz:bobsled", 50, 30.0f),
             ("pvz:dolphin_rider", 75, 30.0f),
+            // 植物头：新表 `GetVSCost` 75 / 125，冷却 1500 / 3000
+            ("pvz:squash_head", 75, 15.0f),
+            ("pvz:jalapeno_head", 125, 30.0f),
         };
 
         foreach (var (id, cost, cooldown) in new_zombies)
@@ -275,6 +278,9 @@ public partial class PvpProbe : Node2D
             ("pvz:yeti", 50, 7.5f),
             ("pvz:bobsled", 50, 7.5f),
             ("pvz:dolphin_rider", 75, 7.5f),
+            // 植物头：旧表价未列 → mSeedCost（按卡面 75 / 125）、冷却 MP 默认 750
+            ("pvz:squash_head", 75, 7.5f),
+            ("pvz:jalapeno_head", 125, 7.5f),
         };
 
         foreach (var (id, cost, cooldown) in legacy_zombies)
@@ -438,12 +444,12 @@ public partial class PvpProbe : Node2D
             );
         }
 
-        // 僵尸池按 `ZOMBIE_POOL_ORDER` 的 4 行版面：墓碑 + 18 只僵尸（25 只里的前 18）
+        // 僵尸池按 `ZOMBIE_POOL_ORDER` 的版面：墓碑 + 20 只僵尸（5 列 × 5 行，最后一格空着）
 
         if (zombie_pool.Count != PvpDraftRules.ZOMBIE_POOL_ORDER.Length)
         {
             _fail(
-                $"僵尸池应有 {PvpDraftRules.ZOMBIE_POOL_ORDER.Length} 只（墓碑 + 18 只僵尸），实际 {zombie_pool.Count}"
+                $"僵尸池应有 {PvpDraftRules.ZOMBIE_POOL_ORDER.Length} 只（墓碑 + 20 只僵尸），实际 {zombie_pool.Count}"
             );
         }
 
@@ -469,21 +475,23 @@ public partial class PvpProbe : Node2D
                 "pvz:ladder",
                 "pvz:catapult",
                 "pvz:gargantuar",
+                "pvz:jalapeno_head",
+                "pvz:squash_head",
             }
         )
         {
             if (!zombie_pool.Contains(new StringName(must)))
             {
-                _fail($"僵尸池漏了 {must}（4 行版面的 19 张之一）");
+                _fail($"僵尸池漏了 {must}（5 列 × 5 行版面的 21 张之一）");
             }
         }
 
-        // 裁掉的七只不许再出现（池子 4 行摆满 19 格）
+        // 裁掉的七只不许再出现（池子摆满 21 格）
         foreach (var gone in new[] { "pvz:yeti", "pvz:bobsled", "pvz:snorkel", "pvz:dolphin_rider", "pvz:imp", "pvz:balloon", "pvp:super_fan_imp" })
         {
             if (zombie_pool.Contains(new StringName(gone)))
             {
-                _fail($"僵尸池里还剩 {gone}（4 行版面没有它）");
+                _fail($"僵尸池里还剩 {gone}（版面没有它）");
             }
         }
 
