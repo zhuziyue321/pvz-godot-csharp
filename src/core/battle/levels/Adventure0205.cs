@@ -30,7 +30,7 @@ namespace Pvz;
 ///
 /// 移植自 `src/core/battle/levels/adventure_02_05.gd`（`extends BattleLevel`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>
-public partial class Adventure0205 : BattleLevel
+public partial class Adventure0205 : WhackLevel
 {
 	/// <summary>
 	/// 首周目开场 6 句（原版 `CRAZY_DAVE_401` 起，`CutScene` 的 `mCrazyDaveDialogStart = 401`；
