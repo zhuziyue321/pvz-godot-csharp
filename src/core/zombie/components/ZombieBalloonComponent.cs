@@ -10,7 +10,9 @@ namespace Pvz;
 /// 气球本身只有 20 点「飞行血」，打爆以后落地变普通僵尸继续走。
 ///
 /// 照原版 `Zombie::UpdateZombieFlyer()` / `LandFlyer()`：
-///   · 飞行段 `mAltitude = 25`、整体画面抬 25 px，受击框 / 啃食框也一起抬（`air_rect`）；
+///   · 竖直位置由三段叠出来（见 `_apply_altitude_offset()`）：`GetPosYBasedOnRow()` 对气球多减的
+///     30 px（落位基准，常驻）、构造时的 `mPosY -= 25`（出生抬升，落地后 0.25 秒收回）、
+///     以及 `mBodyY = -mAltitude`（飞行 25 / 落地 0 / 沉水负值）。受击框 / 啃食框跟着同一份偏移走；
 ///   · 飞行时只吃 `DAMAGES_FLYING`；爆气球（`POPPING`）到落地这段时间只吃 `DAMAGES_OFF_GROUND`，
 ///     落地后恢复正常地面判定；
 ///   · 飞行血打空 → 播 `anim_pop`（24 fps，27 帧 = 1.125 秒）+ `balloon_pop`，**当场**开始下落
@@ -33,6 +35,25 @@ public partial class ZombieBalloonComponent : Node
 	/// 原版 `mAltitude = 25`（正数 = 离地高度，画面往上抬）
 	/// </summary>
 	public const float FLY_HEIGHT = 25.0f;
+
+	/// <summary>
+	/// 原版 `Zombie::GetPosYBasedOnRow()` 对气球单独多减的 30（`if (ZOMBIE_BALLOON) aPosY -= 30`）：
+	/// 气球的落位基准本来就比普通僵尸**低** 30 px（气球 reanim 的脚在画布里更高，靠这 30 px 贴回地面）
+	/// </summary>
+	public const float BASE_DROP = 30.0f;
+
+	/// <summary>
+	/// 原版 `Zombie::Zombie()` 气球分支的 `mPosY -= 25`：出生时再抬 25 px 挂上气球。
+	/// 落地瞬间 `mAltitude` 归零、这 25 px 还在，之后由 `UpdateZombiePosition()` 每 tick 收 1 px
+	/// （见 `LIFT_RECOVER_SPEED`）拉回落位基准
+	/// </summary>
+	public const float SPAWN_LIFT = 25.0f;
+
+	/// <summary>
+	/// 原版 `UpdateZombiePosition()` 的 y 回收速度：`HEIGHT_ZOMBIE_NORMAL` 时每 tick 往
+	/// `GetPosYBasedOnRow()` 拉 1 px（100 px/s），25 px 正好 0.25 秒收完
+	/// </summary>
+	public const float LIFT_RECOVER_SPEED = 100.0f;
 
 	/// <summary>
 	/// 原版 `Zombie.h` 的 `FLYER_ALTITUDE = 25`：低于这个高度算「低空」，地面伤害碰得到
@@ -128,6 +149,11 @@ public partial class ZombieBalloonComponent : Node
 	/// 已经落地的高度（0 = 到地面）
 	/// </summary>
 	private float _height = FLY_HEIGHT;
+
+	/// <summary>
+	/// 还挂在 `mPosY -= 25` 上的那截抬升（落地后按 `LIFT_RECOVER_SPEED` 收到 0）
+	/// </summary>
+	private float _lift_left = SPAWN_LIFT;
 
 	/// <summary>
 	/// 对战「越植物」档（原版 `UpdateZombieFlyer()` 的 `IsVSMode()` 分支）：贴地飞撞上植物就爬升
@@ -264,9 +290,37 @@ public partial class ZombieBalloonComponent : Node
 		_hover_hold = 0.0f;
 		_landed = false;
 		_zombie.set_airborne(!_low_flight);
-		_zombie.set_visual_offset(-_height);
+		_apply_altitude_offset();
 		// 影子不藏：原版 `DrawShadow()` 的 `+= mAltitude` 正好抵消 `mBodyY = -mAltitude`，
 		// 影子始终贴在脚下；这里影子不在动画器里、本来就不跟 body 抬，所以不需要再动它。
+	}
+
+	/// <summary>
+	/// 把竖直位置折成画面偏移（受击框 / 攻击框跟着同一份 `_body_offset_y` 走）：
+	///   · `BASE_DROP`：`GetPosYBasedOnRow()` 对气球多减的 30（落位基准，常驻）；
+	///   · `_height`：`GetDrawPos()` 的 `mBodyY = -mAltitude`（飞行 25 / 落地 0 / 沉水负值）；
+	///   · `_lift_left`：构造时 `mPosY -= 25` 那一下，落地后由 `_recover_lift()` 收回。
+	///
+	/// 三段合起来才对得上原版：飞行 `mPosY = rowY-85` 再 -25（altitude），落地瞬间 -25 还在，
+	/// 0.25 秒后收回成 `rowY-60`。少任何一段都会让气球整只站低/飞低 25~55 px。
+	/// </summary>
+	private void _apply_altitude_offset()
+	{
+		_zombie.set_visual_offset(-(BASE_DROP + _height + _lift_left));
+	}
+
+	/// <summary>
+	/// 落地后把 `mPosY -= 25` 那截收回去（原版 `UpdateZombiePosition()`：
+	/// `HEIGHT_ZOMBIE_NORMAL` 时每 tick 往 `GetPosYBasedOnRow()` 拉 1 px）
+	/// </summary>
+	private void _recover_lift(float dt)
+	{
+		if (_lift_left <= 0.0f)
+		{
+			return;
+		}
+		_lift_left = Mathf.Max(_lift_left - LIFT_RECOVER_SPEED * dt, 0.0f);
+		_apply_altitude_offset();
 	}
 
 	public bool is_flying_phase()
@@ -319,6 +373,12 @@ public partial class ZombieBalloonComponent : Node
 			return;
 		}
 		float dt = (float)delta;
+		// 原版 `UpdateZombiePosition()`：`HEIGHT_ZOMBIE_NORMAL`（已落地 / 贴地）时把
+		// 出生那次 `mPosY -= 25` 每 tick 收 1 px；飞行、下落、沉水那几段不动
+		if (_height <= 0.0f && _phase != Phase.SINKING)
+		{
+			_recover_lift(dt);
+		}
 		switch (_phase)
 		{
 			case Phase.AIR:
@@ -339,15 +399,22 @@ public partial class ZombieBalloonComponent : Node
 			case Phase.GROUND:
 				break;
 			case Phase.SINKING:
+			{
 				// 原版 `LandFlyer()` 的落水分支：先沉到 `mAltitude = -20`，再水花 + `DieWithLoot()`
+				// 这段 `mPosY` 停在 -85 不动（`HEIGHT_IN_TO_POOL` 不跑 y 回收），所以画面偏移从
+				// `-(BASE_DROP + SPAWN_LIFT)` 沉到再加 20 px
 				_sink_left = Mathf.Max(_sink_left - dt, 0.0f);
-				_zombie.set_visual_offset(Mathf.Lerp(0.0f, POOL_SINK_DEPTH,
+				float sink_from = -(BASE_DROP + SPAWN_LIFT);
+				float sink_to = -(BASE_DROP + SPAWN_LIFT - POOL_SINK_DEPTH);
+				_zombie.set_visual_offset(Mathf.Lerp(sink_from, sink_to,
 					Mathf.Clamp(1.0f - _sink_left / POOL_SINK_SECONDS, 0.0f, 1.0f)));
 				if (_sink_left <= 0.0f)
 				{
-					_zombie.drown(POOL_SINK_DEPTH);
+					// `drown()` 会把偏移整个换成传入的下沉量，所以这里得带着落位基准一起给
+					_zombie.drown(sink_to);
 				}
 				break;
+			}
 			default:
 				break;
 		}
@@ -380,7 +447,7 @@ public partial class ZombieBalloonComponent : Node
 					_play(SOUND_INFLATE);
 				}
 				_height = Mathf.Min(_height + VS_CLIMB_SPEED * dt, VS_HOVER_HEIGHT);
-				_zombie.set_visual_offset(-_height);
+				_apply_altitude_offset();
 				_zombie.set_airborne(_height > 0.0f);
 				_zombie.set_walk_speed(0.0f);
 			}
@@ -399,7 +466,7 @@ public partial class ZombieBalloonComponent : Node
 		if (_height > 0.0f)
 		{
 			_height = Mathf.Max(_height - VS_CLIMB_SPEED * dt, 0.0f);
-			_zombie.set_visual_offset(-_height);
+			_apply_altitude_offset();
 			if (_height <= 0.0f)
 			{
 				_zombie.set_airborne(false);
@@ -440,7 +507,7 @@ public partial class ZombieBalloonComponent : Node
 		if (!_landed)
 		{
 			_height = Mathf.Max(_height - FALL_SPEED * dt, 0.0f);
-			_zombie.set_visual_offset(-_height);
+			_apply_altitude_offset();
 			if (_height <= 0.0f)
 			{
 				_finish_landing();
@@ -500,7 +567,8 @@ public partial class ZombieBalloonComponent : Node
 	{
 		_landed = true;
 		_height = 0.0f;
-		_zombie.set_visual_offset(0.0f);
+		// 落地只把 `mAltitude` 归零；出生那 25 px 还在，交给 `_recover_lift()` 按 100 px/s 收回
+		_apply_altitude_offset();
 		if (_is_over_pool())
 		{
 			_phase = Phase.SINKING;
