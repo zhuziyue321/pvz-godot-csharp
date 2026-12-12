@@ -36,11 +36,6 @@ public partial class ItemRegistry : RefCounted
 	public const string GLOVE_TEXTURE = "res://pak/images/Zen_GardenGlove.png";
 
 	/// <summary>
-	/// 图标：`hammer_1.png` 锤头 + `Hammer_2.png` 手柄拼的静止姿势（原版没有单张锤子图）
-	/// </summary>
-	public const string HAMMER_TEXTURE = "res://assets/image/item/Hammer_icon.png";
-
-	/// <summary>
 	/// 图标：禅境花园的独轮车（`IMAGE_ZEN_WHEELBARROW`，83x83）
 	/// </summary>
 	public const string WHEELBARROW_TEXTURE = "res://pak/images/Zen_WheelBarrow.png";
@@ -58,10 +53,18 @@ public partial class ItemRegistry : RefCounted
 	/// </summary>
 	public static Godot.Collections.Array<ItemDef> build_all()
 	{
+		// 锤子走 reanim 路基（与打僵尸的锤子光标同一份场景 / 动作 / 倍率），不贴单张图
+		var hammer = _make(HAMMER, "锤子", "", HAMMER_COOLDOWN, 1);
+		hammer.icon_scene_path = HammerCursor.ANIM_SCENE;
+		hammer.icon_scene_name = "Hammer";
+		hammer.icon_anim = HammerCursor.ANIM;
+		hammer.icon_anim_speed = HammerCursor.ANIM_SPEED;
+		hammer.preview_scale = 1.0f;
+		hammer.cursor_offset = HammerCursor.DRAW_OFFSET;
 		return new Godot.Collections.Array<ItemDef>
 		{
 			_make(GLOVE, "手套", GLOVE_TEXTURE, GLOVE_COOLDOWN, 0),
-			_make(HAMMER, "锤子", HAMMER_TEXTURE, HAMMER_COOLDOWN, 1),
+			hammer,
 			_make(WHEELBARROW, "手推车", WHEELBARROW_TEXTURE, WHEELBARROW_COOLDOWN, 2),
 		};
 	}

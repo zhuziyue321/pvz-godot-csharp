@@ -207,6 +207,18 @@ public partial class BattleItems : Node
 		item.preview_scale = def.preview_scale;
 		item.cursor_offset = def.cursor_offset;
 		item.preview_texture_path = def.texture_path;
+		// 有 reanim 场景的道具（锤子）跟手预览也走动画器：与打僵尸的锤子光标同一份场景、同一偏移
+		if (!string.IsNullOrEmpty(def.icon_scene_path))
+		{
+			var art = ItemIcon.create(def);
+			if (art != null)
+			{
+				item.preview_node = art;
+				item.preview_texture_path = "";
+				item.preview_scale = 1.0f;
+				item.cursor_offset = HammerCursor.DRAW_OFFSET;
+			}
+		}
 		item.hint_filter = Callable.From((Vector2I cell) => _can_use_hint(def, item, cell));
 		// 手推车已经装着植物：一拿起来就是「放」的状态，跟手预览换成那株植物
 		if (def.id == ItemRegistry.WHEELBARROW && _barrow_plant != "")

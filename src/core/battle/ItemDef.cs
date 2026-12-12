@@ -9,11 +9,11 @@ namespace Pvz;
 /// `HeldItem` 是**这一场战斗里临时造出来的那一件**（带回调、带 payload）。行为（手套怎么搬、
 /// 锤子打多少）不在本类里，在战斗侧的 `BattleItems`；本类只描述「长什么样、冷却多久」。
 ///
-/// 三件本体道具由 `ItemRegistry` 登记，图标全部取原版素材：
-///   · 手套 `pak/images/Zen_GardenGlove.png`（禅境花园的园艺手套）；
-///   · 手推车 `pak/images/Zen_WheelBarrow.png`（禅境花园的独轮车）；
-///   · 锤子 `assets/image/item/Hammer_icon.png`（`pak/reanim/hammer_1.png` 锤头 +
-///     `Hammer_2.png` 手柄按 `Hammer.reanim` 的静止姿势拼成的图标；原版没有单张锤子图）。
+/// 三件本体道具由 `ItemRegistry` 登记，图标取原版素材的两条路：
+///   · 手套 `pak/images/Zen_GardenGlove.png`（禅境花园的园艺手套）、手推车
+///     `pak/images/Zen_WheelBarrow.png`（禅境花园的独轮车）—— 原版有单张图，用静态贴图；
+///   · 锤子 —— 原版没有单张图，走 reanim 路基（`icon_scene_path`）：与打僵尸的锤子光标
+///     同一个 `Hammer.scn`、同一段动作、同一倍率，定格在举锤帧（见 `ItemIcon`）。
 /// </summary>
 public partial class ItemDef : RefCounted
 {
@@ -28,9 +28,29 @@ public partial class ItemDef : RefCounted
 	public string display_name = "";
 
 	/// <summary>
-	/// 道具栏图标 / 跟手预览的静态贴图（`res://`）
+	/// 道具栏图标 / 跟手预览的静态贴图（`res://`）；给了 `icon_scene_path` 时不用它
 	/// </summary>
 	public string texture_path = "";
+
+	/// <summary>
+	/// reanim 路基（与打僵尸锤子光标同一条路）：R2Ga 烘出来的 `.scn`，有它就画动画器、不贴图
+	/// </summary>
+	public string icon_scene_path = "";
+
+	/// <summary>
+	/// `icon_scene_path` 里 `.scn` 的 reanim 名（`ReanimAnimator.setup_scene()` 第二个参数）
+	/// </summary>
+	public string icon_scene_name = "Hammer";
+
+	/// <summary>
+	/// 定格用的动作名（播到末帧即停）
+	/// </summary>
+	public StringName icon_anim = "";
+
+	/// <summary>
+	/// 动作播放倍率（原版 `mAnimRate` 换算，见 `HammerCursor.ANIM_SPEED`）
+	/// </summary>
+	public float icon_anim_speed = 1.0f;
 
 	/// <summary>
 	/// 冷却秒数（用一次之后从头开始走，视觉与种子包同一条遮罩）
@@ -53,10 +73,11 @@ public partial class ItemDef : RefCounted
 	public Vector2 cursor_offset = new(-18.0f, -22.0f);
 
 	/// <summary>
-	/// 数据是否可用（缺 id / 名字 / 贴图的条目登记时会被拒）
+	/// 数据是否可用（缺 id / 名字，或既没贴图也没 reanim 场景的条目登记时会被拒）
 	/// </summary>
 	public bool is_valid()
 	{
-		return id != "" && !string.IsNullOrEmpty(display_name) && !string.IsNullOrEmpty(texture_path);
+		return id != "" && !string.IsNullOrEmpty(display_name)
+			&& (!string.IsNullOrEmpty(texture_path) || !string.IsNullOrEmpty(icon_scene_path));
 	}
 }

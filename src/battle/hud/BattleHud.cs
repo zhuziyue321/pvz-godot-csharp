@@ -146,9 +146,14 @@ public partial class BattleHud : Control
 	public const float MENU_RIGHT_INSET = 2.0f;
 
 	/// <summary>
-	/// 道具栏纵向位置：菜单木牌（y = -10，高 46）底下再空 6 像素，整条仍压在草地顶线（y = 80）之上
+	/// 道具栏纵向位置：与铲子底板同一条线（都从 y = 0 起，格高同铲子的 72）
 	/// </summary>
-	public const float ITEM_BAR_Y = 42.0f;
+	public const float ITEM_BAR_Y = 0.0f;
+
+	/// <summary>
+	/// 道具栏与铲子按钮之间的横向留白（贴紧一点，铲子右边一格接一格）
+	/// </summary>
+	public const float ITEM_BAR_GAP = 2.0f;
 
 	/// <summary>
 	/// 进度条宽（原版 `FlagMeter.png` 158）
@@ -187,6 +192,11 @@ public partial class BattleHud : Control
 	/// 铲子底板位置（`GetShovelButtonRect()` 的 x；y 跟卡槽的 0）
 	/// </summary>
 	public const float SHOVEL_BANK_X = 456.0f;
+
+	/// <summary>
+	/// 铲子底板宽（`ShovelBank.png` 70x72；`battle_hud.tscn` 的 `Board/ShovelButton/Bg` 同值）
+	/// </summary>
+	public const float SHOVEL_BANK_WIDTH = 70.0f;
 
 	/// <summary>
 	/// 铲子图标在底板上的落点与缩放（原版 `DrawShovel()`：`TodDrawImageScaledF(IMAGE_SHOVEL_HI_RES, x + 5, y + 5, 0.5, 0.5)`）
@@ -781,7 +791,7 @@ public partial class BattleHud : Control
 	}
 
 	/// <summary>
-	/// 道具栏：三件道具各一格，右对齐挂在菜单木牌下面（整条落在草地顶线 y=80 之上，不挡第一行植物）
+	/// 道具栏：三件道具各一格，**与铲子同大（70x72）接在铲子右边**、同一条 y=0 线上
 	///
 	/// 建在 `Board` 下而不是 `TopHudLayer`：它要和卡槽 / 铲子 / 菜单用同一套 800x600 棋盘坐标，
 	/// 宽屏铺开时跟着草坪走（见 `_layout_corners()`）。
@@ -842,8 +852,13 @@ public partial class BattleHud : Control
 			BOARD_SIZE.X - MENU_RIGHT_INSET - MENU_WIDTH, _menu_button.Position.Y);
 		if (_item_bar != null && IsInstanceValid(_item_bar))
 		{
-			// 右沿贴菜单木牌右沿，纵向压在木牌下面（y = 42..80）
-			_item_bar.place(BOARD_SIZE.X - MENU_RIGHT_INSET, ITEM_BAR_Y);
+			// 与铲子同尺寸的一排，紧接在铲子按钮右边、同一条 y=0 线上。
+			// 卡片多（extra 大）时铲子被推到很右边，整条会出棋盘右沿 —— 这里夹一下，保证整排可见；
+			// 夹进来后可能会压住菜单木牌左半边（用户确认接受）。
+			var left = Mathf.Max(
+				Mathf.Min(SHOVEL_BANK_X + extra + SHOVEL_BANK_WIDTH + ITEM_BAR_GAP, BOARD_SIZE.X - _item_bar.Size.X),
+				0.0f);
+			_item_bar.place(left, ITEM_BAR_Y);
 		}
 		_progress.Position = new Vector2(
 			BOARD_SIZE.X - METER_RIGHT_INSET - METER_WIDTH, _progress.Position.Y);

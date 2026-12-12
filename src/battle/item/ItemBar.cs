@@ -14,8 +14,8 @@ namespace Pvz;
 ///   · 冷却由 `BattleItems` 每帧推进，这里只按剩余比例画遮罩；
 ///   · 点一下发 `slot_pressed(item_id)`，拿去用 / 放下都由 `BattleItems` 决定。
 ///
-/// 位置与尺寸：38x38 一格、间隔 2，整条右对齐到菜单木牌下面（`BattleHud._layout_corners()`），
-/// 全部落在原版 800x600 的草地顶线（y=80）之上，不挡第一行植物。
+/// 位置与尺寸：**与铲子同大**（70x72，`ShovelBank.png` 原尺寸），一格接一格排在铲子右边、
+/// 与铲子同一条 y=0 线上（`BattleHud._layout_corners()` 按铲子按钮右沿给左锚点）。
 /// </summary>
 public partial class ItemBar : Control
 {
@@ -26,9 +26,14 @@ public partial class ItemBar : Control
 	public delegate void slot_pressedEventHandler(StringName item_id);
 
 	/// <summary>
-	/// 单格边长（道具栏整体高度同值）
+	/// 单格宽（与铲子底板同宽：`ShovelBank.png` 70x72）
 	/// </summary>
-	public const int SLOT_SIZE = 38;
+	public const int SLOT_WIDTH = 70;
+
+	/// <summary>
+	/// 单格高（与铲子底板同高）
+	/// </summary>
+	public const int SLOT_HEIGHT = 72;
 
 	/// <summary>
 	/// 格子间距
@@ -36,9 +41,9 @@ public partial class ItemBar : Control
 	public const int SLOT_GAP = 2;
 
 	/// <summary>
-	/// 图标相对格子的内缩（38 格放 34 图）
+	/// 图标相对格子的内缩（与铲子图上那个 (+5, +5) 落点同档）
 	/// </summary>
-	public const float ICON_INSET = 2.0f;
+	public const float ICON_INSET = 5.0f;
 
 	/// <summary>
 	/// 格子底板：与铲子同一个木框（`ShovelBank.png` 70x72 缩到 38x38）
@@ -60,11 +65,14 @@ public partial class ItemBar : Control
 	/// </summary>
 	public static readonly Color LOADED_TINT = new(0.7f, 1.0f, 0.7f, 1.0f);
 
+	/// <summary>
+	/// 图标：静态贴图是 `TextureRect`，reanim 道具（锤子）是 `ItemIcon` 建的 `Node2D`
+	/// </summary>
 	private sealed class ItemSlot
 	{
 		public ItemDef def;
 		public Control root;
-		public TextureRect icon;
+		public CanvasItem icon;
 		public ColorRect mask;
 	}
 
@@ -73,11 +81,11 @@ public partial class ItemBar : Control
 	/// <summary>建格子的顺序（关掉一件后按这个顺序重排，避免中间留空档）</summary>
 	private readonly System.Collections.Generic.List<ItemSlot> _order = new();
 
-	/// <summary>右沿（棋盘坐标，HUD 给 800-2 = 菜单木牌右沿）：格子数变了整条按右沿重新对齐</summary>
-	private float _right_edge = 798.0f;
+	/// <summary>左沿（棋盘坐标，HUD 给铲子按钮右沿）：格子数变了整条按左沿重新排</summary>
+	private float _left = 528.0f;
 
-	/// <summary>上沿（棋盘坐标）</summary>
-	private float _top = 42.0f;
+	/// <summary>上沿（棋盘坐标，与铲子同一条线 = 0）</summary>
+	private float _top = 0.0f;
 
 	/// <summary>至少有一件道具被设置页放行</summary>
 	private bool _enabled_any = false;
@@ -109,14 +117,14 @@ public partial class ItemBar : Control
 	}
 
 	/// <summary>
-	/// 摆位：右沿贴菜单木牌右沿、上沿压在木牌下面（HUD 的 `_layout_corners()` 调）
+	/// 摆位：左沿贴铲子按钮右沿、上沿与铲子同一条线（HUD 的 `_layout_corners()` 调）
 	///
 	/// 只记锚点，真正的 `Position` 由 [method _apply_position] 按当前 `Size` 推，
-	/// 这样关掉一件道具后整条自己往右缩，不会留半截空位。
+	/// 这样关掉一件道具后整条自己往左缩，不会留半截空位。
 	/// </summary>
-	public void place(float right_edge, float top)
+	public void place(float left, float top)
 	{
-		_right_edge = right_edge;
+		_left = left;
 		_top = top;
 		_apply_position();
 	}
@@ -160,12 +168,12 @@ public partial class ItemBar : Control
 				{
 					// 关掉的那件不留空档：可见的格子从左边重新贴一遍
 					slot.root.Position = new Vector2(x, 0.0f);
-					x += SLOT_SIZE + SLOT_GAP;
+					x += SLOT_WIDTH + SLOT_GAP;
 				}
 			}
 			_enabled_any = _enabled_any || enabled;
 		}
-		Size = new Vector2(Mathf.Max(x - SLOT_GAP, 0.0f), SLOT_SIZE);
+		Size = new Vector2(Mathf.Max(x - SLOT_GAP, 0.0f), SLOT_HEIGHT);
 		_apply_position();
 		_apply_visible();
 	}
@@ -196,7 +204,7 @@ public partial class ItemBar : Control
 			if (ratio > 0.0f)
 			{
 				slot.mask.Visible = true;
-				slot.mask.Size = new Vector2(SLOT_SIZE, Mathf.RoundToInt(SLOT_SIZE * ratio) + 2.0f);
+				slot.mask.Size = new Vector2(SLOT_WIDTH, Mathf.RoundToInt(SLOT_HEIGHT * ratio) + 2.0f);
 			}
 			else
 			{
@@ -262,7 +270,7 @@ public partial class ItemBar : Control
 		var root = new Control
 		{
 			Name = "Item_" + def.id.ToString().Replace(":", "_"),
-			Size = new Vector2(SLOT_SIZE, SLOT_SIZE),
+			Size = new Vector2(SLOT_WIDTH, SLOT_HEIGHT),
 			MouseFilter = MouseFilterEnum.Ignore,
 		};
 		AddChild(root);
@@ -274,29 +282,48 @@ public partial class ItemBar : Control
 			ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
 			StretchMode = TextureRect.StretchModeEnum.Scale,
 			Position = Vector2.Zero,
-			Size = new Vector2(SLOT_SIZE, SLOT_SIZE),
+			Size = new Vector2(SLOT_WIDTH, SLOT_HEIGHT),
 			MouseFilter = MouseFilterEnum.Ignore,
 		};
 		root.AddChild(background);
 
-		var icon = new TextureRect
+		var icon_box = new Vector2(SLOT_WIDTH - ICON_INSET * 2.0f, SLOT_HEIGHT - ICON_INSET * 2.0f);
+		CanvasItem icon = null;
+		// 有 reanim 场景的道具（锤子）走动画器：与打僵尸的锤子光标同一个 `Hammer.scn`，定格在举锤帧
+		if (!string.IsNullOrEmpty(def.icon_scene_path))
 		{
-			Name = "Icon",
-			Texture = AssetRegistry.get_texture(def.texture_path),
-			ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-			StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-			Position = new Vector2(ICON_INSET, ICON_INSET),
-			Size = new Vector2(SLOT_SIZE - ICON_INSET * 2.0f, SLOT_SIZE - ICON_INSET * 2.0f),
-			MouseFilter = MouseFilterEnum.Ignore,
-		};
-		root.AddChild(icon);
+			var art = ItemIcon.create(def);
+			if (art != null)
+			{
+				art.Name = "Icon";
+				root.AddChild(art);
+				var center = new Vector2(SLOT_WIDTH * 0.5f, SLOT_HEIGHT * 0.5f);
+				ItemIcon.fit_into(art, center, Mathf.Min(icon_box.X, icon_box.Y), 0.92f);
+				icon = art;
+			}
+		}
+		if (icon == null)
+		{
+			var texture_icon = new TextureRect
+			{
+				Name = "Icon",
+				Texture = AssetRegistry.get_texture(def.texture_path),
+				ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+				StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+				Position = new Vector2(ICON_INSET, ICON_INSET),
+				Size = icon_box,
+				MouseFilter = MouseFilterEnum.Ignore,
+			};
+			root.AddChild(texture_icon);
+			icon = texture_icon;
+		}
 
 		var mask = new ColorRect
 		{
 			Name = "CooldownMask",
 			Color = COOLDOWN_TINT,
 			Position = Vector2.Zero,
-			Size = new Vector2(SLOT_SIZE, 0.0f),
+			Size = new Vector2(SLOT_WIDTH, 0.0f),
 			MouseFilter = MouseFilterEnum.Ignore,
 			Visible = false,
 		};
@@ -308,7 +335,7 @@ public partial class ItemBar : Control
 			Flat = true,
 			FocusMode = FocusModeEnum.None,
 			Position = Vector2.Zero,
-			Size = new Vector2(SLOT_SIZE, SLOT_SIZE),
+			Size = new Vector2(SLOT_WIDTH, SLOT_HEIGHT),
 		};
 		root.AddChild(click);
 		var item_id = def.id;
@@ -325,10 +352,10 @@ public partial class ItemBar : Control
 		_order.Add(slot);
 	}
 
-	/// <summary>按当前 `Size` 把整条贴到右沿锚点上（`place()` 与重排后都走这里）</summary>
+	/// <summary>按当前 `Size` 把整条贴到左沿锚点上（`place()` 与重排后都走这里）</summary>
 	private void _apply_position()
 	{
-		Position = new Vector2(_right_edge - Size.X, _top);
+		Position = new Vector2(_left, _top);
 	}
 
 	private void _apply_visible()
