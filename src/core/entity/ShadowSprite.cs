@@ -21,6 +21,7 @@ namespace Pvz;
 ///
 /// 朝向翻转：原版僵尸往回走时影子偏移另有手调值（`IsWalkingBackwards()` 分支），
 /// 这里统一按「镜像」近似 —— 身体镜像时中心 x 取反 + 水平翻转，贴图本身左右对称。
+/// 只有 `facing` 掉头（`Entity._apply_facing()`）才翻；舞王太空步那种「只翻画面」不许带着影子走。
 ///
 /// 移植自 `src/core/entity/shadow_sprite.gd`（`extends Sprite2D`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>

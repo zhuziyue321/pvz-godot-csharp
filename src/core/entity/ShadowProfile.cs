@@ -25,6 +25,11 @@ namespace Pvz;
 /// `mPos + (20s - 20, 92)`，而 reanim 原点画在 `mPos + (15, -8)`（s = 1，正常走路），
 /// 两者相减即 `(8, 100)`。植物原点是 `mX/mY`（= 格子左上），影子直接是 `(-3, 51)`。
 ///
+/// 僵尸表里写的只是 `DrawShadow()` **类型分支**那一段；`GetDrawPos()` 的 `mImageOffsetX/Y`
+/// （撑杆跳 `-6/-11`、橄榄球 `-16`、气球 `17`、跳跳 `16`、雪人 `-20`、巨人 `-8`……）不在这里，
+/// 由 `Zombie._shadow_profile()` 用 `ZombieDef.get_draw_offset()` + 运行时 `_image_draw_offset`
+/// 叠上去 —— 分开写是因为同一份偏移还要喂动画器，合成一张表会悄悄重复算一遍。
+///
 /// 移植自 `src/core/entity/shadow_profile.gd`（`extends RefCounted`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>
 public partial class ShadowProfile : RefCounted
@@ -77,7 +82,11 @@ public partial class ShadowProfile : RefCounted
 	};
 
 	/// <summary>
-	/// 僵尸例外表：id → `{offset, scale, visible}`
+	/// 僵尸例外表：id → `{offset, scale, visible}`；`offset` 只含原版类型分支那一段
+	/// （`DrawShadow()` 里的 ±11 / 20+21s / 36 / 29……），`mImageOffset` 归 `Zombie._shadow_profile()`
+	///
+	/// 已知近似：橄榄球正面的 `20 + 21 * mScaleZombie` 里那一项随缩放走，这里按 s = 1 写死 41，
+	/// 所以「小小大僵尸」（s = 0.5）时影子比原版偏右约 10 px。
 	/// </summary>
 	public static readonly GodotDictionary ZOMBIE_OVERRIDES = new GodotDictionary
 	{
@@ -105,7 +114,7 @@ public partial class ShadowProfile : RefCounted
 	public bool visible = true;
 
 	/// <summary>
-	/// 影子中心相对角色原点的偏移（800x600 像素）
+	/// 影子贴图左上角相对角色原点的偏移（800x600 像素；绘制时中心再 + 贴图半尺寸）
 	/// </summary>
 	public Vector2 offset = Vector2.Zero;
 
