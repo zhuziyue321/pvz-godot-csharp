@@ -11,7 +11,8 @@ namespace Pvz;
 /// 四件事：
 ///   · **车速**：`mVelX = TodAnimateCurveFloat(700, 300, mPosX, 0.25, 0.05)`（只在 `mPosX &gt; 400` 生效），
 ///     越靠近屋子开得越慢。冰车 reanim 没有 `_ground` 轨道，行走组件正好退回「每 tick 走满
-///     `mVelX`」那一支，改速度就是改世界速度；动画本身恒 12 fps（`Zombie._walk_anim_speed()`）；
+///     `mVelX`」那一支，改速度就是改世界速度；动画本身恒 12 fps（`Zombie._walk_anim_speed()`）
+///     —— 注意这段资源是按 `<fps>30</fps>` 烘的，倍率要除 30，见 [field DRIVE_ANIM_FPS]；
 ///   · **碾压**：攻击框 `Rect(10, -13, 133, 140)` 与同行植物横向重叠 ≥ 20，且过
 ///     `CanTargetPlant(ATTACKTYPE_DRIVE_OVER)` 白名单，就当场碾死（原版 `SquishAllInSquare()`）
 ///     继续开，不减速、不停车。白名单排掉地刺 / 缠绕水草 / 樱桃 / 辣椒 / 三叶草 / 窝瓜，
@@ -52,7 +53,8 @@ public partial class ZombieZamboniComponent : Node
 	public const float SPEED_SLOW = 0.05f;
 
 	/// <summary>
-	/// 曲线只在 `mPosX &gt; 400` 时重算，进 400 之内保持最后算出的 0.05
+	/// 曲线只在 `mPosX &gt; 400` 时重算：进 400 之内停在最后算出的 ≈0.10（0.05 要走到 x=300 才取得到，
+	/// 实际进不去），所以真实速度是 25 px/s → 10 px/s 两档，不是 25 → 5
 	/// </summary>
 	public const float SPEED_CURVE_LIMIT_X = 400.0f;
 
@@ -112,9 +114,28 @@ public partial class ZombieZamboniComponent : Node
 
 	/// <summary>
 	/// 原版 `ZombieInitialize()` 给冰车的 `PlayZombieReanim("anim_drive", ..., 12.0f)`；
-	/// `UpdateAnimSpeed()` 不改它，所以车速再慢、动画也恒 12 fps
+	/// `UpdateAnimSpeed()` 不改它，所以车速再慢、动画也恒 12 fps。
+	///
+	/// 这是**原版的帧率**，不是资源帧率：`Zombie_zamboni.reanim` 头里是 `<fps>30</fps>`，
+	/// R2GA 就按 30 fps 烘的关键帧（`.res` 的 `drive` 13 帧 / 0.4 秒）。折倍率要走
+	/// `Zombie._anim_rate_for()` 除资源自身帧率，否则整段会快 2.5 倍。
 	/// </summary>
 	public const float DRIVE_ANIM_FPS = 12.0f;
+
+	/// <summary>
+	/// 爆胎两支的**原版**帧率：`ZamboniDeath()` 给 `anim_wheelie1` 12.0f、`anim_wheelie2` 10.0f
+	/// （同样是「帧/秒」，资源本身按 30 fps 烘）
+	/// </summary>
+	public const float WHEELIE1_ANIM_FPS = 12.0f;
+
+	public const float WHEELIE2_ANIM_FPS = 10.0f;
+
+	/// <summary>
+	/// 爆胎两支的角色名（`ZombieDef.ANIM_ALIASES` 里没有，直接按同名后缀找）
+	/// </summary>
+	public static readonly StringName WHEELIE1_ROLE = "wheelie1";
+
+	public static readonly StringName WHEELIE2_ROLE = "wheelie2";
 
 	/// <summary>
 	/// 爆胎抖动（原版 `Zombie::Draw()`）：`TodAnimateCurveFloatTime(0.7, 1.0, mAnimTime, 0, 1, EASE_OUT)`

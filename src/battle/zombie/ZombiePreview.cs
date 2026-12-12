@@ -803,7 +803,10 @@ public partial class ZombiePreview : Node2D
 		{
 			return;
 		}
-		animator.play(anim_name, true, entry[1].AsSingle() / REANIM_FPS,
+		// 帧率抹成倍率时除的是**这段资源自己**的帧率：图鉴里的动作来自各种 reanim，头部 `<fps>`
+		// 各不相同（冰车 30、舞王 24、雪人 20…），一律除 `REANIM_FPS` 会让它们快好几倍
+		float native = animator.get_native_frame_rate(anim_name);
+		animator.play(anim_name, true, entry[1].AsSingle() / Mathf.Max(native, 1.0f),
 			_rng.RandfRange(0.0f, START_PHASE_MAX));
 	}
 

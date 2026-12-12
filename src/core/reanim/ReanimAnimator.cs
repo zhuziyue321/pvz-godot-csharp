@@ -150,6 +150,17 @@ void fragment()
 	public static readonly Vector2 DRAW_SCALE_PIVOT = new Vector2(40.0f, 80.0f);
 
 	/// <summary>
+	/// 这份 reanim 的「基准帧率」：绝大多数资源 R2GA 是按 `.reanim` 的 `<fps>12</fps>` 烘的，
+	/// 只作 [method get_native_frame_rate] 查不到时的兜底（冰车这类 30 fps 的资源必须读资源本身）
+	/// </summary>
+	public const float REANIM_NATIVE_FPS = 12.0f;
+
+	/// <summary>
+	/// 动画名 → [method get_native_frame_rate] 的结果（算一次就够，资源是共享的）
+	/// </summary>
+	private readonly System.Collections.Generic.Dictionary<StringName, float> _native_rate_cache = new System.Collections.Generic.Dictionary<StringName, float>();
+
+	/// <summary>
 	/// 生成场景的根（挂在本节点下，名字统一叫 `Body`）
 	/// </summary>
 	private Node2D _body = null;
@@ -851,6 +862,47 @@ void fragment()
 			}
 		}
 		return -1.0f;
+	}
+
+	/// <summary>
+	/// 某段动画资源**自身**的帧率（= `(最多关键帧数 - 1) / 时长`）；查不到时按 12 fps 兜底
+	///
+	/// R2GA 是照 `.reanim` 头里的 `<fps>` 烘关键帧的，所以各资源并不一样：
+	/// 普通僵尸 / 撑杆跳 / 投石车 / 雪橇是 12，矿工 16、雪人 20、舞王 24，**冰车 30**。
+	/// `play(speed)` 的倍率口径是「相对这段资源自己的帧率」，原版 `mAnimRate`（帧/秒）
+	/// 折成倍率必须除这个数，不能一律除 12 —— 冰车的 `drive` 若按 12 算会快 2.5 倍。
+	/// </summary>
+	public float get_native_frame_rate(StringName anim_name)
+	{
+		if (anim_name == "")
+		{
+			return REANIM_NATIVE_FPS;
+		}
+		if (_native_rate_cache.TryGetValue(anim_name, out float cached))
+		{
+			return cached;
+		}
+		Animation animation = get_animation(anim_name);
+		float rate = REANIM_NATIVE_FPS;
+		if (animation != null && animation.Length > 0.0)
+		{
+			int keys = 0;
+			int track_count = animation.GetTrackCount();
+			for (int index = 0; index < track_count; index++)
+			{
+				int count = animation.TrackGetKeyCount(index);
+				if (count > keys)
+				{
+					keys = count;
+				}
+			}
+			if (keys > 1)
+			{
+				rate = (keys - 1) / (float)animation.Length;
+			}
+		}
+		_native_rate_cache[anim_name] = rate;
+		return rate;
 	}
 
 	/// <summary>

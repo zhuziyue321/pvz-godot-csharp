@@ -182,6 +182,24 @@ public partial class ZombieWalkComponent : Node
 		return _zombie != null ? _zombie.get_walk_chill_factor() : 1.0f;
 	}
 
+	/// <summary>
+	/// 「每 tick 走满 `mVelX`」这一支要不要吃寒冷减速
+	///
+	/// 原版 `UpdateZombieWalking()` 分两支写死：冰车 / 矿工钻地 / 海豚跃水 / 雪橇 / 撑杆跳腾空 /
+	/// 潜水入水是 `aSpeed = mVelX`，**不乘 `CHILLED_SPEED_FACTOR`**（`Zombie.cpp:4697`）；只有
+	/// 最后的默认支才乘（`4706`）。这里先只对冰车落实 —— 它是最容易被冰菇冻到的那只载具，
+	/// 而且动画倍率同样不吃寒冷（`UpdateAnimSpeed()` 对没有 `_ground` 轨道的它什么都不做），
+	/// 吃减速就会出现「车慢了、轮子照旧摆」的错位。
+	/// </summary>
+	public float _step_chill_factor()
+	{
+		if (_zombie != null && _zombie.definition != null && _zombie.definition.is_zamboni())
+		{
+			return 1.0f;
+		}
+		return get_chill_factor();
+	}
+
 	public override void _Process(double delta)
 	{
 		if (passive || _zombie == null || !_zombie.can_walk())
@@ -255,7 +273,7 @@ public partial class ZombieWalkComponent : Node
 		if (_ground_metrics().Count == 0)
 		{
 			_last_ground_x = float.NaN;
-			return speed * get_chill_factor() * TICKS_PER_SECOND * delta;
+			return speed * _step_chill_factor() * TICKS_PER_SECOND * delta;
 		}
 		float current = _zombie.animator.get_ground_offset_x();
 		float previous = _last_ground_x;
