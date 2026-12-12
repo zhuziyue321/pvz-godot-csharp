@@ -323,7 +323,7 @@ public partial class DoomExplosion : Node2D
 			ShakeY = ShakeSteady,
 		},
 		/* ---- DoomFlash：原版 `FullScreen 1` 铺满屏幕的闪光，颜色 1,.6,.4 → 收，0.5 秒淡完 ---- */
-		new Def("DoomFlash", "res://pak/particles/whitepixel.png")
+		new Def("DoomFlash", "res://pak/particles/WhitePixel.png")
 		{
 			Duration = FLASH_TICKS,
 			FullScreen = true,
