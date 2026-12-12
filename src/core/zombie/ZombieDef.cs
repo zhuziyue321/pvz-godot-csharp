@@ -177,7 +177,13 @@ public partial class ZombieDef : RefCounted
 	/// 原版 `Zombie::GetDrawPos()` 里 `mImageOffsetX/Y` 的按类型再偏移（画的时候整体挪，不影响逻辑坐标）
 	///
 	/// 撑杆跳 `(-6, -11)`：原版 `mZombieType == ZOMBIE_POLEVAULTER` 那一支，让站姿比普通僵尸高一点。
-	/// 其余类型原版不加偏移，这里也不加（别把这张表当「贴图微调」用）。
+	/// 冰车 `(68, -23)`：`ZOMBIE_ZAMBONI` 那一支。冰车的美术原点在车尾、逻辑原点在车头，
+	/// 原版整车要往右挪 68、往上挪 23 才算落到 `mPosX` 上；漏掉这条，车会画在逻辑位左后 68px，
+	/// 于是 `mPosX + 118` 铺出来的冰道看起来离车尾空出一大片（`Board::DrawIce()` 的坐标没错）。
+	/// 同一张表也喂影子（`DrawShadow()` 的起点就是这份 `mImageOffset`），所以漏一条 = 影子和身体错位。
+	///
+	/// 还没登记的：投石车 `(-25, -18)` —— 原版不画影子（`Zombie::HasShadow()` 为 false），
+	/// 本作也按无影子处理；它的**身体**位置等哪天要修再补（补法同冰车，加一行即可）。
 	/// </summary>
 	public static readonly GodotDictionary DRAW_OFFSETS = new GodotDictionary
 	{
@@ -188,6 +194,7 @@ public partial class ZombieDef : RefCounted
 		{ (Variant)"pvz:yeti", (Variant)new Vector2(0.0f, -20.0f) },
 		{ (Variant)"pvz:gargantuar", (Variant)new Vector2(0.0f, -8.0f) },
 		{ (Variant)"pvz:redeye_gargantuar", (Variant)new Vector2(0.0f, -8.0f) },
+		{ (Variant)"pvz:zomboni", (Variant)new Vector2(68.0f, -23.0f) },
 	};
 
 	/// <summary>
