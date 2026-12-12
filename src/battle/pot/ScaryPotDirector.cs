@@ -64,8 +64,6 @@ public partial class ScaryPotDirector : BattleMode
 	/// </summary>
 	public static readonly Vector2 PACKET_PEAK_OFFSET = new Vector2(-20.0f, -138.0f);
 
-	public const int PACKET_Z_INDEX = RenderLayers.WORLD_PACKET;
-
 	/// <summary>
 	/// 原版 `Coin::GetDisappearTime()` 对砸罐子 / 拉霸的可用种子包返回 1500 tick = 15 秒
 	/// </summary>
@@ -772,9 +770,18 @@ public partial class ScaryPotDirector : BattleMode
 		{
 			SoundManager.Instance.play_sfx_with_pool(wave);
 		}
-		if (host != null && host.HasMethod("play_pot_screen_flash"))
+		_screen?.play_screen_flash();
+	}
+
+	/// <summary>
+	/// 宿主（`BattleScreen`）：闪屏 / 掉币这些表现件都在它身上，这里只借通用口
+	/// </summary>
+	private BattleScreen _screen
+	{
+		get
 		{
-			host.Call("play_pot_screen_flash");
+			var screen = host as BattleScreen;
+			return screen != null && IsInstanceValid(screen) ? screen : null;
 		}
 	}
 
@@ -1009,6 +1016,73 @@ public partial class ScaryPotDirector : BattleMode
 	}
 
 	/// <summary>
+	/// 无尽奖励轮的那只钱袋 / 盆栽（原版 `PuzzlePhaseComplete()`：
+	/// 15% 盆栽 / 15% 巧克力 / 70% 钱袋；钱袋点开扇 5 金币或 1 钻石）
+	///
+	/// [param board_at] 棋盘坐标（调用方已按 `GridToPixelX/Y + 40` 算好）。
+	/// </summary>
+	public CoinBase spawn_award_coin(Vector2 board_at)
+	{
+		var screen = _screen;
+		if (screen == null)
+		{
+			return null;
+		}
+		var garden = screen.garden_save();
+		var hit = (int)(screen.battle_random() % 100);
+		var present = "";
+		if (hit < 15 && garden != null && garden.has_empty_greenhouse())
+		{
+			present = "plant";
+		}
+		else if (hit < 30 && garden != null
+			&& garden.get_tool_num(GardenDefs.Tool.CHOCOLATE) < 10)
+		{
+			present = "chocolate";
+		}
+		// 原版：15% 盆栽 / 15% 巧克力都没掉出来时，前 30% 是金币袋，后面 70% 是钻石袋
+		var diamond = present == "" && hit >= 30;
+		var coin = screen.drop_coin_at(present == "" ? BattleScreen.KIND_AWARD_BAG : new StringName(""),
+			board_at, board_at.Y + 55.0f, true, present, diamond);
+		if (coin == null)
+		{
+			return null;
+		}
+		// 点开那一拍先扇币（原版 `FanOutCoins()`：5 金币 / 1 钻石），本体再飞钱库
+		if (coin is AwardBagCoin bag)
+		{
+			bag.opened_bag += (Vector2 at) =>
+				_fan_out_award(at + new Vector2(20.0f, 0.0f),
+					diamond ? "diamond" : "gold", diamond ? 1 : 5);
+		}
+		Log.Info($"砸罐子：无尽奖励掉落（{coin.get_label()}）");
+		return coin;
+	}
+
+	/// <summary>
+	/// 钱袋点开时扇币（原版 `Coin::FanOutCoins()`）：角度 `PI/2 + PI*(i+1)/(n+1)`，
+	/// 初速 5 px/tick；每枚都是独立可点的钱，入账走各自的 `scored`。
+	/// </summary>
+	private void _fan_out_award(Vector2 at, StringName kind, int count)
+	{
+		var screen = _screen;
+		if (screen == null || count <= 0)
+		{
+			return;
+		}
+		for (var index = 0; index < count; index++)
+		{
+			var coin = screen.spawn_fanout_coin(kind, at);
+			if (coin == null)
+			{
+				return;
+			}
+			var angle = Mathf.Pi * 0.5f + Mathf.Pi * (index + 1) / (count + 1);
+			coin.launch(new Vector2(Mathf.Sin(angle), Mathf.Cos(angle)) * BattleScreen.COIN_FAN_SPEED);
+		}
+	}
+
+	/// <summary>
 	/// 无尽奖励轮（原版 `PuzzleIsAwardStage()`：stage ≥ 2 且 3 / 10 / 20…）
 	/// </summary>
 	public bool _is_endless_award(int round)
@@ -1055,9 +1129,7 @@ public partial class ScaryPotDirector : BattleMode
 			if (award)
 			{
 				// 原版 `PuzzlePhaseComplete()` 在奖励轮掉一只奖杯币，捡到后才进下一轮
-				var coin = host != null && host.HasMethod("spawn_pot_award_coin")
-					? host.Call("spawn_pot_award_coin", award_at).As<CoinBase>()
-					: null;
+				var coin = _screen != null ? spawn_award_coin(award_at) : null;
 				if (coin != null)
 				{
 					await wait_until(Callable.From(() => !IsInstanceValid(coin)), 17.0f);
@@ -1115,12 +1187,7 @@ public partial class ScaryPotDirector : BattleMode
 		{
 			return;
 		}
-		var battlefield = manager.get_battlefield();
 		var card = CardRegistry.find(ModLoader.Instance.registries, plant_id);
-		if (battlefield == null)
-		{
-			return;
-		}
 		if (card == null)
 		{
 			Log.Error($"砸罐子：植物 {plant_id.ToString()} 没有登记卡片，种子包没有崩出来");
@@ -1133,9 +1200,14 @@ public partial class ScaryPotDirector : BattleMode
 			return;
 		}
 		packet.Name = $"PotSeedPacket_{plant_id.ToString()}";
-		packet.ZIndex = PACKET_Z_INDEX;
 		packet.Position = board_position + PACKET_START_OFFSET;
-		battlefield.AddChild(packet);
+		// 挂 UI 侧（原版 `RENDER_LAYER_FOG, 0, 2`）：罐子在外面，卡却要压过植物 / 僵尸
+		if (!add_lawn_packet(packet))
+		{
+			Log.Error("砸罐子：种子包挂不上 UI 层，本张丢弃");
+			packet.QueueFree();
+			return;
+		}
 		if (!packet.setup(0, card))
 		{
 			packet.QueueFree();

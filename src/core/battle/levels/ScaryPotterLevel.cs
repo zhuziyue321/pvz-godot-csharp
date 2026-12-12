@@ -147,4 +147,14 @@ public partial class ScaryPotterLevel : BattleLevel
 		int record = ChallengeProgress.save_pot_streak(challenge_index, round);
 		Log.Info($"砸罐子无尽：第 {round} 轮清完，最高记录 {record}");
 	}
+
+	/// <summary>
+	/// 砸罐子关没有波次：僵尸全从罐子里出来，胜负由罐子层按「罐空 + 无活僵尸」判
+	/// </summary>
+	protected override void configure_mode_flow(BattleFlow flow)
+	{
+		base.configure_mode_flow(flow);
+		flow.spawn_waves = false;
+		flow.use_flag_waves = false;
+	}
 }
