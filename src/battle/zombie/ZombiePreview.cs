@@ -258,6 +258,14 @@ public partial class ZombiePreview : Node2D
 		{
 			return 0;
 		}
+		// 隐形战争：原版预览 `PlaceAZombie()` 建的是真 `Zombie`，`Zombie::Draw()` 整只 return，
+		// 镜头照样右移但街上一只都看不见。本作预览只建动画节点、走不到 `Zombie.body_hidden`
+		// （见 `模块/迷你游戏-隐形战争.md` §2），所以干脆一只都不建：右移 / 停留仍由
+		// `BattleEventShowZombie` 自己走时长，与「看不见」的表现一致。
+		if (_manager.level != null && _manager.level.zombies_invisible)
+		{
+			return 0;
+		}
 		var summary = _count_types(all_ids);
 		var total = summary["total"].AsInt32();
 		var counts = summary["counts"].AsGodotDictionary();
