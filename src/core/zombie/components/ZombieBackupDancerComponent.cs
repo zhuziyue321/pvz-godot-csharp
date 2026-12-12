@@ -12,6 +12,8 @@ namespace Pvz;
 ///     升起时冻在 `anim_armraise` 第 0 帧（原版 `SetAnimRate(0)`），并撒土 + `gravestone_rumble`；
 ///   · 升出来后始终跟舞王同步：舞王走步段就 `walk` + 前进，舞王举手段 / 指天 / 定格就
 ///     `armraise` + 站住；舞王死了就自己按同样的 4.6 秒循环跳；
+///   · 「哪一拍该走 / 该举手」读的是**全场共用的全局拍**（`Zombie.get_dance_beat()`，原版
+///     `GetDancerFrame()` 读 `mBoard->mMainCounter`），所以伴舞一出土就落在老大那一拍上；
 ///   · 全组停 / 走由 [ZombieDancerComponent] 统一发 `set_motion_hold()`。
 ///
 /// 移植自 `src/core/zombie/components/zombie_backup_dancer_component.gd`（`extends Node`）；签名由 C0 契约波次冻结，实现层只改函数体。
@@ -44,11 +46,21 @@ public partial class ZombieBackupDancerComponent : Node
 
 	private bool _walking = false;
 
-	private float _dance_time = 0.0f;
-
 	public void setup(Zombie host)
 	{
 		_zombie = host;
+	}
+
+	/// <summary>
+	/// 自己的老大（舞王）；被策反 / 老大死了以后是 null
+	/// </summary>
+	public Zombie get_leader()
+	{
+		if (_leader == null || !GodotObject.IsInstanceValid(_leader) || !_leader.is_alive())
+		{
+			return null;
+		}
+		return _leader;
 	}
 
 	/// <summary>
@@ -101,6 +113,14 @@ public partial class ZombieBackupDancerComponent : Node
 		return !is_rising() && _walking;
 	}
 
+	/// <summary>
+	/// 从地里往上爬这一拍不啃（原版 `CheckIfPreyCaught()` 挡掉的 `DANCER_RISING`）
+	/// </summary>
+	public bool blocks_eating()
+	{
+		return is_rising();
+	}
+
 	public override void _Process(double delta)
 	{
 		if (_zombie == null || !_zombie.is_alive())
@@ -116,27 +136,38 @@ public partial class ZombieBackupDancerComponent : Node
 		{
 			return;
 		}
+		// 原版 `Zombie::Update()` 在 `IsImmobilizied()` 时整段不调 `UpdateActions()`
+		if (_zombie.is_frozen() || _zombie.is_buttered())
+		{
+			return;
+		}
 		// 正在啃植物：动作交给 EAT，吃完再跟舞王
 		if (_zombie.is_eating())
 		{
 			return;
 		}
-		if (_leader != null && GodotObject.IsInstanceValid(_leader) && _leader.is_alive())
+		Zombie leader = get_leader();
+		if (leader != null)
 		{
-			_follow_leader();
+			_follow_leader(leader);
 		}
 		else
 		{
-			_advance_own_dance((float)delta);
+			_advance_own_dance();
 		}
 	}
 
 	/// <summary>
 	/// 跟舞王：动作 / 停走都抄老大这一拍
 	/// </summary>
-	public void _follow_leader()
+	public void _follow_leader(Zombie leader)
 	{
-		bool walking = _leader.dancer != null && _leader.dancer.get_is_walking();
+		bool walking = leader.dancer != null && leader.dancer.get_is_walking();
+		// 原版 `ZombieNotWalking()`：老大被定身 / 正在啃、或任意一只伴舞不在走 → 全组站住
+		if (walking && leader.dancer != null && leader.dancer.group_blocked())
+		{
+			walking = false;
+		}
 		_walking = walking;
 		_sync_animation(walking);
 		_zombie.set_motion_hold(!walking);
@@ -164,12 +195,12 @@ public partial class ZombieBackupDancerComponent : Node
 	}
 
 	/// <summary>
-	/// 老大死了：自己按 4.6 秒一圈跳
+	/// 老大死了：自己按 4.6 秒一圈跳（原版同样读全局拍，不从老大倒下那一刻重跳）
 	/// </summary>
-	public void _advance_own_dance(float delta)
+	public void _advance_own_dance()
 	{
-		_dance_time += delta;
-		int frame = (int)Mathf.Floor(Mathf.PosMod(_dance_time, DANCE_CYCLE_SECONDS) / DANCE_FRAME_SECONDS);
+		float t = Mathf.PosMod(Zombie.get_dance_beat(), DANCE_CYCLE_SECONDS);
+		int frame = (int)Mathf.Floor(t / DANCE_FRAME_SECONDS);
 		bool walking = frame <= WALK_LAST_FRAME || frame > RAISE_LAST_FRAME;
 		_walking = walking;
 		_sync_animation(walking);
