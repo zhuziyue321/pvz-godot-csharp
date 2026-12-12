@@ -352,6 +352,8 @@ public partial class PvpDirector : BattleMode
         {
             return false;
         }
+        // 对战开局初始冷却（新平衡）：卡槽建好就先按 `SetPacketType()` 的 VS 分支压一轮
+        _apply_vs_initial_cooldowns();
         if (!_build_bar())
         {
             return false;
@@ -434,9 +436,35 @@ public partial class PvpDirector : BattleMode
         return true;
     }
 
-    private bool _build_bar()
+    /// <summary>
+    /// 对战开局初始冷却（`SeedPacket.cpp` 182-224 `SetPacketType()` 的 VS 分支，只有新平衡）：
+    /// 普通僵尸 / 小喷菇 10 秒、路障 / 雪橇 / 潜水 / 海豚骑士 35 秒、冰车 / 投石车 20 秒、
+    /// 南瓜头 0（夜晚阳光菇 0）；旧表（`msVSLegacyMode`）保留卡面冷却。
+    /// </summary>
+    private void _apply_vs_initial_cooldowns()
     {
-        var overlay = _screen.get_ui_overlay();
+        if ((PvpRules.BalanceMode)PvpSettings.balance_mode != PvpRules.BalanceMode.TvBalanced)
+        {
+            return;
+        }
+        bool night = manager != null && manager.is_night_stage();
+        PvpRules.apply_vs_initial_cooldowns(_states, night);
+        if (_plant_bank != null && _plant_bank.packets != null)
+        {
+            PvpRules.apply_vs_initial_cooldowns(_plant_bank.packets, night);
+        }
+    }
+
+    /// <summary>
+    /// 僵尸卡槽第 [param index] 张的状态（探针推进 / 检查冷却用；越界返回 null）
+    /// </summary>
+    public SeedPacketState get_packet_state(int index)
+    {
+        return index >= 0 && index < _states.Count ? _states[index] : null;
+    }
+
+    private bool _build_bar()
+    {        var overlay = _screen.get_ui_overlay();
         if (overlay == null)
         {
             Log.Error("[pvp] 拿不到战斗界面覆盖层，僵尸面板装不上");

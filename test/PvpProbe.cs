@@ -2049,6 +2049,63 @@ public partial class PvpProbe : Node2D
 
         var registries = ModLoader.Instance != null ? ModLoader.Instance.registries : null;
 
+        // 对战开局初始冷却（`SeedPacket::SetPacketType()` 的 VS 分支，仅新平衡）：
+        // 原版 `mRefreshTime` 是 tick（100/s），1000 / 2000 / 3500 = 10 / 20 / 35 秒
+        var cooldown_table = new (string Id, bool Night, float Seconds)[]
+        {
+            ("pvz:normal", false, 10.0f),
+            ("pvz:puff_shroom", false, 10.0f),
+            ("pvz:pumpkin", false, 0.0f),
+            ("pvz:zomboni", false, 20.0f),
+            ("pvz:catapult", false, 20.0f),
+            ("pvz:cone", false, 35.0f),
+            ("pvz:dolphin_rider", false, 35.0f),
+            ("pvz:sun_shroom", true, 0.0f),
+            ("pvz:sun_shroom", false, -1.0f),
+            ("pvz:cherry_bomb", false, -1.0f),
+        };
+
+        foreach (var (id, night, seconds) in cooldown_table)
+        {
+            float got = PvpRules.vs_initial_cooldown(new StringName(id), night);
+            if (!Mathf.IsEqualApprox(got, seconds))
+            {
+                _fail($"开局初始冷却 {id}（夜晚={night}）应为 {seconds}s，实际 {got}s");
+            }
+        }
+
+        // 写进一组状态：普通 10 秒、路障 35 秒、没列的（樱桃）保持原样
+        var cd_states = new List<SeedPacketState>();
+        foreach (var id in new[] { "pvz:normal", "pvz:cone", "pvz:cherry_bomb" })
+        {
+            var def = registries != null ? CardRegistry.find(registries, id) : null;
+            var state = new SeedPacketState();
+            if (def == null || !state.setup(def))
+            {
+                _fail($"开局冷却探针拿不到卡 {id}");
+
+                continue;
+            }
+            cd_states.Add(state);
+        }
+
+        if (cd_states.Count == 3)
+        {
+            PvpRules.apply_vs_initial_cooldowns(cd_states, false);
+            Log.Info(
+                $"probe: vs initial cooldown normal={cd_states[0].cooldown_left:0.#} "
+                    + $"cone={cd_states[1].cooldown_left:0.#} cherry={cd_states[2].cooldown_left:0.#}"
+            );
+            if (
+                !Mathf.IsEqualApprox(cd_states[0].cooldown_left, 10.0f)
+                || !Mathf.IsEqualApprox(cd_states[1].cooldown_left, 35.0f)
+                || cd_states[2].cooldown_left > 0.0f
+            )
+            {
+                _fail("开局初始冷却写进状态后数值不对（普通 10 / 路障 35 / 没列的 0）");
+            }
+        }
+
         var flag_spec = PvpRules.make_zombie_spec(
             registries,
             new StringName("pvz:flag"),
@@ -2408,6 +2465,9 @@ public partial class PvpProbe : Node2D
         _press(Key.Right);
 
         await _frames(2);
+
+        // 开局初始冷却（新平衡）：普通僵尸 10 秒，这时候还没就绪 —— 先按到就绪再测「回车放僵尸」
+        director.get_packet_state(director.get_selected())?.start_cooldown(0.0f);
 
         _press(Key.Enter);
 

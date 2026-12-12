@@ -74,6 +74,67 @@ public static class PvpRules
     /// <summary>普通小鬼 id（VS 里落地后倒计时，啃着啃着就自灭）</summary>
     public static readonly StringName IMP_ID = "pvz:imp";
 
+    /// <summary>
+    /// 对战开局初始冷却（`SeedPacket::SetPacketType()` 的 VS 分支，`SeedPacket.cpp` 182-224）。
+    ///
+    /// 只有「新平衡」走（`Challenge::msVSLegacyMode` 时源码直接 `return`，保留卡面冷却）。
+    /// 原版单位是 tick（100/s），`mRefreshTime` 就是 `1000 / 2000 / 3500` —— 换成秒是 10 / 20 / 35：
+    ///  - 小喷菇 / 普通僵尸 10 秒；
+    ///  - 南瓜头 0（35 → 0，开局就能种）；
+    ///  - 冰车 / 投石车 20 秒（35 → 20）；
+    ///  - 路障 / 雪橇 / 潜水 / 海豚骑士 / 僵尸球 35 秒（20 → 35）；
+    ///  - 夜晚的阳光菇 0（`StageIsNight()` 那一条）。
+    ///
+    /// 返回 -1 = 这张卡不在表里，调用方保持原冷却。
+    /// </summary>
+    public static float vs_initial_cooldown(StringName card_id, bool night)
+    {
+        switch (card_id.ToString())
+        {
+            case "pvz:puff_shroom":
+            case "pvz:normal":
+                return 10.0f;
+            case "pvz:pumpkin":
+                return 0.0f;
+            case "pvz:zomboni":
+            case "pvz:catapult":
+                return 20.0f;
+            case "pvz:cone":
+            case "pvz:bobsled":
+            case "pvz:snorkel":
+            case "pvz:dolphin_rider":
+            case "pvz:zomblob":
+                return 35.0f;
+            case "pvz:sun_shroom":
+                return night ? 0.0f : -1.0f;
+            default:
+                return -1.0f;
+        }
+    }
+
+    /// <summary>
+    /// 把开局初始冷却写进一组卡槽状态（僵尸卡槽 / 植物卡槽共用；不在表里的卡原样不动）。
+    /// </summary>
+    public static void apply_vs_initial_cooldowns(IReadOnlyList<SeedPacketState> states, bool night)
+    {
+        if (states == null)
+        {
+            return;
+        }
+        foreach (SeedPacketState state in states)
+        {
+            if (state == null || state.card == null)
+            {
+                continue;
+            }
+            float seconds = vs_initial_cooldown(state.card.id, night);
+            if (seconds >= 0.0f)
+            {
+                state.start_cooldown(seconds);
+            }
+        }
+    }
+
     /// <summary>场上同时最多的墓碑数（含开局那几座）</summary>
     public const int MAX_GRAVES = 8;
 
