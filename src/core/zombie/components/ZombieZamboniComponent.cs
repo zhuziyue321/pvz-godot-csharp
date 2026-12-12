@@ -346,7 +346,12 @@ public partial class ZombieZamboniComponent : Node
 			{
 				return 0.0f;
 			}
-			float t = animator.get_playback_position(animator.get_current_animation());
+			// 原版 `aBodyReanim->mAnimTime` 是**原版秒数**（`wheelie1` 16 帧 / 12 fps ≈ 1.33 秒），
+			// 而 `get_playback_position()` 给的是**资源自身**的秒数（`wheelie1` 只有 0.5 秒）。
+			// 不折算回原版秒数的话 t 永远到不了 0.7，爆胎那 2.8 秒一次都不会抖。
+			float pos = animator.get_playback_position(animator.get_current_animation());
+			float speed = _zombie._zamboni_wheelie_anim_speed(_flipped);
+			float t = speed > 0.0001f ? pos / speed : pos;
 			float p = Mathf.Clamp((t - SHAKE_START_SECONDS) / (SHAKE_FULL_SECONDS - SHAKE_START_SECONDS),
 				0.0f, 1.0f);
 			// 原版 `CURVE_EASE_OUT` = `TodCurveInvQuad(t)` = `2t - t²`
