@@ -227,8 +227,9 @@ void fragment()
 	///
 	/// R2GA 烘焙不带 render group，同一条动画里两条互斥的轨道（玉米投手的
 	/// `Cornpult_kernal` / `Cornpult_butter`）会被一起画出来；原版靠 render group 二选一，
-	/// 这里运行期把不要的那条按下去。与 `_hidden_prefixes` 的区别：那套是整表遮罩
-	/// （没点名的部件也会被写成可见），这套只压点名的部件，其余照旧听动画的 `visible` 轨道。
+	/// 这里运行期把不要的那条按下去。与 `_hidden_prefixes` 的区别：那套是类型遮罩
+	/// （只按点名的部件，没点名的交给动画的 `visible` 轨道，见 `_mask_target`），
+	/// 这套可以在任意一段动画里临时把点名的部件按死，不管动画怎么说。
 	/// </summary>
 	private string[] _hidden_part_prefixes = System.Array.Empty<string>();
 
@@ -254,9 +255,15 @@ void fragment()
 	private System.Collections.Generic.List<string> _sprite_names = new System.Collections.Generic.List<string>();
 
 	/// <summary>
-	/// 遮罩算出来的目标可见性；`set_visibility_mask` / 并集变动时才重算
+	/// 遮罩算出来的目标可见性：`1` 强制显示、`-1` 强制隐藏、`0` 不碰（听动画的 `visible` 轨道）。
+	///
+	/// 三态是必须的：原版 render group 只负责**按类型**按下头盔 / 盾牌这类部件，
+	/// 其余部件本来就该由 reanim 每帧的空白帧（`&lt;f&gt;-1&lt;/f&gt;` → R2GA 导成 `visible = false`）
+	/// 决定。遮罩若把「没点名」的部件一并写成可见，就会盖掉动画自己的隐藏帧 ——
+	/// 潜水僵尸水族馆里那张多出来的通气管 / 咬嘴贴图就是这么冒出来的
+	/// （`aquarium_swim` 里这两条轨道是 `visible = false`，位置还留着别的片段的坐标）。
 	/// </summary>
-	private bool[] _mask_target = System.Array.Empty<bool>();
+	private sbyte[] _mask_target = System.Array.Empty<sbyte>();
 
 	private bool _mask_dirty = true;
 
@@ -1424,6 +1431,9 @@ void fragment()
 	/// 但只有**当前这段动画真的带 `visible` 轨道**时才会被写回（`_anim_writes_visible`）——
 	/// 绝大多数动画没有这条轨道，此时每帧压一遍纯属白干，`_Process` 会直接跳过。
 	/// 目标值本身只在遮罩 / 并集变动时重算（`_mask_dirty`），避免每帧做前缀比较。
+	///
+	/// 没被遮网点名的部件**不碰**（目标 `0`）：它们的可见性由动画的 `visible` 轨道说了算，
+	/// 见 `_mask_target` 的说明。
 	/// </summary>
 	public void _apply_mask()
 	{
@@ -1437,10 +1447,16 @@ void fragment()
 		}
 		for (int index = 0; index < _sprites.Count; index++)
 		{
-			/* 已经是目标值就别赋值：跨 interop 的 setter 比读一次贵得多 */
-			if (_sprites[index].Visible != _mask_target[index])
+			sbyte target = _mask_target[index];
+			if (target == 0)
 			{
-				_sprites[index].Visible = _mask_target[index];
+				continue;
+			}
+			bool wanted = target > 0;
+			/* 已经是目标值就别赋值：跨 interop 的 setter 比读一次贵得多 */
+			if (_sprites[index].Visible != wanted)
+			{
+				_sprites[index].Visible = wanted;
 			}
 		}
 	}
@@ -1483,13 +1499,28 @@ void fragment()
 	private void _rebuild_mask_target()
 	{
 		bool union_only = _force_visible.Count > 0;
-		bool[] target = new bool[_sprites.Count];
+		sbyte[] target = new sbyte[_sprites.Count];
 		for (int index = 0; index < _sprites.Count; index++)
 		{
 			string node_name = index < _sprite_names.Count ? _sprite_names[index] : _sprites[index].Name.ToString();
-			target[index] = union_only
-					? _force_visible.ContainsKey(node_name) || _is_forced_shown(node_name)
-					: _is_visible_by_mask(node_name);
+			if (union_only)
+			{
+				/* 并集：点过亮的显示，其余一律按下去（叠层动画是「只画这几条」的语义） */
+				target[index] = _force_visible.ContainsKey(node_name) || _is_forced_shown(node_name) ? (sbyte)1 : (sbyte)-1;
+			}
+			else if (_is_forced_shown(node_name))
+			{
+				target[index] = 1;
+			}
+			else if (_is_hidden_by_mask(node_name))
+			{
+				target[index] = -1;
+			}
+			else
+			{
+				/* 没点名：听动画的 `visible` 轨道（空白帧 / 眨眼这类显隐全靠它） */
+				target[index] = 0;
+			}
 		}
 		_mask_target = target;
 		_mask_dirty = false;
@@ -1576,23 +1607,16 @@ void fragment()
 		return false;
 	}
 
-	public bool _is_visible_by_mask(string node_name)
+	public bool _is_hidden_by_mask(string node_name)
 	{
-		foreach (string prefix in _shown_prefixes)
+		foreach (string prefix in _hidden_prefixes)
 		{
 			if (node_name.StartsWith(prefix))
 			{
 				return true;
 			}
 		}
-		foreach (string prefix in _hidden_prefixes)
-		{
-			if (node_name.StartsWith(prefix))
-			{
-				return false;
-			}
-		}
-		return true;
+		return false;
 	}
 
 	public void _on_player_animation_finished(StringName anim_name)
