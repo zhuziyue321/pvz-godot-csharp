@@ -48,9 +48,11 @@ public static class PvpExtraZombies
         {
             { (Variant)"id", (Variant)"pvp:super_fan_imp" },
             { (Variant)"name", (Variant)"爆炸小鬼" },
-            { (Variant)"reanim", (Variant)"Zombie_imp" },
-            { (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie_imp/Zombie_imp.scn" },
-            { (Variant)"animations", (Variant)new GodotArray { (Variant)"land", (Variant)"thrown", (Variant)"walk", (Variant)"eat", (Variant)"death", (Variant)"head1", (Variant)"head2" } },
+            { (Variant)"reanim", (Variant)"Zombie_super_fan_imp" },
+            // 电视版 `Zombie_super_fan_imp.reanim.compiled` 解回来的场景（38 轨 × 175 帧，12 fps）：
+            // 比小鬼多 `whistle`（第 104~123 帧，吹哨）和 `explode`（124~174，炸开）
+            { (Variant)"scene", (Variant)"res://mods/pvp/assets/reanim/pvp/super_fan_imp/Zombie_super_fan_imp.tscn" },
+            { (Variant)"animations", (Variant)new GodotArray { (Variant)"land", (Variant)"thrown", (Variant)"walk", (Variant)"eat", (Variant)"death", (Variant)"head1", (Variant)"head2", (Variant)"whistle", (Variant)"explode" } },
             { (Variant)"value", (Variant)1 },
             { (Variant)"level", (Variant)99 },
             { (Variant)"wave", (Variant)1 },

@@ -31,6 +31,12 @@ public partial class PvpSuperFanImpComponent : Node
     /// <summary>`anim_explode` 播到 0.20 秒才引爆</summary>
     public const float POP_DELAY_SECONDS = 0.2f;
 
+    /// <summary>
+    /// 电视版 `anim_whistle` 的长度：第 104~123 帧、12 fps（R2Ga 烘出来的 `whistle.tres`
+    /// 长度就是 19/12 = 1.583 秒）；104 起才是吹哨蓄力，0~103 帧仍是小鬼那几段
+    /// </summary>
+    public const float WHISTLE_SECONDS = 19.0f / 12.0f;
+
     /// <summary>原版 `SuperFanImpPlantRadius` / `SuperFanImpZombieRadius`</summary>
     public const float POP_PLANT_RADIUS = 40.0f;
 
@@ -47,11 +53,22 @@ public partial class PvpSuperFanImpComponent : Node
 
     public const string SOUND_EXPLOSION = "res://pak/sounds/explosion.ogg";
 
+    /// <summary>本模组给这只僵尸烘的 reanim 名；完整动画名是 `<reanim>_<后缀>`</summary>
+    public const string REANIM_NAME = "Zombie_super_fan_imp";
+
     private Zombie _zombie = null;
 
     private bool _armed = false;
 
-    private bool _popping = false;
+    /// <summary>自爆两段：先 `whistle` 蓄力，再 `explode` 炸开（原版 `PHASE_IMP_POPPING`）</summary>
+    private enum PopPhase
+    {
+        None,
+        Whistle,
+        Explode,
+    }
+
+    private PopPhase _phase = PopPhase.None;
 
     private bool _exploded = false;
 
@@ -130,7 +147,7 @@ public partial class PvpSuperFanImpComponent : Node
 
     public bool is_popping()
     {
-        return _popping;
+        return _phase != PopPhase.None;
     }
 
     public override void _Process(double delta)
@@ -153,7 +170,16 @@ public partial class PvpSuperFanImpComponent : Node
         {
             return;
         }
-        if (_popping)
+        if (_phase == PopPhase.Whistle)
+        {
+            _pop_wait -= delta;
+            if (_pop_wait <= 0.0f)
+            {
+                _begin_explode();
+            }
+            return;
+        }
+        if (_phase == PopPhase.Explode)
         {
             _pop_wait -= delta;
             if (_pop_wait <= 0.0f)
@@ -174,13 +200,13 @@ public partial class PvpSuperFanImpComponent : Node
     }
 
     /// <summary>
-    /// 原版 `anim_explode`（PLAY_ONCE_AND_HOLD，12fps）：工程的小鬼场景没有这根轨道，
-    /// 所以只停步、停啃，0.20 秒后直接炸（见 `docs/模块/僵尸.md` 的差异）
+    /// 原版 `PHASE_IMP_POPPING` 第一段：停步停啃，播 `anim_whistle` 蓄力
+    /// （电视版 `Zombie_super_fan_imp.reanim` 第 104~123 帧；0~103 帧仍是小鬼那几段）
     /// </summary>
     public void _begin_pop()
     {
-        _popping = true;
-        _pop_wait = POP_DELAY_SECONDS;
+        _phase = PopPhase.Whistle;
+        _pop_wait = WHISTLE_SECONDS;
         if (_zombie.walk != null)
         {
             _zombie.walk.passive = true;
@@ -190,6 +216,32 @@ public partial class PvpSuperFanImpComponent : Node
         {
             _zombie.eat.target = null;
         }
+        _play_role_once("whistle");
+    }
+
+    /// <summary>
+    /// 第二段：吹完哨播 `anim_explode`（第 124~174 帧），0.20 秒后 `DoSpecial()`
+    /// 换成电视版的场景后这根轨道就有了，不再像以前那样干站着
+    /// </summary>
+    public void _begin_explode()
+    {
+        _phase = PopPhase.Explode;
+        _pop_wait = POP_DELAY_SECONDS;
+        _play_role_once("explode");
+    }
+
+    /// <summary>
+    /// 播一段只放一次的动作：场景里的动画名是 `<reanim>_<后缀>`，先让动画器按角色解析，
+    /// 拿不到（还没 setup / 定义里没登记）再按约定名兜底
+    /// </summary>
+    private void _play_role_once(StringName role)
+    {
+        StringName full = _zombie.animator != null ? _zombie.animator.resolve_role_name(role) : "";
+        if (full == "")
+        {
+            full = new StringName(REANIM_NAME + "_" + role.ToString());
+        }
+        _zombie.play_animation(full, false);
     }
 
     /// <summary>
