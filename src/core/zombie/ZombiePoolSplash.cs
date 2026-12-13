@@ -131,12 +131,12 @@ public partial class ZombiePoolSplash : Node2D
 	/// <summary>
 	/// 在泳池里放一次水花（节点自己入树、播完自毁）
 	///
-	/// [param host] 溅水的僵尸（提供父层 / 层级）
+	/// [param host] 溅水的实体（只取父层 / 位置 / 层级，`Node2D` 即可）
 	/// [param offset] 相对僵尸原点的偏移（照原版 `PoolSplash()` 的几组数）
 	/// [param scale] 水环缩放（普通 `(0.8, 0.8)`；潜水僵尸跳水 `(1.2, 0.8)`）
 	/// [param burst] `Burst.FULL` = 水滴 + 水面碎花；`Burst.JUMP` = 只有水滴
 	/// </summary>
-	public static ZombiePoolSplash spawn(Zombie host, Vector2 offset, Vector2 scale, Burst burst = Burst.FULL)
+	public static ZombiePoolSplash spawn(Node2D host, Vector2 offset, Vector2 scale, Burst burst = Burst.FULL)
 	{
 		if (host == null || !host.IsInsideTree())
 		{

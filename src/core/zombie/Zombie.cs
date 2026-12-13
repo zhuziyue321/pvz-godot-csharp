@@ -26,9 +26,9 @@ namespace Pvz;
 ///
 /// P0-2 起按能力接口拆依赖（`docs/架构/重构路线.md`）：通用三项（位姿 `IEntityPose` /
 /// 动画 `IEntityAnim` / 战斗 `IEntityCombat`）由 `Entity` 实现，本类只补僵尸特有的
-/// `IZombieBattle`；冻 / 减速的门槛由各组件实现 `IZombieChillGate` 自答。
+/// `IZombieBattle`；泳池那一块给 `ZombiePoolComponent` 单独收成 `IZombiePoolHost`；冻 / 减速的门槛由各组件实现 `IZombieChillGate` 自答。
 /// </summary>
-public partial class Zombie : Entity, IZombieBattle
+public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost
 {
 	/// <summary>
 	/// 走进房子（原版 `Board::ZombiesWon()` 的触发点）：由行走组件到 `BOARD_EDGE` 时发一次
@@ -1305,6 +1305,11 @@ public partial class Zombie : Entity, IZombieBattle
 	/// 出水 / 呆在岸上时仍是 `_in_pool`，但走路要换回 `walk`
 	/// </summary>
 	private bool _swimming = false;
+
+	/// <summary>
+	/// 战斗地图缓存（`get_battle_map()` 首次爬父链后记住；场景切换时整只一起没了，不用清）
+	/// </summary>
+	private BattleMap _battle_map = null;
 
 	/// <summary>
 	/// 是否已被推车碾到（状态单独存一份，避免同一帧多次 `mow_down()`）
@@ -5678,6 +5683,78 @@ public partial class Zombie : Entity, IZombieBattle
 		{
 			shadow.Visible = true;
 		}
+	}
+
+	/// <summary>
+	/// 现在是不是普通走路段（`IZombiePoolHost` 窄口：组件不读 `State`，只要「能不能切 walk」）
+	/// </summary>
+	public bool is_walking()
+	{
+		return state == State.WALK;
+	}
+
+	/// <summary>
+	/// 已经在倒地收场（`IZombiePoolHost` 窄口：池子逻辑这期间不碰位置 / 沉浮）
+	/// </summary>
+	public bool is_dying()
+	{
+		return state == State.DIE;
+	}
+
+	/// <summary>
+	/// 气球在爆气 / 下落 / 落水自沉那几段（`IZombiePoolHost` 窄口：竖直位置归气球组件，池子别抢）
+	/// </summary>
+	public bool is_balloon_airborne()
+	{
+		return balloon != null && balloon.is_airborne_phase();
+	}
+
+	/// <summary>
+	/// 显 / 藏影子（`IZombiePoolHost` 窄口：进水藏、出水放回来）
+	/// </summary>
+	public void set_shadow_visible(bool visible)
+	{
+		if (shadow != null)
+		{
+			shadow.Visible = visible;
+		}
+	}
+
+	/// <summary>
+	/// 战斗地图（`IZombiePoolHost` 窄口）：首次爬父链，之后缓存；入树前调用返回 null，下一帧再取
+	/// </summary>
+	public BattleMap get_battle_map()
+	{
+		if (_battle_map != null && IsInstanceValid(_battle_map))
+		{
+			return _battle_map;
+		}
+		_battle_map = find_battle_map();
+		return _battle_map;
+	}
+
+	/// <summary>
+	/// 进水那一下的入水声（`IZombiePoolHost` 窄口：潜水跳水的定时水花用）
+	/// </summary>
+	public void play_water_enter_sound()
+	{
+		if (!IsInsideTree())
+		{
+			return;
+		}
+		AudioStream stream = AssetRegistry.get_audio(WATER_ENTER_SOUND);
+		if (stream != null)
+		{
+			SoundManager.Instance.play_sfx_with_pool(stream);
+		}
+	}
+
+	/// <summary>
+	/// 普通进出水的溅水声（`IZombiePoolHost` 窄口：气球沉水等收场用）
+	/// </summary>
+	public void play_pool_splash_sound()
+	{
+		_play_pool_splash(POOL_SPLASH_SOUND);
 	}
 
 	/// <summary>

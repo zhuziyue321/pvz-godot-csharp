@@ -9,7 +9,7 @@ namespace Pvz;
 /// 僵尸的泳池进出 / 沉浮：照原版 `Zombie::CheckForPool()` / `UpdateZombiePool()` /
 /// `UpdateZombieSnorkel()` 的完整口径。
 ///
-/// 只做「什么时候算在水里、水里多深」，画面挂件与动画切换归宿主：
+/// 只做「什么时候算在水里、水里多深」，宿主面收在 `IZombiePoolHost`（P0-2 第三批）：
 ///   · `Zombie.enter_pool()` / `exit_pool()` 挂鸭子圈 + 水面波纹、藏／放影子、切泳姿；
 ///   · 水花声在宿主（`Zombie._play_pool_splash()`），水环 / 粒子在 `ZombiePoolSplash`；
 ///   · 潜水的泳姿 / 跳水 / 上浮动画仍由 `Zombie` 的动画状态机播，这里只报相位。
@@ -118,17 +118,15 @@ public partial class ZombiePoolComponent : Node
 		DOWN_FROM_EAT,
 	}
 
-	private Zombie _zombie = null;
+	private IZombiePoolHost _zombie = null;
 
 	/// <summary>
-	/// 地图缓存（僵尸挂在 `Lawn` 下，`Lawn` 的父节点就是 `BattleMap`）
+	/// 宿主还活着（`IZombiePoolHost` 不是 `GodotObject`，`IsInstanceValid` 要拿节点本体判）
 	/// </summary>
-	private BattleMap _map = null;
-
-	/// <summary>
-	/// 缓存的管理器（只为问冰川菇冰冻剩多久）
-	/// </summary>
-	private Node _manager = null;
+	private bool _host_valid()
+	{
+		return _zombie is GodotObject node && GodotObject.IsInstanceValid(node);
+	}
 
 	/// <summary>
 	/// 本只按潜水僵尸口径跑（跳水 / 泳姿 / 出水）
@@ -158,10 +156,11 @@ public partial class ZombiePoolComponent : Node
 	/// </summary>
 	private bool _tube_shown = false;
 
-	public void setup(Zombie host)
+	public void setup(IZombiePoolHost host)
 	{
 		_zombie = host;
-		_snorkel = host.definition != null && host.definition.is_snorkel();
+		ZombieDef def = host.get_def();
+		_snorkel = def != null && def.is_snorkel();
 	}
 
 	/// <summary>
@@ -198,7 +197,7 @@ public partial class ZombiePoolComponent : Node
 	/// </summary>
 	public bool is_submerged()
 	{
-		if (!_snorkel || _zombie == null || !GodotObject.IsInstanceValid(_zombie))
+		if (!_snorkel || !_host_valid())
 		{
 			return false;
 		}
@@ -213,26 +212,24 @@ public partial class ZombiePoolComponent : Node
 	/// </summary>
 	public bool is_settled_in_pool()
 	{
-		return _zombie != null && GodotObject.IsInstanceValid(_zombie)
-			&& _zombie.is_in_pool() && _height == Height.NORMAL;
+		return _host_valid() && _zombie.is_in_pool() && _height == Height.NORMAL;
 	}
 
 	public override void _Process(double delta)
 	{
-		if (_zombie == null || !GodotObject.IsInstanceValid(_zombie) || !_zombie.is_alive())
+		if (!_host_valid() || !_zombie.is_alive())
 		{
 			return;
 		}
 		// 出土 / 被碾 / 倒地时位置不受控，别在这几段改水里状态
-		if (_zombie.state == Zombie.State.RISE || _zombie.state == Zombie.State.MOWERED
-			|| _zombie.state == Zombie.State.DIE)
+		if (_zombie.is_rising() || _zombie.is_mowered() || _zombie.is_dying())
 		{
 			return;
 		}
 		// 鸭子圈类型自己（图鉴 / 选卡预览那只）：原版 `LoadPlainZombieReanim()` 的
 		// `|| mZombieType == ZOMBIE_DUCKY_TUBE` 无条件挂圈，跟场地、行都没关系；
 		// 它又不在 `ZombieTypeCanGoInPool()` 里，所以到此为止，不参与沉浮。
-		if (_zombie.definition != null && _zombie.definition.is_ducky_tube())
+		if (_zombie.get_def() != null && _zombie.get_def().is_ducky_tube())
 		{
 			if (!_tube_shown)
 			{
@@ -241,23 +238,19 @@ public partial class ZombiePoolComponent : Node
 			}
 			return;
 		}
-		Variant map = _resolve_map();
-		if (map.VariantType == Variant.Type.Nil)
+		BattleMap map = _zombie.get_battle_map();
+		if (map == null || !map.is_pool_stage())
 		{
 			return;
 		}
-		GodotObject map_obj = map.AsGodotObject();
-		if (!map_obj.Call("is_pool_stage").AsBool())
-		{
-			return;
-		}
-		if (!ZombieWaves.can_enter_pool(_zombie.id))
+		ZombieDef def = _zombie.get_def();
+		if (def == null || !ZombieWaves.can_enter_pool(def.id))
 		{
 			return;
 		}
 		// 海豚骑士的进出水归 `ZombieDolphinComponent`（700~720 跳水 / 左沿出水），
 		// 不能同时走普通系的 680 线，否则两套判定抢同一只
-		if (_zombie.definition != null && _zombie.definition.is_dolphin_rider())
+		if (def.is_dolphin_rider())
 		{
 			return;
 		}
@@ -269,11 +262,11 @@ public partial class ZombiePoolComponent : Node
 		// 原版 `CheckForPool()` 只在 `mZombieHeight == HEIGHT_ZOMBIE_NORMAL` 时判：
 		// 气球爆气 / 下落 / 落水自沉这几段的竖直位置归 `ZombieBalloonComponent`，这里不能抢，
 		// 否则会在半空给一只正在往下掉的气球套圈、撒水花，还把它的 `mBodyY` 每帧改回去
-		if (_zombie.balloon != null && _zombie.balloon.is_airborne_phase())
+		if (_zombie.is_balloon_airborne())
 		{
 			return;
 		}
-		if (!map_obj.Call("is_pool_row", _zombie.lane).AsBool())
+		if (!map.is_pool_row(_zombie.get_lane()))
 		{
 			// 不在水道行就不可能在水里（换行 / 模组挪行时兜底）
 			if (_zombie.is_in_pool())
@@ -287,12 +280,12 @@ public partial class ZombiePoolComponent : Node
 				_phase = SnorkelPhase.WALKING;
 				_height = Height.NORMAL;
 				_zombie.set_motion_hold(false);
-				if (_zombie.shadow != null && _zombie.is_alive())
+				if (_zombie.is_alive())
 				{
-					_zombie.shadow.Visible = true;
+					_zombie.set_shadow_visible(true);
 				}
 				_roll_walk_speed();
-				if (_zombie.state == Zombie.State.WALK)
+				if (_zombie.is_walking())
 				{
 					_zombie.play_walk(0.0f);
 				}
@@ -384,7 +377,7 @@ public partial class ZombiePoolComponent : Node
 		_zombie.enter_pool(!balloon);
 		if (!balloon)
 		{
-			ZombiePoolSplash.spawn(_zombie, SPLASH_OFFSET, POOL_SPLASH_SCALE, ZombiePoolSplash.Burst.FULL);
+			ZombiePoolSplash.spawn(_zombie.get_host_node(), SPLASH_OFFSET, POOL_SPLASH_SCALE, ZombiePoolSplash.Burst.FULL);
 		}
 	}
 
@@ -395,7 +388,7 @@ public partial class ZombiePoolComponent : Node
 	{
 		_height = Height.OUT_OF_POOL;
 		_zombie.exit_pool();
-		ZombiePoolSplash.spawn(_zombie, SPLASH_OFFSET, POOL_SPLASH_SCALE, ZombiePoolSplash.Burst.FULL);
+		ZombiePoolSplash.spawn(_zombie.get_host_node(), SPLASH_OFFSET, POOL_SPLASH_SCALE, ZombiePoolSplash.Burst.FULL);
 	}
 
 	#endregion
@@ -450,15 +443,10 @@ public partial class ZombiePoolComponent : Node
 	{
 		_phase = SnorkelPhase.JUMPING;
 		_jump_splashed = false;
-		if (_zombie.walk != null)
-		{
-			_zombie.walk.set_speed(SNORKEL_SWIM_SPEED);
-		}
+		_zombie.set_walk_speed(SNORKEL_SWIM_SPEED);
+
 		// 原版 `HasShadow()`：`PHASE_SNORKEL_INTO_POOL` 期间不画影子（这时还没 `mInPool`）
-		if (_zombie.shadow != null)
-		{
-			_zombie.shadow.Visible = false;
-		}
+		_zombie.set_shadow_visible(false);
 		_jump_length = _zombie.play_pool_jump();
 		_jump_left = _jump_length;
 		if (_jump_length <= 0.0f)
@@ -491,13 +479,9 @@ public partial class ZombiePoolComponent : Node
 	/// </summary>
 	public void _play_jump_splash()
 	{
-		ZombiePoolSplash.spawn(_zombie, SNORKEL_SPLASH_OFFSET, SNORKEL_SPLASH_SCALE,
+		ZombiePoolSplash.spawn(_zombie.get_host_node(), SNORKEL_SPLASH_OFFSET, SNORKEL_SPLASH_SCALE,
 			ZombiePoolSplash.Burst.JUMP);
-		var stream = AssetRegistry.get_audio(Zombie.WATER_ENTER_SOUND);
-		if (stream != null)
-		{
-			SoundManager.Instance.play_sfx_with_pool(stream);
-		}
+		_zombie.play_water_enter_sound();
 	}
 
 	/// <summary>
@@ -511,10 +495,7 @@ public partial class ZombiePoolComponent : Node
 		_set_altitude(_altitude);
 		_zombie.enter_pool(false);
 		_zombie.set_swimming(true);
-		if (_zombie.walk != null)
-		{
-			_zombie.walk.set_speed(SNORKEL_SWIM_SPEED);
-		}
+		_zombie.set_walk_speed(SNORKEL_SWIM_SPEED);
 		_zombie.play_walk(0.0f);
 	}
 
@@ -536,11 +517,11 @@ public partial class ZombiePoolComponent : Node
 			return;
 		}
 		float x = _zombie.Position.X;
-		if (_zombie.facing < 0 && x <= SNORKEL_EXIT_X)
+		if (_zombie.get_facing() < 0 && x <= SNORKEL_EXIT_X)
 		{
 			_start_climb(-SNORKEL_OUT_SHIFT);
 		}
-		else if (_zombie.facing > 0 && x > SNORKEL_BACKWARD_EXIT_X)
+		else if (_zombie.get_facing() > 0 && x > SNORKEL_BACKWARD_EXIT_X)
 		{
 			_start_climb(SNORKEL_OUT_SHIFT);
 		}
@@ -562,7 +543,7 @@ public partial class ZombiePoolComponent : Node
 		_zombie.begin_pool_climb();
 		_altitude = -SNORKEL_OUT_DEPTH;
 		_set_altitude(_altitude);
-		ZombiePoolSplash.spawn(_zombie, SPLASH_OFFSET, POOL_SPLASH_SCALE, ZombiePoolSplash.Burst.FULL);
+		ZombiePoolSplash.spawn(_zombie.get_host_node(), SPLASH_OFFSET, POOL_SPLASH_SCALE, ZombiePoolSplash.Burst.FULL);
 	}
 
 	/// <summary>
@@ -572,14 +553,14 @@ public partial class ZombiePoolComponent : Node
 	/// </summary>
 	private void _roll_walk_speed()
 	{
-		if (_zombie == null || _zombie.walk == null)
+		if (_zombie == null)
 		{
 			return;
 		}
-		ZombieDef def = _zombie.definition;
+		ZombieDef def = _zombie.get_def();
 		float min = def != null ? def.walk_speed_min : ZombieDef.DEFAULT_WALK_SPEED_MIN;
 		float max = def != null ? def.walk_speed_max : ZombieDef.DEFAULT_WALK_SPEED_MAX;
-		_zombie.walk.set_speed((float)GD.RandRange(min, max));
+		_zombie.set_walk_speed((float)GD.RandRange(min, max));
 	}
 
 	/// <summary>
@@ -588,8 +569,7 @@ public partial class ZombiePoolComponent : Node
 	/// </summary>
 	public bool begin_down_from_eat()
 	{
-		if (!_snorkel || _phase != SnorkelPhase.SWIMMING || _zombie == null
-			|| !GodotObject.IsInstanceValid(_zombie))
+		if (!_snorkel || _phase != SnorkelPhase.SWIMMING || !_host_valid())
 		{
 			return false;
 		}
@@ -617,7 +597,7 @@ public partial class ZombiePoolComponent : Node
 			return;
 		}
 		_phase = SnorkelPhase.SWIMMING;
-		if (_zombie == null || !GodotObject.IsInstanceValid(_zombie))
+		if (!_host_valid())
 		{
 			return;
 		}
@@ -626,10 +606,7 @@ public partial class ZombiePoolComponent : Node
 		{
 			return;
 		}
-		if (_zombie.walk != null)
-		{
-			_zombie.walk.set_speed(SNORKEL_SWIM_SPEED);
-		}
+		_zombie.set_walk_speed(SNORKEL_SWIM_SPEED);
 		_zombie.play_walk(0.0f);
 	}
 
@@ -652,14 +629,15 @@ public partial class ZombiePoolComponent : Node
 	/// </summary>
 	public void _balloon_drown()
 	{
-		ZombiePoolSplash.spawn(_zombie, SPLASH_OFFSET, POOL_SPLASH_SCALE, ZombiePoolSplash.Burst.FULL);
-		_zombie._play_pool_splash(Zombie.POOL_SPLASH_SOUND);
+		ZombiePoolSplash.spawn(_zombie.get_host_node(), SPLASH_OFFSET, POOL_SPLASH_SCALE, ZombiePoolSplash.Burst.FULL);
+		_zombie.play_pool_splash_sound();
 		_zombie.die_with_loot("pool_drown");
 	}
 
 	public bool _is_balloon()
 	{
-		return _zombie.definition != null && _zombie.definition.is_balloon();
+		ZombieDef def = _zombie != null ? _zombie.get_def() : null;
+		return def != null && def.is_balloon();
 	}
 
 	/// <summary>
@@ -668,12 +646,8 @@ public partial class ZombiePoolComponent : Node
 	/// </summary>
 	public bool _pool_frozen()
 	{
-		Node owner = _resolve_manager();
-		if (owner == null)
-		{
-			return false;
-		}
-		return owner.Call("is_pool_frozen").AsBool();
+		BattleMap map = _resolve_map();
+		return map != null && map.is_pool_frozen();
 	}
 
 	/// <summary>
@@ -681,33 +655,8 @@ public partial class ZombiePoolComponent : Node
 	/// </summary>
 	public float _pool_ice_left()
 	{
-		Node owner = _resolve_manager();
-		if (owner == null)
-		{
-			return 0.0f;
-		}
-		return owner.Call("get_pool_ice_left").AsSingle();
-	}
-
-	/// <summary>
-	/// 往上找地图（认 `is_pool_frozen`，不写死类型与层数）；找到一次就记住
-	///
-	/// 僵尸挂 `Lawn` 下、`Lawn` 的父就是 `BattleMap`，所以这一层能直接问到；
-	/// `BattleManager` 是地图的兄弟节点，父链搜不到，冰封计时由地图转一手。
-	/// </summary>
-	public Node _resolve_manager()
-	{
-		if (_manager != null && GodotObject.IsInstanceValid(_manager))
-		{
-			return _manager;
-		}
-		Node node = _zombie != null ? _zombie.GetParent() : null;
-		while (node != null && !node.HasMethod("is_pool_frozen"))
-		{
-			node = node.GetParent();
-		}
-		_manager = node;
-		return _manager;
+		BattleMap map = _resolve_map();
+		return map != null ? map.get_pool_ice_left() : 0.0f;
 	}
 
 	/// <summary>
@@ -724,25 +673,18 @@ public partial class ZombiePoolComponent : Node
 	public void _set_altitude(float value)
 	{
 		_altitude = value;
-		if (_zombie != null && GodotObject.IsInstanceValid(_zombie))
+		if (_host_valid())
 		{
 			_zombie.set_visual_offset(-value);
 		}
 	}
 
 	/// <summary>
-	/// 从僵尸的父层（`Lawn`）往上取地图；取不到就每帧重试（入树顺序不保证）
+	/// 战斗地图（缓存与父链解析都归宿主 `Zombie.get_battle_map()`，组件不再自己爬树）
 	/// </summary>
 	public BattleMap _resolve_map()
 	{
-		if (_map != null && GodotObject.IsInstanceValid(_map))
-		{
-			return _map;
-		}
-		Node lawn = _zombie.GetParent();
-		Node candidate = lawn?.GetParent();
-		_map = candidate as BattleMap;
-		return _map;
+		return _zombie != null ? _zombie.get_battle_map() : null;
 	}
 
 	/// <summary>
@@ -764,7 +706,7 @@ public partial class ZombiePoolComponent : Node
 		{
 			return false;
 		}
-		return map.is_pool_cell(col, _zombie.lane);
+		return map.is_pool_cell(col, _zombie.get_lane());
 	}
 
 	#endregion
