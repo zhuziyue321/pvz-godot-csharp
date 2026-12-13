@@ -422,6 +422,11 @@ public partial class BattleManager : Node
 	public GraveService grave_service = null;
 
 	/// <summary>
+	/// 本场共享上下文（地图 / 战场层 / 管理器 / 关卡）：入场实体人手一份（`Entity.context`）
+	/// </summary>
+	public BattleContext context = null;
+
+	/// <summary>
 	/// 蹦极服务（首次配蹦极 / 选目标才建；选格权重与抓植物都在 `BungeeService` 里）
 	/// </summary>
 	public BungeeService bungee_service = null;
@@ -2380,6 +2385,7 @@ public partial class BattleManager : Node
 			zombie.adopt_entity_id(entity_id);
 		}
 		zombie.Position = at;
+		zombie.context ??= _get_context();
 		_register_zombie(zombie);
 		if (play_foley)
 		{
@@ -2980,6 +2986,24 @@ public partial class BattleManager : Node
 	/// 本类只管「把场景数据交给它」，然后问它要 `Lawn` 层。宿主只负责把地图实例
 	/// 摆进 `MapSlot`（层序：地图 < HUD < 手持物）。
 	/// </summary>
+	public void _refresh_context()
+	{
+		_get_context();
+	}
+
+	/// <summary>
+	/// 取本场上下文（懒建 + 每次刷新地图 / 战场层 / 关卡引用；实体入场时注入）
+	/// </summary>
+	public BattleContext _get_context()
+	{
+		context ??= new BattleContext();
+		context.map = map;
+		context.battlefield = get_battlefield();
+		context.manager = this;
+		context.level = level;
+		return context;
+	}
+
 	public void _attach_map(BattleMap map_instance)
 	{
 		map = map_instance;
@@ -2987,6 +3011,7 @@ public partial class BattleManager : Node
 		{
 			return;
 		}
+		_refresh_context();
 		// 地图是本类的兄弟节点，植物 / 僵尸从父链搜不到本类；把「冰川菇冻住没」这条问路接到地图上
 		map.manager = this;
 		// 浓雾的左沿由关卡数据给（原版 `LeftFogColumn()`）：4-1 / 4-2~4-6 / 4-7 起各不同
@@ -3275,6 +3300,7 @@ public partial class BattleManager : Node
 	/// </summary>
 	public void _register_plant(Plant plant, int lane, int col)
 	{
+		plant.context ??= _get_context();
 		var key = cell_key(lane, col);
 		var stack = _plant_cells.ContainsKey(key) ? _plant_cells[key].AsGodotArray() : new GodotArray();
 		stack.Add(plant);

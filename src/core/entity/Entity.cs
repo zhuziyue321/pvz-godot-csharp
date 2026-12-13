@@ -104,6 +104,25 @@ public partial class Entity : Node2D, IEntityPose, IEntityAnim, IEntityCombat
 	public Faction faction = Faction.NONE;
 
 	/// <summary>
+	/// 本场共享上下文（地图 / 战场层 / 管理器 / 关卡；入场前由 `BattleManager` 注入）
+	///
+	/// P1-2：要「往上找战场」的代码先问它，别反向 `GetParent()` 硬摸；null = 还没入场。
+	/// </summary>
+	public BattleContext context = null;
+
+	/// <summary>
+	/// 粒子 / 特效该挂的层（`context.battlefield`；没注入时退回父节点，保持旧行为）
+	/// </summary>
+	public Node get_effect_layer()
+	{
+		if (context != null && context.battlefield != null && IsInstanceValid(context.battlefield))
+		{
+			return context.battlefield;
+		}
+		return GetParent();
+	}
+
+	/// <summary>
 	/// 动画宿主（`PlantAnimator` / `ZombieAnimator`），由子类 `_create_animator()` 给
 	/// </summary>
 	public ReanimAnimator animator = null;

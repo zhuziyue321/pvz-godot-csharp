@@ -249,7 +249,7 @@ public partial class ZombieParticles : RefCounted
 		{
 			return;
 		}
-		Node parent = zombie.GetParent();
+		Node parent = _effects_parent(zombie);
 		if (parent == null)
 		{
 			return;
@@ -491,7 +491,22 @@ public partial class ZombieParticles : RefCounted
 	/// <summary>
 	/// 出土 foley 的去重闸：同一组 2~3 只僵尸同一帧冒出来时，原版只响一次
 	/// </summary>
-	private static bool _rise_foley_ready(string path)
+
+	/// <summary>
+	/// 特效该挂的层：优先进场时注入的 `Entity.context.battlefield`，
+	/// 没注入（非实体 / 老调用方）才退回父节点（P1-2：不再到处 `GetParent()`）
+	/// </summary>
+	private static Node _effects_parent(Node2D node)
+	{
+		var context = (node as Entity)?.context;
+		if (context != null && context.battlefield != null && GodotObject.IsInstanceValid(context.battlefield))
+		{
+			return context.battlefield;
+		}
+		return node.GetParent();
+	}
+
+		private static bool _rise_foley_ready(string path)
 	{
 		if (path.Length == 0)
 		{
@@ -826,7 +841,7 @@ public partial class ZombieParticles : RefCounted
 		{
 			return;
 		}
-		Node parent = zombie.GetParent();
+		Node parent = _effects_parent(zombie);
 		if (parent == null)
 		{
 			return;
@@ -848,7 +863,7 @@ public partial class ZombieParticles : RefCounted
 		{
 			return;
 		}
-		Node parent = zombie.GetParent();
+		Node parent = _effects_parent(zombie);
 		if (parent == null)
 		{
 			return;
@@ -992,7 +1007,7 @@ public partial class ZombieParticles : RefCounted
 		{
 			return;
 		}
-		Node parent = zombie.GetParent();
+		Node parent = _effects_parent(zombie);
 		if (parent == null)
 		{
 			return;
@@ -1278,7 +1293,7 @@ public partial class ZombieParticles : RefCounted
 		{
 			return;
 		}
-		Node parent = zombie.GetParent();
+		Node parent = _effects_parent(zombie);
 		if (parent == null)
 		{
 			return;
@@ -1308,7 +1323,7 @@ public partial class ZombieParticles : RefCounted
 		{
 			return;
 		}
-		Node parent = zombie.GetParent();
+		Node parent = _effects_parent(zombie);
 		if (parent == null)
 		{
 			return;
@@ -1334,7 +1349,7 @@ public partial class ZombieParticles : RefCounted
 		{
 			return;
 		}
-		Node parent = zombie.GetParent();
+		Node parent = _effects_parent(zombie);
 		if (parent == null)
 		{
 			return;
@@ -1624,7 +1639,7 @@ public partial class ZombieParticles : RefCounted
 		{
 			return;
 		}
-		Node parent = zombie.GetParent();
+		Node parent = _effects_parent(zombie);
 		if (parent == null)
 		{
 			return;
@@ -1655,7 +1670,7 @@ public partial class ZombieParticles : RefCounted
 		{
 			return;
 		}
-		Node parent = zombie.GetParent();
+		Node parent = _effects_parent(zombie);
 		if (parent == null)
 		{
 			return;
@@ -1806,7 +1821,7 @@ public partial class ZombieParticles : RefCounted
 		{
 			return;
 		}
-		Node parent = zombie.GetParent();
+		Node parent = _effects_parent(zombie);
 		if (parent == null)
 		{
 			return;
@@ -1862,7 +1877,7 @@ public partial class ZombieParticles : RefCounted
 		{
 			return;
 		}
-		Node parent = zombie.GetParent();
+		Node parent = _effects_parent(zombie);
 		if (parent == null)
 		{
 			return;
