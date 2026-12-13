@@ -687,6 +687,18 @@ public partial class ZombieDef : RefCounted
 	}
 
 	/// <summary>
+	/// 挂不挂舞王那套「太空步 → 指天 → 召唤 4 只伴舞 → 舞蹈循环」的组件。
+	///
+	/// 和 [method is_dancer] 分开：那个还管「掉了手臂换成 disco 骨头贴图」这类只属于本体舞王的美术，
+	/// 换皮僵尸（电视版 `ZOMBIE_JACKSON`，行为就是原版 `UpdateZombieJackson()` =
+	/// `UpdateZombieDancer()` 的变体）只需要行为契约，数据里打 `flags.is_dancer = true` 即可。
+	/// </summary>
+	public bool has_dancer_behavior()
+	{
+		return is_dancer() || has_flag("is_dancer");
+	}
+
+	/// <summary>
 	/// 迷雾世界五种：小丑 / 气球 / 矿工 / 跳跳 / 雪人
 	/// </summary>
 	public bool is_jackbox()

@@ -810,6 +810,9 @@ public static class PvpRules
             // 冷却 `GetVSRefreshTime` 3076 → 1500、3089 → 3000
             { new StringName("pvz:squash_head"), (75, 15.0f) },
             { new StringName("pvz:jalapeno_head"), (125, 30.0f) },
+            // 杰克逊：新表 `GetVSCost` 3000-3002 = 150（与双发 / 巨人头同档）；
+            // 冷却 `GetVSRefreshTime` 3104-3107 = 6000（60 秒）
+            { PvpExtraZombies.JACKSON, (150, 60.0f) },
         };
 
     /// <summary>
@@ -852,6 +855,9 @@ public static class PvpRules
             // `IsMPSeedType` 分支的默认冷却 750（= 7.5 秒）
             { new StringName("pvz:squash_head"), (75, 7.5f) },
             { new StringName("pvz:jalapeno_head"), (125, 7.5f) },
+            // 杰克逊旧表没列（`GetVSCostLegacy` / `GetVSRefreshTimeLegacy` 都只到植物头为止）：
+            // 价落卡面 150，冷却按 `IsMPSeedType` 分支的默认 750（7.5 秒）
+            { PvpExtraZombies.JACKSON, (150, 7.5f) },
         };
 
     /// <summary>墓碑卡：50 脑 / 7.5s（原作 `SEED_ZOMBIE_GRAVESTONE` 走 MP 默认 750）</summary>

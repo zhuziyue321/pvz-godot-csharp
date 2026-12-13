@@ -98,6 +98,9 @@ public static class PvpDraftRules
         // 第 5 行：两只植物头僵尸（电视版 VS 卡 `SEED_ZOMBIE_JALAPENO_HEAD` / `_SQUASH_HEAD` 的枚举序）
         "pvz:jalapeno_head",
         "pvz:squash_head",
+        // 杰克逊：电视版 `SEED_ZOMBIE_JACKSON`（`GetVSCost` 150 / `GetVSRefreshTime` 6000），
+        // 扩展僵尸里第一只接上行为的（舞王换皮，`is_dancer` 复用核心舞王组件）
+        PvpExtraZombies.JACKSON,
     };
 
     /// <summary>

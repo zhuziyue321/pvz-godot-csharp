@@ -252,6 +252,8 @@ public partial class PvpProbe : Node2D
             // 植物头：新表 `GetVSCost` 75 / 125，冷却 1500 / 3000
             ("pvz:squash_head", 75, 15.0f),
             ("pvz:jalapeno_head", 125, 30.0f),
+            // 杰克逊：`GetVSCost` 150、`GetVSRefreshTime` 6000
+            ("pvp:jackson", 150, 60.0f),
         };
 
         foreach (var (id, cost, cooldown) in new_zombies)
@@ -619,12 +621,12 @@ public partial class PvpProbe : Node2D
             );
         }
 
-        // 僵尸池按 `ZOMBIE_POOL_ORDER` 的版面：墓碑 + 20 只僵尸（5 列 × 5 行，最后一格空着）
+        // 僵尸池按 `ZOMBIE_POOL_ORDER` 的版面：墓碑 + 21 只僵尸（5 列 × 5 行，还剩一格空着）
 
         if (zombie_pool.Count != PvpDraftRules.ZOMBIE_POOL_ORDER.Length)
         {
             _fail(
-                $"僵尸池应有 {PvpDraftRules.ZOMBIE_POOL_ORDER.Length} 只（墓碑 + 20 只僵尸），实际 {zombie_pool.Count}"
+                $"僵尸池应有 {PvpDraftRules.ZOMBIE_POOL_ORDER.Length} 只（墓碑 + 21 只僵尸），实际 {zombie_pool.Count}"
             );
         }
 
@@ -652,16 +654,17 @@ public partial class PvpProbe : Node2D
                 "pvz:gargantuar",
                 "pvz:jalapeno_head",
                 "pvz:squash_head",
+                "pvp:jackson",
             }
         )
         {
             if (!zombie_pool.Contains(new StringName(must)))
             {
-                _fail($"僵尸池漏了 {must}（5 列 × 5 行版面的 21 张之一）");
+                _fail($"僵尸池漏了 {must}（5 列 × 5 行版面的 22 张之一）");
             }
         }
 
-        // 裁掉的七只不许再出现（池子摆满 21 格）
+        // 裁掉的七只不许再出现（池子只摆 22 格）
         foreach (var gone in new[] { "pvz:yeti", "pvz:bobsled", "pvz:snorkel", "pvz:dolphin_rider", "pvz:imp", "pvz:balloon", "pvp:super_fan_imp" })
         {
             if (zombie_pool.Contains(new StringName(gone)))
@@ -2155,6 +2158,69 @@ public partial class PvpProbe : Node2D
         }
 
         plain_imp.QueueFree();
+
+        // 杰克逊（电视版 `ZOMBIE_JACKSON`）：舞王的 VS 换皮 —— 电视版 `UpdateZombieJackson()`
+        // 就是 `UpdateZombieDancer()` 的变体，所以本作直接在数据里打 `is_dancer`，
+        // 复用核心 [ZombieDancerComponent]。这里验三件容易接歪的事：
+        //   1. 起得来、组件挂上了（不是只有数据没有行为）；
+        //   2. 血 500（`ZombieInitialize()` 的 `mBodyHealth = 500`）；
+        //   3. 指天结束召唤出来的 4 只是核心 `pvz:backup_dancer`（电视版的 `ZOMBIE_BACKUP_JACKSON`
+        //      用的就是同一份 `Zombie_backup` 动画与数据，没另登记影子僵尸）。
+        var jackson = manager.spawn_summoned_zombie(
+            new StringName("pvp:jackson"),
+            4,
+            new Vector2(760.0f, 0.0f),
+            0
+        );
+
+        if (jackson == null || jackson.dancer == null)
+        {
+            _fail("杰克逊僵尸起不来（`pvp:jackson` 没登记 / `is_dancer` 没接上舞王组件？）");
+        }
+        else
+        {
+            // 直接推到「指天播完」这一拍：入场 3 秒太久，headless 里也不会自己跑完动画
+            jackson.dancer._enter_point(false);
+
+            jackson.dancer._on_point_finished();
+
+            var backups = new List<Zombie>();
+
+            for (var i = 0; i < 4; i++)
+            {
+                Zombie backup = jackson.dancer.get_backup_slot(i);
+                if (backup != null && GodotObject.IsInstanceValid(backup))
+                {
+                    backups.Add(backup);
+                }
+            }
+
+            Log.Info(
+                $"probe: jackson health={jackson.get_health()} backups={backups.Count} "
+                    + $"ids=[{string.Join(",", backups.ConvertAll(z => z.definition?.id.ToString() ?? "?"))}]"
+            );
+
+            if (jackson.get_health() != 500)
+            {
+                _fail($"杰克逊血量应为 500（电视版 `mBodyHealth = 500`），实际 {jackson.get_health()}");
+            }
+
+            if (backups.Count == 0)
+            {
+                _fail("杰克逊指天结束后一只伴舞都没召唤出来");
+            }
+
+            foreach (Zombie backup in backups)
+            {
+                if (backup.definition == null || backup.definition.id != new StringName("pvz:backup_dancer"))
+                {
+                    _fail($"杰克逊的伴舞召成了 {backup.definition?.id}（应为 `pvz:backup_dancer`）");
+                }
+                backup.QueueFree();
+            }
+
+            jackson.QueueFree();
+        }
 
         // 植物头（窝瓜 / 辣椒）：电视版这两只在 VS 下另有口径        //   · 窝瓜：本体半血及以下才碾压（`mBodyHealth <= mBodyMaxHealth / 2`）；        //   · 辣椒：出生改走 PRE_BURN 倒计时，到点还得「前方有目标」或「啃到有效植物」才炸。
 

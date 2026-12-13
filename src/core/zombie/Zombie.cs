@@ -1576,7 +1576,7 @@ public partial class Zombie : Entity
 			newspaper.setup(this);
 		}
 
-		if (definition.is_dancer())
+		if (definition.has_dancer_behavior())
 		{
 			dancer = new ZombieDancerComponent();
 			dancer.Name = "DancerComponent";
