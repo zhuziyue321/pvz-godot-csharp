@@ -135,6 +135,26 @@ public partial class Plant : Entity
 	public static readonly StringName EXPLODE_O_NUT_ID = "pvz:explode_o_nut";
 
 	/// <summary>
+	/// 南瓜头（原版 `SEED_PUMPKINSHELL`）：罩在已有植物外面的壳
+	/// </summary>
+	public static readonly StringName PUMPKIN_ID = "pvz:pumpkin";
+
+	/// <summary>
+	/// 南瓜壳的背壳轨道（原版 `AssignRenderGroupToTrack("Pumpkin_back", 1)`，单独一个渲染组）
+	///
+	/// 原版 `Plant::Draw()` 里背壳不是和 front 一起画的：内层植物绘制时先
+	/// `DrawRenderGroup(g, 1)` 把壳的后壁画在自己身后，南瓜自己的 Draw 只画 front 组。
+	/// 这里用「背壳 Sprite 相对本体降 3 级」复刻同一个先后关系（见 [method _sync_pumpkin_back_layer]）。
+	/// </summary>
+	public static readonly StringName PUMPKIN_BACK_TRACK = "Pumpkin_back";
+
+	/// <summary>
+	/// 南瓜背壳相对本体的层级：本体在 `10 + 2 × stack_level`，内层植物低 2 级，
+	/// 取 −3 刚好落在「内层植物之下、再下一层（莲叶 / 花盆）之上」。
+	/// </summary>
+	public const int PUMPKIN_BACK_Z_DELTA = -3;
+
+	/// <summary>
 	/// 爆炸坚果的「红」：原版 `Plant::UpdateReanimColor()` 的 `mColorOverride = Color(255, 64, 64)`
 	/// （`ReanimatorCache` 烘卡面时用的也是这一支，碎屑 `OverrideColor` 同样）
 	///
@@ -319,6 +339,21 @@ public partial class Plant : Entity
 	/// 眨眼叠层（单场景植物专用：主层照常播待机，这层只画闭眼 / 表情部件）
 	/// </summary>
 	private ReanimAnimator _blink_layer = null;
+
+	/// <summary>
+	/// 南瓜壳的后壁 Sprite（`Pumpkin_back`）；只查一次，见 `_sync_pumpkin_back_layer()`
+	/// </summary>
+	private Sprite2D _pumpkin_back = null;
+
+	private bool _pumpkin_back_looked_up = false;
+
+	/// <summary>
+	/// 南瓜壳下面压着的是一株「普通位」植物（不是空花盆 / 空莲叶）。
+	///
+	/// 原版 `Plant::Draw()` 只在这一种情况下让内层植物绘制时先 `DrawRenderGroup(g, 1)`
+	/// 把背壳补在自己身后；空垫底上罩南瓜时背壳仍跟本体一起画（盖住莲叶 / 花盆）。
+	/// </summary>
+	private bool _pumpkin_covers_normal = false;
 
 	/// <summary>
 	/// 眨眼期间按住了「眨眼 + 待机」的可见并集（见 `_play_blink_animation()`）
@@ -518,6 +553,12 @@ public partial class Plant : Entity
 	/// <summary>咬咬碑往上抬 40 px（原版 `PlantDrawHeightOffset()` 的 `SEED_GRAVEBUSTER → -40`）；预览也用它</summary>
 	public const float GRAVE_BUSTER_DRAW_Y = -40.0f;
 
+	/// <summary>南瓜壳往下压 15 px（原版 `PlantDrawHeightOffset()` 的 `SEED_PUMPKINSHELL → +15`）</summary>
+	private const float PUMPKIN_DRAW_Y = 15.0f;
+
+	/// <summary>南瓜壳被压扁时再往上抬 9 px（原版 `Plant::Draw()` 的 `mSquished` 分支 `aOffsetY -= 9`）</summary>
+	private const float PUMPKIN_SQUISH_DRAW_Y = -9.0f;
+
 	/// <summary>水池格浮动幅度 ±2 px（原版 `sin(...) * 2`）</summary>
 	private const float POOL_FLOAT_AMPLITUDE = 2.0f;
 
@@ -537,7 +578,10 @@ public partial class Plant : Entity
 
 	/// <summary>
 	/// 每帧算一次绘制高度偏移（原版 `PlantDrawHeightOffset()`）：
-	/// 花盆 +26 / 莲叶 +25、盆里的植物 −5、咬咬碑 −40、水池格再叠一层 ±2 的浮动。
+	/// 花盆 +26 / 莲叶 +25、盆里的植物 −5、南瓜壳 +15、咬咬碑 −40、水池格再叠一层 ±2 的浮动。
+	///
+	/// 顺序照原版：先叠 `PlantFlowerPotHeightOffset()`（盆里的那一档），再按**这一株自己的类型**加
+	/// 一档 —— 所以南瓜头罩在盆里的植物上时是 `−5 + 15`，不是二选一。
 	///
 	/// 只影响画面（`Entity.set_draw_offset_y()`），`Position` 仍是格子原点。
 	/// 原版还有一批单体微调（杨桃 +10、水草 +24、海蘑菇 +28、咖啡豆 −20…）这里仍按 0。
@@ -549,6 +593,10 @@ public partial class Plant : Entity
 			return;
 		}
 		float y = 0.0f;
+		if (_on_flower_pot)
+		{
+			y += FLOWERPOT_PLANT_DRAW_Y;
+		}
 		if (definition.behavior == PlantDef.BEHAVIOR_LILY_PAD)
 		{
 			y += LILYPAD_DRAW_Y;
@@ -557,9 +605,10 @@ public partial class Plant : Entity
 		{
 			y += FLOWERPOT_DRAW_Y;
 		}
-		else if (_on_flower_pot)
+		else if (definition.id == PUMPKIN_ID)
 		{
-			y += FLOWERPOT_PLANT_DRAW_Y;
+			// 原版 `SEED_PUMPKINSHELL → +15`：壳要往下坐 15 px 才正好罩住里面的植物
+			y += PUMPKIN_DRAW_Y;
 		}
 		else if (definition.behavior == PlantDef.BEHAVIOR_GRAVE_BUSTER)
 		{
@@ -567,8 +616,50 @@ public partial class Plant : Entity
 			// 啃食时的 0→30 下沉是 `Entity.set_extra_draw_offset_y()` 在这一档之上叠加
 			y += GRAVE_BUSTER_DRAW_Y;
 		}
+		_sync_pumpkin_back_layer();
 		y += _pool_float_y();
 		set_draw_offset_y(y);
+	}
+
+	/// <summary>
+	/// 南瓜壳的后壁（`Pumpkin_back`）压到「内层植物之下」：原版重写绘制顺序，
+	/// 这里把背壳 Sprite 相对本体降 3 级（见 [constant PUMPKIN_BACK_Z_DELTA]）。
+	///
+	/// 只有「罩着一株普通位植物」时才降层；单独种下 / 只罩着空花盆、空莲叶时背壳与 front 同层，
+	/// 按场景顺序先画、盖住垫底 —— 和原版 `GetTopPlantAt(TOPPLANT_ONLY_NORMAL_POSITION)` 一致。
+	/// </summary>
+	private void _sync_pumpkin_back_layer()
+	{
+		if (!_pumpkin_back_looked_up)
+		{
+			_pumpkin_back_looked_up = true;
+			if (definition != null && definition.id == PUMPKIN_ID && animator != null)
+			{
+				_pumpkin_back = animator.get_sprite(PUMPKIN_BACK_TRACK);
+				if (_pumpkin_back == null)
+				{
+					Log.Warn("南瓜头：场景里没有 Pumpkin_back 轨道，背壳会跟着本体一起画在前面");
+				}
+			}
+		}
+		if (_pumpkin_back == null)
+		{
+			return;
+		}
+		int want = _pumpkin_covers_normal ? PUMPKIN_BACK_Z_DELTA : 0;
+		if (_pumpkin_back.ZIndex != want)
+		{
+			_pumpkin_back.ZIndex = want;
+		}
+	}
+
+	/// <summary>
+	/// 由 `BattleManager` 落格时告诉南瓜壳：下面压的是不是一株普通位植物
+	/// （空花盆 / 空莲叶不算，见 [member _pumpkin_covers_normal]）
+	/// </summary>
+	public void set_pumpkin_covers_normal(bool value)
+	{
+		_pumpkin_covers_normal = value;
 	}
 
 	/// <summary>
@@ -942,9 +1033,12 @@ public partial class Plant : Entity
 		// 原版把渲染层压到墓碑层（南瓜头 +1、花盆 -1）；这里用 z_index 近似「压在其它植物之后」
 		if (definition != null)
 		{
-			if (definition.id == "pvz:pumpkin")
+			if (definition.id == PUMPKIN_ID)
 			{
 				ZIndex += 1;
+				// 原版压扁分支里南瓜壳再往上抬 9 px（`aOffsetY -= 9`），
+				// 压扁后 `_Process` 不再重算基础偏移，写在额外偏移上正好留住
+				set_extra_draw_offset_y(PUMPKIN_SQUISH_DRAW_Y);
 			}
 			else if (definition.id == FLOWER_POT_ID)
 			{

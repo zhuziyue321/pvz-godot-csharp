@@ -884,6 +884,24 @@ public partial class BattleManager : Node
 		return output;
 	}
 
+	/// <summary>
+	/// 这一格的栈里有没有活着的水屋顶花盆（原版 `Board::GetFlowerPotAt()`）。
+	///
+	/// 种在花盆里的植物（含罩在盆中植物上的南瓜头 / 咖啡豆）要按
+	/// `PlantFlowerPotHeightOffset()` 往上抬 5 px，所以不能只看「最上层是不是花盆」。
+	/// </summary>
+	private bool _cell_has_flower_pot(int lane, int col)
+	{
+		foreach (var other in get_plants_at(lane, col))
+		{
+			if (other != null && other.is_alive() && other.id == Plant.FLOWER_POT_ID)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	#region 梯子
 
 	/// <summary>
@@ -1990,8 +2008,9 @@ public partial class BattleManager : Node
 			aid_target.die();
 			Log.Info($"战斗管理器：坚果愈合术修复 ({lane}, {col}) 的 {target_plant_id}（旧株剩 {repaired_health} 血退场）");
 		}
-		// 屋顶：这一格如果垫着花盆，盆里的植物要按原版往上抬 5 px（`PlantFlowerPotHeightOffset()`）
-		if (aid_target != null && aid_target.id == Plant.FLOWER_POT_ID && aid_target.is_alive())
+		// 屋顶：这一格如果垫着花盆，盆里的植物要按原版往上抬 5 px（`PlantFlowerPotHeightOffset()`）。
+		// 原版是 `GetFlowerPotAt()` 现查同格，所以南瓜头罩在盆里的植物上也照样算
+		if (_cell_has_flower_pot(lane, col))
 		{
 			plant.set_on_flower_pot(true);
 		}
@@ -3878,7 +3897,35 @@ public partial class BattleManager : Node
 		var stack = _plant_cells.ContainsKey(key) ? _plant_cells[key].AsGodotArray() : new GodotArray();
 		stack.Add(plant);
 		_plant_cells[key] = stack;
+		_apply_pumpkin_cover(plant, lane, col);
 		plant.update_z_index();
+	}
+
+	/// <summary>
+	/// 告诉南瓜壳下面压的是不是一株「普通位」植物（原版 `GetTopPlantAt(TOPPLANT_ONLY_NORMAL_POSITION)`）：
+	/// 是 → 背壳降到内层植物身后；空花盆 / 空莲叶 → 背壳跟着本体画、盖住垫底。
+	/// </summary>
+	private void _apply_pumpkin_cover(Plant plant, int lane, int col)
+	{
+		if (plant == null || plant.id != Plant.PUMPKIN_ID)
+		{
+			return;
+		}
+		bool covers_normal = false;
+		foreach (var other in get_plants_at(lane, col))
+		{
+			if (other == null || other == plant || !other.is_alive())
+			{
+				continue;
+			}
+			if (other.id == Plant.FLOWER_POT_ID || other.is_lily_pad())
+			{
+				continue;
+			}
+			covers_normal = true;
+			break;
+		}
+		plant.set_pumpkin_covers_normal(covers_normal);
 	}
 
 	public void _on_plant_removed(Plant plant)
