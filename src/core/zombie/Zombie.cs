@@ -28,7 +28,7 @@ namespace Pvz;
 /// 动画 `IEntityAnim` / 战斗 `IEntityCombat`）由 `Entity` 实现，本类只补僵尸特有的
 /// `IZombieBattle`；泳池那一块给 `ZombiePoolComponent` 单独收成 `IZombiePoolHost`；冻 / 减速的门槛由各组件实现 `IZombieChillGate` 自答。
 /// </summary>
-public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBobsledHost, IZombieZamboniHost, IZombieDolphinHost, IZombieGargantuarHost, IZombieBossHost, IZombieClimbHost, IZombieImpHost, IZombieLadderHost, IZombieNewspaperHost, IZombieJackboxHost, IZombieVaultHost, IZombieCatapultHost, IZombiePogoHost, IZombieBackupDancerHost, IZombieDancerHost, IZombieBackupDancerMember, IZombieDiggerHost, IZombieBalloonHost
+public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBobsledHost, IZombieZamboniHost, IZombieDolphinHost, IZombieGargantuarHost, IZombieBossHost, IZombieClimbHost, IZombieImpHost, IZombieLadderHost, IZombieNewspaperHost, IZombieJackboxHost, IZombieVaultHost, IZombieCatapultHost, IZombiePogoHost, IZombieBackupDancerHost, IZombieDancerHost, IZombieBackupDancerMember, IZombieDiggerHost, IZombieBalloonHost, IZombieBungeeHost
 {
 	/// <summary>
 	/// 走进房子（原版 `Board::ZombiesWon()` 的触发点）：由行走组件到 `BOARD_EDGE` 时发一次
@@ -2910,6 +2910,32 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	public Plant find_eat_prey()
 	{
 		return eat != null ? eat._find_prey() : null;
+	}
+
+	/// <summary>
+	/// 死亡通知（`IZombieBungeeHost`）：Godot 信号不能在接口里声明，转一道回调
+	/// </summary>
+	public void connect_died(Action callback)
+	{
+		died += () => callback();
+	}
+
+	/// <summary>`IZombieBungeeHost`：选目标服务</summary>
+	public Callable get_bungee_target_service()
+	{
+		return bungee_target_service;
+	}
+
+	/// <summary>`IZombieBungeeHost`：偷植物服务</summary>
+	public Callable get_bungee_steal_service()
+	{
+		return bungee_steal_service;
+	}
+
+	/// <summary>`IZombieBungeeHost`：植物放回服务</summary>
+	public Callable get_bungee_return_service()
+	{
+		return bungee_return_service;
 	}
 
 	/// <summary>

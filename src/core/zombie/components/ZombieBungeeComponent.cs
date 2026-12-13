@@ -148,7 +148,7 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 	/// <summary>
 	/// 空投模式（5-5 蹦极闪电战）：落地不抓植物，改为把这只僵尸放到目标格
 	/// </summary>
-	public Zombie drop_carry = null;
+	public IZombieBungeeHost drop_carry = null;
 
 	/// <summary>
 	/// 整段不画靶心（原版 `DrawBungeeTarget()` 开头 `IsFinalBossLevel()` 直接 return；
@@ -156,7 +156,7 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 	/// </summary>
 	public bool hide_target = false;
 
-	private Zombie _zombie = null;
+	private IZombieBungeeHost _zombie = null;
 
 	private bool _drop_mode = false;
 
@@ -202,13 +202,13 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 
 	private Sprite2D _body_sprite = null;
 
-	public void setup(Zombie host)
+	public void setup(IZombieBungeeHost host)
 	{
 		_zombie = host;
 		if (_zombie != null)
 		{
 			// 死亡要在节点被收走之前处理手里的东西（放回植物 / 植物跟着没 / 被吊僵尸一起消失）
-			_zombie.died += _on_host_died;
+			_zombie.connect_died(_on_host_died);
 		}
 	}
 
@@ -233,7 +233,7 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 	/// 目标格是预设的，不走 `pick_bungee_target()`；被吊的僵尸跟着蹦极一起下降（原版
 	/// `DrawBungeeReanim()` 里 `mTransY -= mAltitude` 画它），落地才松开。
 	/// </summary>
-	public void setup_drop(Zombie carry, Vector2I cell)
+	public void setup_drop(IZombieBungeeHost carry, Vector2I cell)
 	{
 		drop_carry = carry;
 		target_cell = cell;
@@ -252,7 +252,7 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 		_started = true;
 		if (_zombie != null)
 		{
-			_zombie.Visible = false;
+			_zombie.get_host_node().Visible = false;
 		}
 		Callable.From(_begin).CallDeferred();
 	}
@@ -311,14 +311,14 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 
 	public void _begin()
 	{
-		if (_zombie == null || !GodotObject.IsInstanceValid(_zombie) || !_zombie.is_alive())
+		if (_zombie == null || !_is_valid(_zombie) || !_zombie.is_alive())
 		{
 			return;
 		}
 		Vector2I cell = target_cell;
 		if (cell.X < 0)
 		{
-			Callable service = _zombie.bungee_target_service;
+			Callable service = _zombie.get_bungee_target_service();
 			if (service.Target == null && service.Delegate == null)
 			{
 				Log.Warn("蹦极僵尸：没有注入选目标服务，直接退场");
@@ -339,13 +339,13 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 		int lane = cell.Y;
 		_zombie.set_cell(lane);
 		float x = 0.0f;
-		float y = _zombie.Position.Y;
+		float y = _zombie.get_host_node().Position.Y;
 		if (map != null)
 		{
 			x = map.grid_to_pixel(cell.X, lane).X;
 			y = map.get_zombie_y(x, lane);
 		}
-		_zombie.Position = new Vector2(x, y);
+		_zombie.get_host_node().Position = new Vector2(x, y);
 		_zombie.set_motion_hold(true);
 		_zombie.set_eat_blocked(true);
 		// 波次蹦极从 3000 + Rand(0,150) 掉下来；僵王投的那只只有 30 px，不加随机
@@ -365,7 +365,7 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 		{
 			_stage_carry(x, lane);
 		}
-		_zombie.Visible = true;
+		_zombie.get_host_node().Visible = true;
 		_phase = Phase.DIVING;
 		_timer = dive_seconds;
 		_sync_visuals();
@@ -377,34 +377,31 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 	/// </summary>
 	public void _stage_carry(float x, int lane)
 	{
-		Zombie carry = drop_carry;
-		if (carry == null || !GodotObject.IsInstanceValid(carry))
+		IZombieBungeeHost carry = drop_carry;
+		if (carry == null || !_is_valid(carry))
 		{
 			return;
 		}
 		carry.set_cell(lane);
 		BattleMap map = _find_map();
-		float y = carry.Position.Y;
+		float y = carry.get_host_node().Position.Y;
 		if (map != null)
 		{
 			y = map.get_zombie_y(x - DROP_X_OFFSET, lane);
 		}
-		carry.Position = new Vector2(x - DROP_X_OFFSET, y);
+		carry.get_host_node().Position = new Vector2(x - DROP_X_OFFSET, y);
 		carry.set_motion_hold(true);
 		carry.set_eat_blocked(true);
 		carry.set_visual_offset(-_altitude);
-		carry.Visible = true;
+		carry.get_host_node().Visible = true;
 		// 影子和本体分开算：`set_visual_offset()` 只挪动画轨道，影子留在落点那一格上
 		// （原版被吊僵尸的 `aShadowOffsetY += mAltitude` 同样把它按在地面上）
-		if (carry.shadow != null)
-		{
-			carry.shadow.Visible = true;
-		}
+		carry.set_shadow_visible(true);
 	}
 
 	public override void _Process(double delta)
 	{
-		if (_zombie == null || !GodotObject.IsInstanceValid(_zombie))
+		if (_zombie == null || !_is_valid(_zombie))
 		{
 			return;
 		}
@@ -517,24 +514,21 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 	/// </summary>
 	public void _release_carry()
 	{
-		Zombie carry = drop_carry;
+		IZombieBungeeHost carry = drop_carry;
 		drop_carry = null;
-		if (carry == null || !GodotObject.IsInstanceValid(carry))
+		if (carry == null || !_is_valid(carry))
 		{
 			return;
 		}
-		if (!carry.is_alive() || !carry.IsInsideTree())
+		if (!carry.is_alive() || !carry.get_host_node().IsInsideTree())
 		{
 			return;
 		}
 		carry.set_visual_offset(0.0f);
-		carry.Visible = true;
+		carry.get_host_node().Visible = true;
 		carry.set_motion_hold(false);
 		carry.set_eat_blocked(false);
-		if (carry.shadow != null)
-		{
-			carry.shadow.Visible = true;
-		}
+		carry.set_shadow_visible(true);
 		carry.play_walk(0.0f);
 	}
 
@@ -543,8 +537,8 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 	/// </summary>
 	private void _sync_carry()
 	{
-		Zombie carry = drop_carry;
-		if (carry == null || !GodotObject.IsInstanceValid(carry) || !carry.is_alive())
+		IZombieBungeeHost carry = drop_carry;
+		if (carry == null || !_is_valid(carry) || !carry.is_alive())
 		{
 			return;
 		}
@@ -562,10 +556,7 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 		}
 		_play(PlantUmbrellaComponent.BOUNCE_SOUND);
 		_hit_umbrella = true;
-		if (_zombie.shadow != null)
-		{
-			_zombie.shadow.Visible = false;
-		}
+		_zombie.set_shadow_visible(false);
 		_zombie.play_bungee_raise();
 		_phase = Phase.RAISING;
 		_sync_visuals();
@@ -590,7 +581,7 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 	/// </summary>
 	public Plant _find_umbrella()
 	{
-		Node parent = _zombie.GetParent();
+		Node parent = _zombie.get_host_node().GetParent();
 		if (parent == null)
 		{
 			return null;
@@ -626,7 +617,7 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 	/// <summary>架上被抱的植物：记住原格位置、抬高层级（原版 `RENDER_LAYER_PROJECTILE`）并摆到位</summary>
 	private void _attach_grabbed_plant()
 	{
-		Callable take = _zombie.bungee_steal_service;
+		Callable take = _zombie.get_bungee_steal_service();
 		if (take.Target == null && take.Delegate == null)
 		{
 			return;
@@ -639,9 +630,9 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 		_grabbed_plant = plant;
 		_grabbed_lifted = false;
 		_grabbed_origin = plant.Position;
-		_grabbed_local = _grabbed_origin - _zombie.Position;
+		_grabbed_local = _grabbed_origin - _zombie.get_host_node().Position;
 		// 原版把它画在身体之上、手臂之下：这里抬到蹦极之上（同一行内只差 1 层）
-		plant.ZIndex = _zombie.ZIndex + 1;
+		plant.ZIndex = _zombie.get_host_node().ZIndex + 1;
 		_sync_grabbed();
 	}
 
@@ -661,7 +652,7 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 		{
 			lift -= 34.0f;
 		}
-		_grabbed_plant.Position = _zombie.Position + _grabbed_local + new Vector2(0.0f, lift);
+		_grabbed_plant.Position = _zombie.get_host_node().Position + _grabbed_local + new Vector2(0.0f, lift);
 	}
 
 	/// <summary>
@@ -708,7 +699,7 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 			return;
 		}
 		plant.Position = _grabbed_origin;
-		Callable give_back = _zombie.bungee_return_service;
+		Callable give_back = _zombie.get_bungee_return_service();
 		if (give_back.Target != null || give_back.Delegate != null)
 		{
 			give_back.Call(plant);
@@ -720,9 +711,9 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 	/// <summary>空投途中蹦极被打死：被吊的那只按原版 `DieNoLoot()` 一起消失</summary>
 	private void _kill_carry()
 	{
-		Zombie carry = drop_carry;
+		IZombieBungeeHost carry = drop_carry;
 		drop_carry = null;
-		if (carry == null || !GodotObject.IsInstanceValid(carry) || !carry.is_alive() || !carry.IsInsideTree())
+		if (carry == null || !_is_valid(carry) || !carry.is_alive() || !carry.get_host_node().IsInsideTree())
 		{
 			return;
 		}
@@ -738,7 +729,7 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 	/// </summary>
 	private void _ensure_visuals()
 	{
-		if (_cord == null && GodotObject.IsInstanceValid(_zombie))
+		if (_cord == null && _is_valid(_zombie))
 		{
 			Texture2D texture = AssetRegistry.get_texture(CORD_TEXTURE);
 			if (texture != null)
@@ -754,14 +745,14 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 					RegionRect = new Rect2(0.0f, 0.0f, texture.GetWidth(), CORD_REGION_HEIGHT),
 					TextureRepeat = CanvasItem.TextureRepeatEnum.Enabled,
 				};
-				_zombie.AddChild(_cord);
+				_zombie.get_host_node().AddChild(_cord);
 			}
 			else
 			{
 				Log.Warn($"蹦极僵尸：取不到绳索贴图 {CORD_TEXTURE}");
 			}
 		}
-		if (_target_icon == null && GodotObject.IsInstanceValid(_zombie) && !_drop_mode)
+		if (_target_icon == null && _is_valid(_zombie) && !_drop_mode)
 		{
 			Texture2D texture = AssetRegistry.get_texture(TARGET_TEXTURE);
 			if (texture != null)
@@ -774,14 +765,14 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 					ZIndex = 0,
 					ShowBehindParent = true,
 				};
-				_zombie.AddChild(_target_icon);
+				_zombie.get_host_node().AddChild(_target_icon);
 			}
 			else
 			{
 				Log.Warn($"蹦极僵尸：取不到靶心贴图 {TARGET_TEXTURE}");
 			}
 		}
-		_body_sprite = _zombie.animator?.FindChild(BODY_TRACK, true, false) as Sprite2D;
+		_body_sprite = _zombie.get_animator()?.FindChild(BODY_TRACK, true, false) as Sprite2D;
 		_hide_visuals();
 	}
 
@@ -800,11 +791,11 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 		}
 		if (_body_sprite == null || !GodotObject.IsInstanceValid(_body_sprite))
 		{
-			_body_sprite = _zombie.animator?.FindChild(BODY_TRACK, true, false) as Sprite2D;
+			_body_sprite = _zombie.get_animator()?.FindChild(BODY_TRACK, true, false) as Sprite2D;
 		}
 		if (_cord != null && _body_sprite != null && GodotObject.IsInstanceValid(_body_sprite))
 		{
-			Vector2 body_local = _zombie.ToLocal(_body_sprite.GlobalPosition);
+			Vector2 body_local = _zombie.get_host_node().ToLocal(_body_sprite.GlobalPosition);
 			_cord.Visible = true;
 			// 原版第一格画在 `aPosY - celHeight`（占 [aPosY-64, aPosY]），整根绳的下沿就是身体轨道
 			_cord.Position = new Vector2(CORD_X, body_local.Y - CORD_REGION_HEIGHT);
@@ -849,7 +840,7 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 	/// <summary>从父链上找战斗地图（蹦极落地 / 空投放怪要按格换算）；不在战场里返回 null</summary>
 	public BattleMap _find_map()
 	{
-		Node node = _zombie.GetParent();
+		Node node = _zombie.get_host_node().GetParent();
 		while (node != null)
 		{
 			if (node is BattleMap map)
@@ -861,9 +852,15 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 		return null;
 	}
 
+	/// <summary>宿主节点还在树上且没被释放（接口拿不到 `GodotObject.IsInstanceValid`，走节点判）</summary>
+	private static bool _is_valid(IZombieBungeeHost host)
+	{
+		return host != null && GodotObject.IsInstanceValid(host.get_host_node());
+	}
+
 	public void _play(string path)
 	{
-		if (_zombie == null || !_zombie.IsInsideTree())
+		if (_zombie == null || !_zombie.get_host_node().IsInsideTree())
 		{
 			return;
 		}
