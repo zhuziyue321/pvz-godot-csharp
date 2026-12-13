@@ -302,12 +302,19 @@ public static class PvpRules
     /// <summary>与 [constant MATCH_SECONDS_OPTIONS] 一一对应的下拉文案</summary>
     public static readonly string[] MATCH_SECONDS_LABELS = { "2 分钟", "3 分钟", "4 分钟", "5 分钟" };
 
-    /// <summary>场地下拉文案：下标对齐 `PvpSettings.scene`（0 = 白天、1 = 夜晚）</summary>
+    /// <summary>场地下拉文案：下标对齐 `PvpSettings.scene`（0 = 白天、1 = 夜晚、2 = 泳池白天）</summary>
     public static readonly string[] SCENE_LABELS =
     {
         "前院白天（50 起手 / 天降阳光 / 僵尸先选）",
         "前院夜晚（两边 150 起手 / 不落阳光 / 夜行植物 +25 / 植物先选）",
+        "泳池白天（6 行 / 水行要睡莲 / 池子替推车 / 每 30 秒补一张垫子）",
     };
+
+    /// <summary>助力垫子：泳池场景每 30 秒给每行的最左空格补一张睡莲（`Challenge::UpdateVSAddPlants()` 的 `3000` tick）</summary>
+    public const float UNDER_PLANT_INTERVAL_SECONDS = 30.0f;
+
+    /// <summary>助力垫子的卡 id（泳池 `SEED_LILYPAD`；屋顶 `SEED_FLOWERPOT` 留给以后的屋顶场景）</summary>
+    public static readonly StringName UNDER_PLANT_ID = "pvz:lily_pad";
 
     /// <summary>死斗期冷却缩短的倍数（原作：冷却 /3）</summary>
     public const float SUDDEN_DEATH_COOLDOWN_SCALE = 3.0f;
@@ -1088,6 +1095,8 @@ public static class PvpRules
     public const string HINT_GRAVE_TAKEN = "这一格已经有墓碑了";
 
     public const string HINT_GRAVE_FULL = "墓碑已经够多了";
+
+    public const string HINT_GRAVE_WATER = "墓碑不能立在水里";
 
     public const string HINT_COOLDOWN = "这张卡还在冷却";
 

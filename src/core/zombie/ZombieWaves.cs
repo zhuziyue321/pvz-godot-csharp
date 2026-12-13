@@ -298,12 +298,27 @@ public partial class ZombieWaves : RefCounted
 	}
 
 	/// <summary>
+	/// 对战（VS）的水路口径：除蹦极 / 鸽子外**所有**僵尸都能下水
+	/// （电视版 `ZombieTypeCanGoInPool()` 的 `IsVSMode()` 分支，`Zombie.cpp` 5949-5954）。
+	///
+	/// 由对战导演在泳池场景开局时置位、退场清掉；默认 false = 冒险那张白名单。
+	/// </summary>
+	public static bool vs_pool_all = false;
+
+	/// <summary>
 	/// 能不能进泳池行（原版 `Zombie::ZombieTypeCanGoInPool()`）
 	/// </summary>
 	public static bool can_enter_pool(StringName zombie_id)
 	{
+		if (vs_pool_all)
+		{
+			return zombie_id != VS_POOL_EXCLUDED_ID;
+		}
 		return POOL_CAPABLE_IDS.Contains(zombie_id);
 	}
+
+	/// <summary>VS 水路里唯一被剔掉的那只（本作没有鸽子，原版剔的是蹦极 / 鸽子）</summary>
+	public static readonly StringName VS_POOL_EXCLUDED_ID = "pvz:bungee";
 
 	/// <summary>
 	/// 能不能上屋顶坡道（原版 `Zombie::ZombieTypeCanGoOnHighGround()`）

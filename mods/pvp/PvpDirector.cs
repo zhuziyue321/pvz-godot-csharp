@@ -112,6 +112,12 @@ public partial class PvpDirector : BattleMode
 
     private int _brains = 0;
 
+    /// <summary>本局是不是泳池场景（6 行、中间两行是水）：决定水路口径与助战垫子</summary>
+    private bool _pool_stage = false;
+
+    /// <summary>距下一次补助力垫子还有多少秒（泳池 / 屋顶才有，见 `_tick_under_plants()`）</summary>
+    private float _under_plants_countdown = 0.0f;
+
     /// <summary>开局到现在走了多久（秒）：到 `PvpSettings.match_seconds` 进死斗</summary>
     private float _clock = 0.0f;
 
@@ -319,6 +325,12 @@ public partial class PvpDirector : BattleMode
             return false;
         }
 
+        // 泳池：电视版 VS 的水路是「除蹦极外全员可下水」（`Zombie.cpp` 5949-5954），
+        // 冒险那张白名单在这里换成 VS 口径；同时开「每 30 秒补垫子」的计时
+        _pool_stage = _map.is_pool_stage();
+        ZombieWaves.vs_pool_all = _pool_stage;
+        _under_plants_countdown = PvpRules.UNDER_PLANT_INTERVAL_SECONDS;
+
         // 选边结果决定谁用哪套设备：1P = 鼠标、2P = 键盘（没走选边就还是「鼠标种植物」）
         var pvp_level = level as PvpLevel;
         _plant_mouse = pvp_level == null || pvp_level.is_plant_mouse();
@@ -391,6 +403,7 @@ public partial class PvpDirector : BattleMode
     public override void _ExitTree()
     {
         PvpRules.vs_active = false;
+        ZombieWaves.vs_pool_all = false;
     }
 
     /// <summary>
@@ -659,6 +672,11 @@ public partial class PvpDirector : BattleMode
             {
                 continue;
             }
+            // 泳池：碑立不到水里（电视版 `CanPlantAt(SEED_ZOMBIE_GRAVESTONE)` 的水面分支）
+            if (_map.is_pool_row(lane))
+            {
+                continue;
+            }
             if (manager.get_grave_at(lane, col) != null)
             {
                 continue;
@@ -776,6 +794,7 @@ public partial class PvpDirector : BattleMode
         }
         _tick_graves(step);
         _tick_sky(step);
+        _tick_under_plants(step);
         _sync_grave_wards();
         _update_target_blocking();
         _refresh_bar();
@@ -831,7 +850,9 @@ public partial class PvpDirector : BattleMode
                 _disable_zombie_card(spec.key);
             }
         }
-        _disable_plant_card(new StringName("pvz:sunflower"));
+        _disable_plant_card(PvpSettings.is_night()
+            ? PvpDraftRules.LOCKED_PLANT_NIGHT
+            : PvpDraftRules.LOCKED_PLANT_DAY);
     }
 
     /// <summary>停僵尸方一张卡（冷却拉满，卡面自然变灰）</summary>
@@ -1128,6 +1149,93 @@ public partial class PvpDirector : BattleMode
     /// `min(950, 425 + n*10) + Rand(275)` tick），死斗期间间隔 ÷3，模式 1 每次掉两份。
     /// 位置照原作：x 500~799、y 60，从右半屏落下来。
     /// </summary>
+    /// <summary>
+    /// 助战垫子（电视版 `Challenge::UpdateVSAddPlants()`，`Challenge.cpp` 388-411）：
+    /// 泳池每 30 秒（`3000` tick）给每一行补一张睡莲 —— 第 0 列没有就补第 0 列，
+    /// 否则补在「最左那张右边还空着的睡莲」的右边一格，垫子链一格一格往右长。
+    ///
+    /// 屋顶的 `SEED_FLOWERPOT` 是同一支，本作还没有屋顶对战场景。
+    /// 本作把左六列当植物区分界线，所以只铺到第 5 列（电视版铺满整条草坪）。
+    /// </summary>
+    private void _tick_under_plants(float delta)
+    {
+        if (!_pool_stage)
+        {
+            return;
+        }
+        _under_plants_countdown -= delta;
+        if (_under_plants_countdown > 0.0f)
+        {
+            return;
+        }
+        _under_plants_countdown = PvpRules.UNDER_PLANT_INTERVAL_SECONDS;
+        add_under_plants();
+    }
+
+    /// <summary>补一轮助力垫子（探针直接调这一支，省得等 30 秒）；返回这一轮铺了几张</summary>
+    public int add_under_plants()
+    {
+        if (!_pool_stage || manager == null || _map == null)
+        {
+            return 0;
+        }
+        var placed = 0;
+        var rows = manager.get_row_count();
+        for (var lane = 0; lane < rows; lane++)
+        {
+            if (!_map.can_use_row(lane) || !_map.is_pool_row(lane))
+            {
+                continue;
+            }
+            var col = _under_plant_col(lane);
+            if (col < 0 || col > PvpRules.PLANT_MAX_COL)
+            {
+                continue;
+            }
+            if (!string.IsNullOrEmpty(
+                manager.get_plant_place_reject_reason(PvpRules.UNDER_PLANT_ID, lane, col)))
+            {
+                continue;
+            }
+            if (manager.spawn_plant_at(PvpRules.UNDER_PLANT_ID, lane, col) != null)
+            {
+                placed++;
+            }
+        }
+        if (placed > 0)
+        {
+            Log.Info($"[pvp] 助战垫子：铺了 {placed} 张睡莲");
+        }
+        return placed;
+    }
+
+    /// <summary>
+    /// 这一行该补垫子的列（`Challenge::GetUnderPlantCol()`）：
+    /// 第 0 列没睡莲就是 0；否则取「最左那张右边空着的睡莲」的右边一格。没得补返回 -1。
+    /// </summary>
+    private int _under_plant_col(int lane)
+    {
+        var has_base = false;
+        var target = -1;
+        for (var col = 0; col <= PvpRules.PLANT_MAX_COL; col++)
+        {
+            var plant = manager.get_plant_at(lane, col);
+            if (plant == null || !plant.is_lily_pad())
+            {
+                continue;
+            }
+            if (col == 0)
+            {
+                has_base = true;
+            }
+            if (manager.get_plant_at(lane, col + 1) == null && (target == -1 || col + 1 < target))
+            {
+                target = col + 1;
+            }
+        }
+        return has_base ? target : 0;
+    }
+
     private void _tick_sky(float delta)
     {
         if (_finished)
@@ -1428,6 +1536,12 @@ public partial class PvpDirector : BattleMode
         if (_count_graves() >= PvpRules.MAX_GRAVES)
         {
             _reject(PvpRules.HINT_GRAVE_FULL);
+            return;
+        }
+        // 泳池：碑立不到水里（电视版 `CanPlantAt(SEED_ZOMBIE_GRAVESTONE)` 的水面分支）
+        if (_map.is_pool_row(lane))
+        {
+            _reject(PvpRules.HINT_GRAVE_WATER);
             return;
         }
         if (manager.get_grave_at(lane, col) != null)

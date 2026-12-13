@@ -211,6 +211,12 @@ public partial class PvpLevel : BattleLevel
                 Log.Warn("[pvp] 选边取消，本局退回固定卡组");
             }
         }
+        // 泳池：水池行的推车一律是池子清洁车（电视版 `Board::InitLawnMowers()` 的 VS 分支强开，
+        // 不看冒险商店买没买）。要在 `init_lawn_mover()` 之前置位才会生效。
+        if (PvpSettings.is_pool() && screen.get_battle_manager() is { } pool_manager)
+        {
+            pool_manager.pool_cleaner_owned = true;
+        }
         await init_lawn_mover();
         if (_is_cancelled())
         {

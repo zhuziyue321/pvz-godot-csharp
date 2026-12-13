@@ -130,6 +130,8 @@ public partial class PvpProbe : Node2D
 
             await _check_night_battle();
 
+            await _check_pool_battle();
+
             await _check_battle();
         }
 
@@ -456,6 +458,34 @@ public partial class PvpProbe : Node2D
                     $"夜晚固定卡组应是 8 张、第 0 张阳光菇，实际 {night_level.starting_cards.Count} 张 / "
                         + $"{night_level.starting_cards[0]}"
                 );
+            }
+        }
+
+        // 设置切到泳池白天：场地换后院、起手仍是 50 / 天降阳光照旧
+        PvpSettings.scene = 2;
+
+        var pool_level = BattleLevels.create(loader.registries, "pvp:duel");
+
+        PvpSettings.scene = 0;
+
+        if (pool_level == null)
+        {
+            _fail("泳池对战关卡建不起来（pvp:duel）");
+        }
+        else
+        {
+            Log.Info(
+                $"probe: pool level scene={pool_level.scene_id} sun={pool_level.starting_sun} sky={pool_level.drop_sky_sun}"
+            );
+
+            if (pool_level.scene_id != BattleScenes.BACKYARD)
+            {
+                _fail($"泳池场地的 scene_id 应为后院，实际 {pool_level.scene_id}");
+            }
+
+            if (pool_level.starting_sun != PvpRules.START_SUN || !pool_level.drop_sky_sun)
+            {
+                _fail("泳池白天起手应仍是 50 且照常天降阳光");
             }
         }
 
@@ -2460,6 +2490,140 @@ public partial class PvpProbe : Node2D
         if (level != null && level.drop_sky_sun)
         {
             _fail("夜晚关卡还开着天降阳光");
+        }
+
+        screen.QueueFree();
+
+        await _frames(4);
+
+        PvpSettings.scene = 0;
+    }
+
+    /// <summary>
+    /// 泳池场景整局起来一遍：6 行 / 中间两行是水、池子替推车、VS 水路全放开（除蹦极）、
+    /// 助战垫子每轮往右长一格、墓碑不落水、普通僵尸进水池会切泳姿。
+    /// </summary>
+    private async Task _check_pool_battle()
+    {
+        PvpSettings.scene = 2;
+
+        var scene = PvpSettings.scene_id().ToString();
+
+        var screen = await _spawn_battle(scene);
+
+        if (screen == null)
+        {
+            PvpSettings.scene = 0;
+
+            return;
+        }
+
+        var manager = screen.get_battle_manager();
+
+        var director = screen.FindChild("PvpDirector", true, false) as PvpDirector;
+
+        var map = manager != null ? manager.get_map() : null;
+
+        if (manager == null || map == null || director == null)
+        {
+            _fail("泳池局没起全（管理器 / 地图 / 导演缺一个）");
+
+            screen.QueueFree();
+
+            await _frames(4);
+
+            PvpSettings.scene = 0;
+
+            return;
+        }
+
+        Log.Info(
+            $"probe: pool battle rows={manager.get_row_count()} pool_rows={map.pool_rows.Count} "
+                + $"pool={map.is_pool_stage()} sun={screen.get_seed_bank()?.sun} brains={director.get_brains()}"
+        );
+
+        if (!map.is_pool_stage())
+        {
+            _fail("泳池场景的地图不是泳池（BACKYARD 没生效）");
+        }
+
+        if (manager.get_row_count() != 6 || map.pool_rows.Count != 2)
+        {
+            _fail($"泳池应是 6 行、其中 2 行水，实际 {manager.get_row_count()} 行 / {map.pool_rows.Count} 行水");
+        }
+
+        // VS 水路：除蹦极外全放开（含冒险里进不了水的橄榄球）
+        if (!ZombieWaves.can_enter_pool(new StringName("pvz:football"))
+            || !ZombieWaves.can_enter_pool(new StringName("pvz:newspaper"))
+            || ZombieWaves.can_enter_pool(ZombieWaves.VS_POOL_EXCLUDED_ID))
+        {
+            _fail("VS 水路应为「除蹦极外全员可下水」");
+        }
+
+        // 助战垫子：第一轮每行水一张（第 0 列），第二轮往右长一格
+        var water_row = map.pool_rows[0];
+
+        var first = director.add_under_plants();
+
+        var pad0 = manager.get_plant_at(water_row, 0);
+
+        var second = director.add_under_plants();
+
+        var pad1 = manager.get_plant_at(water_row, 1);
+
+        Log.Info(
+            $"probe: under plants first={first} second={second} "
+                + $"pad0={(pad0 != null && pad0.is_lily_pad())} pad1={(pad1 != null && pad1.is_lily_pad())}"
+        );
+
+        if (first <= 0 || pad0 == null || !pad0.is_lily_pad())
+        {
+            _fail("助战垫子没给水行补上第 0 列的睡莲");
+        }
+
+        if (second <= 0 || pad1 == null || !pad1.is_lily_pad())
+        {
+            _fail("助战垫子第二轮没往右长到第 1 列");
+        }
+
+        // 墓碑不落水：开局两座固定碑 + 场上所有碑都不该在水行
+        foreach (var ward in director.get_grave_wards())
+        {
+            if (GodotObject.IsInstanceValid(ward) && map.is_pool_row(ward.lane))
+            {
+                _fail($"水行 {ward.lane} 上立了墓碑");
+            }
+        }
+
+        // 普通僵尸进水池：切泳姿（`is_in_pool()`），也就是 `vs_pool_all` 真的传到组件里了
+        var x = map.get_plant_anchor(7, water_row).X - 30.0f;
+
+        var zombie = manager.spawn_summoned_zombie(new StringName("pvz:football"), water_row,
+            new Vector2(x, 0.0f), 0);
+
+        await _frames(8);
+
+        Log.Info(
+            $"probe: pool zombie={(zombie != null)} in_pool={(zombie != null && zombie.is_in_pool())}"
+        );
+
+        if (zombie == null)
+        {
+            _fail("橄榄球僵尸放不进水池行");
+        }
+        else
+        {
+            if (!zombie.is_in_pool())
+            {
+                _fail("橄榄球僵尸进了水池却没切泳姿（`ZombiePoolComponent` 还被冒险白名单挡着）");
+            }
+
+            zombie.QueueFree();
+        }
+
+        if (director.get_brains() != PvpRules.starting_brains(PvpRules.BalanceMode.TvBalanced))
+        {
+            _fail("泳池白天开局脑应仍是 50");
         }
 
         screen.QueueFree();

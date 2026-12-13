@@ -60,8 +60,9 @@ public static class PvpSettings
     public const int DEFAULT_EXTRA_SLOT = 0;
 
     /// <summary>
-    /// 对战场景：0 = 前院白天（电视版白天口径，默认）、1 = 前院夜晚
-    /// （两边 150 起手 / 无天降阳光 / 夜行植物 +25 / BP 植物先选）
+    /// 对战场景：0 = 前院白天（默认）、1 = 前院夜晚
+    /// （两边 150 起手 / 无天降阳光 / 夜行植物 +25 / BP 植物先选）、2 = 泳池白天
+    /// （6 行、水行要睡莲 / 池子替推车 / 每 30 秒补垫子 / 全员可下水）
     /// </summary>
     public const int DEFAULT_SCENE = 0;
 
@@ -100,18 +101,28 @@ public static class PvpSettings
     /// <summary>额外卡槽（0/1）：多选一张，植物方卡槽多一格</summary>
     public static int extra_slot = DEFAULT_EXTRA_SLOT;
 
-    /// <summary>对战场景（0 = 前院白天，1 = 前院夜晚）</summary>
+    /// <summary>对战场景（0 = 前院白天，1 = 前院夜晚，2 = 泳池白天）</summary>
     public static int scene = DEFAULT_SCENE;
 
     /// <summary>本局是不是夜晚场景（电视版 `Board::StageIsNight()`）</summary>
     public static bool is_night()
     {
-        return scene != 0;
+        return scene == 1;
+    }
+
+    /// <summary>本局是不是泳池场景（6 行、中间两行是水）</summary>
+    public static bool is_pool()
+    {
+        return scene == 2;
     }
 
     /// <summary>本局场景 id：进关参数 / 关卡自己的 `scene_id` 都读它</summary>
     public static StringName scene_id()
     {
+        if (is_pool())
+        {
+            return BattleScenes.BACKYARD;
+        }
         return is_night() ? BattleScenes.FRONT_NIGHT : BattleScenes.FRONT_DAY;
     }
 
@@ -154,7 +165,7 @@ public static class PvpSettings
         extra_slot = Mathf.Clamp(
             config.GetValue(SECTION, KEY_EXTRA_SLOT, DEFAULT_EXTRA_SLOT).AsInt32(), 0, 1);
         scene = Mathf.Clamp(
-            config.GetValue(SECTION, KEY_SCENE, DEFAULT_SCENE).AsInt32(), 0, 1);
+            config.GetValue(SECTION, KEY_SCENE, DEFAULT_SCENE).AsInt32(), 0, 2);
     }
 
     /// <summary>写盘（设置项的回调直接调；写失败只记一条警告）</summary>
