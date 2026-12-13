@@ -49,6 +49,8 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:normal" },
+			{ (Variant)"tags", (Variant)new GodotArray { (Variant)"allergic_to_nuts" } },
+			{ (Variant)"falls_like_normal", (Variant)true },
 			{ (Variant)"name", (Variant)"普通僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie/Zombie.scn" },
@@ -68,6 +70,7 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:flag" },
+			{ (Variant)"falls_like_normal", (Variant)true },
 			{ (Variant)"name", (Variant)"旗帜僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie/Zombie.scn" },
@@ -89,6 +92,7 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:cone" },
+			{ (Variant)"falls_like_normal", (Variant)true },
 			{ (Variant)"name", (Variant)"路障僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie/Zombie.scn" },
@@ -108,6 +112,8 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:pole_vaulter" },
+			{ (Variant)"board_edge", (Variant)(-150.0f) },
+			{ (Variant)"fall_phase", (Variant)0.68f },
 			{ (Variant)"name", (Variant)"撑杆跳僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie_polevaulter" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie_polevaulter/Zombie_polevaulter.scn" },
@@ -130,6 +136,7 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:bucket" },
+			{ (Variant)"falls_like_normal", (Variant)true },
 			{ (Variant)"name", (Variant)"铁桶僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie/Zombie.scn" },
@@ -149,6 +156,7 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:newspaper" },
+			{ (Variant)"fall_phase", (Variant)0.63f },
 			{ (Variant)"name", (Variant)"读报僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie_paper" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie_paper/Zombie_paper.scn" },
@@ -170,6 +178,7 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:screen_door" },
+			{ (Variant)"falls_like_normal", (Variant)true },
 			{ (Variant)"name", (Variant)"铁网门僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie/Zombie.scn" },
@@ -189,6 +198,9 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:football" },
+			{ (Variant)"board_edge", (Variant)(-175.0f) },
+			{ (Variant)"fall_phase", (Variant)0.52f },
+			{ (Variant)"scale_offset_y", (Variant)20.0f },
 			{ (Variant)"name", (Variant)"橄榄球僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie_football" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie_football/Zombie_football.scn" },
@@ -212,6 +224,8 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:dancer" },
+			{ (Variant)"board_edge", (Variant)(-130.0f) },
+			{ (Variant)"fall_phase", (Variant)0.83f },
 			{ (Variant)"name", (Variant)"舞王僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie_disco" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie_disco/Zombie_disco.scn" },
@@ -231,6 +245,8 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:backup_dancer" },
+			{ (Variant)"board_edge", (Variant)(-130.0f) },
+			{ (Variant)"fall_phase", (Variant)0.83f },
 			{ (Variant)"name", (Variant)"伴舞僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie_backup" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie_backup/Zombie_backup.scn" },
@@ -250,6 +266,7 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:ducky_tube" },
+			{ (Variant)"falls_like_normal", (Variant)true },
 			{ (Variant)"name", (Variant)"鸭子救生圈僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie/Zombie.scn" },
@@ -267,6 +284,8 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:snorkel" },
+			{ (Variant)"board_edge", (Variant)(-130.0f) },
+			{ (Variant)"fall_phase", (Variant)0.77f },
 			{ (Variant)"name", (Variant)"潜水僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie_snorkle" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie_snorkle/Zombie_snorkle.scn" },
@@ -289,6 +308,11 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:zomboni" },
+			// 冰车不能被减速 / 冰封（原版 `CanBeChilled()` / `CanBeFrozen()` 的排除分支）
+			{ (Variant)"tags", (Variant)new GodotArray { (Variant)"no_chill", (Variant)"no_freeze" } },
+			{ (Variant)"board_edge", (Variant)(-175.0f) },
+			{ (Variant)"charred_scene", (Variant)"res://assets/reanim/zombies/zombie_charred_zamboni/Zombie_charred_zamboni.scn" },
+			{ (Variant)"charred_offset", (Variant)new Vector2(83.0f, -26.0f) },
 			{ (Variant)"name", (Variant)"冰车僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie_zamboni" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie_zamboni/Zombie_zamboni.scn" },
@@ -310,6 +334,8 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:bobsled" },
+			{ (Variant)"tags", (Variant)new GodotArray { (Variant)"no_defender_bite_bonus" } },
+			{ (Variant)"fall_phase", (Variant)0.81f },
 			{ (Variant)"name", (Variant)"雪橇车僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie_bobsled" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie_bobsled/Zombie_bobsled.scn" },
@@ -334,6 +360,7 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:dolphin_rider" },
+			{ (Variant)"fall_phase", (Variant)0.77f },
 			{ (Variant)"name", (Variant)"海豚骑士僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie_dolphinrider" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie_dolphinrider/Zombie_dolphinrider.scn" },
@@ -355,6 +382,7 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:jack_in_the_box" },
+			{ (Variant)"fall_phase", (Variant)0.64f },
 			{ (Variant)"name", (Variant)"小丑僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie_jackbox" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie_jackbox/Zombie_jackbox.scn" },
@@ -378,6 +406,8 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:balloon" },
+			{ (Variant)"fall_phase", (Variant)0.68f },
+			{ (Variant)"ice_trap_offset", (Variant)new Vector2(37.0f, 119.0f) },
 			{ (Variant)"name", (Variant)"气球僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie_balloon" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie_balloon/Zombie_balloon.scn" },
@@ -401,6 +431,9 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:digger" },
+			{ (Variant)"fall_phase", (Variant)0.85f },
+			{ (Variant)"ice_trap_offset", (Variant)new Vector2(19.0f, 92.0f) },
+			{ (Variant)"charred_scene", (Variant)"res://assets/reanim/zombies/zombie_charred_digger/Zombie_charred_digger.scn" },
 			{ (Variant)"name", (Variant)"矿工僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie_digger" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie_digger/Zombie_digger.scn" },
@@ -425,6 +458,9 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:pogo" },
+			{ (Variant)"fall_phase", (Variant)0.84f },
+			{ (Variant)"ice_trap_offset", (Variant)new Vector2(36.0f, 112.0f) },
+			{ (Variant)"butter_offset", (Variant)new Vector2(0.0f, -5.0f) },
 			{ (Variant)"name", (Variant)"跳跳僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie_pogo" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie_pogo/Zombie_pogo.scn" },
@@ -445,6 +481,8 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:yeti" },
+			{ (Variant)"tags", (Variant)new GodotArray { (Variant)"loot_on_mind_control" } },
+			{ (Variant)"fall_phase", (Variant)0.68f },
 			{ (Variant)"name", (Variant)"雪人僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie_yeti" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie_yeti/Zombie_yeti.scn" },
@@ -467,6 +505,8 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:bungee" },
+			{ (Variant)"ice_trap_offset", (Variant)new Vector2(1.0f, 69.0f) },
+			{ (Variant)"ice_trap_scale", (Variant)1.2f },
 			{ (Variant)"name", (Variant)"蹦极僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie_bungi" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie_bungi/Zombie_bungi.scn" },
@@ -485,6 +525,7 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:ladder" },
+			{ (Variant)"fall_phase", (Variant)0.62f },
 			{ (Variant)"name", (Variant)"梯子僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie_ladder" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie_ladder/Zombie_ladder.scn" },
@@ -508,6 +549,10 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:catapult" },
+			{ (Variant)"board_edge", (Variant)(-175.0f) },
+			{ (Variant)"ice_trap_offset", (Variant)new Vector2(78.0f, 92.0f) },
+			{ (Variant)"charred_scene", (Variant)"res://assets/reanim/zombies/zombie_charred_catapult/Zombie_charred_catapult.scn" },
+			{ (Variant)"charred_offset", (Variant)new Vector2(-14.0f, -30.0f) },
 			{ (Variant)"name", (Variant)"投石车僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie_catapult" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie_catapult/Zombie_catapult.scn" },
@@ -526,6 +571,15 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:gargantuar" },
+			{ (Variant)"tags", (Variant)new GodotArray { (Variant)"heavy_fall" } },
+			{ (Variant)"board_edge", (Variant)(-150.0f) },
+			{ (Variant)"fall_phase", (Variant)0.86f },
+			{ (Variant)"ice_trap_offset", (Variant)new Vector2(26.0f, 85.0f) },
+			{ (Variant)"ice_trap_scale", (Variant)1.6f },
+			{ (Variant)"butter_offset", (Variant)new Vector2(-5.0f, -15.0f) },
+			{ (Variant)"butter_scale", (Variant)1.2f },
+			{ (Variant)"charred_scene", (Variant)"res://assets/reanim/zombies/zombie_charred_gargantuar/Zombie_charred_gargantuar.scn" },
+			{ (Variant)"charred_offset", (Variant)new Vector2(7.0f, -20.0f) },
 			{ (Variant)"name", (Variant)"巨人僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie_gargantuar" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie_gargantuar/Zombie_gargantuar.scn" },
@@ -546,6 +600,8 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:imp" },
+			{ (Variant)"charred_scene", (Variant)"res://assets/reanim/zombies/zombie_charred_imp/Zombie_charred_imp.scn" },
+			{ (Variant)"charred_offset", (Variant)new Vector2(16.0f, -10.0f) },
 			{ (Variant)"name", (Variant)"小鬼僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie_imp" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie_imp/Zombie_imp.scn" },
@@ -582,6 +638,8 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:pea_head" },
+			{ (Variant)"tags", (Variant)new GodotArray { (Variant)"no_defender_bite_bonus" } },
+			{ (Variant)"falls_like_normal", (Variant)true },
 			{ (Variant)"name", (Variant)"豌豆僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie/Zombie.scn" },
@@ -601,6 +659,7 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:wallnut_head" },
+			{ (Variant)"falls_like_normal", (Variant)true },
 			{ (Variant)"name", (Variant)"坚果僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie/Zombie.scn" },
@@ -621,6 +680,7 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:jalapeno_head" },
+			{ (Variant)"falls_like_normal", (Variant)true },
 			{ (Variant)"name", (Variant)"火爆辣椒僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie/Zombie.scn" },
@@ -639,6 +699,7 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:gatling_head" },
+			{ (Variant)"falls_like_normal", (Variant)true },
 			{ (Variant)"name", (Variant)"机枪豌豆僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie/Zombie.scn" },
@@ -658,6 +719,7 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:squash_head" },
+			{ (Variant)"falls_like_normal", (Variant)true },
 			{ (Variant)"name", (Variant)"窝瓜僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie/Zombie.scn" },
@@ -678,6 +740,7 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:tallnut_head" },
+			{ (Variant)"falls_like_normal", (Variant)true },
 			{ (Variant)"name", (Variant)"高坚果僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie/Zombie.scn" },
@@ -698,6 +761,15 @@ public partial class ZombieData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:redeye_gargantuar" },
+			{ (Variant)"tags", (Variant)new GodotArray { (Variant)"heavy_fall" } },
+			{ (Variant)"board_edge", (Variant)(-150.0f) },
+			{ (Variant)"fall_phase", (Variant)0.86f },
+			{ (Variant)"ice_trap_offset", (Variant)new Vector2(26.0f, 85.0f) },
+			{ (Variant)"ice_trap_scale", (Variant)1.6f },
+			{ (Variant)"butter_offset", (Variant)new Vector2(-5.0f, -15.0f) },
+			{ (Variant)"butter_scale", (Variant)1.2f },
+			{ (Variant)"charred_scene", (Variant)"res://assets/reanim/zombies/zombie_charred_gargantuar/Zombie_charred_gargantuar.scn" },
+			{ (Variant)"charred_offset", (Variant)new Vector2(7.0f, -20.0f) },
 			{ (Variant)"name", (Variant)"红眼巨人僵尸" },
 			{ (Variant)"reanim", (Variant)"Zombie_gargantuar" },
 			{ (Variant)"scene", (Variant)"res://assets/reanim/zombies/zombie_gargantuar/Zombie_gargantuar.scn" },

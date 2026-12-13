@@ -77,6 +77,7 @@ public partial class PlantData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:wall_nut" },
+			{ (Variant)"tags", (Variant)new GodotArray { (Variant)"nut_family", (Variant)"defender" } },
 			{ (Variant)"name", (Variant)"坚果" },
 			{ (Variant)"desc", (Variant)"挡住僵尸，保护它背后的植物" },
 			{ (Variant)"sun", (Variant)50 },
@@ -398,6 +399,7 @@ public partial class PlantData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:tall_nut" },
+			{ (Variant)"tags", (Variant)new GodotArray { (Variant)"nut_family", (Variant)"defender" } },
 			{ (Variant)"name", (Variant)"高坚果" },
 			{ (Variant)"desc", (Variant)"无法跳过的厚实坚果墙" },
 			{ (Variant)"sun", (Variant)125 },
@@ -511,6 +513,7 @@ public partial class PlantData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:pumpkin" },
+			{ (Variant)"tags", (Variant)new GodotArray { (Variant)"defender" } },
 			{ (Variant)"name", (Variant)"南瓜头" },
 			{ (Variant)"desc", (Variant)"保护被套在里面的植物" },
 			{ (Variant)"sun", (Variant)125 },
@@ -607,6 +610,7 @@ public partial class PlantData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:garlic" },
+			{ (Variant)"tags", (Variant)new GodotArray { (Variant)"garlic" } },
 			{ (Variant)"name", (Variant)"大蒜" },
 			{ (Variant)"desc", (Variant)"把僵尸赶到其它前进路线上" },
 			{ (Variant)"sun", (Variant)50 },
@@ -860,6 +864,7 @@ public partial class PlantData : RefCounted
 		new GodotDictionary
 		{
 			{ (Variant)"id", (Variant)"pvz:giant_wall_nut" },
+			{ (Variant)"tags", (Variant)new GodotArray { (Variant)"nut_family", (Variant)"defender" } },
 			{ (Variant)"name", (Variant)"巨型坚果" },
 			{ (Variant)"desc", (Variant)"巨型坚果会碾过一整行僵尸，连铁网门也挡不住。" },
 			{ (Variant)"sun", (Variant)400 },

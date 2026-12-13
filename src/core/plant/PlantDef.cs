@@ -300,6 +300,22 @@ public partial class PlantDef : RefCounted
 	/// </summary>
 	public GodotDictionary flags = new GodotDictionary {  };
 
+	/// <summary>
+	/// 能力标签（`StringName` 集合）：坚果一族 / 防守卡 / 大蒜 …
+	///
+	/// 口径同 `ZombieDef.tags`：核心只问 [method has_tag]，换一株同能力的植物只改数据条目。
+	/// </summary>
+	public Godot.Collections.Array<StringName> tags = new Godot.Collections.Array<StringName> {  };
+
+	/// <summary>坚果一族（原版 `SEED_WALLNUT / SEED_TALLNUT / SEED_GIANT_WALLNUT`）：啃一口冒碎屑</summary>
+	public static readonly StringName TAG_NUT_FAMILY = "nut_family";
+
+	/// <summary>防守卡（原版 `Plant::IsDefender()`：坚果一族 + 南瓜头），对战里一口顶两口</summary>
+	public static readonly StringName TAG_DEFENDER = "defender";
+
+	/// <summary>大蒜：僵尸咬一口被恶心到换行，不继续啃</summary>
+	public static readonly StringName TAG_GARLIC = "garlic";
+
 	public static PlantDef from_dict(GodotDictionary data)
 	{
 		var def = new PlantDef();
@@ -343,7 +359,26 @@ public partial class PlantDef : RefCounted
 				def.@params = (GodotDictionary)raw_params.AsGodotDictionary().Duplicate();
 			}
 		}
+		if (data.ContainsKey("tags"))
+		{
+			Variant raw_tags = data["tags"];
+			if (raw_tags.VariantType == Variant.Type.Array)
+			{
+				foreach (Variant tag in raw_tags.AsGodotArray())
+				{
+					def.tags.Add(new StringName(tag.AsString()));
+				}
+			}
+		}
 		return def;
+	}
+
+	/// <summary>
+	/// 有没有某个能力标签（见 `TAG_*`）；没登记 `tags` 时恒 false
+	/// </summary>
+	public bool has_tag(StringName tag)
+	{
+		return tags.Contains(tag);
 	}
 
 	/// <summary>

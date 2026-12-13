@@ -1922,7 +1922,7 @@ public partial class Plant : Entity
 	/// </summary>
 	public bool is_garlic()
 	{
-		return definition != null && definition.id == "pvz:garlic";
+		return definition != null && definition.has_tag(PlantDef.TAG_GARLIC);
 	}
 
 	/// <summary>
@@ -1931,11 +1931,7 @@ public partial class Plant : Entity
 	/// </summary>
 	public bool is_nut_family()
 	{
-		if (definition == null)
-		{
-			return false;
-		}
-		return definition.id == "pvz:wall_nut" || definition.id == "pvz:tall_nut" || definition.id == "pvz:giant_wall_nut";
+		return definition != null && definition.has_tag(PlantDef.TAG_NUT_FAMILY);
 	}
 
 	/// <summary>
@@ -1945,11 +1941,7 @@ public partial class Plant : Entity
 	/// </summary>
 	public bool is_defender()
 	{
-		if (definition == null)
-		{
-			return false;
-		}
-		return is_nut_family() || definition.id == "pvz:pumpkin";
+		return definition != null && definition.has_tag(PlantDef.TAG_DEFENDER);
 	}
 
 	/// <summary>
