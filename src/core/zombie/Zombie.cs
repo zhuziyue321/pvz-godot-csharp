@@ -85,7 +85,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// </summary>
 	public const float MOW_FRAME_SECONDS = (1.0f / 8.0f);
 
-	public static readonly Godot.Collections.Array<Vector2> MOW_OFFSETS = new Godot.Collections.Array<Vector2>
+	internal static readonly Godot.Collections.Array<Vector2> MOW_OFFSETS = new Godot.Collections.Array<Vector2>
 	{
 		new Vector2(0.0f, 0.0f),
 		new Vector2(70.8f, -7.9f),
@@ -97,9 +97,9 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 		new Vector2(184.9f, 119.8f),
 	};
 
-	public static readonly Godot.Collections.Array<float> MOW_ROTATIONS = new Godot.Collections.Array<float> { 0.0f, 0.569f, 1.138f, 1.707f, 1.707f, 1.707f, 1.707f, 1.707f };
+	internal static readonly Godot.Collections.Array<float> MOW_ROTATIONS = new Godot.Collections.Array<float> { 0.0f, 0.569f, 1.138f, 1.707f, 1.707f, 1.707f, 1.707f, 1.707f };
 
-	public static readonly Godot.Collections.Array<Vector2> MOW_SCALES = new Godot.Collections.Array<Vector2>
+	internal static readonly Godot.Collections.Array<Vector2> MOW_SCALES = new Godot.Collections.Array<Vector2>
 	{
 		new Vector2(1.001f, 1.0f),
 		new Vector2(0.999f, 0.999f),
@@ -160,9 +160,9 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 原版坚果保龄球关：撑杆跳攻击框 `Rect(-229, 0, 270, 115)`（普通关是 `(-29,0,70,115)`）
 	/// </summary>
-	public static readonly Rect2 BOWLING_VAULT_ATTACK_RECT = new Rect2(-229.0f, 0.0f, 270.0f, 115.0f);
+	internal static readonly Rect2 BOWLING_VAULT_ATTACK_RECT = new Rect2(-229.0f, 0.0f, 270.0f, 115.0f);
 
-	public static readonly Godot.Collections.Array<string> GROAN_SOUNDS = new Godot.Collections.Array<string>
+	internal static readonly Godot.Collections.Array<string> GROAN_SOUNDS = new Godot.Collections.Array<string>
 	{
 		"res://pak/sounds/groan.ogg",
 		"res://pak/sounds/groan2.ogg",
@@ -172,7 +172,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 		"res://pak/sounds/groan6.ogg",
 	};
 
-	public static readonly Godot.Collections.Array<string> LOW_GROAN_SOUNDS = new Godot.Collections.Array<string>
+	internal static readonly Godot.Collections.Array<string> LOW_GROAN_SOUNDS = new Godot.Collections.Array<string>
 	{
 		"res://pak/sounds/lowgroan.ogg",
 		"res://pak/sounds/lowgroan2.ogg",
@@ -205,7 +205,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 所以这里给整只一个超亮 modulate（R/G 0.588、B 2.0）一次画出来（与 Dream 同口径）。
 	/// 差别只在半透明边缘：原版两遍叠加，这里一遍乘法，冰晶 / 掉落防具的边缘会略淡。
 	/// </summary>
-	public static readonly Color ICE_TINT = new Color(0.5882353f, 0.5882353f, 2.0f);
+	internal static readonly Color ICE_TINT = new Color(0.5882353f, 0.5882353f, 2.0f);
 
 	/// <summary>
 	/// 原版 `ApplyChill()` 首次命中播 `FoleyType::FOLEY_FROZEN`
@@ -235,18 +235,18 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 原版 `Zombie::GetZombieRect()` 的默认框（相对僵尸原点；其余僵尸类型共用这一份）
 	/// </summary>
-	public static readonly Rect2 ZOMBIE_RECT = new Rect2(36.0f, 0.0f, 42.0f, 115.0f);
+	internal static readonly Rect2 ZOMBIE_RECT = new Rect2(36.0f, 0.0f, 42.0f, 115.0f);
 
 	/// <summary>
 	/// 潜水僵尸泳姿的啃食框（原版 `PHASE_SNORKEL_WALKING_IN_POOL` 的 `Rect(-5, 0, 55, 115)`）
 	/// </summary>
-	public static readonly Rect2 SNORKEL_POOL_ATTACK_RECT = new Rect2(-5.0f, 0.0f, 55.0f, 115.0f);
+	internal static readonly Rect2 SNORKEL_POOL_ATTACK_RECT = new Rect2(-5.0f, 0.0f, 55.0f, 115.0f);
 
 	/// <summary>
 	/// 腾空时的攻击框（原版 `GetZombieAttackRect()`：`PHASE_POLEVAULTER_IN_VAULT` /
 	/// `PHASE_DOLPHIN_JUMPING` 统一给 `(-40, 0, 100, 115)`，盖住起跳前后的整段轨迹）
 	/// </summary>
-	public static readonly Rect2 AIRBORNE_ATTACK_RECT = new Rect2(-40.0f, 0.0f, 100.0f, 115.0f);
+	internal static readonly Rect2 AIRBORNE_ATTACK_RECT = new Rect2(-40.0f, 0.0f, 100.0f, 115.0f);
 
 	/// <summary>
 	/// 原版 `mWidth`：走回头（`IsWalkingBackwards()`）时受击框按 `mWidth - x - w` 水平镜像
@@ -269,7 +269,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 表字段：`hidden` 要藏的前缀 / `upper` 留下的大臂 track / `upper_broken` 断口贴图 /
 	/// `particle` 手臂粒子出生点 track（原版 `GetTrackPosition()`）。
 	/// </summary>
-	public static readonly GodotDictionary LOST_ARM_DEFAULT = new GodotDictionary
+	internal static readonly GodotDictionary LOST_ARM_DEFAULT = new GodotDictionary
 	{
 		{ (Variant)"hidden", (Variant)new GodotArray { (Variant)"Zombie_outerarm_lower", (Variant)"Zombie_outerarm_hand" } },
 		{ (Variant)"upper", (Variant)"Zombie_outerarm_upper" },
@@ -280,7 +280,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 撑杆跳僵尸的掉胳膊分支（节点名带 `polevaulter` 前缀）
 	/// </summary>
-	public static readonly GodotDictionary LOST_ARM_POLE_VAULTER = new GodotDictionary
+	internal static readonly GodotDictionary LOST_ARM_POLE_VAULTER = new GodotDictionary
 	{
 		{ (Variant)"hidden", (Variant)new GodotArray { (Variant)"Zombie_polevaulter_outerarm_lower", (Variant)"Zombie_outerarm_hand" } },
 		{ (Variant)"upper", (Variant)"Zombie_polevaulter_outerarm_upper" },
@@ -291,7 +291,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 橄榄球（`Zombie_football_leftarm_*`；原版 `SetupReanimForLostArm()` 的 FOOTBALL 分支）
 	/// </summary>
-	public static readonly GodotDictionary LOST_ARM_FOOTBALL = new GodotDictionary
+	internal static readonly GodotDictionary LOST_ARM_FOOTBALL = new GodotDictionary
 	{
 		{ (Variant)"hidden", (Variant)new GodotArray { (Variant)"Zombie_football_leftarm_lower", (Variant)"Zombie_football_leftarm_hand" } },
 		{ (Variant)"upper", (Variant)"Zombie_football_leftarm_upper" },
@@ -303,7 +303,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 舞王 / 伴舞（原版 `SetupReanimForLostArm()` 的 DANCER / BACKUP_DANCER 分支：
 	/// 只藏下臂和一只外面的手，大臂不换断口贴图）
 	/// </summary>
-	public static readonly GodotDictionary LOST_ARM_DANCER = new GodotDictionary
+	internal static readonly GodotDictionary LOST_ARM_DANCER = new GodotDictionary
 	{
 		{ (Variant)"hidden", (Variant)new GodotArray { (Variant)"Zombie_disco_outerarm_lower", (Variant)"Zombie_disco_outerhand_point" } },
 		{ (Variant)"upper", (Variant)"" },
@@ -311,7 +311,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 		{ (Variant)"particle", (Variant)"Zombie_disco_outerarm_lower" },
 	};
 
-	public static readonly GodotDictionary LOST_ARM_BACKUP_DANCER = new GodotDictionary
+	internal static readonly GodotDictionary LOST_ARM_BACKUP_DANCER = new GodotDictionary
 	{
 		{ (Variant)"hidden", (Variant)new GodotArray { (Variant)"Zombie_disco_outerarm_lower", (Variant)"Zombie_disco_outerhand" } },
 		{ (Variant)"upper", (Variant)"" },
@@ -322,12 +322,12 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 掉头：原版 `SetupReanimForLostHead()` 的 `anim_head` / `anim_hair` / `anim_tongue`
 	/// </summary>
-	public static readonly Godot.Collections.Array<StringName> LOST_HEAD_PREFIXES = new Godot.Collections.Array<StringName> { "Anim_head", "Anim_hair", "Anim_tongue" };
+	internal static readonly Godot.Collections.Array<StringName> LOST_HEAD_PREFIXES = new Godot.Collections.Array<StringName> { "Anim_head", "Anim_hair", "Anim_tongue" };
 
 	/// <summary>
 	/// 头盔 / 护盾部件：原版 `AttachHelmet()` / `AttachShield()` 的 track 名
 	/// </summary>
-	public static readonly GodotDictionary GEAR_TRACKS = new GodotDictionary
+	internal static readonly GodotDictionary GEAR_TRACKS = new GodotDictionary
 	{
 		{ (Variant)"cone", (Variant)"Anim_cone" },
 		{ (Variant)"bucket", (Variant)"Anim_bucket" },
@@ -341,7 +341,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 头盔 / 护盾种类 → 部件 track：先查本体表，再查模组通过
 	/// `ZombieParticles.register_gear()` 登记的扩展件（如电视版垃圾桶）；都没有返回空。
 	/// </summary>
-	public static StringName get_gear_track(StringName kind)
+	internal static StringName get_gear_track(StringName kind)
 	{
 		if (GEAR_TRACKS.ContainsKey(kind))
 		{
@@ -353,14 +353,14 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 读报僵尸的报纸破了：藏报纸 / 报纸手，放回被报纸挡住的左小臂（原版 `DetachShield()`）
 	/// </summary>
-	public static readonly Godot.Collections.Array<StringName> NEWSPAPER_HIDDEN = new Godot.Collections.Array<StringName>
+	internal static readonly Godot.Collections.Array<StringName> NEWSPAPER_HIDDEN = new Godot.Collections.Array<StringName>
 	{
 		"Zombie_paper_paper",
 		"Zombie_paper_hands",
 		"Zombie_paper_hands2",
 	};
 
-	public static readonly Godot.Collections.Array<StringName> NEWSPAPER_NORMAL_ARMS = new Godot.Collections.Array<StringName> { "Zombie_paper_leftarm_lower" };
+	internal static readonly Godot.Collections.Array<StringName> NEWSPAPER_NORMAL_ARMS = new Godot.Collections.Array<StringName> { "Zombie_paper_leftarm_lower" };
 
 	/// <summary>
 	/// 铁网门 / 垃圾桶在持盾期被**强制显示**的部件（`ZombieDef.shown_prefixes` 的同一份）
@@ -368,7 +368,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 遮罩里 `shown` 压过 `hidden`，所以摘盾时必须把这三条**全部**撤掉；
 	/// 只撤 `Anim_screendoor` 的话两条门手臂会一直亮着，再放回普通手臂就是「四只手」。
 	/// </summary>
-	public static readonly Godot.Collections.Array<StringName> DOOR_SHOWN = new Godot.Collections.Array<StringName>
+	internal static readonly Godot.Collections.Array<StringName> DOOR_SHOWN = new Godot.Collections.Array<StringName>
 	{
 		"Anim_screendoor",
 		"Zombie_innerarm_screendoor",
@@ -378,7 +378,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 铁网门掉了要藏的门 / 门手臂（原版 `DetachShield()` → `ShowDoorArms(false)`）
 	/// </summary>
-	public static readonly Godot.Collections.Array<StringName> DOOR_HIDDEN = new Godot.Collections.Array<StringName>
+	internal static readonly Godot.Collections.Array<StringName> DOOR_HIDDEN = new Godot.Collections.Array<StringName>
 	{
 		"Anim_screendoor",
 		"Zombie_innerarm_screendoor",
@@ -389,7 +389,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 门掉了要放出来的普通手臂（原版 `ShowDoorArms(false)`）
 	/// </summary>
-	public static readonly Godot.Collections.Array<StringName> DOOR_NORMAL_ARMS = new Godot.Collections.Array<StringName>
+	internal static readonly Godot.Collections.Array<StringName> DOOR_NORMAL_ARMS = new Godot.Collections.Array<StringName>
 	{
 		"Zombie_outerarm_hand",
 		"Zombie_outerarm_lower",
@@ -400,7 +400,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 撑杆跳落地后要藏掉的杆（原版 post-vault 不再画 `mHasObject`）
 	/// </summary>
-	public static readonly Godot.Collections.Array<StringName> VAULT_POLE_TRACKS = new Godot.Collections.Array<StringName> { "Zombie_polevaulter_pole", "Zombie_polevaulter_pole2" };
+	internal static readonly Godot.Collections.Array<StringName> VAULT_POLE_TRACKS = new Godot.Collections.Array<StringName> { "Zombie_polevaulter_pole", "Zombie_polevaulter_pole2" };
 
 	/// <summary>
 	/// 梯子架出去 / 梯盾被打碎后要藏掉的扛梯部件（节点名见 `Zombie_ladder.tscn`）
@@ -408,7 +408,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// `Zombie_ladder_1` 是整把梯子的合成贴图（`_2`~`_5` 只是同一条 track 的换图）；
 	/// 锤子单独一根。藏前缀不会碰到 `Zombie_ladder_body` / `Zombie_ladder_outerarm_upper`。
 	/// </summary>
-	public static readonly Godot.Collections.Array<StringName> LADDER_VISUAL_PREFIXES = new Godot.Collections.Array<StringName>
+	internal static readonly Godot.Collections.Array<StringName> LADDER_VISUAL_PREFIXES = new Godot.Collections.Array<StringName>
 	{
 		"Zombie_ladder_1",
 		"Zombie_ladder_2",
@@ -497,7 +497,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// R2GA 场景里「整条 reanim 时间轴」的内联动画名（碎落 / 眨眼都在里面）
 	/// </summary>
-	public static readonly StringName CHARRED_ANIMATION = "ALL_ANIMS";
+	internal static readonly StringName CHARRED_ANIMATION = "ALL_ANIMS";
 
 	/// <summary>
 	/// 炭黑尸体播完后的停留 / 淡出秒数：原版不主动淡出，这里避免残渣一直堆在草坪上
@@ -514,7 +514,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// R 1.004 / G 0.502 / B 1.506（与冰冻染色同一套折法，见 `ICE_TINT`）。
 	/// 差别只在半透明边缘：原版两遍叠加，这里一遍乘法，会略淡。
 	/// </summary>
-	public static readonly Color MIND_CONTROL_TINT = new Color(1.0039216f, 0.5019608f, 1.5058824f);
+	internal static readonly Color MIND_CONTROL_TINT = new Color(1.0039216f, 0.5019608f, 1.5058824f);
 
 	/// <summary>
 	/// 被策反那一拍的人声（原版 `SOUND_MINDCONTROLLED`）
@@ -571,7 +571,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 大蒜恶心音效（原版 `FOLEY_YUCK`：两个 `yuck` 样本 + 一个 `yuck2`）
 	/// </summary>
-	public static readonly Godot.Collections.Array<string> YUCK_FOLEY = new Godot.Collections.Array<string>
+	internal static readonly Godot.Collections.Array<string> YUCK_FOLEY = new Godot.Collections.Array<string>
 	{
 		"res://pak/sounds/yuck.ogg",
 		"res://pak/sounds/yuck.ogg",
@@ -591,12 +591,12 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// </summary>
 	public const string YUCKY_FACE_TEXTURE = "res://pak/reanim/Zombie_head_grossout.png";
 
-	public static readonly StringName YUCKY_FACE_TRACK = "Anim_head1";
+	internal static readonly StringName YUCKY_FACE_TRACK = "Anim_head1";
 
 	/// <summary>
 	/// 恶心脸自带后脑 / 下颚 / 舌头，原版用 `AssignRenderGroupToTrack(..., RENDER_GROUP_HIDDEN)` 盖掉
 	/// </summary>
-	public static readonly Godot.Collections.Array<StringName> YUCKY_FACE_HIDDEN_TRACKS =
+	internal static readonly Godot.Collections.Array<StringName> YUCKY_FACE_HIDDEN_TRACKS =
 		new Godot.Collections.Array<StringName> { "Anim_head2", "Anim_head_jaw", "Anim_tongue" };
 
 	/// <summary>
@@ -617,21 +617,21 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 动画状态名（`Entity.anim_state` 的键）：与行为 `State` 同名，但维度不同 ——
 	/// 这里只决定「画面播哪一段」，行为状态仍归上面的 `state`（红线 6）
 	/// </summary>
-	public static readonly StringName ANIM_WALK = "walk";
+	internal static readonly StringName ANIM_WALK = "walk";
 
-	public static readonly StringName ANIM_EAT = "eat";
+	internal static readonly StringName ANIM_EAT = "eat";
 
-	public static readonly StringName ANIM_VAULT = "vault";
+	internal static readonly StringName ANIM_VAULT = "vault";
 
-	public static readonly StringName ANIM_DIE = "die";
+	internal static readonly StringName ANIM_DIE = "die";
 
 	/// <summary>
 	/// 原版 `PlayDeathAnim()` 的另两支倒地：`death2`（命中 51~99 且有大段动画）、
 	/// `superlongdeath`（命中 99、已通关过冒险或关卡 &gt; 5、没被冻、场上活僵尸 ≤ 5）
 	/// </summary>
-	public static readonly StringName ANIM_DIE_2 = "die2";
+	internal static readonly StringName ANIM_DIE_2 = "die2";
 
-	public static readonly StringName ANIM_DIE_LONG = "die_long";
+	internal static readonly StringName ANIM_DIE_LONG = "die_long";
 
 	/// <summary>
 	/// 超长倒地的固定帧率（原版 `aDeathAnimRate = 14.0f`）
@@ -646,114 +646,114 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 读报：看傻（once-and-hold）与暴走后的两套动作
 	/// </summary>
-	public static readonly StringName ANIM_GASP = "gasp";
+	internal static readonly StringName ANIM_GASP = "gasp";
 
 	/// <summary>
 	/// 潜水僵尸上浮啃食（`uptoeat` 播完接 `eat`，见 `play_eat()`）
 	/// </summary>
-	public static readonly StringName ANIM_SURFACE = "surface";
+	internal static readonly StringName ANIM_SURFACE = "surface";
 
 	/// <summary>
 	/// 潜水僵尸吃完沉回水里（原版 `PHASE_SNORKEL_DOWN_FROM_EAT`：`anim_uptoeat` 倒放，rate -24）
 	/// </summary>
-	public static readonly StringName ANIM_SINK = "surface_down";
+	internal static readonly StringName ANIM_SINK = "surface_down";
 
 	/// <summary>
 	/// 潜水僵尸跳水（`jumpinpool`，播一次停住；跳完由 `ZombiePoolComponent` 接泳姿）
 	/// </summary>
-	public static readonly StringName ANIM_JUMP_IN = "jumpinpool";
+	internal static readonly StringName ANIM_JUMP_IN = "jumpinpool";
 
 	/// <summary>
 	/// 海豚骑士：骑在海豚上（`ride` 循环）、海豚跃过一株（`dolphinjump` 播一次停住）
 	/// </summary>
-	public static readonly StringName ANIM_RIDE = "ride";
+	internal static readonly StringName ANIM_RIDE = "ride";
 
-	public static readonly StringName ANIM_DOLPHIN_JUMP = "dolphinjump";
+	internal static readonly StringName ANIM_DOLPHIN_JUMP = "dolphinjump";
 
 	/// <summary>
 	/// 在水里淹死：普通系播 `waterdeath`（只往下沉，不做倒地那一套）
 	/// </summary>
-	public static readonly StringName ANIM_DIE_WATER = "die_water";
+	internal static readonly StringName ANIM_DIE_WATER = "die_water";
 
 	/// <summary>
 	/// 舞王 / 伴舞：太空步入场、指天定格、举手循环
 	/// </summary>
-	public static readonly StringName ANIM_MOONWALK = "moonwalk";
+	internal static readonly StringName ANIM_MOONWALK = "moonwalk";
 
-	public static readonly StringName ANIM_POINT = "point";
+	internal static readonly StringName ANIM_POINT = "point";
 
-	public static readonly StringName ANIM_ARMRAISE = "armraise";
+	internal static readonly StringName ANIM_ARMRAISE = "armraise";
 
 	/// <summary>
 	/// 迷雾世界：小丑爆炸 / 气球炸开（`pop`）、矿工挖掘 / 钻出 / 落地 / 眩晕、跳跳高跷
 	/// </summary>
-	public static readonly StringName ANIM_POP = "pop";
+	internal static readonly StringName ANIM_POP = "pop";
 
-	public static readonly StringName ANIM_DIG = "dig";
+	internal static readonly StringName ANIM_DIG = "dig";
 
-	public static readonly StringName ANIM_DRILL = "drill";
+	internal static readonly StringName ANIM_DRILL = "drill";
 
-	public static readonly StringName ANIM_LANDING = "landing";
+	internal static readonly StringName ANIM_LANDING = "landing";
 
-	public static readonly StringName ANIM_DIZZY = "dizzy";
+	internal static readonly StringName ANIM_DIZZY = "dizzy";
 
-	public static readonly StringName ANIM_POGO = "pogo";
+	internal static readonly StringName ANIM_POGO = "pogo";
 
 	/// <summary>
 	/// 蹦极：空降 / 落地待机 / 抓植物 / 升空（原版 `anim_drop` / `anim_idle` /
 	/// `anim_grab` / `anim_raise`；没有 walk / idle / death，进场先播 `drop`）
 	/// </summary>
-	public static readonly StringName ANIM_BUNGEE_DROP = "bungee_drop";
+	internal static readonly StringName ANIM_BUNGEE_DROP = "bungee_drop";
 
-	public static readonly StringName ANIM_BUNGEE_IDLE = "bungee_idle";
+	internal static readonly StringName ANIM_BUNGEE_IDLE = "bungee_idle";
 
-	public static readonly StringName ANIM_BUNGEE_GRAB = "bungee_grab";
+	internal static readonly StringName ANIM_BUNGEE_GRAB = "bungee_grab";
 
-	public static readonly StringName ANIM_BUNGEE_RAISE = "bungee_raise";
+	internal static readonly StringName ANIM_BUNGEE_RAISE = "bungee_raise";
 
 	/// <summary>
 	/// 梯子僵尸架梯（原版 `anim_placeladder`，24fps、播一次停住）
 	/// </summary>
-	public static readonly StringName ANIM_LADDER_PLACE = "ladder_place";
+	internal static readonly StringName ANIM_LADDER_PLACE = "ladder_place";
 
 	/// <summary>
 	/// 投石车：发射（shoot 播一次停住，24fps）与装填待机（idle 循环，12fps）
 	/// </summary>
-	public static readonly StringName ANIM_CATAPULT_SHOOT = "catapult_shoot";
+	internal static readonly StringName ANIM_CATAPULT_SHOOT = "catapult_shoot";
 
-	public static readonly StringName ANIM_CATAPULT_IDLE = "catapult_idle";
+	internal static readonly StringName ANIM_CATAPULT_IDLE = "catapult_idle";
 
 	/// <summary>
 	/// 冰车爆胎：`wheelie1`（12fps）/ `wheelie2`（10fps），都是播一次停住
 	/// （原版 `ZamboniDeath()` 的 `PlayZombieReanim("anim_wheelie1/2", REANIM_PLAY_ONCE_AND_HOLD, 10, …)`）
 	/// </summary>
-	public static readonly StringName ANIM_ZAMBONI_WHEELIE1 = "zamboni_wheelie1";
+	internal static readonly StringName ANIM_ZAMBONI_WHEELIE1 = "zamboni_wheelie1";
 
-	public static readonly StringName ANIM_ZAMBONI_WHEELIE2 = "zamboni_wheelie2";
+	internal static readonly StringName ANIM_ZAMBONI_WHEELIE2 = "zamboni_wheelie2";
 
 	/// <summary>
 	/// 投石车爆胎：`bounce` 播一次停住，12fps（原版 `CatapultDeath()` 的 `PlayZombieReanim("anim_bounce", …, 12.0f)`）
 	/// </summary>
-	public static readonly StringName ANIM_CATAPULT_BOUNCE = "catapult_bounce";
+	internal static readonly StringName ANIM_CATAPULT_BOUNCE = "catapult_bounce";
 
 	/// <summary>
 	/// 巨人 / 红眼：砸击（smash 播一次停住，16fps）与投掷（throw 播一次停住，24fps）
 	/// </summary>
-	public static readonly StringName ANIM_GARG_SMASH = "garg_smash";
+	internal static readonly StringName ANIM_GARG_SMASH = "garg_smash";
 
-	public static readonly StringName ANIM_GARG_THROW = "garg_throw";
+	internal static readonly StringName ANIM_GARG_THROW = "garg_throw";
 
 	/// <summary>
 	/// 小鬼：被扔出（thrown 播一次停住，18fps）与落地（land 播一次停住，24fps）
 	/// </summary>
-	public static readonly StringName ANIM_IMP_THROWN = "imp_thrown";
+	internal static readonly StringName ANIM_IMP_THROWN = "imp_thrown";
 
-	public static readonly StringName ANIM_IMP_LAND = "imp_land";
+	internal static readonly StringName ANIM_IMP_LAND = "imp_land";
 
 	/// <summary>
 	/// 本只在注册表里的定义（`setup()` 成功后才有）
 	/// </summary>
-	public ZombieDef definition = null;
+	internal ZombieDef definition = null;
 
 	/// <summary>
 	/// 这只出自第几波（原版 `mFromWave`；1 起，0 = 非波次生成 / 未知）
@@ -761,19 +761,19 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 原版拿它算「本波还剩多少血」（`Board::TotalZombiesHealthInWave()`），
 	/// 波次提前发波的判据读这个数（见 `BattleFlow._apply_wave_skip()`）。
 	/// </summary>
-	public int from_wave = 0;
+	internal int from_wave = 0;
 
 	/// <summary>
 	/// 原版 `mVariant`：20% 的僵尸吐舌头（`anim_tongue`）；初始化分支里写 `mVariant = false`
 	/// 的类型不会有（见 `ZombieDef.can_be_variant()`）
 	/// </summary>
-	public bool variant = false;
+	internal bool variant = false;
 
 	/// <summary>
 	/// 本场冒险关序号（原版 `mBoard->mLevel`）：巨人电线杆换牌的 48 关特例读它。
 	/// 现问现答（`level_def`），不再由管理器抄一份进来；非冒险关是 0。
 	/// </summary>
-	public int adventure_level => level_def != null ? level_def.adventure_level : 0;
+	internal int adventure_level => level_def != null ? level_def.adventure_level : 0;
 
 	/// <summary>
 	/// 雪橇车散架 / 下车时跟着下来的队员数（原版 `NUM_BOBSLED_FOLLOWERS = 3`）；
@@ -787,18 +787,18 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 由 `BattleManager._admit_zombie()` 按关卡 `BattleLevel.zombies_invisible` 写，入树时生效。
 	/// 矿工入地那种「临时藏一下」仍走 `set_animator_hidden()`，与此无关。
 	/// </summary>
-	public bool body_hidden = false;
+	internal bool body_hidden = false;
 
 	/// <summary>
 	/// 本关定义（只读引用，由 `BattleManager._admit_zombie()` 挂上）：
 	/// 「是不是保龄球 / 砸罐子 / 我是僵尸」这些口径直接问它，别再把布尔抄到僵尸身上
 	/// </summary>
-	public BattleLevel level_def = null;
+	internal BattleLevel level_def = null;
 
 	/// <summary>
 	/// 本场是不是坚果保龄球（原版 `IsWallnutBowlingLevel()`）：撑杆跳的攻击框换 `(-229,0,270,115)`
 	/// </summary>
-	public bool is_bowling_level => level_def != null && level_def.is_bowling;
+	internal bool is_bowling_level => level_def != null && level_def.is_bowling;
 
 	/// <summary>
 	/// 本场是不是砸罐子（原版 `IsScaryPotterLevel()`）：小丑僵尸落地 10 tick 即炸
@@ -814,7 +814,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 当前行为状态
 	/// </summary>
-	public State state = State.WALK;
+	internal State state = State.WALK;
 
 	/// <summary>
 	/// 行走组件（速度 / 进屋）
@@ -944,7 +944,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 但**这只僵尸 5 秒内挨过射击就不算**（原版 `mJustGotShotCounter >= -500` 直接返回），
 	/// 免得刚被豌豆压制又瞬间啃穿坚果。判定见 `ZombieEatComponent._bite()`。
 	/// </summary>
-	public bool defender_bite_bonus = false;
+	internal bool defender_bite_bonus = false;
 
 	/// <summary>
 	/// 「刚挨过射击」的窗口（原版 `mJustGotShotCounter` 的 500 tick）：窗口内不享受防守卡翻倍
@@ -996,15 +996,15 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 定点召唤服务（由 `BattleManager` 注入；舞王召唤伴舞用，业务组件不反向引用战斗管理器）
 	/// </summary>
-	public Callable summon_service = default;
+	internal Callable summon_service = default;
 
 	/// <summary>
 	/// 砸罐子：某格有没有没开的罐子 / 原地开一只（由 `ScaryPotDirector` 注入）。
 	/// 巨人砸罐用（原版 `UpdateZombieGargantuar()` 直接查 `GetScaryPotAt()`），组件不反向引用罐子层。
 	/// </summary>
-	public Callable scary_pot_probe = default;
+	internal Callable scary_pot_probe = default;
 
-	public Callable scary_pot_open = default;
+	internal Callable scary_pot_open = default;
 
 	/// <summary>
 	/// 这一格有没有没开的罐子（没有服务 = 不是砸罐子关）
@@ -1039,36 +1039,36 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 我是僵尸：本行的脑子（由 `IzombieDirector` 在出生时接上；吃完 / 被换轮清掉后失效）
 	/// </summary>
-	public IzombieBrain brain_target = null;
+	internal IzombieBrain brain_target = null;
 
 	/// <summary>
 	/// 我是僵尸：向日葵掉阳光的出口（`BattleManager.drop_izombie_plant_sun`）
 	/// </summary>
-	public Callable plant_sun_drop_service = default;
+	internal Callable plant_sun_drop_service = default;
 
 	/// <summary>
 	/// 蹦极的三个口子（同样由 `BattleManager` 注入）：选目标格 / 拎起一株植物 /
 	/// 没抓成（`GRABBING` 段被打死）把植物放回格子
 	/// </summary>
-	public Callable bungee_target_service = default;
+	internal Callable bungee_target_service = default;
 
-	public Callable bungee_steal_service = default;
+	internal Callable bungee_steal_service = default;
 
-	public Callable bungee_return_service = default;
+	internal Callable bungee_return_service = default;
 
 	/// <summary>
 	/// 梯子的两个口子：某格有没有梯子 / 在某格架一把梯子
 	/// </summary>
-	public Callable ladder_service = default;
+	internal Callable ladder_service = default;
 
-	public Callable ladder_add_service = default;
+	internal Callable ladder_add_service = default;
 
 	/// <summary>
 	/// 投石车的两个口子：选目标植物 / 打一发篮球（篮球实体归子弹层）
 	/// </summary>
-	public Callable catapult_target_service = default;
+	internal Callable catapult_target_service = default;
 
-	public Callable catapult_fire_service = default;
+	internal Callable catapult_fire_service = default;
 
 	/// <summary>
 	/// 本关是不是屋顶（原版 `StageHasRoof()`）：巨人投小鬼的距离要按屋顶缩 180 px
@@ -1079,13 +1079,13 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 掉战利品的口子（`BattleManager` 注入 → 战斗界面真正生成金币）：掉头那一帧就该掉，
 	/// 不等倒地（原版 `DropHead()` 里 `DropLoot()`）
 	/// </summary>
-	public Callable loot_service = default;
+	internal Callable loot_service = default;
 
 	/// <summary>
 	/// 判胜的口子（`BattleManager` 注入）：原版 `StartMindControlled()` 之后紧跟的
 	/// `TrySpawnLevelAward()` —— 策反掉最后一只敌方僵尸就当场结算，奖励落在它脚下
 	/// </summary>
-	public Callable level_award_service = default;
+	internal Callable level_award_service = default;
 
 	/// <summary>
 	/// 这次生命有没有掉过战利品（原版 `mDroppedLoot`）：掉头 / 魅惑 / 死亡三条路只掉一次
@@ -1100,16 +1100,16 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 被迷糊菇策反（原版 `mMindControlled`）：阵营改成植物、朝右走、啃僵尸
 	/// </summary>
-	public bool mind_controlled = false;
+	internal bool mind_controlled = false;
 
 	/// <summary>
 	/// 头盔 / 护盾的血量与上限（原版 `mHelmHealth` / `mShieldHealth`；0 = 已经掉了或本来没有）
 	/// </summary>
-	public int helmet_health = 0;
+	internal int helmet_health = 0;
 
-	public int helmet_max_health = 0;
+	internal int helmet_max_health = 0;
 
-	public int shield_health = 0;
+	internal int shield_health = 0;
 
 	internal int shield_max_health = 0;
 
@@ -1220,7 +1220,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 只影响画面 / 血量 / 走路节奏，**不改碰撞框**（原版 `GetZombieRect()` 也不乘它），
 	/// 所以子弹照样打得中、撑杆跳的宽框也不用另算。用 `set_body_scale()` 设。
 	/// </summary>
-	public float body_scale = 1.0f;
+	internal float body_scale = 1.0f;
 
 	/// <summary>
 	/// 缩小时画面的额外偏移（原版 `GetDrawPos()`：橄榄球 `anOffsetY += 20 - 20 * s`）
@@ -1262,7 +1262,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	private static ulong _dance_beat_frame = ulong.MaxValue;
 
 	/// <summary>舞王 / 伴舞的全局拍（秒，只增不减）</summary>
-	public static float get_dance_beat()
+	internal static float get_dance_beat()
 	{
 		return _dance_beat;
 	}
@@ -1366,7 +1366,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 装配：`ZombieDef` → 身份 / 血量（`ZombieDef.body_health`，不含头盔护盾）+ 动画
 	/// </summary>
-	public bool setup(ZombieDef def)
+	internal bool setup(ZombieDef def)
 	{
 		if (def == null)
 		{
@@ -1417,7 +1417,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	///
 	/// 必须在 `setup()` 之后、入树之前调；`set_body_scale()` 之后再调会被缩放覆盖。
 	/// </summary>
-	public void override_body_health(int value)
+	internal void override_body_health(int value)
 	{
 		if (health == null || value <= 0)
 		{
@@ -1544,7 +1544,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 状态仍只存本类（`state`）：组件负责推进与判定，动画切换走 `play_walk()` / `play_eat()`，
 	/// 免得「宿主一套状态 + 组件一套状态」（红线 6）。
 	/// </summary>
-	public void _setup_behavior()
+	internal void _setup_behavior()
 	{
 		walk = new ZombieWalkComponent();
 		walk.Name = "WalkComponent";
@@ -2057,7 +2057,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 特殊品种进场：默认已经播了走路，这里接管各自的初始姿态（气球飘 / 矿工入地 / 跳跳踩高跷）
 	/// </summary>
-	public void _start_special_components()
+	internal void _start_special_components()
 	{
 		if (jackbox != null)
 		{
@@ -2463,7 +2463,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 给泳池 `swim` 这类「按骨架分支」的判定用 —— 普通平系都有 `anim_swim`，
 	/// 豌豆头那种专用骨架没有，原版靠 `TrackExists()` 跳过，这里同一口径。
 	/// </summary>
-	public bool has_animation(StringName role)
+	internal bool has_animation(StringName role)
 	{
 		if (animator == null || definition == null || role.ToString().Length == 0)
 		{
@@ -2479,7 +2479,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 潜水僵尸在水里要先上浮：先播一次 `uptoeat`（混 0.2 秒），播完由
 	/// `_on_animation_state_finished()` 接 `eat`（原版 `PHASE_SNORKEL_UP_TO_EAT` → `EATING_IN_POOL`）。
 	/// </summary>
-	public bool play_eat()
+	internal bool play_eat()
 	{
 		if (state == State.DIE)
 		{
@@ -3093,7 +3093,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 排在这个判断前后各一遍（`Zombie.cpp:7300 / 7315`），所以「一块冰在路上飘」是对的。
 	/// 黄油 / 旗杆挂在 `Body` 里，仍跟着一起看不见（原版这几种也画，差异记在模块文档）。
 	/// </summary>
-	public void set_body_hidden(bool hidden)
+	internal void set_body_hidden(bool hidden)
 	{
 		body_hidden = hidden;
 		var zombie_animator = animator as ZombieAnimator;
@@ -3138,7 +3138,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 		_airborne = value;
 	}
 
-	public bool is_airborne()
+	internal bool is_airborne()
 	{
 		return _airborne;
 	}
@@ -3218,7 +3218,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 三叶草吹飞（原版 `Board::BlowAwayFliers()` 置 `mBlowingAway`）：整只往右 10 px/tick 飘走
 	/// </summary>
-	public void blow_away()
+	internal void blow_away()
 	{
 		if (_blowing_away || !is_alive())
 		{
@@ -3249,7 +3249,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 身上还有可以吸走的金属件（铁桶 / 橄榄球头盔 / 铁网门 / 跳跳杆 / 矿工镐；原版还有梯子、
 	/// 杰克盒子，前者盾牌表里没有梯子道具，后者未移植）
 	/// </summary>
-	public bool has_metal_item()
+	internal bool has_metal_item()
 	{
 		if (!is_alive() || !has_head() || definition == null)
 		{
@@ -3274,7 +3274,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 被磁力菇吸走金属件：藏部件、清血量，返回给磁力菇演出用的
 	/// `{kind, damage_index, position(global)}`（原版 `MagnetShroomAttactItem()`）
 	/// </summary>
-	public GodotDictionary strip_metal_item()
+	internal GodotDictionary strip_metal_item()
 	{
 		if (!has_metal_item())
 		{
@@ -3439,7 +3439,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 原版到 `mStateCountdown == 50` 才 `DragUnder()`；在那之前僵尸还会被拽着挪，
 	/// 本作的藤蔓画在植物身上、不跟僵尸走，所以抓到的当下就把它钉住（差异记 `docs/模块/植物.md`）。
 	/// </summary>
-	public void begin_pool_grab()
+	internal void begin_pool_grab()
 	{
 		if (!is_alive() || _dragged_under)
 		{
@@ -3470,7 +3470,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 往水里沉（原版 `Zombie::DragUnder()`）：整只往下挪一截、收影子、溅水
 	/// </summary>
-	public void drag_under()
+	internal void drag_under()
 	{
 		if (!is_alive())
 		{
@@ -3491,7 +3491,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 正在被水草拖着（植物侧据此不重复抓同一只）
 	/// </summary>
-	public bool is_being_dragged()
+	internal bool is_being_dragged()
 	{
 		return _dragged_under;
 	}
@@ -3499,7 +3499,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 脚下炸开一朵水花（原版 `Zombie::PoolSplash()`）
 	/// </summary>
-	public void pool_splash()
+	internal void pool_splash()
 	{
 		if (!IsInsideTree())
 		{
@@ -3632,7 +3632,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 差异：原版还往头 / 救生圈 / 外臂 / 内臂挂 `Zombie_seaweed` 水草粒子，
 	/// 本作粒子不跟随骨架 track（挂在草坪层），未接。
 	/// </summary>
-	public void rise_from_pool(Vector2 at)
+	internal void rise_from_pool(Vector2 at)
 	{
 		if (state == State.DIE || !is_alive())
 		{
@@ -3664,7 +3664,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 推进升起：前 `_rise_hold` 秒埋在土里不动，最后 0.5 秒把画面线性抬回来，爬完回走路
 	/// </summary>
-	public void _advance_rise(float delta)
+	internal void _advance_rise(float delta)
 	{
 		_rise_left = Mathf.Max(_rise_left - delta, 0.0f);
 		// 原版 `TodAnimateCurve(50, 0, mPhaseCounter, -200, 0)`：counter > 50 时钳在起点
@@ -3982,7 +3982,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 所以不能一律除 `REANIM_FPS`：冰车的 `drive` 是按 30 fps 烘的，除 12 会快 2.5 倍
 	/// （13 帧的摇摆循环 0.4 秒转一圈，原版是 1.083 秒）。见 `ReanimAnimator.get_native_frame_rate()`。
 	/// </summary>
-	public float _anim_rate_for(StringName anim_name, float fps)
+	internal float _anim_rate_for(StringName anim_name, float fps)
 	{
 		float native = animator != null ? animator.get_native_frame_rate(anim_name) : REANIM_FPS;
 		return fps / Mathf.Max(native, 1.0f);
@@ -3996,7 +3996,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// `mAnimTicksPerFrame`（数据表给了就用，没给走 `PickRandomSpeed()` 的默认分支：
 	/// `mVelX &lt; 0.3` 走 12 tick/帧，否则 15）。冰冻再砍半。
 	/// </summary>
-	public float _walk_anim_speed()
+	internal float _walk_anim_speed()
 	{
 		// 原版 `UpdateAnimSpeed()` 开头：`IsImmobilizied()`（冰封 / 黄油）或大蒜恶心脸没摘之前
 		// 一律 `ApplyAnimRate(0)`。**必须先判**：走路位移是拿 `_ground` 轨道这一帧走了多少算的，
@@ -4175,7 +4175,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 影子不藏：原版 `HasShadow()` 没有排除 `PHASE_ZOMBIE_MOWERED`，影子要留在原地到
 	/// `DieWithLoot()` 整只消失（`DrawShadow()` 只挡了 ZOMBIES_WON 与烧死）。
 	/// </summary>
-	public bool mow_down()
+	internal bool mow_down()
 	{
 		if (!is_alive() || _mowed || is_boss())
 		{
@@ -4483,7 +4483,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 		}
 	}
 
-	public bool is_mowed()
+	internal bool is_mowed()
 	{
 		return _mowed;
 	}
@@ -4560,7 +4560,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 原版：`ApplyChill(true)`（`mChilledCounter = max(2000, ...)`，即 20 秒）→ 已在减速中冻
 	/// 300~400 tick，否则 400~600 tick；水里固定 300；然后 `TakeDamage(20, 1U)`（不经护盾）。
 	/// </summary>
-	public void hit_ice_trap()
+	internal void hit_ice_trap()
 	{
 		if (!is_alive())
 		{
@@ -4650,7 +4650,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// （`ZombieDef.ice_trap_offset` / `ice_trap_scale`）。
 	/// 锚点跟着缩放走（1 倍左上角、放大居中，见下方注释），冰块也不随 `mScaleZombie` 缩放。
 	/// </summary>
-	public void _show_ice_trap()
+	internal void _show_ice_trap()
 	{
 		if (animator == null || _in_pool || is_boss())
 		{
@@ -4886,7 +4886,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// `PARTICLE_POW`），不是倒地动画 —— 所以走 `die_with_loot()`，别退回 `die()` 播尸体。
 	/// 返回是否被打死；头盔碎了但还活着时由关卡脚本补金属 / 塑料命中音效。
 	/// </summary>
-	public bool take_hammer_hit()
+	internal bool take_hammer_hit()
 	{
 		if (!is_alive() || is_boss())
 		{
@@ -4905,7 +4905,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 锤子判定用的框：就是 `GetZombieRect()`（出土期间 `mBodyY` 已经把框压到地下）
 	/// </summary>
-	public Rect2 get_hit_rect()
+	internal Rect2 get_hit_rect()
 	{
 		return get_zombie_rect();
 	}
@@ -5027,7 +5027,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 用 `mVelX` 本体（`walk.speed`，px/tick）乘 100，不用动画轨推算的「平均速度」：
 	/// 后者含 `0.47 × 帧数/(帧数-1)` 的摆动系数，拿来算落点会多提前一截。
 	/// </summary>
-	public float get_walk_speed_per_second()
+	internal float get_walk_speed_per_second()
 	{
 		if (walk == null || !can_walk())
 		{
@@ -5195,7 +5195,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 普通僵尸 / 跳跳 / 巨人都在 `anim_head1` 上直接画；植物头僵尸（`zombotany_head`）
 	/// 仍然锚在 `anim_head1`，只是窝瓜 / 坚果 / 高坚果三种头各补一点。
 	/// </summary>
-	public Vector2 butter_offset()
+	internal Vector2 butter_offset()
 	{
 		Vector2 offset = definition != null ? definition.butter_offset : Vector2.Zero;
 		if (definition != null && definition.is_zombotany())
@@ -5216,7 +5216,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 黄油贴图倍率（原版 `DrawButter()` 的 `aScale`：巨人 1.2，其余 1.0；数值在 `ZombieDef.butter_scale`）
 	/// </summary>
-	public float butter_scale()
+	internal float butter_scale()
 	{
 		return definition != null ? definition.butter_scale : 1.0f;
 	}
@@ -5228,7 +5228,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 这个品种有没有「恶心脸」贴图（原版 `Zombie::HasYuckyFaceImage()`）
 	/// </summary>
-	public bool has_yucky_face_image()
+	internal bool has_yucky_face_image()
 	{
 		return definition != null && definition.has_yucky_face_image();
 	}
@@ -5280,7 +5280,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 		return _yuck_left > 0.0f && !_yuck_switched;
 	}
 
-	public void _advance_yuck(float delta)
+	internal void _advance_yuck(float delta)
 	{
 		_yuck_left = Mathf.Max(_yuck_left - delta, 0.0f);
 		float elapsed = GARLIC_TOTAL_SECONDS - _yuck_left;
@@ -5548,7 +5548,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 返回是否「烧死」——少血的死法只可能是 `take_damage()` 打死，不算烧死（成就计数用）。
 	/// [param source] 伤害来源（放火的植物），会进 `entity.damage` payload。
 	/// </summary>
-	public bool apply_burn(Node source = null)
+	internal bool apply_burn(Node source = null)
 	{
 		if (!is_alive() || _burned)
 		{
@@ -5621,7 +5621,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// R2GA 场景的整条时间轴挂在 `AnimLib` 上（动画名 `ALL_ANIMS`）
 	/// </summary>
-	public static AnimationPlayer _find_all_anims_player(Node root)
+	internal static AnimationPlayer _find_all_anims_player(Node root)
 	{
 		var direct = root.GetNodeOrNull<AnimationPlayer>("AnimLib");
 		if (direct != null && direct.HasAnimation(CHARRED_ANIMATION))
@@ -5641,7 +5641,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 炭黑尸体播完（停在碎渣末帧）等一会儿再淡出，别留一地节点
 	/// </summary>
-	public static void _schedule_charred_fade(Node2D body, float delay)
+	internal static void _schedule_charred_fade(Node2D body, float delay)
 	{
 		SceneTree tree = body.GetTree();
 		if (tree == null)
@@ -5652,7 +5652,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 		timer.Timeout += () => _fade_charred(body);
 	}
 
-	public static void _fade_charred(Node2D body)
+	internal static void _fade_charred(Node2D body)
 	{
 		if (!GodotObject.IsInstanceValid(body) || !body.IsInsideTree())
 		{
@@ -5678,7 +5678,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 原版 `mZombieValue`（出怪价值）
 	/// </summary>
-	public int get_value()
+	internal int get_value()
 	{
 		return definition != null ? definition.value : 0;
 	}
@@ -5696,7 +5696,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 		return definition != null && definition.is_boss();
 	}
 
-	public bool is_aquatic()
+	internal bool is_aquatic()
 	{
 		return definition != null && definition.is_aquatic();
 	}
@@ -5721,7 +5721,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 是不是潜在水里（原版 `EffectedByDamage()` 的 `submerged`）：
 	/// 潜水僵尸只要还在池子里、没在啃就成立（不看相位：跳水尚未 `mInPool`，上浮出水期间仍是）
 	/// </summary>
-	public bool is_submerged()
+	internal bool is_submerged()
 	{
 		return pool != null && pool.is_submerged();
 	}
@@ -5963,7 +5963,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 进出水那一拍的水花声：进水 `zombiesplash`、出水 `plant_water`（潜水跳水另有入水声）
 	/// </summary>
-	public void _play_pool_splash(string stream_path)
+	internal void _play_pool_splash(string stream_path)
 	{
 		if (!IsInsideTree())
 		{
@@ -6058,7 +6058,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 本行还活着、还没被吃的脑子；没有返回 null
 	/// 被地刺扎到（原版 `Plant::CheckSpikeRock` 的载具分支）：冰车 / 投石车都会爆胎
 	/// </summary>
-	public void notify_spike_hit()
+	internal void notify_spike_hit()
 	{
 		if (zamboni != null)
 		{
@@ -6107,7 +6107,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 我是僵尸的蹦极：目标格由玩家点的格子决定（不走随机选格）
 	/// </summary>
-	public void set_izombie_bungee_target(Vector2I cell)
+	internal void set_izombie_bungee_target(Vector2I cell)
 	{
 		if (bungee != null)
 		{
@@ -6118,7 +6118,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 我是僵尸的气球：飞到这条 x 线自动爆（原版固定 50）
 	/// </summary>
-	public void configure_izombie_balloon(float pop_x)
+	internal void configure_izombie_balloon(float pop_x)
 	{
 		if (balloon != null)
 		{
@@ -6135,7 +6135,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 本体血量是否低于临界值（满血的 1/3；状态由 `ZombieCriticalValueComponent` 维护）
 	/// </summary>
-	public bool is_below_critical()
+	internal bool is_below_critical()
 	{
 		return critical != null && critical.is_below_critical();
 	}
@@ -6153,7 +6153,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	///
 	/// [param reason] `head`（掉头提前掉）/ `mind_control`（雪人 4 钻）/ `death`（常规）
 	/// </summary>
-	public bool request_loot(StringName reason = default)
+	internal bool request_loot(StringName reason = default)
 	{
 		if (_loot_dropped || !_callable_valid(loot_service))
 		{
@@ -6164,7 +6164,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 		return true;
 	}
 
-	public bool has_dropped_loot()
+	internal bool has_dropped_loot()
 	{
 		return _loot_dropped;
 	}
@@ -6172,7 +6172,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 由真正生成战利品的一方（战斗界面）回写：之后掉头 / 倒地都不再重复掉
 	/// </summary>
-	public void mark_loot_dropped()
+	internal void mark_loot_dropped()
 	{
 		_loot_dropped = true;
 	}
@@ -6186,7 +6186,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 蹦极、冰车等还没移植的相位，等对应僵尸接进来再补。
 	/// 位表见 `DamageRangeFlags`，调用方传数据表里的 `damage_flags`。
 	/// </summary>
-	public bool effected_by_damage(int damage_flags)
+	internal bool effected_by_damage(int damage_flags)
 	{
 		if ((damage_flags & DamageRangeFlags.DYING) == 0 && !is_alive())
 		{
@@ -6283,7 +6283,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 盾 / 盔 / 杆 / 旗原版也在里面，但那些走各自的死亡流程（掉地演出），
 	/// 已由 `die()` / `mow_down()` 负责；这里只处理还会留在身体上、炸完就被抹掉的部件。
 	/// </summary>
-	public void drop_all_particles(bool has_body = true)
+	internal void drop_all_particles(bool has_body = true)
 	{
 		if (!has_body || !is_alive())
 		{
@@ -6477,7 +6477,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// [param bounced] 这颗坚果是不是已经在换行途中（原版 `mState != STATE_NOTREADY`）：
 	///   铁网门只有在**换行之后**才吃 1800（直着滚的第一次撞门仍按「只扣护盾 400」算）。
 	/// </summary>
-	public void take_bowling_hit(Node source = null, bool bounced = false)
+	internal void take_bowling_hit(Node source = null, bool bounced = false)
 	{
 		if (shield_health > 0)
 		{
@@ -6507,7 +6507,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 不吃「保龄球只扣一截护甲」那套规矩，就是 1800 一次性砸下来，
 	/// 护盾 → 头盔 → 本体依次吃满（1800 够穿掉铁网门 1100 + 本体 270）
 	/// </summary>
-	public void take_bowling_crush(Node source = null)
+	internal void take_bowling_crush(Node source = null)
 	{
 		take_damage(DamageKeys.create(1800, source, 0, DamageKeys.TYPE_EXPLOSION));
 	}
@@ -6538,7 +6538,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 护盾先挨打（铁网门 1100）：破损分档换贴图，归零藏盾和门手臂、露出普通手臂
 	/// </summary>
-	public int _take_shield_damage(int amount)
+	internal int _take_shield_damage(int amount)
 	{
 		int before = _damage_index(shield_health, shield_max_health);
 		int actual = Math.Min(shield_health, amount);
@@ -6594,7 +6594,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 原版 `GetHelmDamageIndex()` / `GetShieldDamageIndex()`：血量 &lt; 1/3 → 2、&lt; 2/3 → 1
 	/// </summary>
-	public int _damage_index(int current, int maximum)
+	internal int _damage_index(int current, int maximum)
 	{
 		if (maximum <= 0)
 		{
@@ -6648,7 +6648,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 护盾掉落（原版 `DetachShield()` + `DropShield()`）：按盾种恢复手臂、喷掉落粒子
 	/// </summary>
-	public void _drop_shield(int damage_index)
+	internal void _drop_shield(int damage_index)
 	{
 		if (definition == null)
 		{
@@ -6738,7 +6738,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 		return shield_health;
 	}
 
-	public void _update_damage_states()
+	internal void _update_damage_states()
 	{
 		if (health == null || !health.is_alive())
 		{
@@ -6792,7 +6792,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 掉胳膊：藏**下臂 + 手**、大臂留着换断口贴图（原版 `SetupReanimForLostArm()`），
 	/// 同时喷手臂粒子 + `limbs_pop`（原版同函数尾部 + `DropArm()` 的 `FOLEY_LIMBS_POP`）
 	/// </summary>
-	public void _drop_arm()
+	internal void _drop_arm()
 	{
 		if (!can_drop_arm())
 		{
@@ -6848,7 +6848,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 原版 `DropHead()` 里还有三件：`StopZombieSound()`（停掉嘴里那声低吼）、
 	/// `DropLoot()`（战利品当场掉，不等倒地）、换红眼「带伤口」的头贴图。
 	/// </summary>
-	public void _drop_head()
+	internal void _drop_head()
 	{
 		_has_head = false;
 		_add_hidden_prefixes(LOST_HEAD_PREFIXES);
@@ -6954,7 +6954,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 原版 `FOLEY_ZOMBIE_FALLING`：倒地尸体砸到地面那一声（两个样本随机）
 	/// </summary>
-	public static readonly Godot.Collections.Array<string> FALL_SOUNDS = new Godot.Collections.Array<string>
+	internal static readonly Godot.Collections.Array<string> FALL_SOUNDS = new Godot.Collections.Array<string>
 	{
 		"res://pak/sounds/zombie_falling_1.ogg",
 		"res://pak/sounds/zombie_falling_2.ogg",
@@ -6963,7 +6963,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 落地音的限流键（口径同 `ZombieChewEffect`：一个 FoleyType 一条）
 	/// </summary>
-	public static readonly StringName FALL_GATE_KEY = "foley:zombie_falling";
+	internal static readonly StringName FALL_GATE_KEY = "foley:zombie_falling";
 
 	/// <summary>普通系倒地动画「普通 / 超长 / death2」三档的落地相位（原版 0.77 / 0.788 / 0.71）</summary>
 	public const float DEATH_FALL_PHASE = 0.77f;
@@ -7222,7 +7222,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 原版 `Board::CountZombiesOnScreen()`：有头、没死 / 没在倒地、没被魅惑的场上僵尸
 	/// </summary>
-	public int _count_zombies_on_screen()
+	internal int _count_zombies_on_screen()
 	{
 		Node parent = GetParent();
 		if (parent == null)
