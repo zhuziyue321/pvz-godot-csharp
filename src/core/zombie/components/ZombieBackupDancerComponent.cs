@@ -40,13 +40,15 @@ public partial class ZombieBackupDancerComponent : Node
 
 	public const int RAISE_LAST_FRAME = 21;
 
-	private Zombie _zombie = null;
+	private IZombieBackupDancerHost _zombie = null;
 
-	private Zombie _leader = null;
+	private IZombieBattle _leader = null;
+
+	private ZombieDancerComponent _leader_dancer = null;
 
 	private bool _walking = false;
 
-	public void setup(Zombie host)
+	public void setup(IZombieBackupDancerHost host)
 	{
 		_zombie = host;
 	}
@@ -54,9 +56,9 @@ public partial class ZombieBackupDancerComponent : Node
 	/// <summary>
 	/// 自己的老大（舞王）；被策反 / 老大死了以后是 null
 	/// </summary>
-	public Zombie get_leader()
+	public IZombieBattle get_leader()
 	{
-		if (_leader == null || !GodotObject.IsInstanceValid(_leader) || !_leader.is_alive())
+		if (_leader == null || !GodotObject.IsInstanceValid(_leader.get_host_node()) || !_leader.is_alive())
 		{
 			return null;
 		}
@@ -66,9 +68,10 @@ public partial class ZombieBackupDancerComponent : Node
 	/// <summary>
 	/// 舞王在 `SummonBackupDancers()` 里建完立刻调：接老大、从地里升
 	/// </summary>
-	public void attach_leader(Zombie leader)
+	public void attach_leader(IZombieBattle leader, ZombieDancerComponent leader_dancer)
 	{
 		_leader = leader;
+		_leader_dancer = leader_dancer;
 		if (_zombie == null || !_zombie.is_alive() || _zombie.is_rising())
 		{
 			return;
@@ -77,13 +80,12 @@ public partial class ZombieBackupDancerComponent : Node
 		// 不像墓碑僵尸那样先埋 1 秒（`hold_underground = false`）
 		_zombie.rise_from_grave(_zombie.Position, 0.0f, false);
 		// 原版升起时 `SetAnimRate(0)`：冻在 `anim_armraise` 第 0 帧
-		_zombie.state = Zombie.State.RISE;
-		_zombie.play_state(Zombie.ANIM_ARMRAISE, false, true, 0.0f, 0.0f);
-		Node parent = _zombie.GetParent();
+		_zombie.pose_rise_armraise();
+		Node parent = _zombie.get_host_node().GetParent();
 		if (parent != null)
 		{
 			ZombieParticles.dancer_rise(parent, _zombie.Position + RISE_PARTICLE_OFFSET,
-				_zombie.ZIndex);
+				_zombie.get_host_node().ZIndex);
 		}
 	}
 
@@ -98,11 +100,12 @@ public partial class ZombieBackupDancerComponent : Node
 	/// </summary>
 	public void detach_leader()
 	{
-		if (_leader != null && GodotObject.IsInstanceValid(_leader) && _leader.dancer != null)
+		if (_leader_dancer != null)
 		{
-			_leader.dancer.forget_backup(_zombie);
+			_leader_dancer.forget_backup(_zombie.get_host_node());
 		}
 		_leader = null;
+		_leader_dancer = null;
 	}
 
 	/// <summary>
@@ -127,7 +130,7 @@ public partial class ZombieBackupDancerComponent : Node
 		{
 			return;
 		}
-		if (_zombie.state == Zombie.State.MOWERED || _zombie.state == Zombie.State.DIE)
+		if (_zombie.is_mowered() || _zombie.is_dying())
 		{
 			return;
 		}
@@ -146,7 +149,7 @@ public partial class ZombieBackupDancerComponent : Node
 		{
 			return;
 		}
-		Zombie leader = get_leader();
+		IZombieBattle leader = get_leader();
 		if (leader != null)
 		{
 			_follow_leader(leader);
@@ -160,11 +163,11 @@ public partial class ZombieBackupDancerComponent : Node
 	/// <summary>
 	/// 跟舞王：动作 / 停走都抄老大这一拍
 	/// </summary>
-	public void _follow_leader(Zombie leader)
+	public void _follow_leader(IZombieBattle leader)
 	{
-		bool walking = leader.dancer != null && leader.dancer.get_is_walking();
+		bool walking = _leader_dancer != null && _leader_dancer.get_is_walking();
 		// 原版 `ZombieNotWalking()`：老大被定身 / 正在啃、或任意一只伴舞不在走 → 全组站住
-		if (walking && leader.dancer != null && leader.dancer.group_blocked())
+		if (walking && _leader_dancer != null && _leader_dancer.group_blocked())
 		{
 			walking = false;
 		}
@@ -175,12 +178,12 @@ public partial class ZombieBackupDancerComponent : Node
 
 	public void _sync_animation(bool walking)
 	{
-		if (_zombie.anim_state == null)
+		if (_zombie.get_anim_state() == null)
 		{
 			return;
 		}
 		StringName wanted = walking ? Zombie.ANIM_WALK : Zombie.ANIM_ARMRAISE;
-		if (_zombie.anim_state.get_current_state() == wanted)
+		if (_zombie.get_anim_state().get_current_state() == wanted)
 		{
 			return;
 		}

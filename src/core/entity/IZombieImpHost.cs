@@ -21,9 +21,6 @@ public interface IZombieImpHost : IZombieBattle, IEntityAnim
 	/// <summary>继承策反（魅惑巨人扔出来的小鬼也朝右飞）</summary>
 	void start_mind_controlled();
 
-	/// <summary>视觉竖直偏移（飞行时按抛物线抬空）</summary>
-	void set_visual_offset(float offset);
-
 	/// <summary>影子显隐（腾空段不投影）</summary>
 	void set_shadow_visible(bool visible);
 

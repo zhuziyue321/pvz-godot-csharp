@@ -44,9 +44,6 @@ public interface IZombiePoolHost : IZombieBattle
 
 	#region 沉浮 / 走速 / 影子
 
-	/// <summary>写 `mBodyY` 偏移（组件算好的 `mAltitude` 取反传进来）</summary>
-	void set_visual_offset(float offset);
-
 	void set_shadow_visible(bool visible);
 
 	#endregion

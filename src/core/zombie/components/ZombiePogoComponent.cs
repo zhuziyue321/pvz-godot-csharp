@@ -115,7 +115,7 @@ public partial class ZombiePogoComponent : Node, IZombieChillGate
 		WALKING,
 	}
 
-	private Zombie _zombie = null;
+	private IZombiePogoHost _zombie = null;
 
 	private Phase _phase = Phase.BOUNCING;
 
@@ -151,7 +151,7 @@ public partial class ZombiePogoComponent : Node, IZombieChillGate
 
 	private bool _started = false;
 
-	public void setup(Zombie host)
+	public void setup(IZombiePogoHost host)
 	{
 		_zombie = host;
 		// 原版 `mPhaseCounter = Rand(POGO_BOUNCE_TIME) + 1`
@@ -182,17 +182,11 @@ public partial class ZombiePogoComponent : Node, IZombieChillGate
 		}
 		_started = true;
 		_zombie.set_eat_blocked(true);
-		if (_zombie.eat != null)
-		{
-			_zombie.eat.target = null;
-		}
+		_zombie.clear_eat_target();
 		// 原版跳跳段不吃 `_ground` 轨道：位移全按 `mVelX` 走，这里把行走组件按住，
 		// 由本组件按 `mVelX` 自己推（否则 `_ground` 轨道会盖掉前跳速度）
-		if (_zombie.walk != null)
-		{
-			_zombie.walk.passive = true;
-			_vel_x = POGO_SPEED;
-		}
+		_zombie.set_walk_passive(true);
+		_vel_x = POGO_SPEED;
 		// 原版 `PlayZombieReanim("anim_pogo", REANIM_PLAY_ONCE_AND_HOLD, 0, 40.0f)`
 		// + `mAnimTime = 1.0f`：出场就定格在弹跳动作后段，不从第 0 帧摆腿
 		_zombie.play_pogo_anim(1.0f);
@@ -267,8 +261,7 @@ public partial class ZombiePogoComponent : Node, IZombieChillGate
 	public void _advance_bounce(float delta)
 	{
 		// 原版：`IsDeadOrDying() || IsImmobilizied() || !IsBouncingPogo() || HEIGHT_IN_TO_CHIMNEY` 直接返回
-		if (_zombie.state == Zombie.State.DIE || _zombie.state == Zombie.State.STUN
-			|| _zombie.is_frozen())
+		if (_zombie.is_dying() || _zombie.is_stunned() || _zombie.is_frozen())
 		{
 			return;
 		}
@@ -302,7 +295,7 @@ public partial class ZombiePogoComponent : Node, IZombieChillGate
 				if (ahead != null && _is_pogo_breaker(ahead))
 				{
 					_play(SOUND_BONK);
-					ZombieParticles.tall_nut_block(_zombie, ahead.Position + new Vector2(60.0f, -20.0f));
+					ZombieParticles.tall_nut_block(_zombie.get_host_node(), ahead.Position + new Vector2(60.0f, -20.0f));
 					_begin_break(true);
 					return;
 				}
@@ -332,15 +325,15 @@ public partial class ZombiePogoComponent : Node, IZombieChillGate
 		{
 			per_tick *= 0.5f;
 		}
-		float sign = _zombie.facing < 0 ? -1.0f : 1.0f;
+		float sign = _zombie.get_facing() < 0 ? -1.0f : 1.0f;
 		_zombie.Position = new Vector2(
 			_zombie.Position.X + per_tick * Zombie.LOGIC_TICKS_PER_SECOND * delta * sign,
 			_zombie.Position.Y);
-		if (_zombie.definition == null || !_zombie.has_head())
+		if (_zombie.get_def() == null || !_zombie.has_head())
 		{
 			return;
 		}
-		if (_zombie.Position.X <= _zombie.definition.board_edge)
+		if (_zombie.Position.X <= _zombie.get_def().board_edge)
 		{
 			_zombie.on_reached_house();
 		}
@@ -419,17 +412,14 @@ public partial class ZombiePogoComponent : Node, IZombieChillGate
 		// 相位已经是 PHASE_ZOMBIE_NORMAL，抽的是普通僵尸的 0.23~0.37，并且当场开始走
 		// （HEIGHT_FALLING 与 UpdateZombieWalking 并行，不是落地后才动）
 		_zombie.set_eat_blocked(false);
-		if (_zombie.walk != null)
-		{
-			_zombie.walk.passive = false;
-			_zombie.walk.roll_default_speed();
-		}
+		_zombie.set_walk_passive(false);
+		_zombie.roll_default_walk_speed();
 		_zombie.set_zombie_rect_override(new Rect2(36.0f, 17.0f, 42.0f, 115.0f));
 		_zombie.set_attack_rect_override(new Rect2(20.0f, 17.0f, 50.0f, 115.0f));
 		_zombie.play_walk(0.0f);
 		if (with_particles)
 		{
-			ZombieParticles.pogo_break(_zombie, _break_left);
+			ZombieParticles.pogo_break(_zombie.get_host_node(), _break_left);
 		}
 	}
 
@@ -462,11 +452,8 @@ public partial class ZombiePogoComponent : Node, IZombieChillGate
 		_break_left = 0.0f;
 		_zombie.set_visual_offset(0.0f);
 		_zombie.set_eat_blocked(false);
-		if (_zombie.walk != null)
-		{
-			_zombie.walk.passive = false;
-			_zombie.walk.roll_default_speed();
-		}
+		_zombie.set_walk_passive(false);
+		_zombie.roll_default_walk_speed();
 		_zombie.set_zombie_rect_override(new Rect2(36.0f, 17.0f, 42.0f, 115.0f));
 		_zombie.set_attack_rect_override(new Rect2(20.0f, 17.0f, 50.0f, 115.0f));
 		_zombie.play_walk(0.0f);
@@ -495,7 +482,7 @@ public partial class ZombiePogoComponent : Node, IZombieChillGate
 	/// </summary>
 	public Plant _find_plant_ahead()
 	{
-		Node parent = _zombie.GetParent();
+		Node parent = _zombie.get_host_node().GetParent();
 		if (parent == null)
 		{
 			return null;
@@ -509,7 +496,7 @@ public partial class ZombiePogoComponent : Node, IZombieChillGate
 			{
 				continue;
 			}
-			if (plant.lane != _zombie.lane)
+			if (plant.lane != _zombie.get_lane())
 			{
 				continue;
 			}
@@ -542,7 +529,7 @@ public partial class ZombiePogoComponent : Node, IZombieChillGate
 
 	public void _play(string path)
 	{
-		if (!_zombie.IsInsideTree())
+		if (!_zombie.get_host_node().IsInsideTree())
 		{
 			return;
 		}

@@ -61,6 +61,9 @@ public interface IZombieBattle : IEntityPose, IEntityCombat
 	/// <summary>是否被寒冰减速（`mChilledCounter &gt; 0`；巨人的小鬼要继承这一档）</summary>
 	bool is_chilled();
 
+	/// <summary>是否被黄油糊住（整段不动，伴舞 / 舞王组判定用）</summary>
+	bool is_buttered();
+
 	/// <summary>当前是否定身 / 抬空段（`set_motion_hold` 期间不推进走位）</summary>
 	void set_motion_hold(bool value);
 
@@ -130,6 +133,11 @@ public interface IZombieBattle : IEntityPose, IEntityCombat
 
 	/// <summary>走位位移用的冰冻倍率（潜水跳段不吃寒冷，见 `Zombie.get_walk_chill_factor()`）</summary>
 	float get_walk_chill_factor();
+
+	/// <summary>
+	/// 走位是否按寒冷减速（舞王 / 伴舞看**全组**：任一成员挨冻都算）
+	/// </summary>
+	bool is_moving_at_chilled_speed();
 
 	/// <summary>距离上一次挨伤害过了多少秒（0 = 刚挨打）</summary>
 	float get_seconds_since_damage();
@@ -221,6 +229,18 @@ public interface IZombieBattle : IEntityPose, IEntityCombat
 	#endregion
 
 	#region 表现口（组件不直接认识 Zombie 静态表演类）
+
+	/// <summary>视觉竖直偏移（负值 = 抬高；飞行 / 爬梯 / 弹跳各段都用它）</summary>
+	void set_visual_offset(float offset);
+
+	/// <summary>行走组件被动模式（被动时组件不自己推 `Position`，由外部一段动作驱动）</summary>
+	void set_walk_passive(bool passive);
+
+	/// <summary>当前啃食目标（没在啃返回 null）</summary>
+	Plant get_eat_target();
+
+	/// <summary>断掉啃食目标（爆盒 / 起飞 / 钻地瞬间松口）</summary>
+	void clear_eat_target();
 
 	/// <summary>咬合演出：音效 + 坚果碎屑 + 被啃植物闪白（`ZombieChewEffect.play()`）</summary>
 	void play_chew_effect(Plant prey);

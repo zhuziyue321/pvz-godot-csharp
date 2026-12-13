@@ -390,11 +390,11 @@ public partial class ZombieDancerComponent : Node
 	/// <summary>
 	/// 某只伴舞被策反：从槽里摘掉（原版把它从 `mFollowerZombieID[]` 里删掉）
 	/// </summary>
-	public void forget_backup(Zombie backup)
+	public void forget_backup(Node2D backup)
 	{
 		for (int i = 0; i < _backups.Count; i++)
 		{
-			if (_backups[i] == backup)
+			if (_backups[i] != null && _backups[i].get_host_node() == backup)
 			{
 				_backups[i] = null;
 			}
@@ -596,7 +596,7 @@ public partial class ZombieDancerComponent : Node
 			_backups[i] = summoned;
 			if (summoned.backup_dancer != null)
 			{
-				summoned.backup_dancer.attach_leader(_zombie);
+				summoned.backup_dancer.attach_leader(_zombie, this);
 			}
 		}
 		_summon_timer = -1.0f;

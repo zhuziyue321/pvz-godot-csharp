@@ -1006,13 +1006,14 @@ public partial class ZombieParticles : RefCounted
 	/// <summary>
 	/// 取 track 当前位置（相对僵尸原点）；找不到节点 / 不在动画场景里时用 `fallback`
 	/// </summary>
-	public static Vector2 _track_offset(Zombie zombie, StringName track, Vector2 fallback)
+	public static Vector2 _track_offset(Node2D zombie, StringName track, Vector2 fallback)
 	{
-		if (track == "" || zombie.animator == null)
+		var animator = (zombie as Entity)?.get_animator();
+		if (track == "" || animator == null)
 		{
 			return fallback;
 		}
-		var sprite = zombie.animator.FindChild(track.ToString(), true, false) as Sprite2D;
+		var sprite = animator.FindChild(track.ToString(), true, false) as Sprite2D;
 		if (sprite == null)
 		{
 			return fallback;
@@ -1327,7 +1328,7 @@ public partial class ZombieParticles : RefCounted
 	/// system center 加上 `mAltitude`（僵尸腾空高度）；这里直接从杆的轨道位置往上抬
 	/// [param altitude]，让碎片在僵尸脚下爆开，而不是留在地面。
 	/// </summary>
-	public static void pogo_break(Zombie zombie, float altitude = 0.0f)
+	public static void pogo_break(Node2D zombie, float altitude = 0.0f)
 	{
 		if (zombie == null || !zombie.IsInsideTree())
 		{

@@ -28,7 +28,7 @@ namespace Pvz;
 /// 动画 `IEntityAnim` / 战斗 `IEntityCombat`）由 `Entity` 实现，本类只补僵尸特有的
 /// `IZombieBattle`；泳池那一块给 `ZombiePoolComponent` 单独收成 `IZombiePoolHost`；冻 / 减速的门槛由各组件实现 `IZombieChillGate` 自答。
 /// </summary>
-public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBobsledHost, IZombieZamboniHost, IZombieDolphinHost, IZombieGargantuarHost, IZombieBossHost, IZombieClimbHost, IZombieImpHost, IZombieLadderHost, IZombieYetiHost, IZombieNewspaperHost, IZombieJackboxHost, IZombieVaultHost, IZombieCatapultHost
+public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBobsledHost, IZombieZamboniHost, IZombieDolphinHost, IZombieGargantuarHost, IZombieBossHost, IZombieClimbHost, IZombieImpHost, IZombieLadderHost, IZombieYetiHost, IZombieNewspaperHost, IZombieJackboxHost, IZombieVaultHost, IZombieCatapultHost, IZombiePogoHost, IZombieBackupDancerHost
 {
 	/// <summary>
 	/// 走进房子（原版 `Board::ZombiesWon()` 的触发点）：由行走组件到 `BOARD_EDGE` 时发一次
@@ -2891,8 +2891,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 有没有投石车开火服务（`IZombieCatapultHost`）
 	/// </summary>
-	public bool can_fire_catapult()
-	{
+	public bool can_fire_catapult()	{
 		return _callable_valid(catapult_fire_service);
 	}
 
@@ -3511,13 +3510,21 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// [param hold_underground] 普通关的墓碑僵尸先埋 1 秒再抬（原版 `TodAnimateCurve(50, 0, ...)`）；
 	/// 伴舞是另一条曲线（`TodAnimateCurve(150, 0, ...)`，全程线性），传 false。
 	/// </summary>
+	/// <summary>
+	/// 伴舞升起段冻在 `anim_armraise` 第 0 帧（`IZombieBackupDancerHost`；原版 `SetAnimRate(0)`）
+	/// </summary>
+	public void pose_rise_armraise()
+	{
+		state = State.RISE;
+		play_state(ANIM_ARMRAISE, false, true, 0.0f, 0.0f);
+	}
+
 	public void rise_from_grave(Vector2 at, float seconds = 0.0f, bool hold_underground = true)
 	{
 		if (state == State.DIE || !is_alive())
 		{
 			return;
-		}
-		// 原版 `TOD_ASSERT(mZombiePhase == PHASE_ZOMBIE_NORMAL)`：只对刚入场的普通状态生效，
+		}		// 原版 `TOD_ASSERT(mZombiePhase == PHASE_ZOMBIE_NORMAL)`：只对刚入场的普通状态生效，
 		// 啃食 / 撑杆 / 定格中的僵尸不该被拽回墓碑重演一遍
 		if (state != State.WALK)
 		{
@@ -4891,26 +4898,19 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 		{
 			return false;
 		}
-		Zombie leader = this;
 		if (backup_dancer != null)
 		{
-			leader = backup_dancer.get_leader();
+			// 伴舞看老大：老大自己是舞王时，它那支会把整组（含自己）的寒冷一起算进来
+			IZombieBattle leader = backup_dancer.get_leader();
+			return leader != null && leader.is_alive() && leader.is_moving_at_chilled_speed();
 		}
-		if (leader == null || !GodotObject.IsInstanceValid(leader) || !leader.is_alive())
-		{
-			return false;
-		}
-		if (leader.is_chilled())
-		{
-			return true;
-		}
-		if (leader.dancer == null)
+		if (dancer == null)
 		{
 			return false;
 		}
 		for (int i = 0; i < ZombieDancerComponent.BACKUP_ROW_OFFSETS.Count; i++)
 		{
-			Zombie backup = leader.dancer.get_backup_slot(i);
+			Zombie backup = dancer.get_backup_slot(i);
 			if (backup == null || !GodotObject.IsInstanceValid(backup) || !backup.is_alive())
 			{
 				continue;
@@ -5828,6 +5828,14 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	public bool is_dying()
 	{
 		return state == State.DIE;
+	}
+
+	/// <summary>
+	/// 是否被眩晕 / 定身（`IZombiePogoHost` 窄口：弹跳段整段不推进）
+	/// </summary>
+	public bool is_stunned()
+	{
+		return state == State.STUN;
 	}
 
 	/// <summary>

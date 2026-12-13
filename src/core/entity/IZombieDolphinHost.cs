@@ -27,9 +27,6 @@ public interface IZombieDolphinHost : IZombieBattle
 	/// <summary>只挪画面（原版 `mImageOffsetX/Y`；碰撞框不动）</summary>
 	void set_image_draw_offset(Vector2 offset);
 
-	/// <summary>写 `mBodyY` 偏移（跳水高度 / 撞坚果后的下落，组件算好取反传进来）</summary>
-	void set_visual_offset(float offset);
-
 	/// <summary>临时覆盖受击框（撞高坚果后 `(20,0,42,115)`）</summary>
 	void set_zombie_rect_override(Rect2 rect);
 }

@@ -14,7 +14,4 @@ public interface IZombieClimbHost : IZombieBattle
 {
 	/// <summary>这一格（该植物脚下）是不是已经架了梯子</summary>
 	bool has_ladder_at(Plant plant);
-
-	/// <summary>视觉竖直偏移（负值 = 抬高；爬梯时按正弦曲线来回摆）</summary>
-	void set_visual_offset(float offset);
 }
