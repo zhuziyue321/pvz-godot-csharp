@@ -1,3 +1,4 @@
+using System;
 using Godot;
 using GodotDictionary = Godot.Collections.Dictionary;
 
@@ -256,6 +257,13 @@ public interface IZombieBattle : IEntityPose, IEntityCombat
 
 	/// <summary>橄榄球脚下扬尘（`ZombieParticles.dust_foot()`）</summary>
 	void spawn_foot_dust();
+
+	#endregion
+
+	#region 生命周期
+
+	/// <summary>死亡一次性通知（Godot 信号只能在具体宿主上声明，组件侧用回调接）</summary>
+	void connect_died(Action callback);
 
 	#endregion
 }

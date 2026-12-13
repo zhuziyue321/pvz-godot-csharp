@@ -1,4 +1,3 @@
-using System;
 using Godot;
 
 namespace Pvz;
@@ -14,9 +13,6 @@ namespace Pvz;
 /// </summary>
 public interface IZombieBungeeHost : IZombieBattle, IEntityAnim
 {
-	/// <summary>死亡一次性通知（信号只能挂具体宿主，故用回调转一道）</summary>
-	void connect_died(Action callback);
-
 	/// <summary>落点行（`Entity.set_cell`）</summary>
 	void set_cell(int lane, int col = -1);
 
