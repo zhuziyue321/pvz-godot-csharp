@@ -91,7 +91,7 @@ public partial class PlantJalapenoComponent : PlantBombComponent
 	/// </summary>
 	public void _spawn_fwoosh()
 	{
-		var parent = plant != null ? plant.GetParent() : null;
+		var parent = plant != null ? plant.get_effect_layer() : null;
 		if (parent == null)
 		{
 			return;

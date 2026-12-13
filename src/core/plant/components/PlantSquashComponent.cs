@@ -515,7 +515,7 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 		plant.update_z_index();
 		if (_in_pool())
 		{
-			var splash_parent = plant.GetParent();
+			var splash_parent = plant.get_effect_layer();
 			if (splash_parent != null)
 			{
 				// 原版 `AddReanimation(mX - 11, mY + 20, mRenderOrder + 1, REANIM_SPLASH)`
@@ -530,7 +530,7 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 		_countdown = DONE_TICKS;
 		_shake_board();
 		SoundManager.Instance.play_foley(AssetRegistry.get_audio(THUMP_SOUND));
-		var parent = plant.GetParent();
+		var parent = plant.get_effect_layer();
 		if (parent != null)
 		{
 			// 原版 `aOffsetY = mBoard->StageHasRoof() ? 69 : 80`

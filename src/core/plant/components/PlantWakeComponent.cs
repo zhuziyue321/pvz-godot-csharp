@@ -97,7 +97,7 @@ public partial class PlantWakeComponent : PlantBehaviorComponent
 		{
 			return null;
 		}
-		var parent = plant.GetParent();
+		var parent = plant.get_effect_layer();
 		if (parent == null)
 		{
 			return null;

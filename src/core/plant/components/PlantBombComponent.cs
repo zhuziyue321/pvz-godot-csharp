@@ -1006,7 +1006,7 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _play_explosion(Vector2 center)
 	{
-		var parent = plant != null ? plant.GetParent() : null;
+		var parent = plant != null ? plant.get_effect_layer() : null;
 		if (parent != null)
 		{
 			// 原版 `AddTodParticle(..., RENDER_LAYER_TOP, PARTICLE_POWIE)`：
@@ -1028,7 +1028,7 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _play_mine_explosion(Vector2 center)
 	{
-		var parent = plant != null ? plant.GetParent() : null;
+		var parent = plant != null ? plant.get_effect_layer() : null;
 		if (parent != null)
 		{
 			var origin = center + new Vector2(20.0f, 0.0f);
@@ -1047,7 +1047,7 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _spawn_particle(GodotDictionary definition, Vector2 offset)
 	{
-		var parent = plant != null ? plant.GetParent() : null;
+		var parent = plant != null ? plant.get_effect_layer() : null;
 		if (parent == null)
 		{
 			return;

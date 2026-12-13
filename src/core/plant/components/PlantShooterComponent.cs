@@ -943,7 +943,7 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _spawn_fx(int kind)
 	{
-		var parent = plant.GetParent();
+		var parent = plant.get_effect_layer();
 		if (parent == null)
 		{
 			return;
@@ -990,7 +990,7 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 			_spawn_lobbed();
 			return;
 		}
-		var parent = plant.GetParent();
+		var parent = plant.get_effect_layer();
 		if (parent == null)
 		{
 			return;
@@ -1072,7 +1072,7 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	public void _spawn_lobbed()
 	{
 		var target = find_zombie_in_rect(get_attack_rect(), _damage_flags);
-		var parent = plant.GetParent();
+		var parent = plant.get_effect_layer();
 		if (parent == null)
 		{
 			return;
@@ -1175,7 +1175,7 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _spawn_three_rows()
 	{
-		var parent = plant.GetParent();
+		var parent = plant.get_effect_layer();
 		if (parent == null)
 		{
 			return;
@@ -1224,7 +1224,7 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _spawn_stars()
 	{
-		var parent = plant.GetParent();
+		var parent = plant.get_effect_layer();
 		if (parent == null)
 		{
 			return;
@@ -1257,7 +1257,7 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _spawn_back_pea()
 	{
-		var parent = plant.GetParent();
+		var parent = plant.get_effect_layer();
 		if (parent == null)
 		{
 			return;
@@ -1547,7 +1547,7 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 		{
 			return;
 		}
-		var parent = plant.GetParent();
+		var parent = plant.get_effect_layer();
 		if (parent == null)
 		{
 			return;

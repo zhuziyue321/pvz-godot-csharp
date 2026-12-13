@@ -242,7 +242,7 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 		{
 			return;
 		}
-		var parent = plant.GetParent();
+		var parent = plant.get_effect_layer();
 		if (parent == null)
 		{
 			return;

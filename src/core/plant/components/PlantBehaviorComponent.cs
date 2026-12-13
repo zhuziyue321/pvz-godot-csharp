@@ -100,7 +100,7 @@ public partial class PlantBehaviorComponent : Node
 		{
 			return zombies;
 		}
-		var parent = plant.GetParent();
+		var parent = plant.get_effect_layer();
 		if (parent == null)
 		{
 			return zombies;
@@ -124,7 +124,7 @@ public partial class PlantBehaviorComponent : Node
 		{
 			return null;
 		}
-		var parent = plant.GetParent();
+		var parent = plant.get_effect_layer();
 		if (parent == null)
 		{
 			return null;

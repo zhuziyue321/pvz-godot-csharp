@@ -334,7 +334,7 @@ public partial class BulletImpactEffect : RefCounted
 			return;
 		}
 		_play_one(DOOM_FOLEY);
-		Node parent = bullet.GetParent();
+		Node parent = bullet.get_effect_layer();
 		if (parent == null || !GodotObject.IsInstanceValid(parent))
 		{
 			return;
@@ -360,11 +360,11 @@ public partial class BulletImpactEffect : RefCounted
 		_play_one(_primary_foley(bullet.definition.id));
 		if (bullet.definition.id == "pvz:fireball")
 		{
-			_spawn_fire(bullet.GetParent(), bullet.Position + new Vector2(38.0f, -20.0f));
+			_spawn_fire(bullet.get_effect_layer(), bullet.Position + new Vector2(38.0f, -20.0f));
 			return;
 		}
 		StringName style = _style_for(bullet.definition.id);
-		Node parent = bullet.GetParent();
+		Node parent = bullet.get_effect_layer();
 		if (style == "" || parent == null || !GodotObject.IsInstanceValid(parent))
 		{
 			return;
@@ -410,7 +410,7 @@ public partial class BulletImpactEffect : RefCounted
 		{
 			return;
 		}
-		Node parent = bullet.GetParent();
+		Node parent = bullet.get_effect_layer();
 		if (parent == null || !GodotObject.IsInstanceValid(parent))
 		{
 			return;
@@ -519,7 +519,7 @@ public partial class BulletImpactEffect : RefCounted
 		BulletDef definition = bullet.definition;
 		/* 原版 `mPosX - mVelX`：上一 tick 的弹体位置 */
 		Vector2 last_pos = bullet.Position - bullet.velocity * 0.01f;
-		Node parent = bullet.GetParent();
+		Node parent = bullet.get_effect_layer();
 		if (definition.id == "pvz:melon")
 		{
 			_spawn_system(parent, last_pos + new Vector2(30.0f, 30.0f),

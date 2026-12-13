@@ -143,7 +143,7 @@ public partial class PlantPlanternComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _spawn_shine()
 	{
-		var parent = plant != null ? plant.GetParent() : null;
+		var parent = plant != null ? plant.get_effect_layer() : null;
 		if (parent == null)
 		{
 			return;

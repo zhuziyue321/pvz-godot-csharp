@@ -262,7 +262,7 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 	public void _do_freeze()
 	{
 		SoundManager.Instance.play_foley(AssetRegistry.get_audio(FROZEN_SOUND));
-		var parent = plant.GetParent();
+		var parent = plant.get_effect_layer();
 		var center = plant.Position + new Vector2(40.0f, 40.0f);
 		if (parent != null)
 		{
@@ -311,7 +311,7 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 		Ladder.die_in_area(plant, plant.lane, plant.col, DOOM_ROW_RANGE);
 		// 原版 `KillAllPlantsNearDoom()`：同一格里的其它植物一起没
 		_kill_stacked_plants();
-		var parent = plant.GetParent();
+		var parent = plant.get_effect_layer();
 		if (parent != null)
 		{
 			/* 原版 `AddTodParticle(aPosX, aPosY, RENDER_LAYER_TOP, PARTICLE_DOOM)`：11 个发射器共用一个圆心，
@@ -328,7 +328,7 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _kill_stacked_plants()
 	{
-		var parent = plant.GetParent();
+		var parent = plant.get_effect_layer();
 		if (parent == null)
 		{
 			return;
@@ -365,7 +365,7 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 	public Godot.Collections.Array<Zombie> _all_zombies()
 	{
 		var out_zombies = new Godot.Collections.Array<Zombie> {  };
-		var parent = plant != null ? plant.GetParent() : null;
+		var parent = plant != null ? plant.get_effect_layer() : null;
 		if (parent == null)
 		{
 			return out_zombies;

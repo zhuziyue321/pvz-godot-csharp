@@ -329,7 +329,7 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 		{
 			return null;
 		}
-		var parent = plant.GetParent();
+		var parent = plant.get_effect_layer();
 		if (parent == null)
 		{
 			return null;
@@ -447,7 +447,7 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 	/// </summary>
 	public TodParticle _spawn_particle_node(GodotDictionary definition)
 	{
-		var parent = plant.GetParent();
+		var parent = plant.get_effect_layer();
 		if (parent == null)
 		{
 			return null;

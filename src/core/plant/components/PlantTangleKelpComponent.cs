@@ -177,7 +177,7 @@ public partial class PlantTangleKelpComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _spawn_body_splash()
 	{
-		var parent = plant != null ? plant.GetParent() : null;
+		var parent = plant != null ? plant.get_effect_layer() : null;
 		if (parent == null)
 		{
 			return;

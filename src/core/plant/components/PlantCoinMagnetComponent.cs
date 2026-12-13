@@ -143,7 +143,7 @@ public partial class PlantCoinMagnetComponent : PlantBehaviorComponent
 	/// </summary>
 	public bool _another_magnet_sucking()
 	{
-		var parent = plant != null ? plant.GetParent() : null;
+		var parent = plant != null ? plant.get_effect_layer() : null;
 		if (parent == null)
 		{
 			return false;

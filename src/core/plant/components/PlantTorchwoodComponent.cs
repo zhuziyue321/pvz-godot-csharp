@@ -63,7 +63,7 @@ public partial class PlantTorchwoodComponent : PlantBehaviorComponent
 		{
 			map.clear_fog_area(plant.col, plant.lane, 0, 0);
 		}
-		var parent = plant.GetParent();
+		var parent = plant.get_effect_layer();
 		if (parent == null)
 		{
 			return;
@@ -116,7 +116,7 @@ public partial class PlantTorchwoodComponent : PlantBehaviorComponent
 		{
 			return;
 		}
-		var parent = plant.GetParent();
+		var parent = plant.get_effect_layer();
 		if (parent == null)
 		{
 			return;

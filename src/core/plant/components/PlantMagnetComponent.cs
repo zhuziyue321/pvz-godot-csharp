@@ -237,7 +237,7 @@ public partial class PlantMagnetComponent : PlantBehaviorComponent
 	/// </summary>
 	public Ladder _find_ladder()
 	{
-		var parent = plant.GetParent();
+		var parent = plant.get_effect_layer();
 		if (parent == null)
 		{
 			return null;
@@ -286,7 +286,7 @@ public partial class PlantMagnetComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _remove_ladder(Ladder ladder, int lane, int col)
 	{
-		Node node = plant.GetParent();
+		Node node = plant.get_effect_layer();
 		while (node != null)
 		{
 			if (node is BattleManager manager)
@@ -307,7 +307,7 @@ public partial class PlantMagnetComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _pull_ladder(Vector2 from)
 	{
-		var parent = plant.GetParent();
+		var parent = plant.get_effect_layer();
 		if (parent == null)
 		{
 			return;
@@ -352,7 +352,7 @@ public partial class PlantMagnetComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _pull_item(GodotDictionary info)
 	{
-		var parent = plant.GetParent();
+		var parent = plant.get_effect_layer();
 		if (parent == null)
 		{
 			return;

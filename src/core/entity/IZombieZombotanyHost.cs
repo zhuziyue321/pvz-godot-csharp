@@ -12,6 +12,11 @@ namespace Pvz;
 /// </summary>
 public interface IZombieZombotanyHost : IZombieBattle, IEntityAnim
 {
+	/// <summary>
+	/// 特效 / 贴附件该挂的战场层（`Entity.get_effect_layer()`；已注入上下文时不反向摸父节点）
+	/// </summary>
+	Node get_effect_layer();
+
 	/// <summary>本体血量是否已到一半及以下（对战窝瓜头起跳闸门；没有血量组件按「已到」算）</summary>
 	bool is_body_half_dead();
 

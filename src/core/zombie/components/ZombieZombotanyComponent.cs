@@ -683,7 +683,7 @@ public partial class ZombieZombotanyComponent : Node
 	{
 		// 战场层是 `Node`（前院是 Control，`battle_manager.get_battlefield()` 只保证 Node），
 		// 坐标统一用 `CanvasItem.get_global_transform()` 换算，别假设 Node2D
-		var parent = _zombie.get_host_node().GetParent() as CanvasItem;
+		var parent = _zombie.get_effect_layer() as CanvasItem;
 		if (parent == null)
 		{
 			return;
@@ -811,7 +811,7 @@ public partial class ZombieZombotanyComponent : Node
 	/// </summary>
 	public bool _find_jalapeno_target()
 	{
-		Node parent = _zombie.get_host_node().GetParent();
+		Node parent = _zombie.get_effect_layer();
 		if (parent == null)
 		{
 			return false;
@@ -877,7 +877,7 @@ public partial class ZombieZombotanyComponent : Node
 	/// </summary>
 	public void _burn_row_zombies()
 	{
-		Node parent = _zombie.get_host_node().GetParent();
+		Node parent = _zombie.get_effect_layer();
 		if (parent == null)
 		{
 			return;
@@ -901,7 +901,7 @@ public partial class ZombieZombotanyComponent : Node
 	/// </summary>
 	public void _burn_row_plants()
 	{
-		Node parent = _zombie.get_host_node().GetParent();
+		Node parent = _zombie.get_effect_layer();
 		if (parent == null)
 		{
 			return;
@@ -928,7 +928,7 @@ public partial class ZombieZombotanyComponent : Node
 	/// </summary>
 	public void _spawn_fwoosh()
 	{
-		var parent = _zombie.get_host_node().GetParent() as Node;
+		var parent = _zombie.get_effect_layer() as Node;
 		if (parent == null)
 		{
 			return;
@@ -1009,7 +1009,7 @@ public partial class ZombieZombotanyComponent : Node
 			zombie_animator.detach_from_track(_attach);
 		}
 		// 战场层是 Node（可能为 Control），只要求能挂子节点；坐标靠 global_transform 保持
-		Node lawn = _zombie.get_host_node().GetParent();
+		Node lawn = _zombie.get_effect_layer();
 		if (lawn == null || _attach.GetParent() == null)
 		{
 			return;
@@ -1088,7 +1088,7 @@ public partial class ZombieZombotanyComponent : Node
 	/// </summary>
 	public void _crush_zombies_in_rect()
 	{
-		Node parent = _zombie.get_host_node().GetParent();
+		Node parent = _zombie.get_effect_layer();
 		if (parent == null || _attach == null || !GodotObject.IsInstanceValid(_attach))
 		{
 			return;
@@ -1119,7 +1119,7 @@ public partial class ZombieZombotanyComponent : Node
 	/// </summary>
 	public void _squish_cell()
 	{
-		Node parent = _zombie.get_host_node().GetParent();
+		Node parent = _zombie.get_effect_layer();
 		if (parent == null || _squash_col < 0)
 		{
 			return;
