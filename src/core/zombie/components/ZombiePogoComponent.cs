@@ -31,7 +31,7 @@ namespace Pvz;
 ///
 /// 移植自 `src/core/zombie/components/zombie_pogo_component.gd`（`extends Node`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>
-public partial class ZombiePogoComponent : Node
+public partial class ZombiePogoComponent : Node, IZombieChillGate
 {
 	/// <summary>
 	/// 原版 `POGO_BOUNCE_TIME = 80` tick
@@ -205,6 +205,20 @@ public partial class ZombiePogoComponent : Node
 	}
 
 	/// <summary>
+	/// 冻 / 减速门槛（`IZombieChillGate`）：减速不受限；弹跳中不吃冰封
+	/// （原版 `CanBeFrozen()` 的 `IsBouncingPogo()`）
+	/// </summary>
+	public bool can_be_chilled()
+	{
+		return true;
+	}
+
+	public bool can_be_frozen()
+	{
+		return !is_bouncing();
+	}
+
+	/// <summary>
 	/// 崩断后正在按 `HEIGHT_FALLING` 往下掉（`mAltitude` 还没到 0）
 	/// </summary>
 	public bool is_falling()
@@ -326,7 +340,7 @@ public partial class ZombiePogoComponent : Node
 		{
 			return;
 		}
-		if (_zombie.Position.X <= _zombie.definition.get_board_edge())
+		if (_zombie.Position.X <= _zombie.definition.board_edge)
 		{
 			_zombie.on_reached_house();
 		}
