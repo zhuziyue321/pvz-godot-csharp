@@ -1272,7 +1272,7 @@ public partial class ZombieParticles : RefCounted
 	/// 这里靠组件每 0.1 秒在当前位置补一把，等效持续冒土。两路发射器都要发：
 	/// 「Tossed Rocks」飞出去的小碎土（`dirtsmall`）+「Ground Rocks」留在原地的大土块（`dirtbig`）。
 	/// </summary>
-	public static void digger_tunnel(Zombie zombie)
+	public static void digger_tunnel(Node2D zombie)
 	{
 		if (zombie == null || !zombie.IsInsideTree())
 		{
@@ -1302,7 +1302,7 @@ public partial class ZombieParticles : RefCounted
 	/// 以 24 fps（原 reanim 12 fps 的两倍速）播 8 帧的土堆拱起 —— 那条土堆才是肉眼看到的主体，
 	/// 缺了它只剩零散碎土在飞。场景 `Digger_rising_dirt.scn` 只带 `ALL_ANIMS`。
 	/// </summary>
-	public static void digger_rise(Zombie zombie)
+	public static void digger_rise(Node2D zombie)
 	{
 		if (zombie == null || !zombie.IsInsideTree())
 		{

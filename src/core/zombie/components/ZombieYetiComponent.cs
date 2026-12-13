@@ -42,13 +42,13 @@ public partial class ZombieYetiComponent : Node
 	/// </summary>
 	public const float ESCAPE_X = 850.0f;
 
-	private IZombieYetiHost _zombie = null;
+	private IZombieBattle _zombie = null;
 
 	private float _walk_left = 0.0f;
 
 	private bool _running = false;
 
-	public void setup(IZombieYetiHost host)
+	public void setup(IZombieBattle host)
 	{
 		_zombie = host;
 		_walk_left = (float)GD.RandRange(WALK_TICKS_MIN, WALK_TICKS_MAX);

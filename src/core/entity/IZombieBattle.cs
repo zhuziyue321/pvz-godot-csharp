@@ -79,6 +79,12 @@ public interface IZombieBattle : IEntityPose, IEntityCombat
 	/// <summary>是否倒着走（矿工出土 / 雪人逃跑）</summary>
 	bool is_walking_backwards();
 
+	/// <summary>倒着走开关（矿工出土 / 雪人逃跑）</summary>
+	void set_walking_backwards(bool value);
+
+	/// <summary>影子显隐（腾空 / 钻地 / 下沉各段用）</summary>
+	void set_shadow_visible(bool visible);
+
 	/// <summary>是否正在啃（行为侧，不是动画侧）</summary>
 	bool is_eating();
 
@@ -169,6 +175,9 @@ public interface IZombieBattle : IEntityPose, IEntityCombat
 
 	/// <summary>改走路速度（同步重算动画帧率；`walk` 未建时忽略）</summary>
 	void set_walk_speed(float value);
+
+	/// <summary>当前走速（`walk` 未建时返回 -1，调用方兜底）</summary>
+	float get_walk_speed();
 
 	/// <summary>按本品种的默认档重抽走速（原版 `PickRandomSpeed()`；雪橇下车用）</summary>
 	void roll_default_walk_speed();

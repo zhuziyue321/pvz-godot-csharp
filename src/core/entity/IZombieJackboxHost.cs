@@ -12,9 +12,6 @@ namespace Pvz;
 /// </summary>
 public interface IZombieJackboxHost : IZombieBattle
 {
-	/// <summary>当前走速（`walk.speed`；没建行走组件时由调用方兜底）</summary>
-	float get_walk_speed();
-
 	/// <summary>播 `anim_pop`（28fps 播一次停住）</summary>
 	bool play_jackbox_pop();
 

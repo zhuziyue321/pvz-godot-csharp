@@ -28,7 +28,7 @@ namespace Pvz;
 /// 动画 `IEntityAnim` / 战斗 `IEntityCombat`）由 `Entity` 实现，本类只补僵尸特有的
 /// `IZombieBattle`；泳池那一块给 `ZombiePoolComponent` 单独收成 `IZombiePoolHost`；冻 / 减速的门槛由各组件实现 `IZombieChillGate` 自答。
 /// </summary>
-public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBobsledHost, IZombieZamboniHost, IZombieDolphinHost, IZombieGargantuarHost, IZombieBossHost, IZombieClimbHost, IZombieImpHost, IZombieLadderHost, IZombieYetiHost, IZombieNewspaperHost, IZombieJackboxHost, IZombieVaultHost, IZombieCatapultHost, IZombiePogoHost, IZombieBackupDancerHost, IZombieDancerHost, IZombieBackupDancerMember
+public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBobsledHost, IZombieZamboniHost, IZombieDolphinHost, IZombieGargantuarHost, IZombieBossHost, IZombieClimbHost, IZombieImpHost, IZombieLadderHost, IZombieNewspaperHost, IZombieJackboxHost, IZombieVaultHost, IZombieCatapultHost, IZombiePogoHost, IZombieBackupDancerHost, IZombieDancerHost, IZombieBackupDancerMember, IZombieDiggerHost
 {
 	/// <summary>
 	/// 走进房子（原版 `Board::ZombiesWon()` 的触发点）：由行走组件到 `BOARD_EDGE` 时发一次

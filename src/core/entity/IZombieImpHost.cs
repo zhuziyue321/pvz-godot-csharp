@@ -21,9 +21,6 @@ public interface IZombieImpHost : IZombieBattle, IEntityAnim
 	/// <summary>继承策反（魅惑巨人扔出来的小鬼也朝右飞）</summary>
 	void start_mind_controlled();
 
-	/// <summary>影子显隐（腾空段不投影）</summary>
-	void set_shadow_visible(bool visible);
-
 	/// <summary>播 `anim_thrown`（24fps 播一次停住）</summary>
 	bool play_imp_thrown();
 

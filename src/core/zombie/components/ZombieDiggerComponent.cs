@@ -89,7 +89,7 @@ public partial class ZombieDiggerComponent : Node, IZombieChillGate
 	/// </summary>
 	public const float PAUSE_TICKS = 200.0f;
 
-	private Zombie _zombie = null;
+	private IZombieDiggerHost _zombie = null;
 
 	private Phase _phase = Phase.TUNNELING;
 
@@ -115,7 +115,7 @@ public partial class ZombieDiggerComponent : Node, IZombieChillGate
 
 	private float _pause_left = 0.0f;
 
-	public void setup(Zombie host)
+	public void setup(IZombieDiggerHost host)
 	{
 		_zombie = host;
 	}
@@ -131,19 +131,10 @@ public partial class ZombieDiggerComponent : Node, IZombieChillGate
 		}
 		_started = true;
 		_zombie.set_animator_hidden(true);
-		if (_zombie.shadow != null)
-		{
-			_zombie.shadow.Visible = false;
-		}
+		_zombie.set_shadow_visible(false);
 		_zombie.set_eat_blocked(true);
-		if (_zombie.eat != null)
-		{
-			_zombie.eat.target = null;
-		}
-		if (_zombie.walk != null)
-		{
-			_zombie.walk.passive = true;
-		}
+		_zombie.clear_eat_target();
+		_zombie.set_walk_passive(true);
 		_zombie.play_digger_dig();
 		_play(SOUND_DIG);
 	}
@@ -196,12 +187,12 @@ public partial class ZombieDiggerComponent : Node, IZombieChillGate
 			_phase = Phase.PAUSE_WITHOUT_AXE;
 			_pause_left = PAUSE_TICKS;
 			_rise_without_axe = true;
-			if (_zombie.animator != null)
+			if (_zombie.get_animator() != null)
 			{
-				_zombie.animator.set_play_rate(0.0f);
+				_zombie.get_animator().set_play_rate(0.0f);
 			}
 			// 原版 `StopZombieSound()`：挖掘的循环 Foley 停掉
-			_zombie.animator?.set_play_rate(0.0f);
+			_zombie.get_animator()?.set_play_rate(0.0f);
 		}
 		_hide_pickaxe_tracks();
 	}
@@ -211,7 +202,7 @@ public partial class ZombieDiggerComponent : Node, IZombieChillGate
 	/// </summary>
 	public void _hide_pickaxe_tracks()
 	{
-		var zombie_animator = _zombie != null ? _zombie.animator as ZombieAnimator : null;
+		var zombie_animator = _zombie != null ? _zombie.get_animator() as ZombieAnimator : null;
 		if (zombie_animator == null)
 		{
 			return;
@@ -261,7 +252,11 @@ public partial class ZombieDiggerComponent : Node, IZombieChillGate
 	/// </summary>
 	public void _advance_tunnel(float delta)
 	{
-		float speed = _zombie.walk != null ? _zombie.walk.speed : 0.66f;
+		float speed = _zombie.get_walk_speed();
+		if (speed < 0.0f)
+		{
+			speed = 0.66f;
+		}
 		_zombie.Position = new Vector2(
 			_zombie.Position.X - speed * TICKS_PER_SECOND * _zombie.get_chill_speed_factor() * delta,
 			_zombie.Position.Y);
@@ -269,7 +264,7 @@ public partial class ZombieDiggerComponent : Node, IZombieChillGate
 		if (_dirt_left <= 0.0f)
 		{
 			_dirt_left = DIRT_INTERVAL;
-			ZombieParticles.digger_tunnel(_zombie);
+			ZombieParticles.digger_tunnel(_zombie.get_host_node());
 		}
 		if (_zombie.Position.X < 10.0f)
 		{
@@ -287,9 +282,9 @@ public partial class ZombieDiggerComponent : Node, IZombieChillGate
 		_landing_played = false;
 		_zombie.set_animator_hidden(false);
 		_zombie.set_visual_offset(TUNNEL_DEPTH);
-		if (_zombie.animator != null)
+		if (_zombie.get_animator() != null)
 		{
-			_zombie.animator.set_play_rate(1.0f);
+			_zombie.get_animator().set_play_rate(1.0f);
 		}
 		if (_rise_without_axe)
 		{
@@ -302,7 +297,7 @@ public partial class ZombieDiggerComponent : Node, IZombieChillGate
 		{
 			_zombie.play_digger_drill();
 		}
-		ZombieParticles.digger_rise(_zombie);
+		ZombieParticles.digger_rise(_zombie.get_host_node());
 		_play(SOUND_RISE);
 		if (!_rise_without_axe)
 		{
@@ -378,21 +373,15 @@ public partial class ZombieDiggerComponent : Node, IZombieChillGate
 		_zombie.set_motion_hold(false);
 		_zombie.set_eat_blocked(false);
 		_zombie.set_walking_backwards(true);
-		if (_zombie.walk != null)
-		{
-			_zombie.walk.set_speed(_izombie ? IZ_WALK_SPEED : WALK_SPEED);
-			_zombie.walk.passive = false;
-		}
-		if (_zombie.shadow != null)
-		{
-			_zombie.shadow.Visible = true;
-		}
+		_zombie.set_walk_speed(_izombie ? IZ_WALK_SPEED : WALK_SPEED);
+		_zombie.set_walk_passive(false);
+		_zombie.set_shadow_visible(true);
 		_zombie.play_walk(0.0f);
 	}
 
 	public void _play(string path)
 	{
-		if (!_zombie.IsInsideTree())
+		if (!_zombie.get_host_node().IsInsideTree())
 		{
 			return;
 		}
