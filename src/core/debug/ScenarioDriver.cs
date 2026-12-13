@@ -45,12 +45,15 @@ public partial class ScenarioDriver : Node
     private bool _acted = false;
     private string _action_log = "";
 
+    /// <summary>落地动作放的僵尸（`:zombie=<后缀>` 可换型，默认 `pvz:normal`；只写后缀时自动补 `pvz:`）</summary>
+    private StringName _spawn_zombie_id = "pvz:normal";
+
     public override void _Ready()
     {
         Parse();
         if (_kind == Kind.Bad)
         {
-            Log.Error($"SCENARIO 参数写错：{Spec}（支持 menu / battle:<关> / challenge:<下标>，可加 :<帧数>）");
+            Log.Error($"SCENARIO 参数写错：{Spec}（支持 menu / battle:<关> / challenge:<下标>，可加 :<帧数> / :plant / :zombie=<型>）");
             GetTree().Quit(2);
             return;
         }
@@ -99,6 +102,7 @@ public partial class ScenarioDriver : Node
                 _index = ReadInt(parts, 1, 0);
                 _frames = ReadInt(parts, 2, DEFAULT_FRAMES);
                 _do_plant = HasToken(parts, "plant");
+                _spawn_zombie_id = ReadZombieId(parts);
                 if (_index <= 0)
                 {
                     _kind = Kind.Bad;
@@ -133,7 +137,6 @@ public partial class ScenarioDriver : Node
         return int.TryParse(parts[index].Trim(), out var value) ? value : fallback;
     }
 
-    /// <summary>参数里有没有这个标记（`battle:2:300:plant`）</summary>
     private static bool HasToken(string[] parts, string token)
     {
         for (var i = 1; i < parts.Length; i++)
@@ -144,6 +147,30 @@ public partial class ScenarioDriver : Node
             }
         }
         return false;
+    }
+
+    /// <summary>
+    /// 落地动作放的僵尸：`:zombie=<后缀>`（如 `zombie=bobsled` / `zombie=dolphin_rider`），
+    /// 不写 `pvz:` 时自动补；没给就还是 `pvz:normal`（老命令不变）
+    /// </summary>
+    private static StringName ReadZombieId(string[] parts)
+    {
+        const string prefix = "zombie=";
+        for (var i = 1; i < parts.Length; i++)
+        {
+            var token = parts[i].Trim();
+            if (!token.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            var id = token.Substring(prefix.Length);
+            if (id.Length == 0)
+            {
+                break;
+            }
+            return id.Contains(':') ? new StringName(id) : new StringName("pvz:" + id);
+        }
+        return new StringName("pvz:normal");
     }
 
     /// <summary>
@@ -194,8 +221,9 @@ public partial class ScenarioDriver : Node
                 break;
             }
         }
-        var zombie = _manager.spawn_zombie(new StringName("pvz:normal"), 2, 0.0f, 1);
-        _action_log = $"plant={planted} zombie={(zombie != null ? "ok" : "null")}"
+        // `from_host = true`：跑批要能指定任意僵尸型（不按关卡出怪白名单拦）
+        var zombie = _manager.spawn_zombie(_spawn_zombie_id, 2, 0.0f, 1, 0, true);
+        _action_log = $"plant={planted} zombie={(zombie != null ? zombie.id.ToString() : "null")}"
             + $" plants={_manager.get_plants().Count} zombies={_manager.get_living_zombie_count()}";
         Log.Info($"SCENARIO_ACTION {_action_log}");
     }
