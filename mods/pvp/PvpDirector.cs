@@ -1628,6 +1628,18 @@ public partial class PvpDirector : BattleMode
             _place_flag_wave(spec);
             return;
         }
+        // 场地合法性（原版 `AddZombieInRow()` 前面那两道：`CanAddZombie` 里问
+        // `ZombieTypeCanWalkOnRoof()` / `ZombieTypeCanGoInPool()`）
+        if (_map != null && _map.is_roof_stage() && !ZombieWaves.can_walk_roof(spec.zombie_id))
+        {
+            _reject(PvpRules.HINT_ZOMBIE_ROOF);
+            return;
+        }
+        if (_map != null && _map.is_pool_row(lane) && !ZombieWaves.can_enter_pool(spec.zombie_id))
+        {
+            _reject(PvpRules.HINT_ZOMBIE_WATER);
+            return;
+        }
         var x = _map.get_plant_anchor(col, lane).X - 30.0f;
         var zombie = manager.spawn_summoned_zombie(spec.zombie_id, lane, new Vector2(x, 0.0f), 0);
         if (zombie == null)
@@ -1661,6 +1673,27 @@ public partial class PvpDirector : BattleMode
         }
         var registries = ModLoader.Instance != null ? ModLoader.Instance.registries : null;
         var roster = PvpRules.build_flag_wave(_flag_waves, registries);
+        // 旗帜波是随机行乱放：先按本关场地剔掉「这一关根本走不了」的（屋顶的冰车 / 雪橇、
+        // 水路的蹦极），不然会出现一只卡在原地不动的僵尸
+        if (_map != null)
+        {
+            var legal = new List<StringName>();
+            foreach (var id in roster)
+            {
+                if (_map.is_roof_stage() && !ZombieWaves.can_walk_roof(id))
+                {
+                    Log.Info($"[pvp] 旗帜波剔掉 {id}：上不了屋顶");
+                    continue;
+                }
+                if (_map.is_pool_stage() && !ZombieWaves.can_enter_pool(id))
+                {
+                    Log.Info($"[pvp] 旗帜波剔掉 {id}：不能下水");
+                    continue;
+                }
+                legal.Add(id);
+            }
+            roster = legal;
+        }
         var mode = (PvpRules.BalanceMode)PvpSettings.balance_mode;
         _pay(spec);
         _flag_waves += 1;

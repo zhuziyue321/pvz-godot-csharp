@@ -2791,6 +2791,23 @@ public partial class PvpProbe : Node2D
             _fail("屋顶场景的地图不是屋顶（ROOF 没生效）");
         }
 
+        // 屋顶禁行：冰车 / 雪橇上不了坡道（BP 灰掉 + 放不下），橄榄球照常能上
+        var roof_flags = new PvpDraftRules.StageFlags(false, true, false);
+
+        if (ZombieWaves.can_walk_roof(PvpDraftRules.ZOMBONI_ID)
+            || ZombieWaves.can_walk_roof(PvpDraftRules.BOBSLED_ID)
+            || !ZombieWaves.can_walk_roof(new StringName("pvz:football")))
+        {
+            _fail("屋顶禁行表不对（冰车 / 雪橇应禁、橄榄球应放）");
+        }
+
+        if (!PvpDraftRules.not_allowed_to_pick(PvpDraftRules.ZOMBONI_ID, false, roof_flags)
+            || !PvpDraftRules.not_allowed_to_pick(PvpDraftRules.BOBSLED_ID, false, roof_flags)
+            || PvpDraftRules.not_allowed_to_pick(new StringName("pvz:football"), false, roof_flags))
+        {
+            _fail("屋顶 BP 应把冰车 / 雪橇灰掉、橄榄球照常可选");
+        }
+
         if (manager.get_row_count() != 5)
         {
             _fail($"屋顶应是 5 行，实际 {manager.get_row_count()}");

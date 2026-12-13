@@ -200,6 +200,11 @@ public static class PvpDraftRules
 
     public static readonly StringName DANCER_ID = new StringName("pvz:dancer");
 
+    /// <summary>屋顶禁行的那两只（原版 `ZombieTypeCanWalkOnRoof()` 的假档）</summary>
+    public static readonly StringName ZOMBONI_ID = new StringName("pvz:zomboni");
+
+    public static readonly StringName BOBSLED_ID = new StringName("pvz:bobsled");
+
     public static readonly StringName DIGGER_ID = new StringName("pvz:digger");
 
     /// <summary>
@@ -250,6 +255,11 @@ public static class PvpDraftRules
                 return false;
             }
             if (id == DANCER_ID || id == DIGGER_ID)
+            {
+                return true;
+            }
+            // 冰车 / 雪橇上不了坡道（原版 `ZombieTypeCanWalkOnRoof()`），屋顶局直接灰掉
+            if (id == ZOMBONI_ID || id == BOBSLED_ID)
             {
                 return true;
             }

@@ -1109,6 +1109,10 @@ public static class PvpRules
 
     public const string HINT_GRAVE_WATER = "墓碑不能立在水里";
 
+    public const string HINT_ZOMBIE_ROOF = "这只僵尸上不了屋顶";
+
+    public const string HINT_ZOMBIE_WATER = "这只僵尸不能下水";
+
     public const string HINT_COOLDOWN = "这张卡还在冷却";
 
     public const string HINT_NO_BRAIN = "大脑不够";
