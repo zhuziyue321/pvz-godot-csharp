@@ -36,7 +36,7 @@ namespace Pvz;
 ///
 /// 移植自 `src/core/entity/entity.gd`（`extends Node2D`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>
-public partial class Entity : Node2D
+public partial class Entity : Node2D, IEntityPose, IEntityAnim, IEntityCombat
 {
 	/// <summary>
 	/// 每行给 `z_index` 留的步长（原版按行绘制，行号越大越靠前）。
@@ -366,6 +366,15 @@ public partial class Entity : Node2D
 	public int get_facing()
 	{
 		return facing;
+	}
+
+	/// <summary>
+	/// 本体缩放倍率（`IEntityPose` 窄口）：位移 / 动画帧率 / 影子都跟着它走。
+	/// 基类默认 1（植物不按倍率缩放）；`Zombie` 覆盖成 `body_scale`（原版 `mScaleZombie`）
+	/// </summary>
+	public virtual float get_body_scale()
+	{
+		return 1.0f;
 	}
 
 	/// <summary>

@@ -22,7 +22,7 @@ namespace Pvz;
 ///
 /// 移植自 `src/core/zombie/components/zombie_digger_component.gd`（`extends Node`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>
-public partial class ZombieDiggerComponent : Node
+public partial class ZombieDiggerComponent : Node, IZombieChillGate
 {
 	public const float TICKS_PER_SECOND = 100.0f;
 
@@ -156,6 +156,20 @@ public partial class ZombieDiggerComponent : Node
 	public bool is_rising_phase()
 	{
 		return _phase == Phase.RISING;
+	}
+
+	/// <summary>
+	/// 冻 / 减速门槛（`IZombieChillGate`）：钻地 / 从墓里往上爬这整段不吃
+	/// （原版 `CanBeChilled()` 的 DIGGER 分支）
+	/// </summary>
+	public bool can_be_chilled()
+	{
+		return !(is_underground() || is_rising_phase());
+	}
+
+	public bool can_be_frozen()
+	{
+		return can_be_chilled();
 	}
 
 	/// <summary>

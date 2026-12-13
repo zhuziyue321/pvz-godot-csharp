@@ -40,7 +40,7 @@ namespace Pvz;
 ///
 /// 移植自 `src/core/zombie/components/zombie_boss_component.gd`（`extends Node`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>
-public partial class ZombieBossComponent : Node
+public partial class ZombieBossComponent : Node, IZombieChillGate
 {
 	/// <summary>
 	/// 阶段
@@ -469,6 +469,19 @@ public partial class ZombieBossComponent : Node
 	public bool is_vulnerable()
 	{
 		return _vulnerable && !_dead;
+	}
+
+	/// <summary>
+	/// 冻 / 减速门槛（`IZombieChillGate`）：僵王只有低头三相位可吃（原版 `CanBeChilled()` 的 BOSS 分支）
+	/// </summary>
+	public bool can_be_chilled()
+	{
+		return is_vulnerable();
+	}
+
+	public bool can_be_frozen()
+	{
+		return is_vulnerable();
 	}
 
 	/// <summary>

@@ -19,7 +19,7 @@ namespace Pvz;
 ///
 /// 移植自 `src/core/zombie/components/zombie_jackbox_component.gd`（`extends Node`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>
-public partial class ZombieJackboxComponent : Node
+public partial class ZombieJackboxComponent : Node, IZombieChillGate
 {
 	/// <summary>
 	/// 原版逻辑帧率
@@ -170,6 +170,20 @@ public partial class ZombieJackboxComponent : Node
 	public bool is_popping()
 	{
 		return _popping;
+	}
+
+	/// <summary>
+	/// 冻 / 减速门槛（`IZombieChillGate`）：炸盒读秒 / 爆炸这整段不吃
+	/// （原版 `CanBeChilled()` 的 JACK_IN_THE_BOX 分支）
+	/// </summary>
+	public bool can_be_chilled()
+	{
+		return !_popping;
+	}
+
+	public bool can_be_frozen()
+	{
+		return !_popping;
 	}
 
 	public override void _Process(double delta)

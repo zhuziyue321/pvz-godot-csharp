@@ -24,10 +24,11 @@ namespace Pvz;
 ///
 /// 移植自 `src/core/zombie/zombie.gd`（`extends Entity`）；签名由 C0 契约波次冻结，实现层只改函数体。
 ///
-/// P0-2 起同时实现四个能力接口（`docs/架构/重构路线.md`）：组件按需持 `IEntityPose` /
-/// `IEntityAnim` / `IEntityCombat` / `IZombieBattle`，不再人手一个 `Zombie host`。
+/// P0-2 起按能力接口拆依赖（`docs/架构/重构路线.md`）：通用三项（位姿 `IEntityPose` /
+/// 动画 `IEntityAnim` / 战斗 `IEntityCombat`）由 `Entity` 实现，本类只补僵尸特有的
+/// `IZombieBattle`；冻 / 减速的门槛由各组件实现 `IZombieChillGate` 自答。
 /// </summary>
-public partial class Zombie : Entity, IEntityPose, IEntityAnim, IEntityCombat, IZombieBattle
+public partial class Zombie : Entity, IZombieBattle
 {
 	/// <summary>
 	/// 走进房子（原版 `Board::ZombiesWon()` 的触发点）：由行走组件到 `BOARD_EDGE` 时发一次
@@ -818,111 +819,117 @@ public partial class Zombie : Entity, IEntityPose, IEntityAnim, IEntityCombat, I
 	/// <summary>
 	/// 行走组件（速度 / 进屋）
 	/// </summary>
-	public ZombieWalkComponent walk = null;
+	internal ZombieWalkComponent walk = null;
 
 	/// <summary>
 	/// 啃食组件（找目标 / 咬 / 切动画）
 	/// </summary>
-	public ZombieEatComponent eat = null;
+	internal ZombieEatComponent eat = null;
 
 	/// <summary>
 	/// 撑杆跳组件（只有 `pvz:pole_vaulter` 会建）
 	/// </summary>
-	public ZombieVaultComponent vault = null;
+	internal ZombieVaultComponent vault = null;
 
 	/// <summary>
 	/// 受击闪白 / 护甲回弹组件（三层计时器，状态只存组件里）
 	/// </summary>
-	public ZombieHitFlashComponent hit_flash = null;
+	internal ZombieHitFlashComponent hit_flash = null;
 
 	/// <summary>
 	/// 临界值组件（本体血量 &lt; 1/3 掉头后的残血流失；阈值 / 进入状态只存组件里）
 	/// </summary>
-	public ZombieCriticalValueComponent critical = null;
+	internal ZombieCriticalValueComponent critical = null;
 
 	/// <summary>
 	/// 读报僵尸的报纸行为（只有 `pvz:newspaper` 会建）
 	/// </summary>
-	public ZombieNewspaperComponent newspaper = null;
+	internal ZombieNewspaperComponent newspaper = null;
 
 	/// <summary>
 	/// 舞王 / 伴舞的循环（按类型建各自的组件）
 	/// </summary>
-	public ZombieDancerComponent dancer = null;
+	internal ZombieDancerComponent dancer = null;
 
-	public ZombieBackupDancerComponent backup_dancer = null;
+	internal ZombieBackupDancerComponent backup_dancer = null;
 
 	/// <summary>
 	/// 泳池进出（原版 `CheckForPool()`）：挂鸭子圈 / 潜水僵尸入水，只有水道行会动
 	/// </summary>
-	public ZombiePoolComponent pool = null;
+	internal ZombiePoolComponent pool = null;
 
 	/// <summary>
 	/// 冰车：碾植物 + 铺冰道（原版 `UpdateZamboni()` / `CheckSquish(ATTACKTYPE_DRIVE_OVER)`）
 	/// </summary>
-	public ZombieZamboniComponent zamboni = null;
+	internal ZombieZamboniComponent zamboni = null;
 
 	/// <summary>
 	/// 雪橇车：只在冰道上滑，滑完起跳下车（原版 `UpdateZombieBobsled()`）
 	/// </summary>
-	public ZombieBobsledComponent bobsled = null;
+	internal ZombieBobsledComponent bobsled = null;
 
 	/// <summary>
 	/// 海豚骑士：草地 / 入水 / 骑海豚 / 跃一株 / 水里走（原版 `UpdateZombieDolphinRider()`）
 	/// </summary>
-	public ZombieDolphinComponent dolphin = null;
+	internal ZombieDolphinComponent dolphin = null;
 
 	/// <summary>
 	/// 迷雾世界五种（按类型建各自的组件，见 `components/zombie_*_component.gd`）
 	/// </summary>
-	public ZombieJackboxComponent jackbox = null;
+	internal ZombieJackboxComponent jackbox = null;
 
-	public ZombieBalloonComponent balloon = null;
+	internal ZombieBalloonComponent balloon = null;
 
-	public ZombieDiggerComponent digger = null;
+	internal ZombieDiggerComponent digger = null;
 
-	public ZombiePogoComponent pogo = null;
+	internal ZombiePogoComponent pogo = null;
 
-	public ZombieYetiComponent yeti = null;
+	internal ZombieYetiComponent yeti = null;
 
 	/// <summary>
 	/// 蹦极（屋顶）：选一格空降 → 抓走最上面的植物 → 升空消失
 	/// </summary>
-	public ZombieBungeeComponent bungee = null;
+	internal ZombieBungeeComponent bungee = null;
 
 	/// <summary>
 	/// 屋顶三种：投石车（扔篮球）/ 巨人（砸击 + 投小鬼）/ 小鬼（抛物线落地）
 	/// </summary>
-	public ZombieCatapultComponent catapult = null;
+	internal ZombieCatapultComponent catapult = null;
 
-	public ZombieGargantuarComponent gargantuar = null;
+	internal ZombieGargantuarComponent gargantuar = null;
 
-	public ZombieImpComponent imp = null;
+	internal ZombieImpComponent imp = null;
 
 	/// <summary>
 	/// 梯子僵尸：扛梯子找坚果 / 高坚果 / 南瓜头架梯（只有 `pvz:ladder` 会建）
 	/// </summary>
-	public ZombieLadderComponent ladder = null;
+	internal ZombieLadderComponent ladder = null;
 
 	/// <summary>
 	/// 爬梯：任何地面僵尸遇到已架好的梯子都从上面翻过去（全类型都挂）
 	/// </summary>
-	public ZombieClimbComponent climb = null;
+	internal ZombieClimbComponent climb = null;
 
 	/// <summary>
 	/// 僵王博士（原版 `Zombie::UpdateBoss()`；只有 `pvz:boss` 会建）
 	/// </summary>
-	public ZombieBossComponent boss = null;
+	internal ZombieBossComponent boss = null;
 
 	/// <summary>
 	/// 植物僵尸的植物头（原版 `mSpecialHeadReanim`；迷你游戏 15 / 31 的六种头）
 	/// </summary>
-	public ZombieZombotanyComponent zombotany = null;
+	internal ZombieZombotanyComponent zombotany = null;
 
 	/// <summary>
 	/// 是否处于「空中形态」（气球：受击框抬高 30 px、只吃 DAMAGES_FLYING）
 	/// </summary>
 	private bool _airborne = false;
+
+	/// <summary>
+	/// 冻 / 减速门槛（`IZombieChillGate`）：装配时按类型登记，判定时按顺序问一遍。
+	/// 具体门槛留在各组件里，本类不再认识「哪种僵尸有什么例外」。
+	/// </summary>
+	private readonly System.Collections.Generic.List<IZombieChillGate> _chill_gates = new System.Collections.Generic.List<IZombieChillGate>();
 
 	/// <summary>
 	/// 距离上一次挨伤害过了多少秒（原版 `mJustGotShotCounter` 的正向版本：受击清零、每帧累加）
@@ -1521,7 +1528,7 @@ public partial class Zombie : Entity, IEntityPose, IEntityAnim, IEntityCombat, I
 	/// <summary>
 	/// 当前缩放倍率（行走组件算位移 / 动画帧率用）
 	/// </summary>
-	public float get_body_scale()
+	public override float get_body_scale()
 	{
 		return body_scale;
 	}
@@ -1612,6 +1619,7 @@ public partial class Zombie : Entity, IEntityPose, IEntityAnim, IEntityCombat, I
 			jackbox.Name = "JackboxComponent";
 			AddChild(jackbox);
 			jackbox.setup(this);
+			add_chill_gate(jackbox);
 		}
 
 		if (definition.is_balloon())
@@ -1628,6 +1636,7 @@ public partial class Zombie : Entity, IEntityPose, IEntityAnim, IEntityCombat, I
 			digger.Name = "DiggerComponent";
 			AddChild(digger);
 			digger.setup(this);
+			add_chill_gate(digger);
 		}
 
 		if (definition.is_pogo())
@@ -1636,6 +1645,7 @@ public partial class Zombie : Entity, IEntityPose, IEntityAnim, IEntityCombat, I
 			pogo.Name = "PogoComponent";
 			AddChild(pogo);
 			pogo.setup(this);
+			add_chill_gate(pogo);
 		}
 
 		if (definition.is_yeti())
@@ -1652,6 +1662,7 @@ public partial class Zombie : Entity, IEntityPose, IEntityAnim, IEntityCombat, I
 			bungee.Name = "BungeeComponent";
 			AddChild(bungee);
 			bungee.setup(this);
+			add_chill_gate(bungee);
 		}
 
 		// 爬梯全类型都挂：场上只要有梯子，地面僵尸走到那一格就不啃、改从梯子上翻过去
@@ -1706,6 +1717,7 @@ public partial class Zombie : Entity, IEntityPose, IEntityAnim, IEntityCombat, I
 			boss.Name = "BossComponent";
 			AddChild(boss);
 			boss.setup(this);
+			add_chill_gate(boss);
 		}
 
 		// 植物僵尸：六种「头顶植物」按 `zombotany` 字段装配（原版 `mSpecialHeadReanim`）
@@ -4320,8 +4332,9 @@ public partial class Zombie : Entity, IEntityPose, IEntityAnim, IEntityCombat, I
 	/// <summary>
 	/// 原版 `Zombie::CanBeChilled()`：倒下 / 被碾途中 / 冰车不吃减速。
 	///
-	/// 原版还排除了矿工钻地 / 从墓地升起 / 舞者升起 / 被魅惑 / 僵王（除吐头三阶段）——
-	/// 这些行为与状态本作还没移植的只剩舞者升起，僵王按 `is_vulnerable()` 判（只有低头三相位）。
+	/// 类型门槛交给组件（`IZombieChillGate`）：僵王只有低头三相位可吃、矿工在地下 / 出土中不吃、
+	/// 小丑炸盒中不吃、蹦极没进可打段不吃。原版剩的「舞者升起」本作未移植，不写在这里；
+	/// 「冰车不吃」走数据标签（`ZombieDef.TAG_NO_CHILL`）。
 	/// </summary>
 	public bool can_be_chilled()
 	{
@@ -4329,23 +4342,25 @@ public partial class Zombie : Entity, IEntityPose, IEntityAnim, IEntityCombat, I
 		{
 			return false;
 		}
-		if (boss != null)
+		for (int i = 0; i < _chill_gates.Count; i++)
 		{
-			return boss.is_vulnerable();
-		}
-		if (digger != null && (digger.is_underground() || digger.is_rising_phase()))
-		{
-			return false;
-		}
-		if (jackbox != null && jackbox.is_popping())
-		{
-			return false;
-		}
-		if (bungee != null && !bungee.is_hittable())
-		{
-			return false;
+			if (!_chill_gates[i].can_be_chilled())
+			{
+				return false;
+			}
 		}
 		return definition == null || !definition.has_tag(ZombieDef.TAG_NO_CHILL);
+	}
+
+	/// <summary>
+	/// 登记一个「冻 / 减速门槛」组件（装配时本类调，组件自己不知道被谁问）
+	/// </summary>
+	public void add_chill_gate(IZombieChillGate gate)
+	{
+		if (gate != null && !_chill_gates.Contains(gate))
+		{
+			_chill_gates.Add(gate);
+		}
 	}
 
 	/// <summary>
@@ -4529,14 +4544,13 @@ public partial class Zombie : Entity, IEntityPose, IEntityAnim, IEntityCombat, I
 		{
 			return false;
 		}
-		if (bungee != null && !bungee.is_hittable())
+		// 冻住比减速多一层：跳跳弹跳中不吃冰封（原版 `IsBouncingPogo()`，由组件自答）
+		for (int i = 0; i < _chill_gates.Count; i++)
 		{
-			return false;
-		}
-		// 原版 `CanBeFrozen()`：`IsBouncingPogo()` 直接 false（弹跳中不吃冰封）
-		if (pogo != null && pogo.is_bouncing())
-		{
-			return false;
+			if (!_chill_gates[i].can_be_frozen())
+			{
+				return false;
+			}
 		}
 		return definition == null || !definition.has_tag(ZombieDef.TAG_NO_FREEZE);
 	}

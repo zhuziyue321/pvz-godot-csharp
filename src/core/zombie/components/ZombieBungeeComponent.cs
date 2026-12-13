@@ -29,7 +29,7 @@ namespace Pvz;
 ///
 /// 移植自 `src/core/zombie/components/zombie_bungee_component.gd`（`extends Node`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>
-public partial class ZombieBungeeComponent : Node
+public partial class ZombieBungeeComponent : Node, IZombieChillGate
 {
 	/// <summary>
 	/// 原版 `BUNGEE_ZOMBIE_HEIGHT`：波次蹦极的出生高度（逻辑像素，和场景 1:1）
@@ -285,6 +285,20 @@ public partial class ZombieBungeeComponent : Node
 	public bool is_hittable()
 	{
 		return _phase == Phase.AT_BOTTOM || _phase == Phase.GRABBING;
+	}
+
+	/// <summary>
+	/// 冻 / 减速门槛（`IZombieChillGate`）：只有落到目标格 / 抓取段可吃，其余相位整段免疫
+	/// （原版 `CanBeChilled()` 的 BUNGEE 分支，与受击判定同一口径）
+	/// </summary>
+	public bool can_be_chilled()
+	{
+		return is_hittable();
+	}
+
+	public bool can_be_frozen()
+	{
+		return is_hittable();
 	}
 
 	/// <summary>
