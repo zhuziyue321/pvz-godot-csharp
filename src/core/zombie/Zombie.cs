@@ -1111,7 +1111,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 
 	public int shield_health = 0;
 
-	public int shield_max_health = 0;
+	internal int shield_max_health = 0;
 
 	/// <summary>
 	/// 冰冻剩余秒数（原版 `mChilledCounter`；&gt; 0 时走路 / 啃食 / 动画都砍半）
@@ -1430,7 +1430,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 头部换图（原版 `SetImageOverride("anim_head1", ...)`）：红眼巨人借普通巨人 reanim，
 	/// 只有头是红眼的；掉头后换成带伤口的 `..._HEAD2_REDEYE`
 	/// </summary>
-	public void _apply_head_override(bool damaged)
+	internal void _apply_head_override(bool damaged)
 	{
 		if (definition == null)
 		{
@@ -1903,7 +1903,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 状态机要的走路角色（撑杆跳过之前 `run`）
 	/// </summary>
-	public StringName _state_walk_role()
+	internal StringName _state_walk_role()
 	{
 		return get_walk_role();
 	}
@@ -1912,7 +1912,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 状态机要的啃食角色：读报暴走后用没有报纸的一支（原版 `anim_eat_nopaper`）；
 	/// 梯子僵尸架梯前是扛着梯子的 `laddereat`，架出去后回到普通 `eat`
 	/// </summary>
-	public StringName _state_eat_role()
+	internal StringName _state_eat_role()
 	{
 		if (_newspaper_mad)
 		{
@@ -2092,7 +2092,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 10% 换成「僵尸路牌」、再 25% 换成「鸭子过街牌」；5-6（第 48 关）和非棋盘不换。
 	/// 换的是 `Zombie_gargantuar_telephonepole` 这一条 track 的贴图。
 	/// </summary>
-	public void _apply_gargantuar_pole_variant()
+	internal void _apply_gargantuar_pole_variant()
 	{
 		if (definition == null || !definition.is_gargantuar() || animator == null)
 		{
@@ -2126,7 +2126,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 细节都在 `ZombieAnimator.install_flag_pole()`：旗杆的两张图全靠 `AnimLib` 上贴图 + 摆位置，
 	/// 不播那条动画就只剩旗手一只「空握」的悬空手。必须在 `play_walk()` 之后挂，基准姿势才取对。
 	/// </summary>
-	public void _install_flag_pole()
+	internal void _install_flag_pole()
 	{
 		if (!definition.has_flag_pole() || animator == null)
 		{
@@ -2218,7 +2218,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 被冰冻 / 冰川菇时红绿压到 65~75，只剩蓝通道跟着涨落。
 	/// 这一支压过普通的冰蓝染色（原版判定顺序就是这样），所以直接写 `set_body_tint()`。
 	/// </summary>
-	public void _advance_boss_flash(float delta)
+	internal void _advance_boss_flash(float delta)
 	{
 		if (animator == null || !is_alive())
 		{
@@ -2247,7 +2247,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 被三叶草吹走：原版 `UpdateZombiePosition()` 的 `mBlowingAway` 分支（10 px/tick，&gt;850 死亡掉钱）
 	/// </summary>
-	public void _advance_blown(float delta)
+	internal void _advance_blown(float delta)
 	{
 		Position = new Vector2(Position.X + BLOWN_SPEED * delta, Position.Y);
 		if (Position.X > BLOWN_EXIT_X)
@@ -2263,7 +2263,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 场上越多，同一只开口的概率越低（整体维持约每秒一次的密度）。
 	/// 只有有头的、非僵王、僵尸还没「掉完颁奖」时才叫；巨人换 `FOLEY_LOW_GROAN`。
 	/// </summary>
-	public void _advance_groan(float delta)
+	internal void _advance_groan(float delta)
 	{
 		if (_groan_left < 0.0f)
 		{
@@ -2736,7 +2736,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// R2GA 按 30 fps 烘的关键帧，所以倍率 = 帧率 / 30，不然这两段会快 2.5~3 倍
 	/// （`wheelie1` 16 帧应是 1.33 秒，`wheelie2` 33 帧应是 3.3 秒）
 	/// </summary>
-	public float _zamboni_wheelie_anim_speed(bool flipped)
+	internal float _zamboni_wheelie_anim_speed(bool flipped)
 	{
 		StringName role = flipped ? ZombieZamboniComponent.WHEELIE2_ROLE : ZombieZamboniComponent.WHEELIE1_ROLE;
 		StringName name = animator != null ? animator.resolve_role_name(role) : new StringName("");
@@ -3016,7 +3016,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 藏掉扛梯部件（架梯 / 梯盾被打碎共用；梯子本身留在场上）
 	/// </summary>
-	public void _hide_carried_ladder()
+	internal void _hide_carried_ladder()
 	{
 		var zombie_animator = animator as ZombieAnimator;
 		if (zombie_animator != null)
@@ -3062,7 +3062,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 某个角色按给定 fps 播一遍要多少秒（没有动画时返回 0）
 	/// </summary>
-	public float _role_length_seconds(StringName role, float fps)
+	internal float _role_length_seconds(StringName role, float fps)
 	{
 		if (animator == null || definition == null)
 		{
@@ -3236,7 +3236,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 		}
 	}
 
-	public bool is_being_blown_away()
+	internal bool is_being_blown_away()
 	{
 		return _blowing_away;
 	}
@@ -3333,7 +3333,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 金属类头盔：铁桶 / 橄榄球头盔 / 矿工安全帽（路障是塑料，不吸）
 	/// </summary>
-	public bool _is_metal_kind(StringName kind)
+	internal bool _is_metal_kind(StringName kind)
 	{
 		return kind == "bucket" || kind == "football";
 	}
@@ -3342,7 +3342,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 挂在 `anim_screendoor` 槽位上的整块护盾：铁网门（原版 `SHIELDTYPE_DOOR`），以及
 	/// 模组登记为同类槽位的扩展护盾（`ZombieParticles.register_gear(..., screen_shield: true)`）
 	/// </summary>
-	public bool _is_screen_shield_kind(StringName kind)
+	internal bool _is_screen_shield_kind(StringName kind)
 	{
 		return kind == "door" || ZombieParticles.is_screen_shield_gear(kind);
 	}
@@ -3350,7 +3350,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 静默摘头盔（不喷粒子）：藏 `Anim_bucket` / `Zombie_football_helmet`，露出头发
 	/// </summary>
-	public void _strip_helm_visual(StringName track)
+	internal void _strip_helm_visual(StringName track)
 	{
 		var zombie_animator = animator as ZombieAnimator;
 		if (zombie_animator == null)
@@ -3370,7 +3370,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 静默摘铁网门（不喷粒子）：和 `_drop_shield()` 的 `door` 分支同一套显隐
 	/// </summary>
-	public void _strip_shield_visual()
+	internal void _strip_shield_visual()
 	{
 		var zombie_animator = animator as ZombieAnimator;
 		if (zombie_animator == null)
@@ -3392,7 +3392,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 金属件当前的世界坐标（取部件的 track；取不到就退到身体中心上方）
 	/// </summary>
-	public Vector2 _gear_global_position(StringName track)
+	internal Vector2 _gear_global_position(StringName track)
 	{
 		if (animator != null && track != "")
 		{
@@ -3551,12 +3551,12 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 临时指定走路角色（雪橇车滑行段播 `push`）；`play_walk()` 会把它清掉
 	/// </summary>
-	public void set_walk_role_override(StringName role)
+	internal void set_walk_role_override(StringName role)
 	{
 		_walk_role_override = role;
 	}
 
-	public bool is_motion_held()
+	internal bool is_motion_held()
 	{
 		return _motion_hold;
 	}
@@ -3693,7 +3693,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 地面那条线不随 `mAltitude` 走，所以这里直接用**世界 y**，不碰动画轨道。
 	/// 爬完（`_rise_left &lt;= 0`）必须清掉，否则这只僵尸走进草坪也会一直缺一截脚。
 	/// </summary>
-	public void _apply_rise_clip()
+	internal void _apply_rise_clip()
 	{
 		var zombie_animator = animator as ZombieAnimator;
 		if (zombie_animator == null)
@@ -3713,7 +3713,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 只挪画面（原版 `mAltitude` 影响 `GetDrawPos()`，不动逻辑坐标 / 影子）；
 	/// 同一份下沉量写进 `_body_offset_y`，让碰撞框和画面一起走（原版 `mBodyY`）
 	/// </summary>
-	public void _apply_rise_offset(float offset)
+	internal void _apply_rise_offset(float offset)
 	{
 		_body_offset_y = offset;
 		if (animator == null)
@@ -3738,7 +3738,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 		_refresh_shadow_offset();
 	}
 
-	public Vector2 get_image_draw_offset()
+	internal Vector2 get_image_draw_offset()
 	{
 		return _image_draw_offset;
 	}
@@ -3755,7 +3755,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 当前画面抬降量（`set_visual_offset()` 写进去的那个值；0 = 站地上，负数 = 悬空）
 	/// </summary>
-	public float get_visual_offset()
+	internal float get_visual_offset()
 	{
 		return _body_offset_y;
 	}
@@ -3834,7 +3834,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 		}
 	}
 
-	public bool is_newspaper_mad()
+	internal bool is_newspaper_mad()
 	{
 		return _newspaper_mad;
 	}
@@ -3966,7 +3966,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 原版 `mWidth`：普通 120，巨人 / 红眼 180（镜像中线用）
 	/// </summary>
-	public float _body_width()
+	internal float _body_width()
 	{
 		if (definition != null && definition.is_gargantuar())
 		{
@@ -4061,7 +4061,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 啃食动画倍率：原版普通僵尸吃的时候是固定 36 fps（冰冻减半）；
 	/// 撑杆跳在 `UpdateAnimSpeed()` 里单独一条分支，是 20 fps（数据表 `eat_rate`）
 	/// </summary>
-	public float _eat_anim_speed()
+	internal float _eat_anim_speed()
 	{
 		// 原版 `UpdateAnimSpeed()` 的 `IsImmobilizied()` 门：冰封 / 黄油 / 大蒜恶心期间定格
 		if (is_frozen() || is_buttered() || is_yucky())
@@ -4099,7 +4099,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 动画快一倍世界速度也跟着快一倍（舞王会把伴舞甩开、咀嚼声、脚步都乱）。
 	/// 12fps 的资源（普通僵尸等）算出来仍是原值，行为不变；矿工 16 / 雪人 20 一并算对。
 	/// </summary>
-	public float _role_anim_rate(StringName role, float fps)
+	internal float _role_anim_rate(StringName role, float fps)
 	{
 		if (animator == null)
 		{
@@ -4114,7 +4114,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	///
 	/// 除的是**倒地动画自己**的帧率：舞王 / 伴舞资源按 24fps 烘，除 12 会倒快一倍
 	/// </summary>
-	public float _die_anim_speed(StringName role = default)
+	internal float _die_anim_speed(StringName role = default)
 	{
 		if (role.ToString().Length == 0)
 		{
@@ -4126,7 +4126,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 这次倒地该用多少 fps：数据表给了按类型，没给就照原版在 24~30 里随机抽
 	/// </summary>
-	public float get_death_anim_rate()
+	internal float get_death_anim_rate()
 	{
 		if (definition != null && definition.death_rate > 0.0f)
 		{
@@ -4143,7 +4143,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 还会把啃食的咬合相位打乱（`ZombieChewEffect` 那两声音效跟着相位走）。
 	/// 只动走 / 吃两段：跳跃与倒地中途改倍率会打乱各自的计时。
 	/// </summary>
-	public void _refresh_anim_speed()
+	internal void _refresh_anim_speed()
 	{
 		if (anim_state == null)
 		{
@@ -4198,7 +4198,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 原版 `MowDown()` 头两支：投石车 / 冰车 —— 车炸了，驾驶位上的僵尸跟着 `DieWithLoot()`
 	/// </summary>
-	public bool _mow_vehicle_explodes()
+	internal bool _mow_vehicle_explodes()
 	{
 		if (definition == null)
 		{
@@ -4223,7 +4223,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 原版 `MowDown()` 里那串「不能翻滚」的相位 / 类型（`PHASE_ZOMBIE_DYING` 与僵王在外层已经挡掉）
 	/// </summary>
-	public bool _mow_puffs_instead_of_rolling()
+	internal bool _mow_puffs_instead_of_rolling()
 	{
 		if (_burned || state == State.VAULT || state == State.RISE)
 		{
@@ -4254,7 +4254,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 白烟支路：不翻滚，白烟 + 灰云 + 甩件，当帧就消失（原版 `DieWithLoot()`）
 	/// </summary>
-	public void _mow_with_puff()
+	internal void _mow_with_puff()
 	{
 		_mowed = true;
 		state = State.MOWERED;
@@ -4274,7 +4274,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 起翻滚（`mow_down()` 与直接 `die(DeathMethods.CRUSH)` 共用）：停行为 → 清黄油 → 打飞盾 / 盔 / 旗 → 计帧
 	/// </summary>
-	public void _begin_mow()
+	internal void _begin_mow()
 	{
 		_mowed = true;
 		state = State.MOWERED;
@@ -4302,7 +4302,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 被碾时把所有还在走的组件停住（原版切相位后 `UpdateZombie*()` 全部分支都不再跑）
 	/// </summary>
-	public void _stop_actions_for_mow()
+	internal void _stop_actions_for_mow()
 	{
 		if (walk != null)
 		{
@@ -4333,7 +4333,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 原版 `MowDown()` 在起翻滚前先把身上的黄油摘掉（`mButteredCounter = 0`）
 	/// </summary>
-	public void _clear_butter_for_mow()
+	internal void _clear_butter_for_mow()
 	{
 		if (!is_buttered())
 		{
@@ -4353,7 +4353,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 留在被碾的位置，不跟着身体滚。本作翻滚改的是节点 transform，影子是子节点会被一起带走，
 	/// 所以这里把它提到世界坐标定住（`top_level`：位置 / 旋转 / 缩放都不再跟父节点）。
 	/// </summary>
-	public void _freeze_shadow_in_place()
+	internal void _freeze_shadow_in_place()
 	{
 		if (shadow == null)
 		{
@@ -4368,7 +4368,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 原版 `MowDown()` 在起翻滚前先 `DropShield(0)` / `DropHelm(0)` / `DropFlag()` / `PogoBreak(0)`：
 	/// 盾和头盔带粒子飞出去落地，不跟身体一起翻。只对**真戴着**的那层调，`_drop_shield()` 会无条件改门手臂的显隐。
 	/// </summary>
-	public void _drop_gear_for_mow()
+	internal void _drop_gear_for_mow()
 	{
 		_drop_armor();
 		_drop_flag_for_mow();
@@ -4379,7 +4379,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 防具脱手（原版 `DropShield()` / `DropHelm()`）：盾按种类恢复手臂、盔藏掉并露出头发，
 	/// 两样都带掉落粒子。只对**真戴着**的那层调 —— `_drop_shield()` 会无条件改门手臂的显隐。
 	/// </summary>
-	public void _drop_armor()
+	internal void _drop_armor()
 	{
 		if (definition == null)
 		{
@@ -4405,7 +4405,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 旗杆脱手（原版 `DropFlag()`）：旗子先甩出去，再把杆从手上摘掉
 	/// </summary>
-	public void _drop_flag_for_mow()
+	internal void _drop_flag_for_mow()
 	{
 		if (definition == null || !definition.has_flag_pole())
 		{
@@ -4426,7 +4426,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// `PogoBreak()` 除了掉棒还会把相位切回普通行走、清掉 `mHasObject`、把两个框改回普通尺寸；
 	/// 随后 `MowDown()` 才把相位改成 `MOWERED`。这里照同一顺序走一次，别只停组件。
 	/// </summary>
-	public void _break_pogo_for_mow()
+	internal void _break_pogo_for_mow()
 	{
 		if (pogo == null || !pogo.is_bouncing())
 		{
@@ -4440,7 +4440,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 被碾掉的头 / 胳膊（原版 `DropHead()` / `DropArm()` 在 `PHASE_ZOMBIE_MOWERED` 时换成
 	/// `PARTICLE_MOWERED_ZOMBIE_HEAD` / `_ARM`：往车后上方甩，落地再滚）
 	/// </summary>
-	public void _drop_mow_parts()
+	internal void _drop_mow_parts()
 	{
 		if (_has_head)
 		{
@@ -4451,7 +4451,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 		ZombieParticles.mowered_arm(this);
 	}
 
-	public void _advance_mowed(float delta)
+	internal void _advance_mowed(float delta)
 	{
 		_mow_elapsed += delta;
 		float progress = Mathf.Clamp(_mow_elapsed / MOW_FRAME_SECONDS, 0.0f,
@@ -4546,7 +4546,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 登记一个「冻 / 减速门槛」组件（装配时本类调，组件自己不知道被谁问）
 	/// </summary>
-	public void add_chill_gate(IZombieChillGate gate)
+	internal void add_chill_gate(IZombieChillGate gate)
 	{
 		if (gate != null && !_chill_gates.Contains(gate))
 		{
@@ -4629,7 +4629,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 冰封到点（原版 `RemoveIceTrap()` + `AddAttachedParticle(75, 106, PARTICLE_ICE_TRAP_RELEASE)`）：
 	/// 化冻、碎冰四溅，再恢复动画倍率；寒意没退就继续挂着蓝白染色
 	/// </summary>
-	public void _release_ice_trap()
+	internal void _release_ice_trap()
 	{
 		_hide_ice_trap();
 		ZombieParticles.ice_trap_release(this);
@@ -4683,7 +4683,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 化冻时摘掉两层冰块（原版 `RemoveIceTrap()` 之后就不再画）
 	/// </summary>
-	public void _hide_ice_trap()
+	internal void _hide_ice_trap()
 	{
 		if (_ice_trap_back != null)
 		{
@@ -4699,7 +4699,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 首次冰封时才建冰块节点：挂在 animator 下，跟着 `set_image_draw_offset()` / 出土下沉一起走；
 	/// 后层 `ZIndex = -1`、前层 `+1`，正好卡在身体 reanim 的前后
 	/// </summary>
-	public void _ensure_ice_trap()
+	internal void _ensure_ice_trap()
 	{
 		if (_ice_trap_back != null || animator == null)
 		{
@@ -5060,7 +5060,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	///
 	/// 重复命中只续时长，不重播音效、不重新贴图；定身结束后恢复走路。
 	/// </summary>
-	public void apply_butter(float seconds = BUTTER_SECONDS)
+	internal void apply_butter(float seconds = BUTTER_SECONDS)
 	{
 		if (seconds <= 0.0f || !is_alive() || state == State.MOWERED || state == State.DIE)
 		{
@@ -5111,7 +5111,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 定身计时：到点摘黄油、放行走路
 	/// </summary>
-	public void _advance_butter(float delta)
+	internal void _advance_butter(float delta)
 	{
 		_butter_left = Mathf.Max(_butter_left - delta, 0.0f);
 		if (_butter_left > 0.0f)
@@ -5141,7 +5141,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 头顶黄油（原版 `Zombie::DrawButter()`）：中心压在 `Anim_head1` 这一帧的贴图中心上，
 	/// 再按类型微调位置 / 倍率；跟着低头、前倾走，但不跟头一起转（原版也是横着画的）
 	/// </summary>
-	public void _show_butter(bool on)
+	internal void _show_butter(bool on)
 	{
 		if (!on)
 		{
@@ -5266,7 +5266,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 		}
 	}
 
-	public bool is_yucky()
+	internal bool is_yucky()
 	{
 		return _yuck_left > 0.0f;
 	}
@@ -5275,7 +5275,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 0~170 tick 这一段原版 `mAnimRate` 被 `UpdateAnimSpeed()` 压成 0：
 	/// 冰封解冻 / 黄油到期都不该把这只僵尸的动画放起来
 	/// </summary>
-	public bool _yuck_holds_anim()
+	internal bool _yuck_holds_anim()
 	{
 		return _yuck_left > 0.0f && !_yuck_switched;
 	}
@@ -5366,7 +5366,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 戴 / 摘恶心脸（原版 `ShowYuckyFace()`）：头轨换成 `Zombie_head_grossout`，
 	/// 藏掉后脑 / 下颚 / 舌头；摘的时候只在有头时把头轨覆盖清回 null
 	/// </summary>
-	public void _show_yucky_face(bool show)
+	internal void _show_yucky_face(bool show)
 	{
 		if (animator is not ZombieAnimator zombie_animator || !has_yucky_face_image())
 		{
@@ -5423,7 +5423,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 只改 `SetRow()`（原版也只改行号 + 绘制序），`y` 交给行走组件按原版 `UpdateZombiePosition()`
 	/// 每 tick 1 px 贴过去 —— 那 1 秒正好是 170~270 tick 剩下的那段，僵尸边走边降行。
 	/// </summary>
-	public void _switch_row_from_garlic()
+	internal void _switch_row_from_garlic()
 	{
 		BattleMap map = find_battle_map();
 		bool up_ok = true;
@@ -5461,7 +5461,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 只改画面，不参与计时；`_chill_left` / `_freeze_left` 是唯一状态。
 	/// 被策反的僵尸恢复紫色，不被寒冷染色盖掉。
 	/// </summary>
-	public void _set_ice_tint(bool on)
+	internal void _set_ice_tint(bool on)
 	{
 		if (animator == null)
 		{
@@ -5584,7 +5584,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 用 R2GA 场景里内联的 `ALL_ANIMS`（眨眼 + 碎落整条时间轴）：单独导出的
 	/// `Zombie_charred_crumble.tres` 是坏的（R2GA 把 43 帧压成了 1 帧），别再引它。
 	/// </summary>
-	public void _spawn_charred()
+	internal void _spawn_charred()
 	{
 		Node parent = GetParent();
 		if (parent == null)
@@ -5686,7 +5686,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 本体血量上限（不含头盔 / 护盾）
 	/// </summary>
-	public int get_body_health()
+	internal int get_body_health()
 	{
 		return definition != null ? definition.body_health : 0;
 	}
@@ -5712,7 +5712,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 潜水僵尸在水里：走路播 `swim`（只露呼吸管），啃食先 `uptoeat` 再 `eat`
 	/// </summary>
-	public bool is_swimming()
+	internal bool is_swimming()
 	{
 		return _swimming && definition != null && definition.is_snorkel();
 	}
@@ -6085,7 +6085,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	///
 	/// 撑杆跳起跳前用 `x + 50`；气球 / 跳跳再 +25；其余用当前攻击框左沿。
 	/// </summary>
-	public float get_brain_attack_left()
+	internal float get_brain_attack_left()
 	{
 		float left = Position.X + get_attack_rect().Position.X;
 		if (definition != null && definition.is_pole_vaulter() && !_vaulted)
@@ -6515,7 +6515,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 按实际吃伤害的那一层点亮受击反馈（护甲吃干净时本体不亮）
 	/// </summary>
-	public void _play_hit_flash(bool shield_hit, bool helmet_hit, bool body_hit)
+	internal void _play_hit_flash(bool shield_hit, bool helmet_hit, bool body_hit)
 	{
 		if (hit_flash == null)
 		{
@@ -6565,7 +6565,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 头盔挨打（路障 370 / 铁桶 1100）：破损分档换贴图，归零藏头盔、把头发放出来
 	/// </summary>
-	public int _take_helm_damage(int amount)
+	internal int _take_helm_damage(int amount)
 	{
 		int before = _damage_index(helmet_health, helmet_max_health);
 		int actual = Math.Min(helmet_health, amount);
@@ -6614,7 +6614,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 头盔掉落（原版 `DropHelm()`）：藏 `Anim_cone` / `Anim_bucket`，露出 `Anim_hair`，喷掉落粒子
 	/// </summary>
-	public void _drop_helm(int damage_index)
+	internal void _drop_helm(int damage_index)
 	{
 		if (definition == null)
 		{
@@ -6694,7 +6694,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 破损贴图覆盖：走 `AssetRegistry`，每帧由 `ZombieAnimator` 按回 track
 	/// </summary>
-	public void _apply_gear_texture(StringName track, string path)
+	internal void _apply_gear_texture(StringName track, string path)
 	{
 		var zombie_animator = animator as ZombieAnimator;
 		if (zombie_animator == null || track == "")
@@ -6761,7 +6761,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 原版 `DropArm()`：门 / 报纸僵尸永远不许掉胳膊（盾型一直留着，哪怕盾已经掉了）
 	/// </summary>
-	public bool can_drop_arm()
+	internal bool can_drop_arm()
 	{
 		if (definition == null)
 		{
@@ -6778,7 +6778,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 原版整数除法口径：`mBodyHealth &lt; mBodyMaxHealth * 分子 / 分母`
 	/// （`270 * 2 / 3 = 180` 时 180 不掉、179 才掉，与 `ratio &lt; 2/3` 差一血的部分对齐）
 	/// </summary>
-	public bool is_body_below(int numerator, int denominator)
+	internal bool is_body_below(int numerator, int denominator)
 	{
 		if (health == null || denominator <= 0)
 		{
@@ -6820,7 +6820,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 本类型的掉胳膊部件表：原版 `SetupReanimForLostArm()` 的 switch；
 	/// 目前只接共用 `Zombie.reanim` 的 default 分支与撑杆跳，其余特殊种等各自行为移植
 	/// </summary>
-	public GodotDictionary _lost_arm_parts()
+	internal GodotDictionary _lost_arm_parts()
 	{
 		if (definition != null && definition.is_pole_vaulter())
 		{
@@ -6868,7 +6868,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 给部件遮罩追加隐藏前缀（掉头 / 掉胳膊这类运行时变化；静态遮罩仍归 `ZombieDef`）
 	/// </summary>
-	public void _add_hidden_prefixes(Godot.Collections.Array<StringName> prefixes)
+	internal void _add_hidden_prefixes(Godot.Collections.Array<StringName> prefixes)
 	{
 		var zombie_animator = animator as ZombieAnimator;
 		if (zombie_animator == null)
@@ -6889,7 +6889,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 血量 / 位置 / 存活由房主快照拉齐。死亡仍走本体的 `die()`，倒地动画照播。
 	/// 见 Dream `NetplayStateSync` 的「客户端僵尸只渲染、判定组件禁用」。
 	/// </summary>
-	public void set_puppet(bool value)
+	internal void set_puppet(bool value)
 	{
 		_puppet = value;
 		if (!value)
@@ -7178,7 +7178,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 先判超长倒地（命中 99 且门槛全过），再 `&gt; 50` 换 `death2`，否则普通 `death`。
 	/// 这两段不是每种僵尸都有（冰车 / 投石车 / 蹦极本来就没有 death），状态没登记就退回 `die`。
 	/// </summary>
-	public StringName _pick_death_state()
+	internal StringName _pick_death_state()
 	{
 		int roll = GD.RandRange(0, 99);
 		if (roll == 99 && _can_play_superlong_death())
@@ -7197,7 +7197,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 另要 `mChilledCounter == 0` 且 `CountZombiesOnScreen() &lt;= 5`。
 	/// 本作僵尸拿不到棋盘级 `mLevel`，用个人档关卡近似（二周目恒真）——差异见 `模块/僵尸.md` §6。
 	/// </summary>
-	public bool _can_play_superlong_death()
+	internal bool _can_play_superlong_death()
 	{
 		if (anim_state == null || !anim_state.has_state(ANIM_DIE_LONG))
 		{
@@ -7247,7 +7247,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 从切倒地到实体消失的秒数：倒地动画本身 + 尸体停留淡出 + 余量（兜底计时用）
 	/// </summary>
-	public float _death_sequence_seconds(float speed)
+	internal float _death_sequence_seconds(float speed)
 	{
 		float length = 0.0f;
 		if (animator is ZombieAnimator zombie_animator)
@@ -7261,7 +7261,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 尸体停留 + 淡出的总时长：陆地 0.9 秒停留 + 0.1 秒淡出；
 	/// 水里原版 `mZombieFade = 10`，整只 0.1 秒就化掉，只剩一圈水花
 	/// </summary>
-	public float _death_fade_seconds()
+	internal float _death_fade_seconds()
 	{
 		return _in_pool ? DEATH_FADE_ALPHA_SECONDS : DEATH_FADE_SECONDS;
 	}
@@ -7269,7 +7269,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 状态机报「一次性状态播完」：倒地收场；潜水僵尸上浮播完接啃食
 	/// </summary>
-	public void _on_animation_state_finished(StringName finished_state)
+	internal void _on_animation_state_finished(StringName finished_state)
 	{
 		if (finished_state == ANIM_DIE || finished_state == ANIM_DIE_WATER
 			|| finished_state == ANIM_DIE_2 || finished_state == ANIM_DIE_LONG)
@@ -7289,7 +7289,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 原版 `UpdateDeath()` 的 `mZombieFade = 100`：尸体按倒地末帧停住，最后一小段才淡出
 	/// </summary>
-	public void _start_death_fade()
+	internal void _start_death_fade()
 	{
 		if (_death_fade_started)
 		{
@@ -7303,7 +7303,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 每帧递减尸体停留计数：1 秒 → 0，计数到 0 才 `DieNoLoot()`（= `_dispose()`）
 	/// </summary>
-	public void _advance_death_fade(float delta)
+	internal void _advance_death_fade(float delta)
 	{
 		if (!_death_fade_started || _death_fade_left <= 0.0f)
 		{
@@ -7321,7 +7321,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 原版 `DrawReanim()`：`alpha = ClampInt(255 * mZombieFade / 10, 0, 255)`
 	/// → 前 0.9 秒整只不透明，最后 0.1 秒线性淡到 0
 	/// </summary>
-	public void _apply_death_fade()
+	internal void _apply_death_fade()
 	{
 		var zombie_animator = animator as ZombieAnimator;
 		if (zombie_animator == null)
