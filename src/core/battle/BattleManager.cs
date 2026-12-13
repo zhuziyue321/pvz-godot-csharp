@@ -315,7 +315,6 @@ public partial class BattleManager : Node
 	/// <summary>
 	/// 场上的梯子（格子 key → `Ladder`；原版 `mGridItems` 的 GRIDITEM_LADDER）
 	/// </summary>
-	private GodotDictionary _ladders = new GodotDictionary {  };
 
 	/// <summary>
 	/// 最后一波发完后、墓碑里爬僵尸的倒计时（原版 `mRiseFromGraveCounter = 210`）
@@ -408,6 +407,11 @@ public partial class BattleManager : Node
 	/// </summary>
 	public RakeService rake_service = null;
 
+	/// <summary>
+	/// 梯子服务（首次用到梯子才建；按格记账与贴图都在 `LadderService` 里）
+	/// </summary>
+	public LadderService ladder_service = null;
+
 	private bool _boss_mode_field_unused = false;
 
 	#region 装配 / 生命周期
@@ -440,7 +444,7 @@ public partial class BattleManager : Node
 		_plant_cells.Clear();
 		_graves.Clear();
 		graves_cleared = 0;
-		_ladders.Clear();
+		ladder_service = null;
 		_grave_rise_left = -1.0f;
 		_grave_rise_wave = 0;
 		ice_trap_left = 0.0f;
@@ -905,63 +909,55 @@ public partial class BattleManager : Node
 		return false;
 	}
 
-	#region 梯子
+	#region 梯子（转发；实现全在 `LadderService`）
 
 	/// <summary>
 	/// 这一格有没有已经架好的梯子（梯子僵尸放梯前的「该格无梯」判断也走这里）
 	/// </summary>
 	public bool has_ladder_at(int lane, int col)
 	{
-		var key = cell_key(lane, col);
-		var ladder = _ladders.ContainsKey(key) ? _ladders[key].As<Ladder>() : null;
-		return ladder != null && IsInstanceValid(ladder);
+		var service = _ensure_ladder();
+		return service != null && service.has_ladder_at(lane, col);
 	}
 
 	/// <summary>
 	/// 在格子上架一把梯子（原版 `Board::AddALadder()`）：已经有就返回原来那把
-	///
-	/// 梯子挂在战场层、只做贴图；爬梯判定由 `ZombieClimbComponent` 读 `has_ladder_at()`。
 	/// </summary>
-	public Ladder add_ladder(int lane, int col)	{
-		var key = cell_key(lane, col);
-		if (_ladders.ContainsKey(key))
-		{
-			if (_ladders[key].As<Ladder>() is Ladder existing && IsInstanceValid(existing))
-			{
-				return existing;
-			}
-		}
-		var at = new Vector2(col * 80.0f, lane * 100.0f + BattleMap.LAWN_YMIN);
-		if (map != null)
-		{
-			at = map.grid_to_pixel(col, lane);
-		}
-		var ladder = new Ladder
-		{
-			Name = $"Ladder_{lane}_{col}",
-		};
-		ladder.setup(lane, col, at);
-		get_battlefield().AddChild(ladder);
-		_ladders[key] = ladder;
-		return ladder;
+	public Ladder add_ladder(int lane, int col)
+	{
+		var service = _ensure_ladder();
+		return service != null ? service.add_ladder(lane, col) : null;
 	}
 
 	/// <summary>
-	/// 拆掉一格上的梯子（原版 `GridItemDie()`）：蹦极抓走该格植物时顺手拆梯
-	/// （`Zombie::BungeeStealTarget()` 里的 `GetLadderAt() → GridItemDie()`）
+	/// 拆掉一格上的梯子（原版 `GridItemDie()`）
 	/// </summary>
 	public void remove_ladder(int lane, int col)
 	{
-		var key = cell_key(lane, col);
-		if (!_ladders.ContainsKey(key))
+		ladder_service?.remove_ladder(lane, col);
+	}
+
+	/// <summary>
+	/// 梯子服务按需建（第一次用到梯子时）
+	/// </summary>
+	public LadderService _ensure_ladder()
+	{
+		if (ladder_service != null && IsInstanceValid(ladder_service))
 		{
-			return;
+			return ladder_service;
 		}
-		if (_ladders[key].As<Ladder>() is Ladder ladder && IsInstanceValid(ladder))
+		ladder_service = new LadderService
 		{
-			ladder.QueueFree();
+			Name = "LadderService",
+		};
+		AddChild(ladder_service);
+		if (!ladder_service.setup_mode(this, level))
+		{
+			ladder_service.QueueFree();
+			ladder_service = null;
+			return null;
 		}
-		_ladders.Remove(key);
+		return ladder_service;
 	}
 
 	#endregion
