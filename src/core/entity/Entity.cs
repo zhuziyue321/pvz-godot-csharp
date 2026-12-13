@@ -951,9 +951,10 @@ public partial class Entity : Node2D
 	}
 
 	/// <summary>
-	/// 砸击：被重物砸扁（演出未接，先退回默认收场）
+	/// 砸击：被重物砸扁；植物覆盖成压扁尸体（原版 `SquishAllInSquare()` → `Plant::Squish()`），
+	/// 其余实体暂时退回默认收场
 	/// </summary>
-	public void _play_smash_death()
+	public virtual void _play_smash_death()
 	{
 		_play_default_death();
 	}

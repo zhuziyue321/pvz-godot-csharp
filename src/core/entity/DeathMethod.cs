@@ -16,7 +16,7 @@ namespace Pvz;
 ///   Entity._play_ash_death()       僵尸覆写成炭黑尸体
 ///   Entity._play_devour_death()    被一口吞掉，整只立刻不见
 ///   Entity._play_burst_death()     载具爆胎（演出未接，先退回默认）
-///   Entity._play_smash_death()     被砸扁（演出未接，先退回默认）
+///   Entity._play_smash_death()     被砸扁（植物覆写成压扁尸体；其余退回默认）
 ///   Entity._play_crush_death()     僵尸覆写成推车翻滚
 ///
 /// 想加一套实体没有的演法：继承本类覆写 `apply()`（可直接播粒子 / 建节点 / 调 `_dispose()`），

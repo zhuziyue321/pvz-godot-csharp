@@ -14,8 +14,8 @@ namespace Pvz;
 ///   zombie.die(DeathMethods.DEVOUR)                    ## 被大嘴花吞掉，整只立刻不见
 ///   var method := DeathMethods.find(ModLoader.registries, &amp;"pvz:default")
 ///
-/// 七个核心方法：默认 / 灰烬 / 吞噬 / 爆胎 / 砸击 / 碾压 / 消失。默认 / 灰烬 / 吞噬 / 爆胎 / 碾压
-/// 与消失有完整演出；砸击先把 id 与词汇定下来（`Entity` 的钩子退回默认收场），等巨人接上再补；
+/// 七个核心方法：默认 / 灰烬 / 吞噬 / 爆胎 / 砸击 / 碾压 / 消失都有演出；
+/// 砸击 = 植物的压扁尸体（原版 `SquishAllInSquare()` → `Plant::Squish()`，其它实体先退回默认）；
 /// 消失对应原版 `DieNoLoot()` / `DieWithLoot()` 的当场摘除（锤子 / 换批清场 / 僵尸自爆）。
 ///
 /// 实体侧只认钩子名（见 `DeathMethod`）：`die()` 只负责挑方法，具体动画由各实体的
@@ -53,7 +53,7 @@ public partial class DeathMethods : RefCounted
 	public static readonly StringName BURST = "pvz:burst";
 
 	/// <summary>
-	/// 砸击：被重物砸扁（原版 `DoSquashDamage()` / 巨人锤子，演出未接）
+	/// 砸击：被重物砸扁（原版 `DoSquashDamage()` / 巨人锤子；植物覆写成压扁尸体）
 	/// </summary>
 	public static readonly StringName SMASH = "pvz:smash";
 

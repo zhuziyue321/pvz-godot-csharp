@@ -181,6 +181,20 @@ public partial class Plant : Entity
 	public const int SQUISH_TICKS = 500;
 
 	/// <summary>
+	/// 压扁的竖向倍率（原版 `Plant::Draw()` 的 `g->SetScale(1.0f, 0.25f, ...)`）
+	/// </summary>
+	public const float SQUISH_SCALE_Y = 0.25f;
+
+	/// <summary>
+	/// 压扁时把底边钉回原位的位移（`80 − 80 × 0.25`，与唤醒压弹同一套换算）：
+	/// 尸体贴着地面摊平，不是悬在格子中间
+	/// </summary>
+	public const float SQUISH_ANCHOR_Y = 80.0f;
+
+	/// <summary>尸体最后 10 tick（0.1 秒）淡出（原版 `255 × mDisappearCountdown / 10`）</summary>
+	public const float SQUISH_FADE_SECONDS = 0.1f;
+
+	/// <summary>
 	/// 原版 `FOLEY_SQUISH`（pak 里没有 squish 音，用最接近的 splat2）
 	/// </summary>
 	public const string SQUISH_SOUND = "res://pak/sounds/splat2.ogg";
@@ -558,6 +572,15 @@ public partial class Plant : Entity
 
 	/// <summary>南瓜壳被压扁时再往上抬 9 px（原版 `Plant::Draw()` 的 `mSquished` 分支 `aOffsetY -= 9`）</summary>
 	private const float PUMPKIN_SQUISH_DRAW_Y = -9.0f;
+
+	/// <summary>花盆被压扁时再往上抬 15 px（原版同分支 `SEED_FLOWERPOT → aOffsetY -= 15`）</summary>
+	private const float FLOWER_POT_SQUISH_DRAW_Y = -15.0f;
+
+	/// <summary>
+	/// 咖啡豆被压扁时净往下 10 px：原版 `IsFlying()` 先 `aOffsetY += 30`，同分支 `SEED_INSTANT_COFFEE`
+	/// 再 `aOffsetY -= 20`，两笔合起来是 +10
+	/// </summary>
+	private const float COFFEE_BEAN_SQUISH_DRAW_Y = 10.0f;
 
 	/// <summary>水池格浮动幅度 ±2 px（原版 `sin(...) * 2`）</summary>
 	private const float POOL_FLOAT_AMPLITUDE = 2.0f;
@@ -1010,10 +1033,18 @@ public partial class Plant : Entity
 	}
 
 	/// <summary>
-	/// 原版 `Squish()` 的收场：停行为、冻在当前帧、500 tick 后消失
+	/// 原版 `Squish()` 的收场：停行为、压成薄片、冻在当前帧、500 tick 后消失
+	///
+	/// 视觉三项全照原版：竖向压到 0.25（底边钉地）、渲染层压到墓碑层（南瓜头 +1 / 花盆 −1）、
+	/// 最后 0.1 秒淡出（见 `_advance_squish()`）。**砸击（`pvz:smash`）也走这一套**：
+	/// 原版 `SquishAllInSquare()` 对同格植物调的就是 `Plant::Squish()`。
 	/// </summary>
 	public void _squish()
 	{
+		if (_squished)
+		{
+			return;
+		}
 		_squished = true;
 		_squish_left = (float)SQUISH_TICKS / TICKS_PER_SECOND;
 		_asleep = false;
@@ -1030,22 +1061,66 @@ public partial class Plant : Entity
 		{
 			animator.set_frozen(true);
 		}
-		// 原版把渲染层压到墓碑层（南瓜头 +1、花盆 -1）；这里用 z_index 近似「压在其它植物之后」
+		_apply_squish_visual();
+		SoundManager.Instance.play_foley(AssetRegistry.get_audio(SQUISH_SOUND));
+	}
+
+	/// <summary>
+	/// 压扁后的画面：竖向缩到 [constant SQUISH_SCALE_Y]、底边钉回原位、渲染层压到墓碑层
+	///
+	/// 原版 `Plant::Draw()` 的 `mSquished` 分支是 `SetScale(1, 0.25)` + 若干 `aOffsetY` 微调，
+	/// 并把 `mRenderOrder` 改成 `RENDER_LAYER_GRAVE_STONE`（南瓜头 +1、花盆 −1）——
+	/// 尸体比所有活植物都靠后，但仍在草地之上。缩放走 `animator.Scale`，位移走
+	/// `set_extra_draw_offset_y()`（和唤醒压弹同一套：`80 − 80 × factor` 保住底边）。
+	/// </summary>
+	private void _apply_squish_visual()
+	{
+		if (animator != null)
+		{
+			animator.Scale = new Vector2(animator.Scale.X, SQUISH_SCALE_Y);
+		}
+		float offset = SQUISH_ANCHOR_Y * (1.0f - SQUISH_SCALE_Y);
+		int layer = RenderLayers.ROW_GROUND;
 		if (definition != null)
 		{
 			if (definition.id == PUMPKIN_ID)
 			{
-				ZIndex += 1;
-				// 原版压扁分支里南瓜壳再往上抬 9 px（`aOffsetY -= 9`），
-				// 压扁后 `_Process` 不再重算基础偏移，写在额外偏移上正好留住
-				set_extra_draw_offset_y(PUMPKIN_SQUISH_DRAW_Y);
+				layer += 1;
+				offset += PUMPKIN_SQUISH_DRAW_Y;
 			}
 			else if (definition.id == FLOWER_POT_ID)
 			{
-				ZIndex -= 1;
+				layer -= 1;
+				offset += FLOWER_POT_SQUISH_DRAW_Y;
+			}
+			else if (definition.id == "pvz:coffee_bean")
+			{
+				offset += COFFEE_BEAN_SQUISH_DRAW_Y;
 			}
 		}
-		SoundManager.Instance.play_foley(AssetRegistry.get_audio(SQUISH_SOUND));
+		set_extra_draw_offset_y(offset);
+		ZIndex = RenderLayers.row(lane, layer);
+	}
+
+	/// <summary>
+	/// 尸体倒计时：原版 `mDisappearCountdown >= 0` 时
+	/// `alpha = Clamp(255 × countdown / 10, 0, 255)` —— 前 4.9 秒不透明，最后 0.1 秒线性淡出
+	/// </summary>
+	private void _advance_squish()
+	{
+		if (animator == null || _squish_left <= 0.0f)
+		{
+			return;
+		}
+		float alpha = _squish_left >= SQUISH_FADE_SECONDS
+			? 1.0f
+			: Mathf.Clamp(_squish_left / SQUISH_FADE_SECONDS, 0.0f, 1.0f);
+		var tint = animator.Modulate;
+		if (!Mathf.IsEqualApprox(tint.A, alpha))
+		{
+			tint.A = alpha;
+			animator.Modulate = tint;
+		}
 	}
 
 	/// <summary>
@@ -1137,9 +1212,19 @@ public partial class Plant : Entity
 		if (_squished)
 		{
 			_squish_left -= dt;
+			_advance_squish();
 			if (_squish_left <= 0.0f)
 			{
-				die();
+				// 碾压：压扁时还活着，到点才 `die()`；砸击：`die(SMASH)` 已经走过一遍，
+				// 这里只把演出收掉（再 `die()` 会被 `_death_started` 挡住、尸体留在场上）
+				if (is_alive())
+				{
+					die();
+				}
+				else
+				{
+					_dispose();
+				}
 			}
 			return;
 		}
@@ -2172,15 +2257,31 @@ public partial class Plant : Entity
 	/// <summary>
 	/// 植物没有倒地动作：死了立刻从场上消失（原版 `Plant::Die()` 先清格子再销毁）
 	///
-	/// 灰烬 / 吞噬 / 碾压这些死亡方法也走这一套（`Entity._play_*_death()` 默认汇到这里）；
-	/// 以后要加「烧成灰」「被砸扁」的植物演出，再按方法单独覆盖对应钩子。
+	/// 灰烬 / 吞噬这些死亡方法也走这一套（`Entity._play_*_death()` 默认汇到这里）；
+	/// 碾压 / 砸击各自覆盖成压扁尸体（见 `_squish()` / `_play_smash_death()`）。
 	/// </summary>
 	public override void _play_default_death()
 	{
 		stop_animation();
-		_reset_wake();
+		// 压扁尸体的缩放和底边补偿要留到最后一帧：`_reset_wake()` 会把 Scale 拉回 1，
+		// `queue_free()` 又要等本帧画完，先清就会闪一帧站立的植物
+		if (!_squished)
+		{
+			_reset_wake();
+		}
 		_hide_sleep_z();
 		_dispose();
+	}
+
+	/// <summary>
+	/// 砸击（原版 `Zombie::SquishAllInSquare()` → `Plant::Squish()`）：和碾压同一套压扁尸体
+	///
+	/// 巨人砸下来的那一拍已经 `die(SMASH)` 把血量清零了，这里的 `_squish()` 只负责演出；
+	/// 500 tick 倒计时走到头时 `_Process` 看见 `is_alive()` 为 false，直接 `_dispose()`。
+	/// </summary>
+	public override void _play_smash_death()
+	{
+		_squish();
 	}
 
 	public override string _log_tag()
