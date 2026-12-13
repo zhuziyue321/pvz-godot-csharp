@@ -132,6 +132,8 @@ public partial class PvpProbe : Node2D
 
             await _check_pool_battle();
 
+            await _check_pool_battle(true);
+
             await _check_battle();
         }
 
@@ -466,6 +468,11 @@ public partial class PvpProbe : Node2D
 
         var pool_level = BattleLevels.create(loader.registries, "pvp:duel");
 
+        // 泳池夜雾：泳池规则 + 夜晚规则叠一起（150 起手 / 不落阳光 / 阳光菇打头）
+        PvpSettings.scene = 3;
+
+        var fog_level = BattleLevels.create(loader.registries, "pvp:duel");
+
         PvpSettings.scene = 0;
 
         if (pool_level == null)
@@ -486,6 +493,29 @@ public partial class PvpProbe : Node2D
             if (pool_level.starting_sun != PvpRules.START_SUN || !pool_level.drop_sky_sun)
             {
                 _fail("泳池白天起手应仍是 50 且照常天降阳光");
+            }
+        }
+
+        if (fog_level == null)
+        {
+            _fail("泳池夜雾关卡建不起来（pvp:duel）");
+        }
+        else
+        {
+            Log.Info(
+                $"probe: fog level scene={fog_level.scene_id} sun={fog_level.starting_sun} sky={fog_level.drop_sky_sun} "
+                    + $"first={fog_level.starting_cards[0]}"
+            );
+
+            if (fog_level.scene_id != BattleScenes.FOG)
+            {
+                _fail($"泳池夜雾的 scene_id 应为雾夜，实际 {fog_level.scene_id}");
+            }
+
+            if (fog_level.starting_sun != PvpRules.START_SUN_NIGHT || fog_level.drop_sky_sun
+                || fog_level.starting_cards[0] != PvpDraftRules.LOCKED_PLANT_NIGHT)
+            {
+                _fail("泳池夜雾应 150 起手、不落阳光、第 0 张阳光菇");
             }
         }
 
@@ -2503,9 +2533,9 @@ public partial class PvpProbe : Node2D
     /// 泳池场景整局起来一遍：6 行 / 中间两行是水、池子替推车、VS 水路全放开（除蹦极）、
     /// 助战垫子每轮往右长一格、墓碑不落水、普通僵尸进水池会切泳姿。
     /// </summary>
-    private async Task _check_pool_battle()
+    private async Task _check_pool_battle(bool fog = false)
     {
-        PvpSettings.scene = 2;
+        PvpSettings.scene = fog ? 3 : 2;
 
         var scene = PvpSettings.scene_id().ToString();
 
@@ -2537,14 +2567,23 @@ public partial class PvpProbe : Node2D
             return;
         }
 
+        var pool_level_def = screen.get_battle_level() as PvpLevel;
+
         Log.Info(
-            $"probe: pool battle rows={manager.get_row_count()} pool_rows={map.pool_rows.Count} "
-                + $"pool={map.is_pool_stage()} sun={screen.get_seed_bank()?.sun} brains={director.get_brains()}"
+            $"probe: {(fog ? "fog" : "pool")} battle rows={manager.get_row_count()} "
+                + $"pool_rows={map.pool_rows.Count} pool={map.is_pool_stage()} night={map.is_night()} "
+                + $"sun={screen.get_seed_bank()?.sun} brains={director.get_brains()} "
+                + $"sky={(pool_level_def != null && pool_level_def.drop_sky_sun)}"
         );
 
         if (!map.is_pool_stage())
         {
-            _fail("泳池场景的地图不是泳池（BACKYARD 没生效）");
+            _fail("泳池场景的地图不是泳池（BACKYARD / FOG 没生效）");
+        }
+
+        if (map.is_night() != fog)
+        {
+            _fail($"雾夜场景的地图昼夜不对（night={map.is_night()}，期望 {fog}）");
         }
 
         if (manager.get_row_count() != 6 || map.pool_rows.Count != 2)
@@ -2621,9 +2660,23 @@ public partial class PvpProbe : Node2D
             zombie.QueueFree();
         }
 
-        if (director.get_brains() != PvpRules.starting_brains(PvpRules.BalanceMode.TvBalanced))
+        var expected_brains = PvpRules.starting_brains(PvpRules.BalanceMode.TvBalanced, fog);
+
+        var expected_sun = fog ? PvpRules.START_SUN_NIGHT : PvpRules.START_SUN;
+
+        if (director.get_brains() != expected_brains)
         {
-            _fail("泳池白天开局脑应仍是 50");
+            _fail($"{(fog ? "雾夜" : "泳池白天")}开局脑应为 {expected_brains}，实际 {director.get_brains()}");
+        }
+
+        if (screen.get_seed_bank() != null && screen.get_seed_bank().sun != expected_sun)
+        {
+            _fail($"{(fog ? "雾夜" : "泳池白天")}植物方起手应为 {expected_sun}，实际 {screen.get_seed_bank().sun}");
+        }
+
+        if (pool_level_def != null && pool_level_def.drop_sky_sun == fog)
+        {
+            _fail($"{(fog ? "雾夜不该天降阳光" : "泳池白天该照常天降阳光")}");
         }
 
         screen.QueueFree();

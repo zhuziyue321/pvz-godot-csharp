@@ -62,7 +62,7 @@ public static class PvpSettings
     /// <summary>
     /// 对战场景：0 = 前院白天（默认）、1 = 前院夜晚
     /// （两边 150 起手 / 无天降阳光 / 夜行植物 +25 / BP 植物先选）、2 = 泳池白天
-    /// （6 行、水行要睡莲 / 池子替推车 / 每 30 秒补垫子 / 全员可下水）
+    /// （6 行、水行要睡莲 / 池子替推车 / 每 30 秒补垫子 / 全员可下水）、3 = 泳池夜雾（2 + 1）
     /// </summary>
     public const int DEFAULT_SCENE = 0;
 
@@ -107,18 +107,22 @@ public static class PvpSettings
     /// <summary>本局是不是夜晚场景（电视版 `Board::StageIsNight()`）</summary>
     public static bool is_night()
     {
-        return scene == 1;
+        return scene == 1 || scene == 3;
     }
 
     /// <summary>本局是不是泳池场景（6 行、中间两行是水）</summary>
     public static bool is_pool()
     {
-        return scene == 2;
+        return scene == 2 || scene == 3;
     }
 
     /// <summary>本局场景 id：进关参数 / 关卡自己的 `scene_id` 都读它</summary>
     public static StringName scene_id()
     {
+        if (scene == 3)
+        {
+            return BattleScenes.FOG;
+        }
         if (is_pool())
         {
             return BattleScenes.BACKYARD;
@@ -165,7 +169,7 @@ public static class PvpSettings
         extra_slot = Mathf.Clamp(
             config.GetValue(SECTION, KEY_EXTRA_SLOT, DEFAULT_EXTRA_SLOT).AsInt32(), 0, 1);
         scene = Mathf.Clamp(
-            config.GetValue(SECTION, KEY_SCENE, DEFAULT_SCENE).AsInt32(), 0, 2);
+            config.GetValue(SECTION, KEY_SCENE, DEFAULT_SCENE).AsInt32(), 0, 3);
     }
 
     /// <summary>写盘（设置项的回调直接调；写失败只记一条警告）</summary>
