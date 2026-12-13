@@ -181,6 +181,13 @@ void fragment()
 	private Godot.Collections.Array<Sprite2D> _sprites = new Godot.Collections.Array<Sprite2D> {  };
 
 	/// <summary>
+	/// `_players` / `_sprites` 的托管镜像：帧循环里按下标取用，避免每次过 interop 的 `Godot.Collections.Array`
+	/// （顺序与两份 Godot 数组完全一致，`_mask_target` 的下标也按这个来）
+	/// </summary>
+	private AnimationPlayer[] _player_refs = System.Array.Empty<AnimationPlayer>();
+	private Sprite2D[] _sprite_refs = System.Array.Empty<Sprite2D>();
+
+	/// <summary>
 	/// `_ground` 轨道那个节点（有就走路时读它，见 `get_ground_offset_x()`）
 	/// </summary>
 	private Sprite2D _ground_sprite = null;
@@ -402,6 +409,7 @@ void fragment()
 		_apply_body_transform();
 		_manual_advance = manual_advance;
 		_collect_nodes(_body);
+		_rebuild_node_refs();
 		if (_players.Count == 0)
 		{
 			Log.Error($"{_log_name}：动画场景里没有 AnimationPlayer（{scene_path}）");
@@ -1216,8 +1224,9 @@ void fragment()
 		{
 			return;
 		}
-		foreach (AnimationPlayer player in _players)
+		for (int index = 0; index < _player_refs.Length; index++)
 		{
+			AnimationPlayer player = _player_refs[index];
 			if (player.IsPlaying())
 			{
 				player.Advance(delta);
@@ -1468,6 +1477,25 @@ void fragment()
 		}
 	}
 
+	/// <summary>
+	/// 把两份 Godot 数组摊成托管数组（只在 `_collect_nodes()` 之后调一次）
+	/// </summary>
+	private void _rebuild_node_refs()
+	{
+		var players = new AnimationPlayer[_players.Count];
+		for (int index = 0; index < _players.Count; index++)
+		{
+			players[index] = _players[index];
+		}
+		_player_refs = players;
+		var sprites = new Sprite2D[_sprites.Count];
+		for (int index = 0; index < _sprites.Count; index++)
+		{
+			sprites[index] = _sprites[index];
+		}
+		_sprite_refs = sprites;
+	}
+
 	public void _stop_all()
 	{
 		foreach (AnimationPlayer player in _players)
@@ -1497,7 +1525,11 @@ void fragment()
 		{
 			_rebuild_mask_target();
 		}
-		for (int index = 0; index < _sprites.Count; index++)
+		if (_sprite_refs.Length != _sprites.Count)
+		{
+			_rebuild_node_refs();
+		}
+		for (int index = 0; index < _sprite_refs.Length; index++)
 		{
 			sbyte target = _mask_target[index];
 			if (target == 0)
@@ -1505,10 +1537,11 @@ void fragment()
 				continue;
 			}
 			bool wanted = target > 0;
+			Sprite2D sprite = _sprite_refs[index];
 			/* 已经是目标值就别赋值：跨 interop 的 setter 比读一次贵得多 */
-			if (_sprites[index].Visible != wanted)
+			if (sprite.Visible != wanted)
 			{
-				_sprites[index].Visible = wanted;
+				sprite.Visible = wanted;
 			}
 		}
 	}
