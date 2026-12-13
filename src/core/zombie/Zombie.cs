@@ -49,9 +49,9 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 原版 `Zombie::PlayDeathAnim()` 的倒地帧率：普通僵尸 `RandRangeFloat(24.0, 30.0)`
 	/// （数据表 `death_rate` 覆盖定速类型，见 `ZombieDef.death_rate`）
 	/// </summary>
-	public const float DEATH_ANIM_RATE_MIN = 24.0f;
+	internal const float DEATH_ANIM_RATE_MIN = 24.0f;
 
-	public const float DEATH_ANIM_RATE_MAX = 30.0f;
+	internal const float DEATH_ANIM_RATE_MAX = 30.0f;
 
 	/// <summary>
 	/// 原版换动作的 `theBlendTime = 20`：`Reanimation::Update()` 每个逻辑 tick（100 tick/s）
@@ -61,29 +61,29 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 各级换动作都用这个值。不混的话，循环动画走到一半直接切到另一段第 0 帧，
 	/// 手 / 脚 / 头会在一帧内平移十几像素（啃食、倒地起手最明显）。
 	/// </summary>
-	public const float TRANSITION_BLEND_SECONDS = 0.2f;
+	internal const float TRANSITION_BLEND_SECONDS = 0.2f;
 
 	/// <summary>
 	/// 原版 `Zombie::UpdateDeath()`：倒地动画播完 `mZombieFade = 100`（tick）后 `DieNoLoot()`；按秒存
 	/// </summary>
-	public const float DEATH_FADE_SECONDS = 1.0f;
+	internal const float DEATH_FADE_SECONDS = 1.0f;
 
 	/// <summary>
 	/// 原版 `DrawReanim()` 的 `alpha = 255 * mZombieFade / 10`：只有最后 10 tick（0.1 秒）在淡出
 	/// </summary>
-	public const float DEATH_FADE_ALPHA_SECONDS = 0.1f;
+	internal const float DEATH_FADE_ALPHA_SECONDS = 0.1f;
 
 	/// <summary>
 	/// 动画信号兜底：倒地时长之外多留这么多秒，免得信号丢了留个不动的尸体
 	/// </summary>
-	public const float DIE_FALLBACK_MARGIN = 0.5f;
+	internal const float DIE_FALLBACK_MARGIN = 0.5f;
 
 	/// <summary>
 	/// 原版 `LawnMoweredZombie.reanim` 的 8 帧（`mAnimRate = 8` → 每帧 0.125 秒）：
 	/// 被碾后本体只做变换（翻滚 + 位移 + 缩扁），播完即 `DieWithLoot()`；
 	/// 这里用同一组关键帧插值本体 transform，不额外换贴图。
 	/// </summary>
-	public const float MOW_FRAME_SECONDS = (1.0f / 8.0f);
+	internal const float MOW_FRAME_SECONDS = (1.0f / 8.0f);
 
 	internal static readonly Godot.Collections.Array<Vector2> MOW_OFFSETS = new Godot.Collections.Array<Vector2>
 	{
@@ -114,48 +114,48 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 原版逻辑帧率：`mAnimTicksPerFrame` 是「每动画帧占几个逻辑 tick」
 	/// </summary>
-	public const float LOGIC_TICKS_PER_SECOND = 100.0f;
+	internal const float LOGIC_TICKS_PER_SECOND = 100.0f;
 
 	/// <summary>
 	/// R2GA 转出来的动画按 reanim 的 12 fps 生成（`.tres` 的 `step = 1/12`）：
 	/// 原版 `mAnimRate` 是「每秒动画帧数」，换算成播放倍率要除以它。
 	/// </summary>
-	public const float REANIM_FPS = 12.0f;
+	internal const float REANIM_FPS = 12.0f;
 
 	/// <summary>
 	/// 跳跳的 `anim_pogo` 播放倍率：原版 `PlayZombieReanim("anim_pogo", ..., 40.0f)` 的 40 fps
 	/// </summary>
-	public const float POGO_ANIM_RATE = 40.0f / REANIM_FPS;
+	internal const float POGO_ANIM_RATE = 40.0f / REANIM_FPS;
 
 	/// <summary>
 	/// 原版 `UpdateAnimSpeed()`：普通僵尸吃的时候 `ApplyAnimRate(36.0)`
 	/// </summary>
-	public const float EAT_ANIM_RATE = 36.0f;
+	internal const float EAT_ANIM_RATE = 36.0f;
 
 	/// <summary>
 	/// 原版走路 `mAnimTicksPerFrame`：`mVelX &lt; 0.3` 时 12 tick/帧，否则 15
 	/// </summary>
-	public const float WALK_TICKS_PER_FRAME_SLOW = 12.0f;
+	internal const float WALK_TICKS_PER_FRAME_SLOW = 12.0f;
 
-	public const float WALK_TICKS_PER_FRAME_FAST = 15.0f;
+	internal const float WALK_TICKS_PER_FRAME_FAST = 15.0f;
 
 	/// <summary>
 	/// 原版 `Zombie::UpdateGroan()`：`mGroanCounter` 在 500~1500 tick（5~15 秒）里抽一次；
 	/// 到期后 `Rand(zombieCount) == 0` 才真正叫，叫完重置（巨人换 `FOLEY_LOW_GROAN`）
 	/// </summary>
-	public const float GROAN_SECONDS_MIN = 5.0f;
+	internal const float GROAN_SECONDS_MIN = 5.0f;
 
-	public const float GROAN_SECONDS_MAX = 15.0f;
+	internal const float GROAN_SECONDS_MAX = 15.0f;
 
 	/// <summary>
 	/// 原版 `ZombieInitialize()`：`if (!IsOnBoard() || mBoard->mLevel == 48) aPoleVariant = 0`
 	/// （`mLevel` 0 起：48 = 5-9；本作 `adventure_level` 1 起，所以是 49）
 	/// </summary>
-	public const int GARGANTUAR_NO_POLE_VARIANT_LEVEL = 49;
+	internal const int GARGANTUAR_NO_POLE_VARIANT_LEVEL = 49;
 
-	public const string GARGANTUAR_ZOMBIE_SIGN_TEXTURE = "res://pak/reanim/Zombie_gargantuar_zombie.png";
+	internal const string GARGANTUAR_ZOMBIE_SIGN_TEXTURE = "res://pak/reanim/Zombie_gargantuar_zombie.png";
 
-	public const string GARGANTUAR_DUCKXING_TEXTURE = "res://pak/reanim/Zombie_gargantuar_duckxing.png";
+	internal const string GARGANTUAR_DUCKXING_TEXTURE = "res://pak/reanim/Zombie_gargantuar_duckxing.png";
 
 	/// <summary>
 	/// 原版坚果保龄球关：撑杆跳攻击框 `Rect(-229, 0, 270, 115)`（普通关是 `(-29,0,70,115)`）
@@ -181,23 +181,23 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 普通减速：原版 `Zombie::ApplyChill(false)` 把 `mChilledCounter` 顶到 1000 tick = 10 秒
 	/// </summary>
-	public const float CHILL_SECONDS = 10.0f;
+	internal const float CHILL_SECONDS = 10.0f;
 
 	/// <summary>
 	/// 冰陷阱（冰川菇 / 冰面）附带的长减速：原版 `ApplyChill(true)` 顶的是 **2000 tick = 20 秒**
 	/// （比冰封本身长，化冻后还会再慢一段时间）
 	/// </summary>
-	public const float ICE_TRAP_CHILL_SECONDS = 20.0f;
+	internal const float ICE_TRAP_CHILL_SECONDS = 20.0f;
 
 	/// <summary>
 	/// 僵王残血闪灰的血量门槛（原版 `BOSS_FLASH_HEALTH_FRACTION`：`&lt; 总量 / 10` 才闪）
 	/// </summary>
-	public const int BOSS_FLASH_HEALTH_FRACTION = 10;
+	internal const int BOSS_FLASH_HEALTH_FRACTION = 10;
 
 	/// <summary>
 	/// 闪灰一轮的时长（原版 40 tick）
 	/// </summary>
-	public const float BOSS_FLASH_PERIOD = (40.0f / 60.0f);
+	internal const float BOSS_FLASH_PERIOD = (40.0f / 60.0f);
 
 	/// <summary>
 	/// 原版 `DrawReanim()` 的冰冻染色：整张图先按 `Color(75, 75, 255)` 用普通混合画一遍，
@@ -210,27 +210,27 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 原版 `ApplyChill()` 首次命中播 `FoleyType::FOLEY_FROZEN`
 	/// </summary>
-	public const string FROZEN_FOLEY = "res://pak/sounds/frozen.ogg";
+	internal const string FROZEN_FOLEY = "res://pak/sounds/frozen.ogg";
 
 	/// <summary>
 	/// 进水那一拍的水花声（原版 `PoolSplash(true)` 的 `FoleyType::FOLEY_ZOMBIESPLASH`）
 	/// </summary>
-	public const string POOL_SPLASH_SOUND = "res://pak/sounds/zombiesplash.ogg";
+	internal const string POOL_SPLASH_SOUND = "res://pak/sounds/zombiesplash.ogg";
 
 	/// <summary>
 	/// 潜水僵尸跳水入水声（原版 `UpdateZombieSnorkel()` 的 `FOLEY_ZOMBIE_ENTERING_WATER`）
 	/// </summary>
-	public const string WATER_ENTER_SOUND = "res://pak/sounds/zombie_entering_water.ogg";
+	internal const string WATER_ENTER_SOUND = "res://pak/sounds/zombie_entering_water.ogg";
 
 	/// <summary>
 	/// 出水那一拍（原版 `PoolSplash(false)` 的 `FoleyType::FOLEY_PLANT_WATER`）
 	/// </summary>
-	public const string WATER_EXIT_SOUND = "res://pak/sounds/plant_water.ogg";
+	internal const string WATER_EXIT_SOUND = "res://pak/sounds/plant_water.ogg";
 
 	/// <summary>
 	/// 原版 `Zombie::DragUnder()`：`mZombieHeight = HEIGHT_DRAGGED_UNDER`，绘制时整体往下沉
 	/// </summary>
-	public const float DRAG_UNDER_SINK = 22.0f;
+	internal const float DRAG_UNDER_SINK = 22.0f;
 
 	/// <summary>
 	/// 原版 `Zombie::GetZombieRect()` 的默认框（相对僵尸原点；其余僵尸类型共用这一份）
@@ -251,17 +251,17 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 原版 `mWidth`：走回头（`IsWalkingBackwards()`）时受击框按 `mWidth - x - w` 水平镜像
 	/// </summary>
-	public const float ZOMBIE_BODY_WIDTH = 120.0f;
+	internal const float ZOMBIE_BODY_WIDTH = 120.0f;
 
 	/// <summary>
 	/// 巨人（含红眼）的 `mWidth`：`ZombieInitialize()` 的巨人分支改成 180，镜像中线跟着右移
 	/// </summary>
-	public const float GARGANTUAR_BODY_WIDTH = 180.0f;
+	internal const float GARGANTUAR_BODY_WIDTH = 180.0f;
 
 	/// <summary>
 	/// 棋盘宽（原版 `WIDE_BOARD_WIDTH` = 800）：场外僵尸不吃伤害
 	/// </summary>
-	public const float BOARD_WIDTH = 800.0f;
+	internal const float BOARD_WIDTH = 800.0f;
 
 	/// <summary>
 	/// 掉胳膊：原版 `SetupReanimForLostArm()` 按类型分支 —— 只藏**下臂和手**，
@@ -421,17 +421,17 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 读报僵尸暴走后的疯脸（原版 `SetImageOverride("anim_head1", IMAGE_REANIM_ZOMBIE_PAPER_MADHEAD)`）
 	/// </summary>
-	public const string MAD_HEAD_TEXTURE = "res://pak/reanim/Zombie_paper_madhead.png";
+	internal const string MAD_HEAD_TEXTURE = "res://pak/reanim/Zombie_paper_madhead.png";
 
 	/// <summary>
 	/// 撑杆跳起跳动画倍率（原版 `ApplyAnimRate(24.0)` → 24 / 12 fps）
 	/// </summary>
-	public const float JUMP_ANIM_SPEED = 2.0f;
+	internal const float JUMP_ANIM_SPEED = 2.0f;
 
 	/// <summary>
 	/// 潜水僵尸上浮动画倍率（原版 `PlayZombieReanim("anim_uptoeat", ..., 24.0f)`）
 	/// </summary>
-	public const float SURFACE_ANIM_SPEED = (24.0f / REANIM_FPS);
+	internal const float SURFACE_ANIM_SPEED = (24.0f / REANIM_FPS);
 
 	/// <summary>
 	/// 潜水僵尸泳姿动画帧率（原版 `PlayZombieReanim("anim_swim", ..., 12.0f)`）
@@ -439,60 +439,60 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 这条走 `mOriginalAnimRate`，`UpdateAnimSpeed()` 的 `PHASE_SNORKEL_WALKING_IN_POOL`
 	/// 分支直接写回 12，不跟 `mVelX`、也不吃冰冻减速
 	/// </summary>
-	public const float SWIM_ANIM_RATE = 12.0f;
+	internal const float SWIM_ANIM_RATE = 12.0f;
 
 	/// <summary>
 	/// 从墓碑里爬出来的时长（原版 `mPhaseCounter = 150`，1.5 秒）
 	/// </summary>
-	public const float RISE_SECONDS = 1.5f;
+	internal const float RISE_SECONDS = 1.5f;
 
 	/// <summary>
 	/// 抬升占用的时长（原版 `TodAnimateCurve(50, 0, mPhaseCounter, -200, 0)`：
 	/// 只有最后 50 tick 在动，前面 100 tick 一直埋在 -200）
 	/// </summary>
-	public const float RISE_SPAN_SECONDS = 0.5f;
+	internal const float RISE_SPAN_SECONDS = 0.5f;
 
 	/// <summary>
 	/// 爬出时的起始下沉量（原版 `mAltitude` 从 -200 抬到 0）
 	/// </summary>
-	public const float RISE_DEPTH = 200.0f;
+	internal const float RISE_DEPTH = 200.0f;
 
 	/// <summary>
 	/// 从水里爬出来的下沉量（原版泳池分支 `mAltitude = -150`：只有 150 px，比陆地浅一半）
 	/// </summary>
-	public const float RISE_POOL_DEPTH = 150.0f;
+	internal const float RISE_POOL_DEPTH = 150.0f;
 
 	/// <summary>
 	/// 从水里爬出来的时长（原版泳池分支 `mPhaseCounter = 50`：0.5 秒，整段都在抬，没有前摇）
 	/// </summary>
-	public const float RISE_POOL_SECONDS = 0.5f;
+	internal const float RISE_POOL_SECONDS = 0.5f;
 
 	/// <summary>
 	/// 从水里爬出来后仍要沉住的量（原版泳池分支抬到 `mAltitude = -40`，和普通下水僵尸一样半沉）
 	/// </summary>
-	public const float RISE_POOL_SINK = 40.0f;
+	internal const float RISE_POOL_SINK = 40.0f;
 
 	/// <summary>
 	/// 出土裁剪线：落点下方多少像素是「地面」（原版 `DrawReanim()` 折出来的 `113`，reanim 里的脚底线）
 	/// </summary>
-	public const float RISE_CLIP_BOTTOM = 113.0f;
+	internal const float RISE_CLIP_BOTTOM = 113.0f;
 
 	/// <summary>
 	/// 出土后半段多藏几像素（原版 `min(mPhaseCounter, 40)`：脚最后才露出来）
 	/// </summary>
-	public const float RISE_CLIP_EXTRA = 40.0f;
+	internal const float RISE_CLIP_EXTRA = 40.0f;
 
 	/// <summary>
 	/// 烧死的阈值（原版 `Zombie::ApplyBurn()`）：**总血量**（本体 + 头盔 + 护盾 + 飞行）
 	/// ≥ 1800 的僵尸只吃 1800 点伤害，其余无视剩余血量直接烧死
 	/// </summary>
-	public const int BURN_DAMAGE = 1800;
+	internal const int BURN_DAMAGE = 1800;
 
 	/// <summary>
 	/// 烧死后的炭黑尸体（原版 `Zombie::ApplyBurn()` 的 `REANIM_ZOMBIE_CHARRED*` 分支）；
 	/// 每型换哪份场景 / 往哪偏，写在 `ZombieDef.charred_scene` / `charred_offset`
 	/// </summary>
-	public const string CHARRED_SCENE = "res://assets/reanim/zombies/zombie_charred/Zombie_charred.scn";
+	internal const string CHARRED_SCENE = "res://assets/reanim/zombies/zombie_charred/Zombie_charred.scn";
 
 	/// <summary>
 	/// R2GA 场景里「整条 reanim 时间轴」的内联动画名（碎落 / 眨眼都在里面）
@@ -502,9 +502,9 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 炭黑尸体播完后的停留 / 淡出秒数：原版不主动淡出，这里避免残渣一直堆在草坪上
 	/// </summary>
-	public const float CHARRED_HOLD_SECONDS = 1.2f;
+	internal const float CHARRED_HOLD_SECONDS = 1.2f;
 
-	public const float CHARRED_FADE_SECONDS = 0.5f;
+	internal const float CHARRED_FADE_SECONDS = 0.5f;
 
 	/// <summary>
 	/// 原版 `ZOMBIE_MINDCONTROLLED_COLOR`（128,64,192）：被迷糊菇策反后的紫色
@@ -519,54 +519,54 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 被策反那一拍的人声（原版 `SOUND_MINDCONTROLLED`）
 	/// </summary>
-	public const string MIND_CONTROL_SOUND = "res://pak/sounds/mindcontrolled.ogg";
+	internal const string MIND_CONTROL_SOUND = "res://pak/sounds/mindcontrolled.ogg";
 
 	/// <summary>
 	/// 被策反后的走速（原版 `StartMindControlled()` 的 `mVelX = 0.17`）
 	/// </summary>
-	public const float MIND_CONTROL_SPEED = 0.17f;
+	internal const float MIND_CONTROL_SPEED = 0.17f;
 
 	/// <summary>
 	/// 被策反后走路动画的帧间隔（原版 `mAnimTicksPerFrame = 18`，本次按 ~5.5 fps 走）：
 	/// 只有 reanim 没有 ground 轨道时才拿它推帧率
 	/// </summary>
-	public const float MIND_CONTROL_ANIM_TICKS = 18.0f;
+	internal const float MIND_CONTROL_ANIM_TICKS = 18.0f;
 
 	/// <summary>
 	/// 策反僵尸走出棋盘右沿的余量（原版 `CheckForBoardEdge()`：`mPosX &gt; BOARD_WIDTH + 40`）
 	/// </summary>
-	public const float MIND_CONTROL_EXIT_X = IZombieBattle.MIND_CONTROL_EXIT_X;
+	internal const float MIND_CONTROL_EXIT_X = IZombieBattle.MIND_CONTROL_EXIT_X;
 
 	/// <summary>
 	/// 被吹走的速度（原版每 tick +10 px）与出界线（`mX &gt; 850`）
 	/// </summary>
-	public const float BLOWN_SPEED = 1000.0f;
+	internal const float BLOWN_SPEED = 1000.0f;
 
-	public const float BLOWN_EXIT_X = 850.0f;
+	internal const float BLOWN_EXIT_X = 850.0f;
 
 	/// <summary>
 	/// 黄油定身时长（原版 `ApplyButter()` → `mButteredCounter = 400`）
 	/// </summary>
-	public const float BUTTER_SECONDS = 4.0f;
+	internal const float BUTTER_SECONDS = 4.0f;
 
 	/// <summary>
 	/// 黄油贴在头上的图（原版 `IMAGE_REANIM_CORNPULT_BUTTER_SPLAT`）
 	/// </summary>
-	public const string BUTTER_TEXTURE = "res://pak/reanim/Cornpult_butter_splat.png";
+	internal const string BUTTER_TEXTURE = "res://pak/reanim/Cornpult_butter_splat.png";
 
 	/// <summary>
 	/// 黄油落头那一下（原版 `FOLEY_BUTTER`）
 	/// </summary>
-	public const string BUTTER_FOLEY = "res://pak/sounds/butter.ogg";
+	internal const string BUTTER_FOLEY = "res://pak/sounds/butter.ogg";
 
 	/// <summary>
 	/// 大蒜的「恶心」三拍：0.7 秒停下 / 1.7 秒换行 / 2.7 秒清掉（原版 70 / 170 / 270 tick）
 	/// </summary>
-	public const float GARLIC_STOP_SECONDS = 0.7f;
+	internal const float GARLIC_STOP_SECONDS = 0.7f;
 
-	public const float GARLIC_SWITCH_SECONDS = 1.7f;
+	internal const float GARLIC_SWITCH_SECONDS = 1.7f;
 
-	public const float GARLIC_TOTAL_SECONDS = 2.7f;
+	internal const float GARLIC_TOTAL_SECONDS = 2.7f;
 
 	/// <summary>
 	/// 大蒜恶心音效（原版 `FOLEY_YUCK`：两个 `yuck` 样本 + 一个 `yuck2`）
@@ -582,14 +582,14 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// 原版 `UpdateYuckyFace()` 的响度门槛：`CountZombiesOnScreen() &lt;= 5` 必响、
 	/// `&lt;= 10` 一半概率响，再多不响（免得一片僵尸同时作呕）
 	/// </summary>
-	public const int YUCK_FOLEY_MAX_ZOMBIES = 5;
+	internal const int YUCK_FOLEY_MAX_ZOMBIES = 5;
 
-	public const int YUCK_FOLEY_HALF_ZOMBIES = 10;
+	internal const int YUCK_FOLEY_HALF_ZOMBIES = 10;
 
 	/// <summary>
 	/// 恶心脸贴图（原版 `IMAGE_REANIM_ZOMBIE_HEAD_GROSSOUT`）与它顶掉的那条头轨
 	/// </summary>
-	public const string YUCKY_FACE_TEXTURE = "res://pak/reanim/Zombie_head_grossout.png";
+	internal const string YUCKY_FACE_TEXTURE = "res://pak/reanim/Zombie_head_grossout.png";
 
 	internal static readonly StringName YUCKY_FACE_TRACK = "Anim_head1";
 
@@ -636,12 +636,12 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 超长倒地的固定帧率（原版 `aDeathAnimRate = 14.0f`）
 	/// </summary>
-	public const float SUPERLONG_DEATH_RATE = 14.0f;
+	internal const float SUPERLONG_DEATH_RATE = 14.0f;
 
 	/// <summary>
 	/// 「场上活僵尸 ≤ 5」的门槛（原版 `CountZombiesOnScreen() &lt;= 5`）
 	/// </summary>
-	public const int SUPERLONG_DEATH_MAX_ZOMBIES = 5;
+	internal const int SUPERLONG_DEATH_MAX_ZOMBIES = 5;
 
 	/// <summary>
 	/// 读报：看傻（once-and-hold）与暴走后的两套动作
@@ -949,7 +949,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// <summary>
 	/// 「刚挨过射击」的窗口（原版 `mJustGotShotCounter` 的 500 tick）：窗口内不享受防守卡翻倍
 	/// </summary>
-	public const float DEFENDER_BITE_BONUS_SHOT_SECONDS = IZombieBattle.DEFENDER_BITE_BONUS_SHOT_SECONDS;
+	internal const float DEFENDER_BITE_BONUS_SHOT_SECONDS = IZombieBattle.DEFENDER_BITE_BONUS_SHOT_SECONDS;
 
 	/// <summary>
 	/// 这只僵尸能不能享受「啃防守卡一口顶两口」。模式方开了 [field defender_bite_bonus] 也不一定轮得到它：
@@ -6966,9 +6966,9 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	internal static readonly StringName FALL_GATE_KEY = "foley:zombie_falling";
 
 	/// <summary>普通系倒地动画「普通 / 超长 / death2」三档的落地相位（原版 0.77 / 0.788 / 0.71）</summary>
-	public const float DEATH_FALL_PHASE = 0.77f;
-	public const float SUPERLONG_FALL_PHASE = 0.788f;
-	public const float DEATH_2_FALL_PHASE = 0.71f;
+	internal const float DEATH_FALL_PHASE = 0.77f;
+	internal const float SUPERLONG_FALL_PHASE = 0.788f;
+	internal const float DEATH_2_FALL_PHASE = 0.71f;
 
 	/// <summary>
 	/// 原版 `Zombie::UpdateDeath()` 的 `aFallTime`：倒地动画播到这个相位、尸体砸地，响一声。
