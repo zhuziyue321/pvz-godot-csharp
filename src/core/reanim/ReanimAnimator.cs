@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Collections.Generic;
 
 namespace Pvz;
 
@@ -417,12 +418,7 @@ void fragment()
 		}
 		foreach (AnimationPlayer player in _players)
 		{
-			/* 换成实例独占的库：条目仍指向共享的 `Animation`（不复制数据），
-			   只为「改某一条的循环口径」时能只动自己这一份，见 `_apply_loop_variant()` */
-			GodotDictionary instance_libraries = new GodotDictionary();
-			instance_libraries[new StringName("")] = _make_instance_library(player);
-			/* C# 绑定没暴露 `Libraries` 属性，走通用属性写入（等价 GDScript 的 `libraries = {...}`） */
-			player.Set("libraries", instance_libraries);
+			/* 库先共用场景里那份；真要改循环口径时才换成实例独占的（见 `_own_library()`） */
 			player.AnimationFinished += _on_player_animation_finished;
 			if (_manual_advance)
 			{
@@ -1259,10 +1255,41 @@ void fragment()
 		}
 		Animation wanted = _loop_variant(source, loop);
 		Animation current = library.HasAnimation(anim_name) ? library.GetAnimation(anim_name) : null;
-		if (current != wanted)
+		if (current == wanted)
 		{
-			library.AddAnimation(anim_name, wanted);
+			return;
 		}
+		if (!_owns_libraries.Contains(player))
+		{
+			_own_library(player);
+			library = player.GetAnimationLibrary(new StringName(""));
+			if (library == null)
+			{
+				return;
+			}
+		}
+		library.AddAnimation(anim_name, wanted);
+	}
+
+	/// <summary>
+	/// 已经换成实例独占库的播放器（只在真要改循环口径时才建，见 `_own_library()`）
+	/// </summary>
+	private readonly HashSet<AnimationPlayer> _owns_libraries = new();
+
+	/// <summary>
+	/// 把该播放器的库换成实例独占的一份：条目仍指向共享的 `Animation`（不复制数据），
+	/// 只为「改某一条的循环口径」时能只动自己这一份（否则会把全场同类动画一起改掉）。
+	///
+	/// 大多数动作的源口径就是要播的口径，`_apply_loop_variant()` 直接共用源、根本不进来；
+	/// 所以别在 setup 时给 22 个播放器各建一份 —— 那是纯白干，还给出怪 / 进关加一堆分配。
+	/// </summary>
+	public void _own_library(AnimationPlayer player)
+	{
+		GodotDictionary instance_libraries = new GodotDictionary();
+		instance_libraries[new StringName("")] = _make_instance_library(player);
+		/* C# 绑定没暴露 `Libraries` 属性，走通用属性写入（等价 GDScript 的 `libraries = {...}`） */
+		player.Set("libraries", instance_libraries);
+		_owns_libraries.Add(player);
 	}
 
 	/// <summary>
