@@ -23,6 +23,11 @@ public interface IZombieBattle : IEntityPose, IEntityCombat
 	public const string ANIM_EAT = "eat";
 
 	/// <summary>
+	/// 切动作时的默认混入时长（与 `Zombie.TRANSITION_BLEND_SECONDS` 一致，0.2s）
+	/// </summary>
+	public const float WALK_BLEND_SECONDS = 0.2f;
+
+	/// <summary>
 	/// 「刚挨过射击」的窗口（原版 `mJustGotShotCounter` 500 tick）：窗口内啃防守卡不翻倍
 	/// </summary>
 	public const float DEFENDER_BITE_BONUS_SHOT_SECONDS = 5.0f;

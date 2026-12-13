@@ -42,13 +42,13 @@ public partial class ZombieYetiComponent : Node
 	/// </summary>
 	public const float ESCAPE_X = 850.0f;
 
-	private Zombie _zombie = null;
+	private IZombieYetiHost _zombie = null;
 
 	private float _walk_left = 0.0f;
 
 	private bool _running = false;
 
-	public void setup(Zombie host)
+	public void setup(IZombieYetiHost host)
 	{
 		_zombie = host;
 		_walk_left = (float)GD.RandRange(WALK_TICKS_MIN, WALK_TICKS_MAX);
@@ -93,11 +93,8 @@ public partial class ZombieYetiComponent : Node
 		_running = true;
 		_zombie.set_eat_blocked(true);
 		_zombie.set_walking_backwards(true);
-		if (_zombie.walk != null)
-		{
-			_zombie.walk.set_speed(RUN_SPEED);
-			_zombie.walk.passive = false;
-		}
+		_zombie.set_walk_speed(RUN_SPEED);
+		_zombie.set_walk_passive(false);
 		_zombie.play_walk(0.0f);
 	}
 }

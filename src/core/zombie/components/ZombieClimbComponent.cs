@@ -46,7 +46,7 @@ public partial class ZombieClimbComponent : Node
 	/// </summary>
 	public const float LAND_MARGIN = 80.0f;
 
-	private Zombie _zombie = null;
+	private IZombieClimbHost _zombie = null;
 
 	private bool _active = false;
 
@@ -58,7 +58,7 @@ public partial class ZombieClimbComponent : Node
 
 	private float _end_x = 0.0f;
 
-	public void setup(Zombie host)
+	public void setup(IZombieClimbHost host)
 	{
 		_zombie = host;
 	}
@@ -72,7 +72,7 @@ public partial class ZombieClimbComponent : Node
 		{
 			return false;
 		}
-		if (!_zombie.is_alive() || _zombie.state == Zombie.State.DIE)
+		if (!_zombie.is_alive() || _zombie.is_dying())
 		{
 			return false;
 		}

@@ -53,20 +53,20 @@ public partial class ZombieNewspaperComponent : Node
 	/// </summary>
 	public const int RARRGH_MAX_ZOMBIES = 10;
 
-	private Zombie _zombie = null;
+	private IZombieNewspaperHost _zombie = null;
 
 	/// <summary>
 	/// 正在等 `gasp` 播完（防止别的 `state_finished` 误触发）
 	/// </summary>
 	private bool _waiting_gasp = false;
 
-	public void setup(Zombie host)
+	public void setup(IZombieNewspaperHost host)
 	{
 		_zombie = host;
-		_zombie.shield_depleted += _on_shield_depleted;
-		if (_zombie.anim_state != null)
+		_zombie.connect_shield_depleted(Callable.From<StringName, int>(_on_shield_depleted));
+		if (_zombie.get_anim_state() != null)
 		{
-			_zombie.anim_state.state_finished += _on_state_finished;
+			_zombie.get_anim_state().state_finished += _on_state_finished;
 		}
 	}
 
@@ -76,7 +76,7 @@ public partial class ZombieNewspaperComponent : Node
 		{
 			return;
 		}
-		if (!_zombie.is_alive() || _zombie.state == Zombie.State.MOWERED)
+		if (!_zombie.is_alive() || _zombie.is_mowered())
 		{
 			return;
 		}
@@ -90,7 +90,7 @@ public partial class ZombieNewspaperComponent : Node
 		// `gasp` / `walk_nopaper` / `eat_nopaper` 的 `visible` 轨自己亮（`hands` 换成空手贴图 hands3，
 		// `hands2` 是空手那只拳头）。一直摁着就是「报纸破了，手也没了」，见 `docs/模块/僵尸.md` §4。
 		// 没头的分支不走这里：它还留在带报纸的 walk / eat 上（原版也没换动作），放开只会多出两只握空的手。
-		if (_zombie.animator is ZombieAnimator zombie_animator)
+		if (_zombie.get_animator() is ZombieAnimator zombie_animator)
 		{
 			zombie_animator.remove_hidden_prefix("Zombie_paper_hands");
 			zombie_animator.remove_hidden_prefix("Zombie_paper_hands2");
@@ -130,13 +130,10 @@ public partial class ZombieNewspaperComponent : Node
 	/// </summary>
 	public void _become_mad()
 	{
-		if (_zombie.walk != null)
-		{
-			_zombie.walk.speed = (float)GD.RandRange(MAD_SPEED_MIN, MAD_SPEED_MAX);
-		}
+		_zombie.set_walk_speed((float)GD.RandRange(MAD_SPEED_MIN, MAD_SPEED_MAX));
 		_zombie.set_motion_hold(false);
 		_zombie.set_newspaper_mad();
-		_zombie.play_walk();
+		_zombie.play_walk(IZombieBattle.WALK_BLEND_SECONDS);
 		if (_zombie.has_head() && _count_zombies_on_screen() <= RARRGH_MAX_ZOMBIES)
 		{
 			SoundManager.Instance.play_foley(AssetRegistry.get_audio(RARRGH_FOLEY[(int)(GD.Randi() % (uint)RARRGH_FOLEY.Count)]));
@@ -145,7 +142,7 @@ public partial class ZombieNewspaperComponent : Node
 
 	public int _count_zombies_on_screen()
 	{
-		Node parent = _zombie.GetParent();
+		Node parent = _zombie.get_host_node().GetParent();
 		if (parent == null)
 		{
 			return 0;

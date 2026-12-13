@@ -30,7 +30,7 @@ public partial class ZombieImpComponent : Node
 	/// </summary>
 	public const float LAND_FPS = 24.0f;
 
-	private Zombie _zombie = null;
+	private IZombieImpHost _zombie = null;
 
 	private bool _flying = false;
 
@@ -44,7 +44,7 @@ public partial class ZombieImpComponent : Node
 
 	private float _land_left = 0.0f;
 
-	public void setup(Zombie host)
+	public void setup(IZombieImpHost host)
 	{
 		_zombie = host;
 	}
@@ -82,10 +82,7 @@ public partial class ZombieImpComponent : Node
 		_landing = false;
 		_zombie.set_motion_hold(true);
 		_zombie.set_eat_blocked(true);
-		if (_zombie.shadow != null)
-		{
-			_zombie.shadow.Visible = false;
-		}
+		_zombie.set_shadow_visible(false);
 		_zombie.set_visual_offset(-_altitude);
 		_zombie.play_imp_thrown();
 	}
@@ -135,10 +132,7 @@ public partial class ZombieImpComponent : Node
 		_landing = false;
 		_zombie.set_motion_hold(false);
 		_zombie.set_eat_blocked(false);
-		if (_zombie.shadow != null)
-		{
-			_zombie.shadow.Visible = true;
-		}
+		_zombie.set_shadow_visible(true);
 		_zombie.play_walk(0.0f);
 	}
 

@@ -41,7 +41,7 @@ public partial class ZombieLadderComponent : Node
 	/// </summary>
 	public const string SOUND_PLACE = "res://pak/sounds/ladder_zombie.ogg";
 
-	private Zombie _zombie = null;
+	private IZombieLadderHost _zombie = null;
 
 	/// <summary>
 	/// 还扛着梯子、行为生效
@@ -57,14 +57,14 @@ public partial class ZombieLadderComponent : Node
 
 	private Plant _target = null;
 
-	public void setup(Zombie host)
+	public void setup(IZombieLadderHost host)
 	{
 		_zombie = host;
-		if (_zombie == null || _zombie.definition == null || !_zombie.definition.is_ladder())
+		if (_zombie == null || _zombie.get_def() == null || !_zombie.get_def().is_ladder())
 		{
 			return;
 		}
-		_active = _zombie.shield_health > 0;
+		_active = _zombie.get_shield_health() > 0;
 		if (_active)
 		{
 			// 扛梯期间不啃：原版只对坚果 / 高坚果 / 南瓜头有目标，其他植物直接走过
@@ -83,7 +83,7 @@ public partial class ZombieLadderComponent : Node
 			return;
 		}
 		// 梯盾先被打碎：梯子没了，恢复普通僵尸
-		if (_zombie.shield_health <= 0)
+		if (_zombie.get_shield_health() <= 0)
 		{
 			_stop();
 			return;
@@ -113,7 +113,7 @@ public partial class ZombieLadderComponent : Node
 	/// </summary>
 	public Plant _find_target()
 	{
-		Node parent = _zombie.GetParent();
+		Node parent = _zombie.get_host_node().GetParent();
 		if (parent == null)
 		{
 			return null;
@@ -131,7 +131,7 @@ public partial class ZombieLadderComponent : Node
 			{
 				continue;
 			}
-			if (plant.lane != _zombie.lane)
+			if (plant.lane != _zombie.get_lane())
 			{
 				continue;
 			}
@@ -176,17 +176,16 @@ public partial class ZombieLadderComponent : Node
 			_zombie.play_walk(0.0f);
 			return;
 		}
-		if (_zombie.shield_health <= 0)
+		if (_zombie.get_shield_health() <= 0)
 		{
 			_stop();
 			return;
 		}
-		if (!(_zombie.ladder_add_service.Target != null || _zombie.ladder_add_service.Delegate != null))
+		if (!_zombie.add_ladder_at(plant.lane, plant.col))
 		{
 			_stop();
 			return;
 		}
-		_zombie.ladder_add_service.Call(plant.lane, plant.col);
 		_zombie.detach_carried_ladder();
 		_play_place_sound();
 		_active = false;
@@ -216,7 +215,7 @@ public partial class ZombieLadderComponent : Node
 
 	public void _play_place_sound()
 	{
-		if (!_zombie.IsInsideTree())
+		if (!_zombie.get_host_node().IsInsideTree())
 		{
 			return;
 		}

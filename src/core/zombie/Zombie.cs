@@ -28,7 +28,7 @@ namespace Pvz;
 /// 动画 `IEntityAnim` / 战斗 `IEntityCombat`）由 `Entity` 实现，本类只补僵尸特有的
 /// `IZombieBattle`；泳池那一块给 `ZombiePoolComponent` 单独收成 `IZombiePoolHost`；冻 / 减速的门槛由各组件实现 `IZombieChillGate` 自答。
 /// </summary>
-public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBobsledHost, IZombieZamboniHost, IZombieDolphinHost, IZombieGargantuarHost, IZombieBossHost
+public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBobsledHost, IZombieZamboniHost, IZombieDolphinHost, IZombieGargantuarHost, IZombieBossHost, IZombieClimbHost, IZombieImpHost, IZombieLadderHost, IZombieYetiHost, IZombieNewspaperHost
 {
 	/// <summary>
 	/// 走进房子（原版 `Board::ZombiesWon()` 的触发点）：由行走组件到 `BOARD_EDGE` 时发一次
@@ -2839,6 +2839,29 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	}
 
 	/// <summary>
+	/// 把梯子架到这一格（`IZombieLadderHost`）：宿主没有落梯服务时返回 false，
+	/// 组件据此判断「梯子白扛了」。
+	/// </summary>
+	public bool add_ladder_at(int lane, int col)
+	{
+		if (!_callable_valid(ladder_add_service))
+		{
+			return false;
+		}
+		ladder_add_service.Call(lane, col);
+		return true;
+	}
+
+	/// <summary>
+	/// 订阅「护盾破了」（`IZombieNewspaperHost`）：信号本体是 `shield_depleted(kind, index)`，
+	/// 组件不直接碰 `SignalName` 表。
+	/// </summary>
+	public void connect_shield_depleted(Callable handler)
+	{
+		Connect(SignalName.shield_depleted, handler);
+	}
+
+	/// <summary>
 	/// 遇到梯子就翻过去（`ZombieClimbComponent.try_start()`）：成功返回 true，调用方别再咬
 	/// </summary>
 	public bool try_climb_ladder(Plant plant)
@@ -3013,6 +3036,18 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	public bool is_walking_backwards()
 	{
 		return _walking_backwards || mind_controlled;
+	}
+
+	/// <summary>
+	/// 行走组件被动模式（`IZombieYetiHost`）：被动时组件不再自己推 `Position`，
+	/// 改由外部一段动画 / 状态驱动（雪人掉头跑、蹦极升降都用）。
+	/// </summary>
+	public void set_walk_passive(bool passive)
+	{
+		if (walk != null)
+		{
+			walk.passive = passive;
+		}
 	}
 
 	/// <summary>
