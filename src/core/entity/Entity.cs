@@ -313,6 +313,23 @@ public partial class Entity : Node2D
 	}
 
 	/// <summary>
+	/// 所在行（`IEntityPose` 窄口：组件只认接口，不拿实体类型）
+	/// </summary>
+	public int get_lane()
+	{
+		return lane;
+	}
+
+	/// <summary>
+	/// 节点本体（`IEntityPose` 窄口）：组件要场景层级，或只收 `Node` 的旧口
+	/// （如伤害字典的 `pvz:source`）时用它
+	/// </summary>
+	public Node2D get_host_node()
+	{
+		return this;
+	}
+
+	/// <summary>
 	/// 同一行内的层级偏移（见 <see cref="RenderLayers.ROW_PLANT"/> / `ROW_ZOMBIE` / `ROW_BULLET` 等）
 	///
 	/// 基类默认 0；`Entity` 的子类按类型覆盖，行与行之间靠 <see cref="RenderLayers.ROW_STEP"/> 拉开。
@@ -341,6 +358,14 @@ public partial class Entity : Node2D
 	{
 		facing = direction < 0 ? -1 : 1;
 		_apply_facing();
+	}
+
+	/// <summary>
+	/// 当前朝向（`IEntityPose` 窄口；1 = 右，-1 = 左）
+	/// </summary>
+	public int get_facing()
+	{
+		return facing;
 	}
 
 	/// <summary>
@@ -588,6 +613,22 @@ public partial class Entity : Node2D
 	#region 动画
 
 	/// <summary>
+	/// 动画播放器（`IEntityAnim` 窄口；装配失败 / 无头测试时可能为 null）
+	/// </summary>
+	public ReanimAnimator get_animator()
+	{
+		return animator;
+	}
+
+	/// <summary>
+	/// 动画状态机（`IEntityAnim` 窄口；与播放器解耦，永远非空）
+	/// </summary>
+	public AnimationStateMachine get_anim_state()
+	{
+		return anim_state;
+	}
+
+	/// <summary>
 	/// 按完整动画名播放；`loop = false` 时播完停在末帧
 	///
 	/// 这是**绕过状态机**的直通口（大嘴花这类自带行为状态机的地方）：播完记得切回状态，
@@ -731,6 +772,15 @@ public partial class Entity : Node2D
 	public int get_max_health()
 	{
 		return health != null ? health.maximum : 0;
+	}
+
+	/// <summary>
+	/// 血量组件（`IEntityCombat` 窄口）：状态唯一真相源，要听 `health_changed` /
+	/// 读 `maximum` 的地方用它，不要另抄一份数字
+	/// </summary>
+	public HealthComponent get_health_component()
+	{
+		return health;
 	}
 
 	/// <summary>

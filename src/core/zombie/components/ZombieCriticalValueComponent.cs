@@ -78,7 +78,7 @@ public partial class ZombieCriticalValueComponent : Node
 	/// </summary>
 	public bool is_in_critical_value = false;
 
-	private Zombie _zombie = null;
+	private IZombieBattle _battle = null;
 
 	/// <summary>
 	/// 距离下一发掉血的秒数
@@ -90,10 +90,11 @@ public partial class ZombieCriticalValueComponent : Node
 	/// </summary>
 	public void setup(Zombie zombie)
 	{
-		_zombie = zombie;
-		if (_zombie != null && _zombie.health != null)
+		_battle = zombie;
+		HealthComponent health = _battle != null ? _battle.get_health_component() : null;
+		if (health != null)
 		{
-			_zombie.health.health_changed += _on_health_changed;
+			health.health_changed += _on_health_changed;
 		}
 		_sync_state();
 	}
@@ -101,8 +102,8 @@ public partial class ZombieCriticalValueComponent : Node
 	public override void _Process(double delta)
 	{
 		// 未进入 `isDying` / 已倒地 / 已被碾都不走
-		if (_zombie == null || !_zombie.is_alive() || !is_dying()
-			|| _zombie.state == Zombie.State.MOWERED)
+		if (_battle == null || !_battle.is_alive() || !is_dying()
+			|| _battle.is_mowered())
 		{
 			return;
 		}
@@ -112,8 +113,8 @@ public partial class ZombieCriticalValueComponent : Node
 		{
 			_drain_accum -= DRAIN_INTERVAL_SECONDS;
 			drains += 1;
-			_zombie.take_body_damage(_drain_damage());
-			if (!_zombie.is_alive())
+			_battle.take_body_damage(_drain_damage());
+			if (!_battle.is_alive())
 			{
 				return;
 			}
@@ -127,11 +128,12 @@ public partial class ZombieCriticalValueComponent : Node
 	/// </summary>
 	public int get_critical_value()
 	{
-		if (_zombie == null || _zombie.health == null)
+		HealthComponent health = _battle != null ? _battle.get_health_component() : null;
+		if (health == null)
 		{
 			return 0;
 		}
-		int value = _zombie.health.maximum / 3;
+		int value = health.maximum / 3;
 		return value;
 	}
 
@@ -143,11 +145,12 @@ public partial class ZombieCriticalValueComponent : Node
 	/// </summary>
 	public bool is_below_critical()
 	{
-		if (_zombie == null || _zombie.health == null)
+		HealthComponent health = _battle != null ? _battle.get_health_component() : null;
+		if (health == null)
 		{
 			return false;
 		}
-		return _zombie.health.current < get_critical_value();
+		return health.current < get_critical_value();
 	}
 
 	/// <summary>
@@ -155,20 +158,20 @@ public partial class ZombieCriticalValueComponent : Node
 	/// </summary>
 	public bool is_dying()
 	{
-		if (_zombie == null)
+		if (_battle == null)
 		{
 			return false;
 		}
-		if (!_zombie.has_head())
+		if (!_battle.has_head())
 		{
 			return true;
 		}
-		if (_zombie.definition == null)
+		if (_battle.get_def() == null)
 		{
 			return false;
 		}
-		int threshold = _zombie.definition.get_drain_health_threshold();
-		return threshold > 0 && _zombie.get_health() < threshold;
+		int threshold = _battle.get_def().get_drain_health_threshold();
+		return threshold > 0 && _battle.get_health() < threshold;
 	}
 
 	#endregion
@@ -188,7 +191,8 @@ public partial class ZombieCriticalValueComponent : Node
 	/// </summary>
 	public void _sync_state()
 	{
-		if (_zombie == null || _zombie.health == null || !_zombie.is_alive())
+		HealthComponent health = _battle != null ? _battle.get_health_component() : null;
+		if (health == null || !_battle.is_alive())
 		{
 			return;
 		}
@@ -200,11 +204,11 @@ public partial class ZombieCriticalValueComponent : Node
 		is_in_critical_value = below;
 		if (is_in_critical_value)
 		{
-			EmitSignal(SignalName.entered_critical, _zombie.health.current, get_critical_value());
+			EmitSignal(SignalName.entered_critical, health.current, get_critical_value());
 		}
 		else
 		{
-			EmitSignal(SignalName.left_critical, _zombie.health.current);
+			EmitSignal(SignalName.left_critical, health.current);
 		}
 	}
 
@@ -214,16 +218,16 @@ public partial class ZombieCriticalValueComponent : Node
 	/// </summary>
 	public int _drain_damage()
 	{
-		if (_zombie == null)
+		if (_battle == null)
 		{
 			return DRAIN_DAMAGE;
 		}
 		int damage = DRAIN_DAMAGE;
-		if (_zombie.id == YETI_ID)
+		if (_battle.get_def() != null && _battle.get_def().id == YETI_ID)
 		{
 			damage = YETI_DRAIN_DAMAGE;
 		}
-		if (_zombie.get_max_health() >= BIG_ZOMBIE_HEALTH)
+		if (_battle.get_max_health() >= BIG_ZOMBIE_HEALTH)
 		{
 			damage = BIG_ZOMBIE_DRAIN_DAMAGE;
 		}

@@ -44,7 +44,7 @@ public partial class ZombieHitFlashComponent : Node
 	/// </summary>
 	public const float RECOIL_PIXELS = 3.0f;
 
-	private Zombie _zombie = null;
+	private IEntityAnim _anim = null;
 
 	private float _body_flash = 0.0f;
 
@@ -58,7 +58,7 @@ public partial class ZombieHitFlashComponent : Node
 
 	public void setup(Zombie zombie)
 	{
-		_zombie = zombie;
+		_anim = zombie;
 	}
 
 	/// <summary>
@@ -130,11 +130,11 @@ public partial class ZombieHitFlashComponent : Node
 
 	public void _apply()
 	{
-		if (_zombie == null || _zombie.animator == null)
+		if (_anim == null || _anim.get_animator() == null)
 		{
 			return;
 		}
-		var animator = _zombie.animator as ZombieAnimator;
+		var animator = _anim.get_animator() as ZombieAnimator;
 		if (animator == null)
 		{
 			return;
