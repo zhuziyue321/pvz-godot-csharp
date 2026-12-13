@@ -31,7 +31,7 @@
 5. 模组能力走 `ModLoader`，业务代码不扫模组目录。
 6. 数据驱动 + 组件化：角色 = base 场景 + 组件，状态在组件、宿主只转发不复制。
 7. 一关专属机制留在关卡脚本，复用 ≥2~3 关才上浮。
-8. 交付前跑编译门禁：`powershell -ExecutionPolicy Bypass -File test/check_csharp.ps1`，`result=PASS` 即算过（GDScript 版的 `check_scripts.ps1` 已不适用）。
+8. 交付前跑编译门禁：`powershell -ExecutionPolicy Bypass -File test/check_csharp.ps1`，`result=PASS` 即算过；另跑 `test/check_redlines.ps1`（静态红线：`src/` 禁 `GD.Load` / `GD.Print` / `ChangeSceneToFile`，白名单 `Log.cs` / `GlobalUtils.cs` / `AssetRegistry.cs`）。
 9. 表现以 `../stabledecompile-master` 为准，差异写进注释或对应 `docs/模块/<名>.md`（跨模块才用 `备忘.md` 一行）。
 10. `pak/` **只读**：不手改 / 不增删 / 不改名里面任何一个文件（Godot 自动生成的 `.import` 不去手改）。要换贴图、音频就放 `assets/`，由代码或 `AssetRegistry` 指向 `assets/` 的那份。
 11. 原版素材的 id **查表不猜名**：图片 / 字体 / 音效查 `pak/properties/resources.xml`，粒子效果查 `../stabledecompile-master/Sexy.TodLib/TodParticle.cpp`（枚举名 ≠ xml 文件名，`pak/particles/` 里有死文件）。见 `docs/架构/资源.md` §5.1。
@@ -57,7 +57,7 @@
 1. **读规则**：`docs/规范.md`；涉及模组 / 加载流程先看 `docs/架构.md`。
 2. **写代码**：需要原版机制细节时只对照 `../stabledecompile-master`（GDScript 源工程已废弃，别再去读）；新资源走 `AssetRegistry`。
 3. **门禁**：`test/check_csharp.ps1` → `result=PASS`；动过场景 / 资源再跑 `test/check_godot.ps1 -Smoke`；
-   动过文档结构跑 `test/check_docs.ps1`，新增了类跑 `test/check_names.ps1`（四个脚本都自带跨进程锁，可并发调用）。
+   动过文档结构跑 `test/check_docs.ps1`，新增了类跑 `test/check_names.ps1`，动过 `src/` 跑 `test/check_redlines.ps1`（五个脚本都自带跨进程锁，可并发调用；`check_redlines` 只读不锁）。
 4. **记录**：机制 / 差异 / 裁剪写进自己的 `docs/模块/<名>.md`；`docs/备忘.md` 由收口在轮次末尾追加一句 ≤60 字结论（不写也不打回）。
 
 > 一个逻辑单元一笔提交，只带本次文件清单：`git add -- <清单>` + `git commit -m "…" -- <清单>`。
