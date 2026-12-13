@@ -402,8 +402,12 @@ public partial class BattleManager : Node
 	public bool roof_cleaner_owned = false;
 	public bool wall_nut_first_aid_owned = false;
 	private GodotDictionary _mower_wave_by_lane = new GodotDictionary();
-	private Rake _rake = null;
-	private bool _rake_placed = false;
+
+	/// <summary>
+	/// 钉耙服务（首次 `place_rake()` 才建；摆 / 收都在 `RakeService` 里）
+	/// </summary>
+	public RakeService rake_service = null;
+
 	private bool _boss_mode_field_unused = false;
 
 	#region 装配 / 生命周期
@@ -444,8 +448,7 @@ public partial class BattleManager : Node
 		_crater_clock = 0.0f;
 		_mowers.Clear();
 		_mowers_built = false;
-		_rake = null;
-		_rake_placed = false;
+		rake_service = null;
 		_mower_wave_by_lane.Clear();
 		_spawned_zombies = 0;
 		_level_award_spawned = false;
@@ -3611,50 +3614,15 @@ public partial class BattleManager : Node
 		}
 	}
 
-	#region 钉耙
+	#region 钉耙（转发；实现全在 `RakeService`）
 
 	/// <summary>
-	/// 摆一把钉耙（原版 `Board::PlaceRake()`）：随机一条普通行（第 7 列），泳池行 / 第 5 行不摆。
-	///
-	/// 只负责摆；库存扣减与落盘由宿主（`BattleScreen`）在返回 true 之后做，
-	/// 这样「本关没地方摆」时不会白扣一把。返回是否真的摆出来。
+	/// 摆一把钉耙（原版 `Board::PlaceRake()`）；返回是否真的摆出来
 	/// </summary>
 	public bool place_rake()
 	{
-		if (_closing || map == null || _rake_placed)
-		{
-			return false;
-		}
-		// 原版 `StageHasZombieWalkInFromRight()` 为假的关不摆：打僵尸是墓碑放怪，不是从右边走进来
-		if (level != null && level.is_whack_a_zombie)
-		{
-			return false;
-		}
-		var candidates = new System.Collections.Generic.List<int>();
-		for (var lane = 0; lane < get_row_count(); lane++)
-		{
-			if (lane == 5 || map.is_pool_row(lane) || !map.can_use_row(lane))
-			{
-				continue;
-			}
-			candidates.Add(lane);
-		}
-		if (candidates.Count == 0)
-		{
-			return false;
-		}
-		var chosen_lane = candidates[_spawn_rng.RandiRange(0, candidates.Count - 1)];
-		var rake = new Rake
-		{
-			Name = "Rake",
-		};
-		rake.setup(this, chosen_lane);
-		get_battlefield().AddChild(rake);
-		rake.removed += () => _on_rake_removed(rake);
-		_rake = rake;
-		_rake_placed = true;
-		Log.Info($"战斗管理器：钉耙就位（行 {chosen_lane} / 列 {Rake.COL}）");
-		return true;
+		var service = _ensure_rake();
+		return service != null && service.place_rake();
 	}
 
 	/// <summary>
@@ -3662,15 +3630,38 @@ public partial class BattleManager : Node
 	/// </summary>
 	public Rake get_rake()
 	{
-		return IsInstanceValid(_rake) ? _rake : null;
+		return rake_service != null && IsInstanceValid(rake_service) ? rake_service.get_rake() : null;
 	}
 
-	public void _on_rake_removed(Rake rake)
+	/// <summary>
+	/// 钉耙服务按需建（第一次摆耙时）
+	/// </summary>
+	public RakeService _ensure_rake()
 	{
-		if (_rake == rake)
+		if (rake_service != null && IsInstanceValid(rake_service))
 		{
-			_rake = null;
+			return rake_service;
 		}
+		rake_service = new RakeService
+		{
+			Name = "RakeService",
+		};
+		AddChild(rake_service);
+		if (!rake_service.setup_mode(this, level))
+		{
+			rake_service.QueueFree();
+			rake_service = null;
+			return null;
+		}
+		return rake_service;
+	}
+
+	/// <summary>
+	/// 本场是否已经开始收尾（`RakeService` 等外移服务用：收尾后不再接新机制）
+	/// </summary>
+	public bool is_closing()
+	{
+		return _closing;
 	}
 
 	#endregion
