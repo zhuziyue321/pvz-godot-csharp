@@ -28,7 +28,7 @@ namespace Pvz;
 /// 动画 `IEntityAnim` / 战斗 `IEntityCombat`）由 `Entity` 实现，本类只补僵尸特有的
 /// `IZombieBattle`；泳池那一块给 `ZombiePoolComponent` 单独收成 `IZombiePoolHost`；冻 / 减速的门槛由各组件实现 `IZombieChillGate` 自答。
 /// </summary>
-public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBobsledHost, IZombieZamboniHost, IZombieDolphinHost, IZombieGargantuarHost, IZombieBossHost, IZombieClimbHost, IZombieImpHost, IZombieLadderHost, IZombieYetiHost, IZombieNewspaperHost, IZombieJackboxHost, IZombieVaultHost, IZombieCatapultHost, IZombiePogoHost, IZombieBackupDancerHost
+public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBobsledHost, IZombieZamboniHost, IZombieDolphinHost, IZombieGargantuarHost, IZombieBossHost, IZombieClimbHost, IZombieImpHost, IZombieLadderHost, IZombieYetiHost, IZombieNewspaperHost, IZombieJackboxHost, IZombieVaultHost, IZombieCatapultHost, IZombiePogoHost, IZombieBackupDancerHost, IZombieDancerHost, IZombieBackupDancerMember
 {
 	/// <summary>
 	/// 走进房子（原版 `Board::ZombiesWon()` 的触发点）：由行走组件到 `BOARD_EDGE` 时发一次
@@ -2889,6 +2889,38 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	}
 
 	/// <summary>
+	/// 伴舞组件（`IZombieBackupDancerMember`；不是伴舞返回 null）
+	/// </summary>
+	public IZombieBackupDancer get_backup_dancer()
+	{
+		return backup_dancer;
+	}
+
+	/// <summary>
+	/// 这一口有没有能咬的植物（`IZombieDancerHost`：入场太空步撞上就转指天）
+	/// </summary>
+	public bool has_eat_prey()
+	{
+		return eat != null && eat._find_prey() != null;
+	}
+
+	/// <summary>
+	/// 召唤一只伴舞（`IZombieDancerHost`）：转给 `request_summon()`，宫格 / 波次记账都在它里面
+	/// </summary>
+	public IZombieBackupDancerMember summon_backup(StringName zombie_id, int lane, Vector2 at)
+	{
+		return request_summon(zombie_id, lane, at) as IZombieBackupDancerMember;
+	}
+
+	/// <summary>
+	/// 行为状态切回普通走路（`IZombieDancerHost`；指天 / 定格结束回舞蹈）
+	/// </summary>
+	public void set_behavior_walk()
+	{
+		state = State.WALK;
+	}
+
+	/// <summary>
 	/// 有没有投石车开火服务（`IZombieCatapultHost`）
 	/// </summary>
 	public bool can_fire_catapult()	{
@@ -4910,8 +4942,8 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 		}
 		for (int i = 0; i < ZombieDancerComponent.BACKUP_ROW_OFFSETS.Count; i++)
 		{
-			Zombie backup = dancer.get_backup_slot(i);
-			if (backup == null || !GodotObject.IsInstanceValid(backup) || !backup.is_alive())
+			IZombieBattle backup = dancer.get_backup_slot(i);
+			if (backup == null || !GodotObject.IsInstanceValid(backup.get_host_node()) || !backup.is_alive())
 			{
 				continue;
 			}

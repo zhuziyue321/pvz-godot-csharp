@@ -2191,8 +2191,8 @@ public partial class PvpProbe : Node2D
 
             for (var i = 0; i < 4; i++)
             {
-                Zombie backup = jackson.dancer.get_backup_slot(i);
-                if (backup != null && GodotObject.IsInstanceValid(backup))
+                IZombieBattle slot = jackson.dancer.get_backup_slot(i);
+                if (slot != null && GodotObject.IsInstanceValid(slot.get_host_node()) && slot is Zombie backup)
                 {
                     backups.Add(backup);
                 }

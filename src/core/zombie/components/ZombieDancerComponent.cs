@@ -103,7 +103,7 @@ public partial class ZombieDancerComponent : Node
 
 	public const int DANCER_MUSIC_MAX_ZOMBIES = 15;
 
-	private Zombie _zombie = null;
+	private IZombieDancerHost _zombie = null;
 
 	private Phase _phase = Phase.ENTERING;
 
@@ -124,14 +124,14 @@ public partial class ZombieDancerComponent : Node
 	/// <summary>
 	/// 4 个伴舞槽（原版 `mFollowerZombieID[NUM_BACKUP_DANCERS]`）
 	/// </summary>
-	private Godot.Collections.Array<Zombie> _backups = new Godot.Collections.Array<Zombie> { null, null, null, null };
+	private readonly IZombieBackupDancerMember[] _backups = new IZombieBackupDancerMember[4];
 
-	public void setup(Zombie host)
+	public void setup(IZombieDancerHost host)
 	{
 		_zombie = host;
-		if (_zombie.anim_state != null)
+		if (_zombie.get_anim_state() != null)
 		{
-			_zombie.anim_state.state_finished += _on_state_finished;
+			_zombie.get_anim_state().state_finished += _on_state_finished;
 		}
 	}
 
@@ -146,10 +146,7 @@ public partial class ZombieDancerComponent : Node
 		}
 		_phase = Phase.ENTERING;
 		_timer = ENTER_SECONDS + (float)GD.Randf() * ENTER_RANDOM_SECONDS;
-		if (_zombie.walk != null)
-		{
-			_zombie.walk.speed = ENTER_SPEED;
-		}
+		_zombie.set_walk_speed(ENTER_SPEED);
 		_zombie.set_motion_hold(false);
 		_walking = true;
 		// 原版 `DrawZombie()`：太空步这一支 `anOpposite = true`（画朝右、走朝左）；
@@ -165,7 +162,7 @@ public partial class ZombieDancerComponent : Node
 		{
 			return;
 		}
-		if (_zombie.state == Zombie.State.MOWERED || _zombie.state == Zombie.State.DIE)
+		if (_zombie.is_mowered() || _zombie.is_dying())
 		{
 			return;
 		}
@@ -187,7 +184,7 @@ public partial class ZombieDancerComponent : Node
 			case Phase.ENTERING:
 				// 原版 `EatPlant()` 对 `PHASE_DANCER_DANCING_IN` 直接 `mPhaseCounter = 1`：
 				// 太空步撞上植物不啃，下一 tick 就转指天
-				if (_zombie.has_head() && _zombie.eat != null && _zombie.eat._find_prey() != null)
+				if (_zombie.has_head() && _zombie.has_eat_prey())
 				{
 					_timer = 0.0f;
 				}
@@ -238,9 +235,9 @@ public partial class ZombieDancerComponent : Node
 	/// <summary>
 	/// 伴舞组件问「老大死没死」用；返回 null 表示没有老大
 	/// </summary>
-	public Zombie get_backup_slot(int index)
+	public IZombieBattle get_backup_slot(int index)
 	{
-		if (index < 0 || index >= _backups.Count)
+		if (index < 0 || index >= _backups.Length)
 		{
 			return null;
 		}
@@ -256,10 +253,10 @@ public partial class ZombieDancerComponent : Node
 		_zombie.refresh_facing_mirror();
 		// 原版第一次从 `DANCING_IN` 转 `SNAPPING_FINGERS` 时 `PickRandomSpeed()`
 		// （入场那 0.5 是硬编码的，召唤补人那一次不重抽）
-		if (!with_light && _zombie.walk != null && _zombie.definition != null)
+		if (!with_light && _zombie.get_def() != null)
 		{
-			_zombie.walk.speed = (float)GD.RandRange(_zombie.definition.walk_speed_min,
-				_zombie.definition.walk_speed_max);
+			_zombie.set_walk_speed((float)GD.RandRange(_zombie.get_def().walk_speed_min,
+				_zombie.get_def().walk_speed_max));
 		}
 		if (!_zombie.play_point())
 		{
@@ -292,7 +289,7 @@ public partial class ZombieDancerComponent : Node
 		{
 			SoundManager.Instance.play_foley(AssetRegistry.get_audio(DANCER_FOLEY));
 		}
-		_zombie.state = Zombie.State.WALK;
+		_zombie.set_behavior_walk();
 		_zombie.set_motion_hold(true);
 		_walking = false;
 		_hold_group(false);
@@ -344,7 +341,7 @@ public partial class ZombieDancerComponent : Node
 	{
 		_phase = Phase.DANCING;
 		_summon_timer = !_needs_backups() ? -1.0f : 0.0f;
-		_zombie.state = Zombie.State.WALK;
+		_zombie.set_behavior_walk();
 		_zombie.set_motion_hold(false);
 		_zombie.play_dance_walk();
 		_walking = true;
@@ -375,14 +372,11 @@ public partial class ZombieDancerComponent : Node
 	/// </summary>
 	public void detach_all_backups()
 	{
-		for (int i = 0; i < _backups.Count; i++)
+		for (int i = 0; i < _backups.Length; i++)
 		{
-			Zombie backup = _backups[i];
+			IZombieBackupDancerMember backup = _backups[i];
 			_backups[i] = null;
-			if (backup != null && GodotObject.IsInstanceValid(backup) && backup.backup_dancer != null)
-			{
-				backup.backup_dancer.detach_leader();
-			}
+			backup?.get_backup_dancer()?.detach_leader();
 		}
 		_summon_timer = -1.0f;
 	}
@@ -392,7 +386,7 @@ public partial class ZombieDancerComponent : Node
 	/// </summary>
 	public void forget_backup(Node2D backup)
 	{
-		for (int i = 0; i < _backups.Count; i++)
+		for (int i = 0; i < _backups.Length; i++)
 		{
 			if (_backups[i] != null && _backups[i].get_host_node() == backup)
 			{
@@ -406,12 +400,12 @@ public partial class ZombieDancerComponent : Node
 	/// </summary>
 	public void _sync_animation(bool walking)
 	{
-		if (_zombie.anim_state == null)
+		if (_zombie.get_anim_state() == null)
 		{
 			return;
 		}
 		StringName wanted = walking ? Zombie.ANIM_WALK : Zombie.ANIM_ARMRAISE;
-		if (_zombie.anim_state.get_current_state() == wanted)
+		if (_zombie.get_anim_state().get_current_state() == wanted)
 		{
 			return;
 		}
@@ -430,13 +424,13 @@ public partial class ZombieDancerComponent : Node
 	/// </summary>
 	public bool _group_can_move()
 	{
-		foreach (Zombie backup in _backups)
+		foreach (IZombieBackupDancerMember backup in _backups)
 		{
-			if (backup == null || !GodotObject.IsInstanceValid(backup) || !backup.is_alive())
+			if (backup == null || !GodotObject.IsInstanceValid(backup.get_host_node()) || !backup.is_alive())
 			{
 				continue;
 			}
-			if (backup.backup_dancer != null && backup.backup_dancer.is_rising())
+			if (backup.get_backup_dancer() != null && backup.get_backup_dancer().is_rising())
 			{
 				return false;
 			}
@@ -462,9 +456,9 @@ public partial class ZombieDancerComponent : Node
 		{
 			return true;
 		}
-		foreach (Zombie backup in _backups)
+		foreach (IZombieBackupDancerMember backup in _backups)
 		{
-			if (backup == null || !GodotObject.IsInstanceValid(backup) || !backup.is_alive())
+			if (backup == null || !GodotObject.IsInstanceValid(backup.get_host_node()) || !backup.is_alive())
 			{
 				continue;
 			}
@@ -472,7 +466,7 @@ public partial class ZombieDancerComponent : Node
 			{
 				return true;
 			}
-			if (backup.backup_dancer != null && backup.backup_dancer.is_rising())
+			if (backup.get_backup_dancer() != null && backup.get_backup_dancer().is_rising())
 			{
 				return true;
 			}
@@ -484,13 +478,13 @@ public partial class ZombieDancerComponent : Node
 	{
 		bool move = walking && !group_blocked();
 		_zombie.set_motion_hold(!move);
-		foreach (Zombie backup in _backups)
+		foreach (IZombieBackupDancerMember backup in _backups)
 		{
-			if (backup == null || !GodotObject.IsInstanceValid(backup) || !backup.is_alive())
+			if (backup == null || !GodotObject.IsInstanceValid(backup.get_host_node()) || !backup.is_alive())
 			{
 				continue;
 			}
-			if (backup.backup_dancer != null && backup.backup_dancer.is_rising())
+			if (backup.get_backup_dancer() != null && backup.get_backup_dancer().is_rising())
 			{
 				continue;
 			}
@@ -505,10 +499,10 @@ public partial class ZombieDancerComponent : Node
 	/// </summary>
 	public bool _needs_backups()
 	{
-		for (int i = 0; i < _backups.Count; i++)
+		for (int i = 0; i < _backups.Length; i++)
 		{
-			Zombie backup = _backups[i];
-			if (backup != null && GodotObject.IsInstanceValid(backup) && backup.is_alive())
+			IZombieBackupDancerMember backup = _backups[i];
+			if (backup != null && GodotObject.IsInstanceValid(backup.get_host_node()) && backup.is_alive())
 			{
 				continue;
 			}
@@ -539,12 +533,12 @@ public partial class ZombieDancerComponent : Node
 		{
 			return true;
 		}
-		int row = _zombie.lane + BACKUP_ROW_OFFSETS[slot];
+		int row = _zombie.get_lane() + BACKUP_ROW_OFFSETS[slot];
 		if (row < 0)
 		{
 			return false;
 		}
-		BattleMap map = _zombie.find_battle_map();
+		BattleMap map = _zombie.get_battle_map();
 		if (map == null)
 		{
 			return true;
@@ -553,7 +547,7 @@ public partial class ZombieDancerComponent : Node
 		{
 			return false;
 		}
-		bool aquatic = _zombie.definition != null && _zombie.definition.is_aquatic();
+		bool aquatic = _zombie.get_def() != null && _zombie.get_def().is_aquatic();
 		return !map.is_pool_row(row) || aquatic;
 	}
 
@@ -568,20 +562,20 @@ public partial class ZombieDancerComponent : Node
 			_summon_timer = -1.0f;
 			return;
 		}
-		for (int i = 0; i < _backups.Count; i++)
+		for (int i = 0; i < _backups.Length; i++)
 		{
-			Zombie existing = _backups[i];
-			if (existing != null && GodotObject.IsInstanceValid(existing) && existing.is_alive())
+			IZombieBackupDancerMember existing = _backups[i];
+			if (existing != null && GodotObject.IsInstanceValid(existing.get_host_node()) && existing.is_alive())
 			{
 				continue;
 			}
-			int row = _zombie.lane + BACKUP_ROW_OFFSETS[i];
+			int row = _zombie.get_lane() + BACKUP_ROW_OFFSETS[i];
 			if (row < 0)
 			{
 				continue;
 			}
 			float x = _zombie.Position.X + BACKUP_X_OFFSETS[i];
-			Zombie summoned = _zombie.request_summon("pvz:backup_dancer", row,
+			IZombieBackupDancerMember summoned = _zombie.summon_backup("pvz:backup_dancer", row,
 				new Vector2(x, _zombie.Position.Y));
 			if (summoned == null)
 			{
@@ -594,17 +588,14 @@ public partial class ZombieDancerComponent : Node
 				summoned.inherit_mind_control();
 			}
 			_backups[i] = summoned;
-			if (summoned.backup_dancer != null)
-			{
-				summoned.backup_dancer.attach_leader(_zombie, this);
-			}
+			summoned.get_backup_dancer()?.attach_leader(_zombie, this);
 		}
 		_summon_timer = -1.0f;
 	}
 
 	public int _count_zombies_on_screen()
 	{
-		Node parent = _zombie.GetParent();
+		Node parent = _zombie.get_host_node().GetParent();
 		if (parent == null)
 		{
 			return 0;

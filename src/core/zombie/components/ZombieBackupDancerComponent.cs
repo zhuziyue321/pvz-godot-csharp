@@ -18,7 +18,7 @@ namespace Pvz;
 ///
 /// 移植自 `src/core/zombie/components/zombie_backup_dancer_component.gd`（`extends Node`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>
-public partial class ZombieBackupDancerComponent : Node
+public partial class ZombieBackupDancerComponent : Node, IZombieBackupDancer
 {
 	public const float RISE_SECONDS = 1.5f;
 
