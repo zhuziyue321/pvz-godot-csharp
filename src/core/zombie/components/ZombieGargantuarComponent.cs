@@ -118,7 +118,15 @@ public partial class ZombieGargantuarComponent : Node
 		THROWING,
 	}
 
-	private Zombie _zombie = null;
+	private IZombieGargantuarHost _zombie = null;
+
+	/// <summary>
+	/// 宿主还活着（`IZombieGargantuarHost` 不是 `GodotObject`，要拿节点本体判）
+	/// </summary>
+	private bool _host_valid()
+	{
+		return _zombie is GodotObject node && GodotObject.IsInstanceValid(node);
+	}
 
 	private Phase _phase = Phase.NORMAL;
 
@@ -135,14 +143,14 @@ public partial class ZombieGargantuarComponent : Node
 
 	private Plant _target = null;
 
-	public void setup(Zombie host)
+	public void setup(IZombieGargantuarHost host)
 	{
 		_zombie = host;
 	}
 
 	public override void _Process(double delta)
 	{
-		if (_zombie == null || !_zombie.is_alive() || _zombie.is_frozen())
+		if (!_host_valid() || !_zombie.is_alive() || _zombie.is_frozen())
 		{
 			return;
 		}
@@ -204,7 +212,7 @@ public partial class ZombieGargantuarComponent : Node
 	/// </summary>
 	public Vector2I _zombie_cell()
 	{
-		BattleMap map = _zombie.find_battle_map();
+		BattleMap map = _zombie.get_battle_map();
 		if (map == null)
 		{
 			return new Vector2I(-1, -1);
@@ -294,7 +302,7 @@ public partial class ZombieGargantuarComponent : Node
 		}
 		int lane = plant.lane;
 		int col = plant.col;
-		Node parent = _zombie.GetParent();
+		Node parent = _zombie.get_host_node().GetParent();
 		if (parent == null)
 		{
 			return;
@@ -312,7 +320,7 @@ public partial class ZombieGargantuarComponent : Node
 			if (other.id == "pvz:spike_rock")
 			{
 				_zombie.take_body_damage(SPIKEROCK_SELF_DAMAGE);
-				other.take_damage(DamageKeys.create(SPIKEROCK_DAMAGE, _zombie, 0,
+				other.take_damage(DamageKeys.create(SPIKEROCK_DAMAGE, _zombie.get_host_node(), 0,
 					DamageKeys.TYPE_NORMAL));
 				continue;
 			}
@@ -336,11 +344,11 @@ public partial class ZombieGargantuarComponent : Node
 		{
 			return;
 		}
-		int damage = _zombie.definition != null
-			&& _zombie.definition.id == "pvz:redeye_gargantuar"
+		int damage = _zombie.get_def() != null
+			&& _zombie.get_def().id == "pvz:redeye_gargantuar"
 			? RED_EYE_DAMAGE
 			: NORMAL_TARGET_DAMAGE;
-		target.take_damage(DamageKeys.create(damage, _zombie, 0, DamageKeys.TYPE_NORMAL));
+		target.take_damage(DamageKeys.create(damage, _zombie.get_host_node(), 0, DamageKeys.TYPE_NORMAL));
 	}
 
 	/// <summary>
@@ -348,21 +356,22 @@ public partial class ZombieGargantuarComponent : Node
 	/// </summary>
 	public Zombie _find_zombie_target()
 	{
-		Node parent = _zombie.GetParent();
+		Node parent = _zombie.get_host_node().GetParent();
 		if (parent == null)
 		{
 			return null;
 		}
+		Zombie self = _zombie as Zombie;
 		Rect2 zombie_rect = _zombie.get_attack_rect();
 		var attack = new Rect2(_zombie.Position + zombie_rect.Position, zombie_rect.Size);
 		Zombie best = null;
 		foreach (Node child in parent.GetChildren())
 		{
-			if (child is not Zombie other || other == _zombie || !other.is_alive())
+			if (child is not Zombie other || other == self || !other.is_alive())
 			{
 				continue;
 			}
-			if (other.lane != _zombie.lane || other.is_mind_controlled())
+			if (other.lane != _zombie.get_lane() || other.is_mind_controlled())
 			{
 				continue;
 			}
@@ -400,7 +409,7 @@ public partial class ZombieGargantuarComponent : Node
 	/// </summary>
 	public Plant _find_plant()
 	{
-		Node parent = _zombie.GetParent();
+		Node parent = _zombie.get_host_node().GetParent();
 		if (parent == null)
 		{
 			return null;
@@ -414,7 +423,7 @@ public partial class ZombieGargantuarComponent : Node
 			{
 				continue;
 			}
-			if (plant.lane != _zombie.lane)
+			if (plant.lane != _zombie.get_lane())
 			{
 				continue;
 			}
@@ -467,7 +476,7 @@ public partial class ZombieGargantuarComponent : Node
 	public void _throw_imp()
 	{
 		_has_object = false;
-		var zombie_animator = _zombie.animator as ZombieAnimator;
+		var zombie_animator = _zombie.get_animator() as ZombieAnimator;
 		if (zombie_animator != null)
 		{
 			zombie_animator.add_hidden_prefixes(THROWN_HIDDEN_PREFIXES);
@@ -483,11 +492,11 @@ public partial class ZombieGargantuarComponent : Node
 			? _zombie.Position.X + MIND_CONTROL_SPAWN_OFFSET
 			: _zombie.Position.X + IMP_OFFSET_X;
 		float vel_x = mind_controlled ? -IMP_THROW_SPEED : IMP_THROW_SPEED;
-		Callable summon = _zombie.summon_service;
+		Callable summon = _zombie.get_summon_service();
 		if (summon.Target != null || summon.Delegate != null)
 		{
-			Variant summoned = summon.Call("pvz:imp", _zombie.lane,
-				new Vector2(spawn_x, 0.0f), _zombie.from_wave);
+			Variant summoned = summon.Call("pvz:imp", _zombie.get_lane(),
+				new Vector2(spawn_x, 0.0f), _zombie.get_wave_number());
 			Zombie imp = summoned.AsGodotObject() as Zombie;
 			if (imp != null && imp.imp != null)
 			{
@@ -531,7 +540,7 @@ public partial class ZombieGargantuarComponent : Node
 
 	public void _play_sound(string path)
 	{
-		if (!_zombie.IsInsideTree())
+		if (!_host_valid() || !_zombie.get_host_node().IsInsideTree())
 		{
 			return;
 		}
@@ -551,8 +560,9 @@ public partial class ZombieGargantuarComponent : Node
 	public void _play_smash_feedback()
 	{
 		_play_sound(SOUND_SMASH);
-		if (_zombie != null && _zombie.IsInsideTree()
-			&& _zombie.GetViewport().GetCamera2D() is BattleCamera camera)
+		Node2D host = _zombie.get_host_node();
+		if (_host_valid() && host.IsInsideTree()
+			&& host.GetViewport().GetCamera2D() is BattleCamera camera)
 		{
 			camera.shake(new Vector2(0.0f, 3.0f));
 		}

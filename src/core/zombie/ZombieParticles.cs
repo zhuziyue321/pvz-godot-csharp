@@ -842,7 +842,7 @@ public partial class ZombieParticles : RefCounted
 	///
 	/// [param at] 已经是草坪层坐标（调用方拿植物的 `position` 算）
 	/// </summary>
-	public static void tall_nut_block(Zombie zombie, Vector2 at)
+	public static void tall_nut_block(Node2D zombie, Vector2 at)
 	{
 		if (zombie == null || !zombie.IsInsideTree())
 		{
@@ -1617,7 +1617,7 @@ public partial class ZombieParticles : RefCounted
 	/// 爆胎（原版 `ZamboniDeath()` / `CatapultDeath()` 的 spike 分支）：
 	/// `FOLEY_TIRE_POP` + `PARTICLE_ZAMBONI_TIRE`（泥块 + 烟两支一起放，同点 `(mPosX+29, mPosY+114)`）
 	/// </summary>
-	public static void vehicle_tire(Zombie zombie)
+	public static void vehicle_tire(Node2D zombie)
 	{
 		if (zombie == null || !zombie.IsInsideTree())
 		{
@@ -1648,7 +1648,7 @@ public partial class ZombieParticles : RefCounted
 	/// 原版是挂到 reanim 轨道上的（`AttachParticleToTrack` / `AddAttachedParticle`，跟着轨道走）；
 	/// 本作只按轨道的固定偏移出生一次（车身基本不动，偏差看不出来），`ParticlesDontFollow` 让烟留在原地飘。
 	/// </summary>
-	public static void vehicle_smoke(Zombie zombie, Vector2 offset)
+	public static void vehicle_smoke(Node2D zombie, Vector2 offset)
 	{
 		if (zombie == null || !zombie.IsInsideTree())
 		{

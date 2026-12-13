@@ -274,7 +274,15 @@ public partial class ZombieBossComponent : Node, IZombieChillGate
 	/// </summary>
 	public const float HEAD_ENTER_HYDRAULIC_POINT = 0.55f;
 
-	private Zombie _zombie = null;
+	private IZombieBossHost _zombie = null;
+
+	/// <summary>
+	/// 宿主还活着（`IZombieBossHost` 不是 `GodotObject`，要拿节点本体判）
+	/// </summary>
+	private bool _host_valid()
+	{
+		return _zombie is GodotObject node && GodotObject.IsInstanceValid(node);
+	}
 
 	private ZombieAnimator _animator = null;
 
@@ -366,7 +374,7 @@ public partial class ZombieBossComponent : Node, IZombieChillGate
 	/// </summary>
 	private GodotDictionary _glow_backup = new GodotDictionary {  };
 
-	public void setup(Zombie host)
+	public void setup(IZombieBossHost host)
 	{
 		_zombie = host;
 		_rng = new RandomNumberGenerator();
@@ -406,24 +414,14 @@ public partial class ZombieBossComponent : Node, IZombieChillGate
 		{
 			return;
 		}
-		_animator = _zombie.animator as ZombieAnimator;
+		_animator = _zombie.get_animator() as ZombieAnimator;
 		if (_animator == null)
 		{
 			Log.Error("僵王：没有 ZombieAnimator，行为组件停摆");
 			return;
 		}
-		_zombie.state = Zombie.State.STUN;
-		_zombie.set_eat_blocked(true);
-		if (_zombie.walk != null)
-		{
-			_zombie.walk.SetProcess(false);
-			_zombie.walk.SetPhysicsProcess(false);
-		}
-		if (_zombie.eat != null)
-		{
-			_zombie.eat.SetProcess(false);
-		}
-		_zombie.ZIndex = TOP_Z_INDEX;
+		_zombie.enter_boss_stun();
+		_zombie.set_z_index(TOP_Z_INDEX);
 		_play("enter");
 		_phase = Phase.ENTER;
 		_install_driver();
@@ -513,11 +511,11 @@ public partial class ZombieBossComponent : Node, IZombieChillGate
 
 	public override void _Process(double delta)
 	{
-		if (_zombie == null || !GodotObject.IsInstanceValid(_zombie))
+		if (!_host_valid())
 		{
 			return;
 		}
-		if (!_dead && _zombie.state == Zombie.State.DIE)
+		if (!_dead && _zombie.is_dying())
 		{
 			return;
 		}
@@ -932,7 +930,7 @@ public partial class ZombieBossComponent : Node, IZombieChillGate
 	public bool _bungees_done()
 	{
 		int alive = 0;
-		foreach (Node child in _zombie.GetParent().GetChildren())
+		foreach (Node child in _zombie.get_host_node().GetParent().GetChildren())
 		{
 			if (child is not Zombie other || !GodotObject.IsInstanceValid(other) || !other.is_alive())
 			{
@@ -1181,7 +1179,7 @@ public partial class ZombieBossComponent : Node, IZombieChillGate
 		{
 			return;
 		}
-		Node parent = _zombie.GetParent();
+		Node parent = _zombie.get_host_node().GetParent();
 		Sprite2D head = _animator.get_sprite("Boss_head");
 		if (parent == null || head == null)
 		{
@@ -1279,11 +1277,11 @@ public partial class ZombieBossComponent : Node, IZombieChillGate
 	/// </summary>
 	public void _kill_buttered_bungees()
 	{
-		if (_zombie == null || _zombie.GetParent() == null)
+		if (!_host_valid() || _zombie.get_host_node().GetParent() == null)
 		{
 			return;
 		}
-		foreach (Node child in _zombie.GetParent().GetChildren())
+		foreach (Node child in _zombie.get_host_node().GetParent().GetChildren())
 		{
 			if (child is not Zombie other || !GodotObject.IsInstanceValid(other) || !other.is_alive())
 			{
@@ -1345,7 +1343,7 @@ public partial class ZombieBossComponent : Node, IZombieChillGate
 		int rows = 5;
 		if (_zombie != null)
 		{
-			BattleMap map = _zombie.find_battle_map();
+			BattleMap map = _zombie.get_battle_map();
 			if (map != null)
 			{
 				rows = Mathf.Max(map.rows, 1);

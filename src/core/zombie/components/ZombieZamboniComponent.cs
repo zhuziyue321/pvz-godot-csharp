@@ -165,9 +165,15 @@ public partial class ZombieZamboniComponent : Node
 
 	public const string ID_ICE_SHROOM = "pvz:ice_shroom";
 
-	private Zombie _zombie = null;
+	private IZombieZamboniHost _zombie = null;
 
-	private BattleMap _map = null;
+	/// <summary>
+	/// 宿主还活着（`IZombieZamboniHost` 不是 `GodotObject`，要拿节点本体判）
+	/// </summary>
+	private bool _host_valid()
+	{
+		return _zombie is GodotObject node && GodotObject.IsInstanceValid(node);
+	}
 
 	/// <summary>
 	/// 轮胎已被地刺扎破（原版 `mFlatTires`）：车停死、不再铺冰 / 碾压，2.8 秒后倒地
@@ -191,10 +197,11 @@ public partial class ZombieZamboniComponent : Node
 	/// </summary>
 	private Vector2 _shake_offset = Vector2.Zero;
 
-	public void setup(Zombie host)
+	public void setup(IZombieZamboniHost host)
 	{
 		_zombie = host;
-		if (host.definition == null || !host.definition.is_zamboni())
+		ZombieDef def = host.get_def();
+		if (def == null || !def.is_zamboni())
 		{
 			SetProcess(false);
 			return;
@@ -205,7 +212,7 @@ public partial class ZombieZamboniComponent : Node
 
 	public override void _Process(double delta)
 	{
-		if (_zombie == null || !GodotObject.IsInstanceValid(_zombie) || !_zombie.is_alive())
+		if (!_host_valid() || !_zombie.is_alive())
 		{
 			return;
 		}
@@ -221,7 +228,7 @@ public partial class ZombieZamboniComponent : Node
 			return;
 		}
 		// 翻车 / 被碾 / 倒地这几段位置不受控，别再写速度或铺冰
-		if (_zombie.state == Zombie.State.DIE || _zombie.state == Zombie.State.MOWERED)
+		if (_zombie.is_dying() || _zombie.is_mowered())
 		{
 			return;
 		}
@@ -248,7 +255,7 @@ public partial class ZombieZamboniComponent : Node
 	/// </summary>
 	public void on_spike_hit()
 	{
-		if (_zombie == null || !GodotObject.IsInstanceValid(_zombie) || !_zombie.is_alive())
+		if (!_host_valid() || !_zombie.is_alive())
 		{
 			return;
 		}
@@ -257,7 +264,7 @@ public partial class ZombieZamboniComponent : Node
 			_flat = true;
 			_flat_left = FLAT_DEATH_SECONDS;
 			// 原版 `mVelX = 0`（`set_speed(0)` 会被夹到 0.01 当「极慢」，爆胎要停死）
-			_zombie.walk?.halt();
+			_zombie.halt_walk();
 			_zombie.set_eat_blocked(true);
 			_apply_body_damage_texture();
 		}
@@ -267,12 +274,12 @@ public partial class ZombieZamboniComponent : Node
 		}
 		_flipped = GD.Randi() % WHEELIE2_ONE_IN == 0 && _zombie.Position.X < WHEELIE2_MAX_X;
 		_zombie.play_zamboni_wheelie(_flipped);
-		ZombieParticles.vehicle_tire(_zombie);
+		ZombieParticles.vehicle_tire(_zombie.get_host_node());
 		// 原版只有 `wheelie1` 那支把烟挂到 `zombie_zamboni_1` 轨 `(35,85)`；`wheelie2` 是车头翻起来，
 		// 不挂车身烟（烟由轮胎粒子那一发自己带）
 		if (!_flipped)
 		{
-			ZombieParticles.vehicle_smoke(_zombie, ZombieParticles.ZAMBONI_SMOKE_OFFSET);
+			ZombieParticles.vehicle_smoke(_zombie.get_host_node(), ZombieParticles.ZAMBONI_SMOKE_OFFSET);
 		}
 	}
 
@@ -294,11 +301,11 @@ public partial class ZombieZamboniComponent : Node
 	/// </summary>
 	public void _advance_body_damage_tiers()
 	{
-		if (_body_damage_tier >= 2 || _zombie.health == null)
+		if (_body_damage_tier >= 2 || !_host_valid() || _zombie.get_health_component() == null)
 		{
 			return;
 		}
-		int index = _zombie._damage_index(_zombie.health.current, _zombie.health.maximum);
+		int index = _zombie.get_body_damage_index();
 		if (index <= _body_damage_tier)
 		{
 			return;
@@ -307,7 +314,7 @@ public partial class ZombieZamboniComponent : Node
 		if (index >= 2)
 		{
 			_set_body_texture(BODY_DAMAGE2_TEXTURE_1, BODY_DAMAGE2_TEXTURE_2);
-			ZombieParticles.vehicle_smoke(_zombie, DAMAGE2_SMOKE_OFFSET);
+			ZombieParticles.vehicle_smoke(_zombie.get_host_node(), DAMAGE2_SMOKE_OFFSET);
 			return;
 		}
 		_set_body_texture(BODY_DAMAGE1_TEXTURE_1, BODY_DAMAGE1_TEXTURE_2);
@@ -342,7 +349,7 @@ public partial class ZombieZamboniComponent : Node
 	{
 		if (_flat)
 		{
-			if (_zombie.animator is not ZombieAnimator animator)
+			if (_zombie.get_animator() is not ZombieAnimator animator)
 			{
 				return 0.0f;
 			}
@@ -350,14 +357,14 @@ public partial class ZombieZamboniComponent : Node
 			// 而 `get_playback_position()` 给的是**资源自身**的秒数（`wheelie1` 只有 0.5 秒）。
 			// 不折算回原版秒数的话 t 永远到不了 0.7，爆胎那 2.8 秒一次都不会抖。
 			float pos = animator.get_playback_position(animator.get_current_animation());
-			float speed = _zombie._zamboni_wheelie_anim_speed(_flipped);
+			float speed = _zombie.get_zamboni_wheelie_anim_speed(_flipped);
 			float t = speed > 0.0001f ? pos / speed : pos;
 			float p = Mathf.Clamp((t - SHAKE_START_SECONDS) / (SHAKE_FULL_SECONDS - SHAKE_START_SECONDS),
 				0.0f, 1.0f);
 			// 原版 `CURVE_EASE_OUT` = `TodCurveInvQuad(t)` = `2t - t²`
 			return 2.0f * p - p * p;
 		}
-		if (_zombie.health != null && _zombie.health.current < SHAKE_LOW_HEALTH)
+		if (_zombie.get_health_component() != null && _zombie.get_health() < SHAKE_LOW_HEALTH)
 		{
 			return 1.0f;
 		}
@@ -369,7 +376,7 @@ public partial class ZombieZamboniComponent : Node
 	/// </summary>
 	private void _set_body_texture(string texture_1, string texture_2)
 	{
-		if (_zombie.animator is not ZombieAnimator animator)
+		if (_zombie.get_animator() is not ZombieAnimator animator)
 		{
 			return;
 		}
@@ -399,10 +406,10 @@ public partial class ZombieZamboniComponent : Node
 	public void _apply_speed_curve()
 	{
 		float x = _zombie.Position.X;
-		if (x > SPEED_CURVE_LIMIT_X && _zombie.walk != null)
+		if (x > SPEED_CURVE_LIMIT_X)
 		{
 			float t = Mathf.Clamp((SPEED_FAST_X - x) / (SPEED_FAST_X - SPEED_SLOW_X), 0.0f, 1.0f);
-			_zombie.walk.set_speed(Mathf.Lerp(SPEED_FAST, SPEED_SLOW, t));
+			_zombie.set_walk_speed(Mathf.Lerp(SPEED_FAST, SPEED_SLOW, t));
 		}
 	}
 
@@ -411,12 +418,12 @@ public partial class ZombieZamboniComponent : Node
 	/// </summary>
 	public void _lay_ice()
 	{
-		BattleMap map = _resolve_map();
+		BattleMap map = _zombie.get_battle_map();
 		if (map == null)
 		{
 			return;
 		}
-		map.lay_ice(_zombie.lane, Mathf.Max(_zombie.Position.X + ICE_AHEAD_X,
+		map.lay_ice(_zombie.get_lane(), Mathf.Max(_zombie.Position.X + ICE_AHEAD_X,
 			_zombie.stage_has_roof ? ICE_MIN_X_ROOF : ICE_MIN_X));
 	}
 
@@ -427,7 +434,7 @@ public partial class ZombieZamboniComponent : Node
 	/// </summary>
 	public void _crush_plants()
 	{
-		Node parent = _zombie.GetParent();
+		Node parent = _zombie.get_host_node().GetParent();
 		if (parent == null)
 		{
 			return;
@@ -436,7 +443,7 @@ public partial class ZombieZamboniComponent : Node
 		var attack = new Rect2(_zombie.Position + attack_rect.Position, attack_rect.Size);
 		foreach (Node child in parent.GetChildren())
 		{
-			if (child is not Plant plant || plant.lane != _zombie.lane)
+			if (child is not Plant plant || plant.lane != _zombie.get_lane())
 			{
 				continue;
 			}
@@ -448,7 +455,7 @@ public partial class ZombieZamboniComponent : Node
 			{
 				continue;
 			}
-			plant.take_damage(DamageKeys.create(SQUISH_DAMAGE, _zombie, 0,
+			plant.take_damage(DamageKeys.create(SQUISH_DAMAGE, _zombie.get_host_node(), 0,
 				DamageKeys.TYPE_SQUISH));
 		}
 	}
@@ -486,24 +493,6 @@ public partial class ZombieZamboniComponent : Node
 			return plant.is_asleep();
 		}
 		return true;
-	}
-
-	/// <summary>
-	/// 从僵尸的父层（`Lawn`）往上取地图；取不到就每帧重试
-	/// </summary>
-	/// <summary>
-	/// 从僵尸的父层（`Lawn`）往上取地图；取不到就每帧重试（入树顺序不保证）
-	/// </summary>
-	public BattleMap _resolve_map()
-	{
-		if (_map != null && GodotObject.IsInstanceValid(_map))
-		{
-			return _map;
-		}
-		Node lawn = _zombie.GetParent();
-		Node candidate = lawn?.GetParent();
-		_map = candidate as BattleMap;
-		return _map;
 	}
 
 	/// <summary>

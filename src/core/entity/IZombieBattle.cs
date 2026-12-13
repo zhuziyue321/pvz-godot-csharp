@@ -53,6 +53,12 @@ public interface IZombieBattle : IEntityPose, IEntityCombat
 	/// <summary>是否冰封（完全不动）</summary>
 	bool is_frozen();
 
+	/// <summary>是否被寒冰减速（`mChilledCounter &gt; 0`；巨人的小鬼要继承这一档）</summary>
+	bool is_chilled();
+
+	/// <summary>当前是否定身 / 抬空段（`set_motion_hold` 期间不推进走位）</summary>
+	void set_motion_hold(bool value);
+
 	/// <summary>是否正从墓碑里往上爬（这一整段不找目标）</summary>
 	bool is_rising();
 
@@ -101,6 +107,15 @@ public interface IZombieBattle : IEntityPose, IEntityCombat
 	/// <summary>是否已被小推车碾过（这一状态不再掉血）</summary>
 	bool is_mowered();
 
+	/// <summary>行为状态是不是走路（原版 `PHASE_ZOMBIE_NORMAL`；动画 / 载具组件据此切动作）</summary>
+	bool is_walking();
+
+	/// <summary>是不是已进入倒地收场（位置不再受控）</summary>
+	bool is_dying();
+
+	/// <summary>本场是不是屋顶（冰车铺冰起点等按场景分档）</summary>
+	bool stage_has_roof { get; }
+
 	#endregion
 
 	#region 数值
@@ -129,11 +144,34 @@ public interface IZombieBattle : IEntityPose, IEntityCombat
 	/// <summary>受击框（原版 `GetZombieRect()`；倒着走时水平镜像）</summary>
 	Rect2 get_zombie_rect();
 
+	/// <summary>本行的战斗地图（水格 / 冰道 / 池面冰封都问它；没入树时为 null）</summary>
+	BattleMap get_battle_map();
+
 	#endregion
 
 	#region 动作
 
-	/// <summary>直接打本体（不经护盾 / 头盔）：残血流失、无头僵尸到边都走这一口</summary>
+	/// <summary>切到走路动作（行为 + 动画一起；`blend_seconds` &gt; 0 时从当前姿势混过去）</summary>
+	bool play_walk(float blend_seconds);
+
+	/// <summary>改走路速度（同步重算动画帧率；`walk` 未建时忽略）</summary>
+	void set_walk_speed(float value);
+
+	/// <summary>按本品种的默认档重抽走速（原版 `PickRandomSpeed()`；雪橇下车用）</summary>
+	void roll_default_walk_speed();
+
+	/// <summary>把走路停死（原版 `mVelX = 0`；冰车爆胎用，区别于 `set_walk_speed(0.01)` 的极慢档）</summary>
+	void halt_walk();
+
+	/// <summary>禁 / 恢复啃食（载具类没有 `eat` 动画，整段不许进 EAT）</summary>
+	void set_eat_blocked(bool value);
+
+	/// <summary>按死亡方法收场（`DeathMethods.BURST` 等；血量一并归零）</summary>
+	void die(StringName method);
+
+	/// <summary>
+	/// 直接打本体（不经护盾 / 头盔）：残血流失、无头僵尸到边都走这一口
+	/// </summary>
 	int take_body_damage(int amount, StringName damage_type = default);
 
 	/// <summary>切到啃食（行为 + 动画一起）</summary>

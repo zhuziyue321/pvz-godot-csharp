@@ -172,9 +172,15 @@ public partial class ZombieDolphinComponent : Node
 
 	public static readonly Rect2 ATTACK_JUMP = new Rect2(50.0f, 0.0f, 20.0f, 115.0f);
 
-	private Zombie _zombie = null;
+	private IZombieDolphinHost _zombie = null;
 
-	private BattleMap _map = null;
+	/// <summary>
+	/// 宿主还活着（`IZombieDolphinHost` 不是 `GodotObject`，要拿节点本体判）
+	/// </summary>
+	private bool _host_valid()
+	{
+		return _zombie is GodotObject node && GodotObject.IsInstanceValid(node);
+	}
 
 	private Phase _phase = Phase.WALKING;
 
@@ -204,10 +210,11 @@ public partial class ZombieDolphinComponent : Node
 
 	private float _jump_cob_x = 0.0f;
 
-	public void setup(Zombie host)
+	public void setup(IZombieDolphinHost host)
 	{
 		_zombie = host;
-		if (host.definition == null || !host.definition.is_dolphin_rider())
+		ZombieDef def = host.get_def();
+		if (def == null || !def.is_dolphin_rider())
 		{
 			SetProcess(false);
 		}
@@ -277,20 +284,20 @@ public partial class ZombieDolphinComponent : Node
 
 	public override void _Process(double delta)
 	{
-		if (_zombie == null || !GodotObject.IsInstanceValid(_zombie) || !_zombie.is_alive())
+		if (!_host_valid() || !_zombie.is_alive())
 		{
 			return;
 		}
-		if (_zombie.state == Zombie.State.DIE || _zombie.state == Zombie.State.MOWERED)
+		if (_zombie.is_dying() || _zombie.is_mowered())
 		{
 			return;
 		}
-		BattleMap map = _resolve_map();
+		BattleMap map = _zombie.get_battle_map();
 		if (map == null)
 		{
 			return;
 		}
-		if (!map.is_pool_stage() || !map.is_pool_row(_zombie.lane))
+		if (!map.is_pool_stage() || !map.is_pool_row(_zombie.get_lane()))
 		{
 			return;
 		}
@@ -367,10 +374,7 @@ public partial class ZombieDolphinComponent : Node
 		_play_foley(Zombie.WATER_EXIT_SOUND);
 		_jump_over_cob = plant.id == COB_CANNON_ID;
 		_jump_cob_x = plant.Position.X;
-		if (_zombie.walk != null)
-		{
-			_zombie.walk.set_speed(_jump_over_cob ? COB_JUMP_SPEED : JUMP_SPEED);
-		}
+		_zombie.set_walk_speed(_jump_over_cob ? COB_JUMP_SPEED : JUMP_SPEED);
 		_phase = Phase.JUMPING;
 		_block_checked = false;
 		_splashed = false;
@@ -419,13 +423,10 @@ public partial class ZombieDolphinComponent : Node
 		_zombie.set_visual_offset(0.0f);
 		_zombie.set_image_draw_offset(Vector2.Zero);
 		_zombie.exit_pool();
-		ZombiePoolSplash.spawn(_zombie, ZombiePoolComponent.SPLASH_OFFSET,
+		ZombiePoolSplash.spawn(_zombie.get_host_node(), ZombiePoolComponent.SPLASH_OFFSET,
 			ZombiePoolComponent.POOL_SPLASH_SCALE, ZombiePoolSplash.Burst.FULL);
 		_zombie.play_walk(0.0f);
-		if (_zombie.walk != null)
-		{
-			_zombie.walk.roll_default_speed();
-		}
+		_zombie.roll_default_walk_speed();
 	}
 
 	/// <summary>
@@ -480,10 +481,7 @@ public partial class ZombieDolphinComponent : Node
 			_splashed = true;
 			_play_splash(JUMP_SPLASH_OFFSET);
 			_play_foley(Zombie.WATER_ENTER_SOUND);
-			if (_zombie.walk != null)
-			{
-				_zombie.walk.set_speed(0.01f);
-			}
+			_zombie.set_walk_speed(0.01f);
 		}
 		if (_anim_left <= 0.0f)
 		{
@@ -527,10 +525,7 @@ public partial class ZombieDolphinComponent : Node
 		_zombie.set_eat_blocked(false);
 		// 原版撞坚果 / 落水都会走 StartWalkAnim → PickRandomSpeed() 的 ..._IN_POOL 分支
 		_jump_over_cob = false;
-		if (_zombie.walk != null)
-		{
-			_zombie.walk.set_speed(IN_POOL_SPEED);
-		}
+		_zombie.set_walk_speed(IN_POOL_SPEED);
 		_zombie.play_walk(0.0f);
 	}
 
@@ -546,14 +541,11 @@ public partial class ZombieDolphinComponent : Node
 		_jump_over_cob = false;
 		_zombie.Position = new Vector2(plant.Position.X + 25.0f, _zombie.Position.Y);
 		_play_foley(BONK_FOLEY);
-		ZombieParticles.tall_nut_block(_zombie, plant.Position + new Vector2(60.0f, -20.0f));
+		ZombieParticles.tall_nut_block(_zombie.get_host_node(), plant.Position + new Vector2(60.0f, -20.0f));
 		_zombie.set_image_draw_offset(new Vector2(0.0f, POOL_DRAW_OFFSET_Y));
 		_zombie.set_zombie_rect_override(new Rect2(20.0f, 0.0f, 42.0f, 115.0f));
 		_zombie.set_eat_blocked(false);
-		if (_zombie.walk != null)
-		{
-			_zombie.walk.set_speed(IN_POOL_SPEED);
-		}
+		_zombie.set_walk_speed(IN_POOL_SPEED);
 		_fall_left = BLOCK_ALTITUDE;
 		_zombie.set_visual_offset(-_fall_left);
 		_zombie.play_walk(0.0f);
@@ -576,7 +568,7 @@ public partial class ZombieDolphinComponent : Node
 	/// </summary>
 	public void _play_splash(Vector2 offset)
 	{
-		ZombiePoolSplash.spawn(_zombie, offset, POOL_SPLASH_SCALE, ZombiePoolSplash.Burst.JUMP);
+		ZombiePoolSplash.spawn(_zombie.get_host_node(), offset, POOL_SPLASH_SCALE, ZombiePoolSplash.Burst.JUMP);
 	}
 
 	public void _play_foley(string path)
@@ -600,7 +592,7 @@ public partial class ZombieDolphinComponent : Node
 		{
 			return null;
 		}
-		Node parent = _zombie.GetParent();
+		Node parent = _zombie.get_host_node().GetParent();
 		if (parent == null)
 		{
 			return null;
@@ -609,7 +601,7 @@ public partial class ZombieDolphinComponent : Node
 		var rect = new Rect2(_zombie.Position + attack.Position, attack.Size);
 		foreach (Node child in parent.GetChildren())
 		{
-			if (child is not Plant plant || !plant.is_alive() || plant.lane != _zombie.lane)
+			if (child is not Plant plant || !plant.is_alive() || plant.lane != _zombie.get_lane())
 			{
 				continue;
 			}
@@ -629,20 +621,5 @@ public partial class ZombieDolphinComponent : Node
 	{
 		return Mathf.Min(a.Position.X + a.Size.X, b.Position.X + b.Size.X)
 			- Mathf.Max(a.Position.X, b.Position.X);
-	}
-
-	/// <summary>
-	/// 从僵尸的父层（`Lawn`）往上取地图；取不到就每帧重试（入树顺序不保证）
-	/// </summary>
-	public BattleMap _resolve_map()
-	{
-		if (_map != null && GodotObject.IsInstanceValid(_map))
-		{
-			return _map;
-		}
-		Node lawn = _zombie.GetParent();
-		Node candidate = lawn?.GetParent();
-		_map = candidate as BattleMap;
-		return _map;
 	}
 }

@@ -28,7 +28,7 @@ namespace Pvz;
 /// 动画 `IEntityAnim` / 战斗 `IEntityCombat`）由 `Entity` 实现，本类只补僵尸特有的
 /// `IZombieBattle`；泳池那一块给 `ZombiePoolComponent` 单独收成 `IZombiePoolHost`；冻 / 减速的门槛由各组件实现 `IZombieChillGate` 自答。
 /// </summary>
-public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost
+public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBobsledHost, IZombieZamboniHost, IZombieDolphinHost, IZombieGargantuarHost, IZombieBossHost
 {
 	/// <summary>
 	/// 走进房子（原版 `Board::ZombiesWon()` 的触发点）：由行走组件到 `BOARD_EDGE` 时发一次
@@ -779,7 +779,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost
 	/// 雪橇车散架 / 下车时跟着下来的队员数（原版 `NUM_BOBSLED_FOLLOWERS = 3`）；
 	/// 由 `BattleManager.spawn_zombie()` 按当前关卡写，0 = 只散架不下人（3-6~3-9 的现状）
 	/// </summary>
-	public int bobsled_rider_count = 0;
+	public int bobsled_rider_count { get; set; } = 0;
 
 	/// <summary>
 	/// 整只不画（原版 `Zombie::Draw()` 的隐形战争分支）：本体与影子都不画，碰撞 / 索敌 / 血量照旧。
@@ -1073,7 +1073,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost
 	/// <summary>
 	/// 本关是不是屋顶（原版 `StageHasRoof()`）：巨人投小鬼的距离要按屋顶缩 180 px
 	/// </summary>
-	public bool stage_has_roof = false;
+	public bool stage_has_roof { get; set; } = false;
 
 	/// <summary>
 	/// 掉战利品的口子（`BattleManager` 注入 → 战斗界面真正生成金币）：掉头那一帧就该掉，
@@ -2742,6 +2742,26 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost
 		StringName name = animator != null ? animator.resolve_role_name(role) : new StringName("");
 		float fps = flipped ? ZombieZamboniComponent.WHEELIE2_ANIM_FPS : ZombieZamboniComponent.WHEELIE1_ANIM_FPS;
 		return _anim_rate_for(name, fps);
+	}
+
+	/// <summary>
+	/// 冰车组件的窄口版折算倍率（`IZombieZamboniHost`；语义同 `_zamboni_wheelie_anim_speed()`）
+	/// </summary>
+	public float get_zamboni_wheelie_anim_speed(bool flipped)
+	{
+		return _zamboni_wheelie_anim_speed(flipped);
+	}
+
+	/// <summary>
+	/// 本体破损档位（`IZombieZamboniHost`）：0 完好 / 1 &lt;2/3 / 2 &lt;1/3
+	/// </summary>
+	public int get_body_damage_index()
+	{
+		if (health == null)
+		{
+			return 0;
+		}
+		return _damage_index(health.current, health.maximum);
 	}
 
 	/// <summary>
@@ -4741,6 +4761,22 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost
 		}
 	}
 
+	/// <summary>
+	/// 按本品种默认档重抽走速（原版 `PickRandomSpeed()`；雪橇下车恢复普通档）
+	/// </summary>
+	public void roll_default_walk_speed()
+	{
+		walk?.roll_default_speed();
+	}
+
+	/// <summary>
+	/// 把走路停死（原版 `mVelX = 0`；冰车爆胎要停死，不是 `set_walk_speed(0.01)` 的极慢）
+	/// </summary>
+	public void halt_walk()
+	{
+		walk?.halt();
+	}
+
 	public bool is_chilled()
 	{
 		return _chill_left > 0.0f;
@@ -5786,6 +5822,48 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost
 		}
 		Variant summoned = summon_service.Call(zombie_id, lane, at, from_wave);
 		return summoned.AsGodotObject() as Zombie;
+	}
+
+	/// <summary>
+	/// 召唤服务（`IZombieGargantuarHost` 窄口）：巨人投小鬼时自己调，保留原版的「服务 + 波次」口径
+	/// </summary>
+	public Callable get_summon_service()
+	{
+		return summon_service;
+	}
+
+	/// <summary>
+	/// 本只所属波次（`IZombieGargantuarHost` 窄口）：召唤出来的小鬼算进同一波
+	/// </summary>
+	public int get_wave_number()
+	{
+		return from_wave;
+	}
+
+	/// <summary>
+	/// 僵王进眩晕（`IZombieBossHost` 窄口）：行为切 `STUN`、停啃、停行走组件
+	/// </summary>
+	public void enter_boss_stun()
+	{
+		state = State.STUN;
+		set_eat_blocked(true);
+		if (walk != null)
+		{
+			walk.SetProcess(false);
+			walk.SetPhysicsProcess(false);
+		}
+		if (eat != null)
+		{
+			eat.SetProcess(false);
+		}
+	}
+
+	/// <summary>
+	/// 抬到指定层级（`IZombieBossHost` 窄口；僵王要压在整行之上）
+	/// </summary>
+	public void set_z_index(int value)
+	{
+		ZIndex = value;
 	}
 
 	/// <summary>

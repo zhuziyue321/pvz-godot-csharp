@@ -67,9 +67,15 @@ public partial class ZombieBobsledComponent : Node
 	/// </summary>
 	public static readonly StringName RIDER_ZOMBIE_ID = "pvz:normal";
 
-	private Zombie _zombie = null;
+	private IZombieBobsledHost _zombie = null;
 
-	private BattleMap _map = null;
+	/// <summary>
+	/// 宿主还活着（`IZombieBobsledHost` 不是 `GodotObject`，要拿节点本体判）
+	/// </summary>
+	private bool _host_valid()
+	{
+		return _zombie is GodotObject node && GodotObject.IsInstanceValid(node);
+	}
 
 	/// <summary>
 	/// 滑行剩余秒数
@@ -103,20 +109,18 @@ public partial class ZombieBobsledComponent : Node
 	/// </summary>
 	private bool _riders_spawned = false;
 
-	public void setup(Zombie host)
+	public void setup(IZombieBobsledHost host)
 	{
 		_zombie = host;
-		if (host.definition == null || !host.definition.is_bobsled())
+		ZombieDef def = host.get_def();
+		if (def == null || !def.is_bobsled())
 		{
 			SetProcess(false);
 			return;
 		}
 		// 滑行段不许啃（原版 `PHASE_ZOMBIE_NORMAL` 之外的相位不找猎物）
 		host.set_eat_blocked(true);
-		if (host.walk != null)
-		{
-			host.walk.set_speed(SLIDE_SPEED);
-		}
+		host.set_walk_speed(SLIDE_SPEED);
 	}
 
 	/// <summary>
@@ -129,19 +133,19 @@ public partial class ZombieBobsledComponent : Node
 
 	public override void _Process(double delta)
 	{
-		if (_zombie == null || !GodotObject.IsInstanceValid(_zombie))
+		if (!_host_valid())
 		{
 			return;
 		}
 		// 死的那一帧 `is_alive()` 已经是 false（`_death_started` 先置位），所以先看相位：
 		// 被小推车碾是整车一起飞（原版 `IsBobsledTeamWithSled()`），不下人；
 		// 其余死法（打爆 / 脱轨）都是原版的「散架」，队员从车里滚出来继续走
-		if (_zombie.state == Zombie.State.DIE)
+		if (_zombie.is_dying())
 		{
 			_spawn_riders_once();
 			return;
 		}
-		if (!_zombie.is_alive() || _zombie.state == Zombie.State.MOWERED)
+		if (!_zombie.is_alive() || _zombie.is_mowered())
 		{
 			return;
 		}
@@ -209,14 +213,11 @@ public partial class ZombieBobsledComponent : Node
 			return;
 		}
 		_dismounting = false;
-		if (_zombie == null || !GodotObject.IsInstanceValid(_zombie) || !_zombie.is_alive())
+		if (!_host_valid() || !_zombie.is_alive())
 		{
 			return;
 		}
-		if (_zombie.walk != null)
-		{
-			_zombie.walk.roll_default_speed();
-		}
+		_zombie.roll_default_walk_speed();
 		_zombie.set_eat_blocked(false);
 		_zombie.play_walk(0.0f);
 		// 原版下车那一下队员跟着一起落地（`PHASE_BOBSLED_CRASHING` 里全员切相位）
@@ -237,7 +238,7 @@ public partial class ZombieBobsledComponent : Node
 			return;
 		}
 		_riders_spawned = true;
-		if (_zombie == null || !GodotObject.IsInstanceValid(_zombie))
+		if (!_host_valid())
 		{
 			return;
 		}
@@ -249,13 +250,13 @@ public partial class ZombieBobsledComponent : Node
 		for (int i = 0; i < count; i++)
 		{
 			float x = _zombie.Position.X + RIDER_OFFSET_X * (i + 1);
-			Zombie rider = _zombie.request_summon(RIDER_ZOMBIE_ID, _zombie.lane, new Vector2(x, 0.0f));
+			Zombie rider = _zombie.request_summon(RIDER_ZOMBIE_ID, _zombie.get_lane(), new Vector2(x, 0.0f));
 			if (rider == null)
 			{
-				Log.Warn($"Bobsled：第 {i + 1} 名队员没下来（{RIDER_ZOMBIE_ID} / 第 {_zombie.lane} 行）");
+				Log.Warn($"Bobsled：第 {i + 1} 名队员没下来（{RIDER_ZOMBIE_ID} / 第 {_zombie.get_lane()} 行）");
 			}
 		}
-		Log.Info($"Bobsled：雪橇散架，放 {count} 名队员下车（第 {_zombie.lane} 行）");
+		Log.Info($"Bobsled：雪橇散架，放 {count} 名队员下车（第 {_zombie.get_lane()} 行）");
 	}
 
 	/// <summary>
@@ -263,7 +264,7 @@ public partial class ZombieBobsledComponent : Node
 	/// </summary>
 	public float _boarding_seconds()
 	{
-		var animator = _zombie.animator as ZombieAnimator;
+		var animator = _zombie.get_animator() as ZombieAnimator;
 		if (animator == null)
 		{
 			return BOARDING_FALLBACK;
@@ -281,12 +282,12 @@ public partial class ZombieBobsledComponent : Node
 	/// </summary>
 	public void _apply_off_ice_damage(float delta)
 	{
-		BattleMap map = _resolve_map();
+		BattleMap map = _zombie.get_battle_map();
 		if (map == null)
 		{
 			return;
 		}
-		if (map.has_ice_at(_zombie.lane, _zombie.Position.X))
+		if (map.has_ice_at(_zombie.get_lane(), _zombie.Position.X))
 		{
 			_off_ice_accum = 0.0f;
 			return;
@@ -299,20 +300,5 @@ public partial class ZombieBobsledComponent : Node
 		}
 		_off_ice_accum -= (float)whole;
 		_zombie.take_body_damage(whole);
-	}
-
-	/// <summary>
-	/// 从僵尸的父层（`Lawn`）往上取地图；取不到就每帧重试（入树顺序不保证）
-	/// </summary>
-	public BattleMap _resolve_map()
-	{
-		if (_map != null && GodotObject.IsInstanceValid(_map))
-		{
-			return _map;
-		}
-		Node lawn = _zombie.GetParent();
-		Node candidate = lawn?.GetParent();
-		_map = candidate as BattleMap;
-		return _map;
 	}
 }
