@@ -1586,9 +1586,11 @@ public partial class BattleManager : Node
 		}
 		if (top != null)
 		{
+			var normal_plant = _get_normal_position_plant(lane, col);
 			// 紫卡升级（原版 `Plant::IsUpgradableTo()`）：只能顶替对应的那张白卡。
+			// 认的是**普通位**那株而不是栈顶 —— 南瓜壳罩着向日葵时，双子向日葵照样能把它顶掉。
 			// 玉米炮另要右邻也是玉米投手（两株一起让位，见 `_consume_upgrade_base()`）
-			if (_is_upgrade_target(top, def.id))
+			if (_is_upgrade_target(normal_plant, def.id))
 			{
 				if (def.id == COB_CANNON_ID)
 				{
@@ -1607,14 +1609,26 @@ public partial class BattleManager : Node
 			{
 				return _has_sleeping_plant_at(lane, col) ? "" : "咖啡豆只能种在睡着的植物上";
 			}
-			// 南瓜头罩在已有植物上（原版 `CanPlantAt(SEED_PUMPKINSHELL)`）：南瓜头不能再套南瓜头
-			if (def.behavior == PlantDef.BEHAVIOR_PUMPKIN && top.definition != null
-				&& top.definition.behavior != PlantDef.BEHAVIOR_PUMPKIN)
+			// 南瓜头罩在已有植物上（原版 `CanPlantAt(SEED_PUMPKINSHELL)`）：南瓜头不能再套南瓜头，
+			// 但玉米加农炮上也不许套（原版先判 `aNormalPlant->mSeedType == SEED_COBCANNON`）
+			if (def.behavior == PlantDef.BEHAVIOR_PUMPKIN)
 			{
-				return "";
+				if (normal_plant != null && normal_plant.id == COB_CANNON_ID)
+				{
+					return "玉米加农炮上不能套南瓜头";
+				}
+				if (top.definition != null && top.definition.behavior != PlantDef.BEHAVIOR_PUMPKIN)
+				{
+					return "";
+				}
 			}
-			// 坚果愈合术：裂开的同种坚果 / 高坚果 / 南瓜头可以再种一次；旧株退场、新株满血顶上
-			if (is_first_aid_target(top, def.id))
+			// 坚果愈合术：裂开的同种坚果 / 高坚果 / 南瓜头可以再种一次；旧株退场、新株满血顶上。
+			// 原版 `CanPlantAt()` 的包扎术分支按卡分开查槽：坚果看普通位、南瓜头看南瓜槽
+			// （南瓜壳罩着裂开的坚果时，旧坚果在壳下面；而换壳看的是壳本身）
+			Plant aid_target = def.behavior == PlantDef.BEHAVIOR_PUMPKIN
+				? _find_stack_plant(lane, col, Plant.PUMPKIN_ID)
+				: normal_plant;
+			if (aid_target != null && is_first_aid_target(aid_target, def.id))
 			{
 				return "";
 			}
@@ -1626,10 +1640,48 @@ public partial class BattleManager : Node
 			}
 			// 水生植物不能种在花盆 / 莲叶这些载体上：花盆在陆地会把它托在干地上，
 			// 莲叶本来就占着水面（原版 `CanPlantAt()` 的 `IsAquaticPlant()` 检查在水池分支之前）。
-			// 例外是猫尾草：原版它本身就算水生、能直接种水面，种在莲叶上时走「紫卡升级」那一支。
-			if (def.is_aquatic() && !(def.id == CATTAIL_ID && top.is_lily_pad()))
+			// 例外是猫尾草：原版它本身就算水生、能直接种水面；种在莲叶上（含南瓜壳罩着莲叶）时
+			// 走「紫卡升级」那一支。
+			bool top_is_pumpkin = top.definition != null && top.definition.behavior == PlantDef.BEHAVIOR_PUMPKIN;
+			var bottom_plant = _get_bottom_plant(lane, col);
+			bool cattail_on_lily = def.id == CATTAIL_ID
+				&& (top.is_lily_pad() || (top_is_pumpkin && bottom_plant != null && bottom_plant.is_lily_pad()));
+			if (def.is_aquatic() && !cattail_on_lily)
 			{
 				return "水生植物只能种在水里";
+			}
+			// 空南瓜壳：原版 `CanPlantAt()` 的普通位判定只认 `aNormalPlant`，空壳里**能再种一株**
+			// （先种南瓜头、后种植物就是这么来的）。垫底莲叶 / 花盆与屋顶那几条限制照旧。
+			if (top_is_pumpkin && normal_plant == null)
+			{
+				if (def.id == CATTAIL_ID)
+				{
+					if (map == null || !map.is_pool_row(lane))
+					{
+						return "水生植物只能种在水里";
+					}
+				}
+				else if (is_upgrade_plant(def.id))
+				{
+					return "紫卡只能种在对应的植物上";
+				}
+				if (def.behavior == PlantDef.BEHAVIOR_SPIKE
+					&& ((map != null && map.is_pool_row(lane)) || (map != null && map.needs_flower_pot())))
+				{
+					return "地刺只能种在地上";
+				}
+				if (bottom_plant != null && bottom_plant.is_lily_pad())
+				{
+					if (def.id == POTATO_MINE_ID)
+					{
+						return "土豆雷只能种在地上";
+					}
+					if (def.behavior == PlantDef.BEHAVIOR_SPIKE)
+					{
+						return "地刺只能种在地上";
+					}
+				}
+				return "";
 			}
 			// 莲叶是载体：上面可以再放一株（南瓜头也能直接罩上去），但地面植物不行 ——
 			// 原版「垫底植物」那一段把土豆雷（`PLANTING_ONLY_ON_GROUND`）和地刺 / 钢地刺
@@ -1744,8 +1796,10 @@ public partial class BattleManager : Node
 			return;
 		}
 		var base_id = new StringName(UPGRADE_BASES[plant_id.ToString()].AsString());
-		var base_plant = get_plant_at(lane, col);
-		if (base_plant == null || base_plant.id != base_id)
+		// 底座按 id 在整栈里找：南瓜壳罩着向日葵 / 莲叶时栈顶是壳，底座在下面。
+		// 原版 `Board::AddPlant()` 冲的也是 `aNormalPlant` / `aUnderPlant`，不是「栈顶」。
+		var base_plant = _find_stack_plant(lane, col, base_id);
+		if (base_plant == null)
 		{
 			return;
 		}
@@ -1913,8 +1967,11 @@ public partial class BattleManager : Node
 			return null;
 		}
 		// 坚果愈合术：旧坚果先退场，新株占同一格（原版 `Board::AddPlant()` 先 `Die()` 旧的、
-		// 再 `AddPlant()` 建一株满血的；拆下来的旧株不掉战利品、不算「铲掉」）
-		var aid_target = get_plant_at(lane, col);
+		// 再 `AddPlant()` 建一株满血的；拆下来的旧株不掉战利品、不算「铲掉」）。
+		// 按卡查槽：坚果找普通位（南瓜壳罩着时在壳下面），南瓜头换壳找南瓜槽本身。
+		var aid_target = target_plant_id == Plant.PUMPKIN_ID
+			? _find_stack_plant(lane, col, Plant.PUMPKIN_ID)
+			: _get_normal_position_plant(lane, col);
 		if (is_first_aid_target(aid_target, target_plant_id))
 		{
 			var repaired_health = aid_target.get_health();
@@ -1983,7 +2040,8 @@ public partial class BattleManager : Node
 			}
 			if (replace_same_nut || is_pumpkin)
 			{
-				var same = get_plant_at(row, col);
+				// 坚果看普通位（可能被南瓜壳罩着），南瓜头看栈顶
+				var same = replace_same_nut ? _find_stack_plant(row, col, body_id) : get_plant_at(row, col);
 				if (same != null && same.is_alive() && same.id == body_id)
 				{
 					same.set_death_cause("column_replace");
@@ -2000,8 +2058,8 @@ public partial class BattleManager : Node
 				extra.set_imitater_target(card.imitater_target);
 			}
 			_apply_night_shadow(extra);
-			var under = get_plant_at(row, col);
-			if (under != null && under.id == Plant.FLOWER_POT_ID && under.is_alive())
+			// 盆可能是垫在南瓜壳下面：按整栈找花盆，而不是只看栈顶
+			if (_find_stack_plant(row, col, Plant.FLOWER_POT_ID) != null)
 			{
 				extra.set_on_flower_pot(true);
 			}
@@ -2161,9 +2219,8 @@ public partial class BattleManager : Node
 		// 镜像补种要照房主那边的叠层口径：垫着花盆的往上抬 5 px、层级按「第几层」给
 		if (from_host)
 		{
-			var below = get_plant_at(lane, col);
-			if (below != null && below.id == Plant.FLOWER_POT_ID && below.is_alive()
-				&& plant_id != Plant.FLOWER_POT_ID)
+			// 花盆可能垫在南瓜壳 / 内层植物下面，按整栈找
+			if (plant_id != Plant.FLOWER_POT_ID && _find_stack_plant(lane, col, Plant.FLOWER_POT_ID) != null)
 			{
 				plant.set_on_flower_pot(true);
 			}
@@ -2192,7 +2249,9 @@ public partial class BattleManager : Node
 		{
 			return false;
 		}
-		var old_key = cell_key(plant.lane, plant.col);
+		int old_lane = plant.lane;
+		int old_col = plant.col;
+		var old_key = cell_key(old_lane, old_col);
 		if (_plant_cells.ContainsKey(old_key))
 		{
 			var stack = _plant_cells[old_key].AsGodotArray();
@@ -2204,6 +2263,7 @@ public partial class BattleManager : Node
 			else
 			{
 				_plant_cells[old_key] = stack;
+				_sync_stack_levels(stack, old_lane, old_col);
 			}
 		}
 		plant.set_cell(lane, col);
@@ -3360,17 +3420,133 @@ public partial class BattleManager : Node
 	#region 内部：实体事件
 
 	/// <summary>
-	/// 登记一株植物到格子的栈里（`stack_level` 由调用方按现有层数先写好）
+	/// 登记一株植物到格子的栈里，并**按原版 `PLANT_ORDER` 归位**（不按种植先后）：
+	/// 莲叶 / 花盆（0）&lt; 普通位（1）&lt; 南瓜壳（2）&lt; 咖啡豆（3）。
+	///
+	/// 先种南瓜壳、再往壳里种植物时，新株要插到壳**下面**：原版一格分
+	/// 「垫底 / 普通 / 南瓜 / 飞行」四个槽，普通位永远压在南瓜壳下，僵尸先啃壳、
+	/// 画面也由壳把内层植物罩住。`stack_level` 统一按插入后的下标重排。
 	/// </summary>
 	public void _register_plant(Plant plant, int lane, int col)
 	{
 		plant.context ??= _get_context();
 		var key = cell_key(lane, col);
 		var stack = _plant_cells.ContainsKey(key) ? _plant_cells[key].AsGodotArray() : new GodotArray();
-		stack.Add(plant);
+		int rank = _plant_stack_rank(plant);
+		int insert_at = stack.Count;
+		for (int index = 0; index < stack.Count; index++)
+		{
+			var other = stack[index].As<Plant>();
+			if (other != null && IsInstanceValid(other) && _plant_stack_rank(other) > rank)
+			{
+				insert_at = index;
+				break;
+			}
+		}
+		stack.Insert(insert_at, plant);
 		_plant_cells[key] = stack;
-		_apply_pumpkin_cover(plant, lane, col);
+		_sync_stack_levels(stack, lane, col);
 		plant.update_z_index();
+	}
+
+	/// <summary>
+	/// 原版 `Plant::CalcRenderOrder()` 的四档（`PLANT_ORDER_LILYPAD / NORMAL / PUMPKIN / FLYER`）。
+	/// 咖啡豆（`SEED_INSTANT_COFFEE`）是原版唯一的「飞行位」植物。
+	/// </summary>
+	private static int _plant_stack_rank(Plant plant)
+	{
+		if (plant == null || plant.definition == null)
+		{
+			return 1;
+		}
+		if (plant.id == Plant.FLOWER_POT_ID || plant.is_lily_pad())
+		{
+			return 0;
+		}
+		if (plant.id == Plant.PUMPKIN_ID)
+		{
+			return 2;
+		}
+		if (plant.definition.behavior == PlantDef.BEHAVIOR_WAKE)
+		{
+			return 3;
+		}
+		return 1;
+	}
+
+	/// <summary>
+	/// 栈内层级重排后同步 `stack_level` / z 序 / 南瓜壳的背壳层（只在真有变化时动节点）
+	/// </summary>
+	private void _sync_stack_levels(GodotArray stack, int lane, int col)
+	{
+		for (int index = 0; index < stack.Count; index++)
+		{
+			var member = stack[index].As<Plant>();
+			if (member == null || !IsInstanceValid(member))
+			{
+				continue;
+			}
+			if (member.stack_level != index)
+			{
+				member.stack_level = index;
+				member.update_z_index();
+			}
+			if (member.id == Plant.PUMPKIN_ID)
+			{
+				_apply_pumpkin_cover(member, lane, col);
+			}
+		}
+	}
+
+	/// <summary>
+	/// 这一格「普通位」上的植物（原版 `GetPlantsOnLawn().mNormalPlant` / `TOPPLANT_ONLY_NORMAL_POSITION`）：
+	/// 跳过垫底的花盆 / 莲叶、南瓜壳和咖啡豆。南瓜壳罩着植物时，普通位那株在壳**下面**。
+	/// </summary>
+	private Plant _get_normal_position_plant(int lane, int col)
+	{
+		foreach (var plant in get_plants_at(lane, col))
+		{
+			if (plant == null || !IsInstanceValid(plant) || !plant.is_alive() || plant.definition == null)
+			{
+				continue;
+			}
+			if (plant.id == Plant.FLOWER_POT_ID || plant.is_lily_pad() || plant.id == Plant.PUMPKIN_ID)
+			{
+				continue;
+			}
+			if (plant.definition.behavior == PlantDef.BEHAVIOR_WAKE)
+			{
+				continue;
+			}
+			return plant;
+		}
+		return null;
+	}
+
+	/// <summary>这一格最底下垫着的那株（花盆 / 莲叶；没有返回 null）</summary>
+	private Plant _get_bottom_plant(int lane, int col)
+	{
+		foreach (var plant in get_plants_at(lane, col))
+		{
+			if (plant != null && IsInstanceValid(plant) && plant.is_alive())
+			{
+				return plant;
+			}
+		}
+		return null;
+	}
+
+	/// <summary>在整格栈里按 id 找一株活着的植物（紫卡底座 / 坚果愈合术要跨过南瓜壳找内层）</summary>
+	private Plant _find_stack_plant(int lane, int col, StringName plant_id)
+	{
+		foreach (var plant in get_plants_at(lane, col))
+		{
+			if (plant != null && IsInstanceValid(plant) && plant.is_alive() && plant.id == plant_id)
+			{
+				return plant;
+			}
+		}
+		return null;
 	}
 
 	/// <summary>
@@ -3423,6 +3599,9 @@ public partial class BattleManager : Node
 			else
 			{
 				_plant_cells[key] = stack;
+				// 中间层被拔掉（南瓜壳被啃穿后内层还在、内层被拔后南瓜壳还在）：
+				// 层级要重新压平，南瓜壳也要重算背壳层
+				_sync_stack_levels(stack, plant.lane, plant.col);
 			}
 		}
 		EmitSignal(SignalName.plant_removed, plant);

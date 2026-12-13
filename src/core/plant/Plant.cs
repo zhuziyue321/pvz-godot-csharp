@@ -1736,8 +1736,12 @@ public partial class Plant : Entity
 	/// 碰撞矩形（原版 `Plant::GetPlantRect()`；坐标 = 草坪层坐标）
 	///
 	/// 默认左右各内缩 10（`Rect(mX+10, mY, mWidth-20, mHeight)`），三个特型照原版单独给：
-	/// 高坚果 `(mX+10, 80 宽)`、南瓜壳 `(mX, 60 宽)`、玉米炮 `(mX, 140x80)`。
+	/// 高坚果 `(mX+10, 80 宽)`、南瓜壳 `(mX, 100 宽)`、玉米炮 `(mX, 140x80)`。
 	/// 僵尸啃食的「重叠 ≥ 20」和撑杆跳的落点判定都吃这个框，别按 80x80 重算。
+	///
+	/// 南瓜壳的 `mWidth` 是 120（`Plant::PlantInitialize()` 的 `SEED_PUMPKINSHELL → mWidth = 120`），
+	/// 所以框从 `mX` 起、宽 `120-20 = 100`，比一格还宽 —— 壳本身就把两格缝都压住了。
+	/// 早先按 60 给，僵尸会多走进壳里 40 px 才开口。
 	/// </summary>
 	public Rect2 get_collision_rect()
 	{
@@ -1747,7 +1751,7 @@ public partial class Plant : Entity
 		}
 		if (id == "pvz:pumpkin")
 		{
-			return new Rect2(Position, new Vector2(COLLISION_SIZE.X - 20.0f, COLLISION_SIZE.Y));
+			return new Rect2(Position, new Vector2(COLLISION_SIZE.X + 20.0f, COLLISION_SIZE.Y));
 		}
 		if (id == "pvz:cob_cannon")
 		{
