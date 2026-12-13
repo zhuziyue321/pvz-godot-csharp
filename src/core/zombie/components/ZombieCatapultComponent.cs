@@ -79,7 +79,7 @@ public partial class ZombieCatapultComponent : Node
 		RELOADING,
 	}
 
-	private Zombie _zombie = null;
+	private IZombieCatapultHost _zombie = null;
 
 	private Phase _phase = Phase.NORMAL;
 
@@ -115,7 +115,7 @@ public partial class ZombieCatapultComponent : Node
 
 	private float _flat_left = 0.0f;
 
-	public void setup(Zombie host)
+	public void setup(IZombieCatapultHost host)
 	{
 		_zombie = host;
 	}
@@ -239,23 +239,17 @@ public partial class ZombieCatapultComponent : Node
 		{
 			return;
 		}
-		Callable service = _zombie.catapult_fire_service;
-		if (service.Target == null && service.Delegate == null)
+		if (!_zombie.can_fire_catapult())
 		{
 			return;
 		}
-		service.Call(_zombie, target);
+		_zombie.fire_catapult(target);
 		_play_fire_sound();
 	}
 
 	public Plant _find_target()
 	{
-		Callable service = _zombie.catapult_target_service;
-		if (service.Target == null && service.Delegate == null)
-		{
-			return null;
-		}
-		return service.Call(_zombie.lane, _zombie.Position.X).AsGodotObject() as Plant;
+		return _zombie.find_catapult_target();
 	}
 
 	/// <summary>
@@ -267,7 +261,7 @@ public partial class ZombieCatapultComponent : Node
 		{
 			return;
 		}
-		var zombie_animator = _zombie.animator as ZombieAnimator;
+		var zombie_animator = _zombie.get_animator() as ZombieAnimator;
 		if (zombie_animator == null)
 		{
 			return;
@@ -281,7 +275,7 @@ public partial class ZombieCatapultComponent : Node
 
 	public void _play_fire_sound()
 	{
-		if (!_zombie.IsInsideTree())
+		if (!_zombie.get_host_node().IsInsideTree())
 		{
 			return;
 		}
@@ -310,17 +304,17 @@ public partial class ZombieCatapultComponent : Node
 		}
 		_flat = true;
 		_flat_left = FLAT_DEATH_SECONDS;
-		_zombie.walk?.set_speed(0.0f);
+		_zombie.set_walk_speed(0.0f);
 		_zombie.set_eat_blocked(true);
 		// 原版 `TakeBodyDamage()` 在 `CatapultDeath()` 之前先 `SetImageOverride("Zombie_catapult_siding",
 		// IMAGE_REANIM_ZOMBIE_CATAPULT_SIDING_DAMAGE)`：车帮换成被打穿那张
-		if (_zombie.animator is ZombieAnimator animator)
+		if (_zombie.get_animator() is ZombieAnimator animator)
 		{
 			animator.set_texture_override(SIDING_TRACK, AssetRegistry.get_texture(SIDING_DAMAGE_TEXTURE));
 		}
 		_zombie.play_catapult_bounce();
-		ZombieParticles.vehicle_tire(_zombie);
-		ZombieParticles.vehicle_smoke(_zombie, ZombieParticles.CATAPULT_SMOKE_OFFSET);
+		ZombieParticles.vehicle_tire(_zombie.get_host_node());
+		ZombieParticles.vehicle_smoke(_zombie.get_host_node(), ZombieParticles.CATAPULT_SMOKE_OFFSET);
 	}
 
 	/// <summary>

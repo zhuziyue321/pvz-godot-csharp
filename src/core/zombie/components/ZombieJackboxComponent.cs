@@ -86,7 +86,7 @@ public partial class ZombieJackboxComponent : Node, IZombieChillGate
 	/// </summary>
 	public const string SOUND_BOING = "res://pak/sounds/boing.ogg";
 
-	private Zombie _zombie = null;
+	private IZombieJackboxHost _zombie = null;
 
 	/// <summary>
 	/// 离炸还有多少 tick（原版 `mPhaseCounter`）
@@ -114,7 +114,7 @@ public partial class ZombieJackboxComponent : Node, IZombieChillGate
 	/// </summary>
 	private bool _vs_legacy = false;
 
-	public void setup(Zombie host)
+	public void setup(IZombieJackboxHost host)
 	{
 		_zombie = host;
 		float distance = (float)GD.RandRange(DISTANCE_MIN, DISTANCE_MAX);
@@ -122,7 +122,11 @@ public partial class ZombieJackboxComponent : Node, IZombieChillGate
 		{
 			distance /= 3.0f;
 		}
-		float speed = host.walk != null ? host.walk.speed : ZombieDef.DEFAULT_WALK_SPEED_MIN;
+		float speed = host.get_walk_speed();
+		if (speed < 0.0f)
+		{
+			speed = ZombieDef.DEFAULT_WALK_SPEED_MIN;
+		}
 		_run_left = (distance / Mathf.Max(speed, 0.01f)) * (float)LIMP_SPEED_FACTOR;
 	}
 
@@ -258,19 +262,19 @@ public partial class ZombieJackboxComponent : Node, IZombieChillGate
 
 	private bool _is_eating()
 	{
-		return _zombie.eat != null && _zombie.eat.target != null;
+		return _zombie.get_eat_target() != null;
 	}
 
 	private bool _is_eating_defender()
 	{
-		Plant prey = _zombie.eat != null ? _zombie.eat.target : null;
+		Plant prey = _zombie.get_eat_target();
 		return prey != null && prey.is_defender();
 	}
 
 	/// <summary>原版 `GetCircleRectOverlap(aPosX, aPosY, JackInTheBoxPlantRadius, aPlant->GetPlantRect())`</summary>
 	private bool _has_plant_in_radius()
 	{
-		Node parent = _zombie.GetParent();
+		Node parent = _zombie.get_host_node().GetParent();
 		if (parent == null)
 		{
 			return false;
@@ -297,15 +301,9 @@ public partial class ZombieJackboxComponent : Node, IZombieChillGate
 	{
 		_popping = true;
 		_pop_left = POP_TICKS;
-		if (_zombie.walk != null)
-		{
-			_zombie.walk.passive = true;
-		}
+		_zombie.set_walk_passive(true);
 		_zombie.set_eat_blocked(true);
-		if (_zombie.eat != null)
-		{
-			_zombie.eat.target = null;
-		}
+		_zombie.clear_eat_target();
 		_zombie.play_jackbox_pop();
 		_play(SOUND_BOING);
 	}
@@ -317,7 +315,7 @@ public partial class ZombieJackboxComponent : Node, IZombieChillGate
 	{
 		_exploded = true;
 		_play(SOUND_EXPLOSION);
-		Node parent = _zombie.GetParent();
+		Node parent = _zombie.get_host_node().GetParent();
 		Vector2 center = _zombie.get_zombie_rect().GetCenter();
 		/* 原版魅惑小丑只炸僵尸（`KillAllZombiesInRadius(..., 127)`），不炸植物 */
 		bool mind_controlled = _zombie.is_mind_controlled();
@@ -325,13 +323,13 @@ public partial class ZombieJackboxComponent : Node, IZombieChillGate
 		{
 			foreach (Node child in parent.GetChildren())
 			{
-				if (child is Zombie other && other != _zombie && other.is_zombie_side()
-					&& other.lane == _zombie.lane && other.is_alive())
+				if (child is Zombie other && !ReferenceEquals(other.get_host_node(), _zombie.get_host_node())
+					&& other.is_zombie_side() && other.lane == _zombie.get_lane() && other.is_alive())
 				{
 					// 原版走 `KillAllZombiesInRadius()`：圆心到**僵尸矩形**的最近距离 ≤ 115（不是点位差）
 					if (Bullet._distance_to_rect(center, other.get_zombie_rect()) <= ZOMBIE_RADIUS)
 					{
-						other.take_damage(DamageKeys.create(EXPLODE_DAMAGE, _zombie, 0,
+						other.take_damage(DamageKeys.create(EXPLODE_DAMAGE, _zombie.get_host_node(), 0,
 							DamageKeys.TYPE_EXPLOSION));
 					}
 				}
@@ -347,18 +345,18 @@ public partial class ZombieJackboxComponent : Node, IZombieChillGate
 					float distance = center.DistanceTo(plant.get_collision_rect().GetCenter());
 					if (distance <= PLANT_RADIUS)
 					{
-						plant.take_damage(DamageKeys.create(EXPLODE_DAMAGE, _zombie, 0,
+						plant.take_damage(DamageKeys.create(EXPLODE_DAMAGE, _zombie.get_host_node(), 0,
 							DamageKeys.TYPE_EXPLOSION));
 					}
 				}
 			}
-			ZombieParticles.jackbox_explode(parent, center, _zombie.ZIndex);
+			ZombieParticles.jackbox_explode(parent, center, _zombie.get_host_node().ZIndex);
 		}
 		// 砸罐子关：3×3 内的罐子跟着炸开（原版 `Challenge::ScaryPotterJackExplode()`）
 		CoreEvents.emit(CoreEvents.BATTLE_JACKBOX_EXPLODED, new GodotDictionary
 		{
-			{ "zombie", (Variant)_zombie },
-			{ "lane", (Variant)_zombie.lane },
+			{ "zombie", (Variant)_zombie.get_host_node() },
+			{ "lane", (Variant)_zombie.get_lane() },
 			{ "position", (Variant)center },
 		});
 		_zombie.disappear("jackbox_explode");
@@ -369,7 +367,7 @@ public partial class ZombieJackboxComponent : Node, IZombieChillGate
 	/// </summary>
 	public void _play(string path)
 	{
-		if (!_zombie.IsInsideTree())
+		if (!_zombie.get_host_node().IsInsideTree())
 		{
 			return;
 		}

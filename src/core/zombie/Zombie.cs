@@ -28,7 +28,7 @@ namespace Pvz;
 /// 动画 `IEntityAnim` / 战斗 `IEntityCombat`）由 `Entity` 实现，本类只补僵尸特有的
 /// `IZombieBattle`；泳池那一块给 `ZombiePoolComponent` 单独收成 `IZombiePoolHost`；冻 / 减速的门槛由各组件实现 `IZombieChillGate` 自答。
 /// </summary>
-public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBobsledHost, IZombieZamboniHost, IZombieDolphinHost, IZombieGargantuarHost, IZombieBossHost, IZombieClimbHost, IZombieImpHost, IZombieLadderHost, IZombieYetiHost, IZombieNewspaperHost
+public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBobsledHost, IZombieZamboniHost, IZombieDolphinHost, IZombieGargantuarHost, IZombieBossHost, IZombieClimbHost, IZombieImpHost, IZombieLadderHost, IZombieYetiHost, IZombieNewspaperHost, IZombieJackboxHost, IZombieVaultHost, IZombieCatapultHost
 {
 	/// <summary>
 	/// 走进房子（原版 `Board::ZombiesWon()` 的触发点）：由行走组件到 `BOARD_EDGE` 时发一次
@@ -2859,6 +2859,64 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	public void connect_shield_depleted(Callable handler)
 	{
 		Connect(SignalName.shield_depleted, handler);
+	}
+
+	/// <summary>
+	/// 当前走速（`IZombieJackboxHost`；没建行走组件时返回 -1，由调用方兜底）
+	/// </summary>
+	public float get_walk_speed()
+	{
+		return walk != null ? walk.speed : -1.0f;
+	}
+
+	/// <summary>
+	/// 当前啃食目标（`IZombieJackboxHost`；没在啃返回 null）
+	/// </summary>
+	public Plant get_eat_target()
+	{
+		return eat != null ? eat.target : null;
+	}
+
+	/// <summary>
+	/// 断掉啃食目标（`IZombieJackboxHost`；爆盒瞬间松口）
+	/// </summary>
+	public void clear_eat_target()
+	{
+		if (eat != null)
+		{
+			eat.target = null;
+		}
+	}
+
+	/// <summary>
+	/// 有没有投石车开火服务（`IZombieCatapultHost`）
+	/// </summary>
+	public bool can_fire_catapult()
+	{
+		return _callable_valid(catapult_fire_service);
+	}
+
+	/// <summary>
+	/// 投石车开火（`IZombieCatapultHost`）：服务自己建子弹，宿主只转发
+	/// </summary>
+	public void fire_catapult(Plant target)
+	{
+		if (_callable_valid(catapult_fire_service))
+		{
+			catapult_fire_service.Call(this, target);
+		}
+	}
+
+	/// <summary>
+	/// 投石车找目标（`IZombieCatapultHost`）：按本行 + 当前 x 问服务
+	/// </summary>
+	public Plant find_catapult_target()
+	{
+		if (!_callable_valid(catapult_target_service))
+		{
+			return null;
+		}
+		return catapult_target_service.Call(get_lane(), Position.X).AsGodotObject() as Plant;
 	}
 
 	/// <summary>

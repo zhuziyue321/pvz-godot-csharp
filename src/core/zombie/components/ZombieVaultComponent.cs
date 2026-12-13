@@ -93,7 +93,7 @@ public partial class ZombieVaultComponent : Node
 	/// </summary>
 	public const float PHASE_MAX_STEP = 0.5f;
 
-	private Zombie _zombie = null;
+	private IZombieVaultHost _zombie = null;
 
 	/// <summary>
 	/// 是否正在腾空（只记这一段插值，状态在 `Zombie.State.VAULT`）
@@ -125,7 +125,7 @@ public partial class ZombieVaultComponent : Node
 	/// </summary>
 	private float _last_run_phase = -1.0f;
 
-	public void setup(Zombie host)
+	public void setup(IZombieVaultHost host)
 	{
 		_zombie = host;
 	}
@@ -236,7 +236,7 @@ public partial class ZombieVaultComponent : Node
 	{
 		_zombie.Position = new Vector2(plant.Position.X, _zombie.Position.Y - BLOCK_DROP_Y);
 		_play_foley(BONK_FOLEY);
-		ZombieParticles.tall_nut_block(_zombie, plant.Position + BLOCK_PARTICLE_OFFSET);
+		ZombieParticles.tall_nut_block(_zombie.get_host_node(), plant.Position + BLOCK_PARTICLE_OFFSET);
 		_jumping = false;
 		_zombie.finish_vault();
 	}
@@ -246,7 +246,7 @@ public partial class ZombieVaultComponent : Node
 	/// </summary>
 	public float _jump_duration()
 	{
-		var animator = _zombie.animator as ZombieAnimator;
+		var animator = _zombie.get_animator() as ZombieAnimator;
 		float length = animator != null ? animator.get_current_animation_length() : 0.0f;
 		if (length <= 0.0f)
 		{
@@ -266,7 +266,7 @@ public partial class ZombieVaultComponent : Node
 	/// </summary>
 	public void _advance_run_dust()
 	{
-		ReanimAnimator animator = _zombie.animator;
+		ReanimAnimator animator = _zombie.get_animator();
 		if (animator == null)
 		{
 			return;
@@ -307,7 +307,7 @@ public partial class ZombieVaultComponent : Node
 			}
 			if (distance < advance)
 			{
-				ZombieParticles.dust_foot(_zombie);
+				_zombie.spawn_foot_dust();
 			}
 		}
 	}
@@ -320,7 +320,7 @@ public partial class ZombieVaultComponent : Node
 	/// </summary>
 	public Plant _find_target()
 	{
-		Node parent = _zombie.GetParent();
+		Node parent = _zombie.get_host_node().GetParent();
 		if (parent == null)
 		{
 			return null;
@@ -329,7 +329,7 @@ public partial class ZombieVaultComponent : Node
 		var rect = new Rect2(_zombie.Position + zombie_rect.Position, zombie_rect.Size);
 		foreach (Node child in parent.GetChildren())
 		{
-			if (child is not Plant plant || !plant.is_alive() || plant.lane != _zombie.lane)
+			if (child is not Plant plant || !plant.is_alive() || plant.lane != _zombie.get_lane())
 			{
 				continue;
 			}
