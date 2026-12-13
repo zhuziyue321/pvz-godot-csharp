@@ -928,8 +928,7 @@ public partial class ZombieAnimator : ReanimAnimator
 		{
 			return;
 		}
-		_hit_flash_shader = new Shader();
-		_hit_flash_shader.Code = HIT_FLASH_SHADER;
+		_hit_flash_shader = _make_flash_shader();
 		string helmet_track = Zombie.get_gear_track(definition.helmet_kind).ToString();
 		string shield_track = Zombie.get_gear_track(definition.shield_kind).ToString();
 		foreach (Sprite2D sprite in sprites)
