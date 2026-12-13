@@ -211,6 +211,17 @@ public partial class PvpLevel : BattleLevel
                 Log.Warn("[pvp] 选边取消，本局退回固定卡组");
             }
         }
+        // 屋顶：花盆先铺（电视版 `CutScene::AddFlowerPots()`，本作冒险 5-x 也是 `plant_flower_pot_columns(4)`），
+        // 同时把屋顶清洁车强开（`InitLawnMowers()` 的 VS 分支不看冒险商店）。
+        if (PvpSettings.is_roof() && screen.get_battle_manager() is { } roof_manager)
+        {
+            roof_manager.roof_cleaner_owned = true;
+            await plant_flower_pot_columns(PvpRules.OPENING_UNDER_PLANT_COLUMNS, roof_manager.get_row_count());
+            if (_is_cancelled())
+            {
+                return;
+            }
+        }
         // 泳池：水池行的推车一律是池子清洁车（电视版 `Board::InitLawnMowers()` 的 VS 分支强开，
         // 不看冒险商店买没买）。要在 `init_lawn_mover()` 之前置位才会生效。
         if (PvpSettings.is_pool() && screen.get_battle_manager() is { } pool_manager)

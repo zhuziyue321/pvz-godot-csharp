@@ -134,6 +134,8 @@ public partial class PvpProbe : Node2D
 
             await _check_pool_battle(true);
 
+            await _check_roof_battle();
+
             await _check_battle();
         }
 
@@ -516,6 +518,30 @@ public partial class PvpProbe : Node2D
                 || fog_level.starting_cards[0] != PvpDraftRules.LOCKED_PLANT_NIGHT)
             {
                 _fail("泳池夜雾应 150 起手、不落阳光、第 0 张阳光菇");
+            }
+        }
+
+        // 设置切到屋顶白天：场地换屋顶、起手 50 / 天降阳光照旧
+        PvpSettings.scene = 4;
+
+        var roof_level = BattleLevels.create(loader.registries, "pvp:duel");
+
+        PvpSettings.scene = 0;
+
+        if (roof_level == null)
+        {
+            _fail("屋顶对战关卡建不起来（pvp:duel）");
+        }
+        else
+        {
+            Log.Info(
+                $"probe: roof level scene={roof_level.scene_id} sun={roof_level.starting_sun} sky={roof_level.drop_sky_sun}"
+            );
+
+            if (roof_level.scene_id != BattleScenes.ROOF || roof_level.starting_sun != PvpRules.START_SUN
+                || !roof_level.drop_sky_sun)
+            {
+                _fail("屋顶白天应为 pvz:roof、50 起手、照常天降阳光");
             }
         }
 
@@ -2599,30 +2625,47 @@ public partial class PvpProbe : Node2D
             _fail("VS 水路应为「除蹦极外全员可下水」");
         }
 
-        // 助战垫子：第一轮每行水一张（第 0 列），第二轮往右长一格
+        // 开局：两条水行第 0~3 列各预铺一张睡莲（`CutScene::PlaceLawnItems()` 188-192）
         var water_row = map.pool_rows[0];
 
+        var opening_pads = 0;
+
+        for (var col = 0; col < PvpRules.OPENING_UNDER_PLANT_COLUMNS; col++)
+        {
+            var pad = manager.get_plant_at(water_row, col);
+            if (pad != null && pad.is_lily_pad())
+            {
+                opening_pads++;
+            }
+        }
+
+        // 助战垫子：开局占了 0~3，第一轮补第 4 列，第二轮补第 5 列
         var first = director.add_under_plants();
 
-        var pad0 = manager.get_plant_at(water_row, 0);
+        var pad4 = manager.get_plant_at(water_row, 4);
 
         var second = director.add_under_plants();
 
-        var pad1 = manager.get_plant_at(water_row, 1);
+        var pad5 = manager.get_plant_at(water_row, 5);
 
         Log.Info(
-            $"probe: under plants first={first} second={second} "
-                + $"pad0={(pad0 != null && pad0.is_lily_pad())} pad1={(pad1 != null && pad1.is_lily_pad())}"
+            $"probe: under plants opening={opening_pads} first={first} second={second} "
+                + $"pad4={(pad4 != null && pad4.is_lily_pad())} pad5={(pad5 != null && pad5.is_lily_pad())}"
         );
 
-        if (first <= 0 || pad0 == null || !pad0.is_lily_pad())
+        if (opening_pads != PvpRules.OPENING_UNDER_PLANT_COLUMNS)
         {
-            _fail("助战垫子没给水行补上第 0 列的睡莲");
+            _fail($"泳池开局应预铺 {PvpRules.OPENING_UNDER_PLANT_COLUMNS} 张睡莲，实际 {opening_pads}");
         }
 
-        if (second <= 0 || pad1 == null || !pad1.is_lily_pad())
+        if (first <= 0 || pad4 == null || !pad4.is_lily_pad())
         {
-            _fail("助战垫子第二轮没往右长到第 1 列");
+            _fail("助战垫子第一轮没补到第 4 列（开局已占 0~3）");
+        }
+
+        if (second <= 0 || pad5 == null || !pad5.is_lily_pad())
+        {
+            _fail("助战垫子第二轮没补到第 5 列");
         }
 
         // 墓碑不落水：开局两座固定碑 + 场上所有碑都不该在水行
@@ -2677,6 +2720,115 @@ public partial class PvpProbe : Node2D
         if (pool_level_def != null && pool_level_def.drop_sky_sun == fog)
         {
             _fail($"{(fog ? "雾夜不该天降阳光" : "泳池白天该照常天降阳光")}");
+        }
+
+        screen.QueueFree();
+
+        await _frames(4);
+
+        PvpSettings.scene = 0;
+    }
+
+    /// <summary>
+    /// 屋顶场景整局起来一遍：5 行、第 0~3 列预铺花盆（`plant_flower_pot_columns(4)`）、
+    /// 免费向日葵种在盆上、屋顶清洁车强开、助战花盆每轮把盆链往右长一格。
+    /// </summary>
+    private async Task _check_roof_battle()
+    {
+        PvpSettings.scene = 4;
+
+        var scene = PvpSettings.scene_id().ToString();
+
+        var screen = await _spawn_battle(scene);
+
+        if (screen == null)
+        {
+            PvpSettings.scene = 0;
+
+            return;
+        }
+
+        var manager = screen.get_battle_manager();
+
+        var director = screen.FindChild("PvpDirector", true, false) as PvpDirector;
+
+        var map = manager != null ? manager.get_map() : null;
+
+        if (manager == null || map == null || director == null)
+        {
+            _fail("屋顶局没起全（管理器 / 地图 / 导演缺一个）");
+
+            screen.QueueFree();
+
+            await _frames(4);
+
+            PvpSettings.scene = 0;
+
+            return;
+        }
+
+        var pots = 0;
+
+        for (var lane = 0; lane < manager.get_row_count(); lane++)
+        {
+            var pot = manager.get_plant_at(lane, PvpRules.OPENING_UNDER_PLANT_COLUMNS - 1);
+            if (pot != null && pot.id == PvpRules.UNDER_PLANT_POT_ID)
+            {
+                pots++;
+            }
+        }
+
+        var opening_sun = manager.get_plant_at(1, 0);
+
+        Log.Info(
+            $"probe: roof battle rows={manager.get_row_count()} roof={map.is_roof_stage()} needs_pot={map.needs_flower_pot()} "
+                + $"pots={pots} sun_plant={(opening_sun != null ? opening_sun.id.ToString() : "null")} "
+                + $"sun={screen.get_seed_bank()?.sun} brains={director.get_brains()}"
+        );
+
+        if (!map.is_roof_stage() || !map.needs_flower_pot())
+        {
+            _fail("屋顶场景的地图不是屋顶（ROOF 没生效）");
+        }
+
+        if (manager.get_row_count() != 5)
+        {
+            _fail($"屋顶应是 5 行，实际 {manager.get_row_count()}");
+        }
+
+        if (pots != manager.get_row_count())
+        {
+            _fail($"屋顶开局应每行第 0~{PvpRules.OPENING_UNDER_PLANT_COLUMNS - 1} 列都有花盆，只有 {pots} 行有");
+        }
+
+        if (opening_sun == null || opening_sun.id != PvpRules.OPENING_PLANT_ID)
+        {
+            _fail("屋顶开局的免费向日葵没种上（花盆没先铺？）");
+        }
+
+        // 助战花盆：开局占 0~3，第一轮每行补第 4 列
+        var added = director.add_under_plants();
+
+        var row0_pot4 = manager.get_plant_at(0, 4);
+
+        var row4_pot4 = manager.get_plant_at(4, 4);
+
+        Log.Info(
+            $"probe: roof under plants added={added} "
+                + $"p0={(row0_pot4 != null ? row0_pot4.id.ToString() : "null")} "
+                + $"p4={(row4_pot4 != null ? row4_pot4.id.ToString() : "null")}"
+        );
+
+        if (added != manager.get_row_count() || row0_pot4 == null || row0_pot4.id != PvpRules.UNDER_PLANT_POT_ID
+            || row4_pot4 == null || row4_pot4.id != PvpRules.UNDER_PLANT_POT_ID)
+        {
+            _fail("助战花盆没给 5 行都补上第 4 列");
+        }
+
+        if (director.get_brains() != PvpRules.starting_brains(PvpRules.BalanceMode.TvBalanced)
+            || (screen.get_seed_bank() != null && screen.get_seed_bank().sun != PvpRules.START_SUN))
+        {
+            _fail("屋顶白天开局应仍是 50 阳光 / 50 脑");
         }
 
         screen.QueueFree();

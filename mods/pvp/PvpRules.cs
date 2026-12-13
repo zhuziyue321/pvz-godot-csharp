@@ -309,13 +309,23 @@ public static class PvpRules
         "前院夜晚（两边 150 起手 / 不落阳光 / 夜行植物 +25 / 植物先选）",
         "泳池白天（6 行 / 水行要睡莲 / 池子替推车 / 每 30 秒补一张垫子）",
         "泳池夜雾（泳池规则 + 夜晚规则：150 起手 / 不落阳光 / 夜行 +25 / 植物先选）",
+        "屋顶白天（5 行 / 要花盆才种得下 / 屋顶清洁车 / 每 30 秒补一张花盆）",
     };
 
     /// <summary>助力垫子：泳池场景每 30 秒给每行的最左空格补一张睡莲（`Challenge::UpdateVSAddPlants()` 的 `3000` tick）</summary>
     public const float UNDER_PLANT_INTERVAL_SECONDS = 30.0f;
 
-    /// <summary>助力垫子的卡 id（泳池 `SEED_LILYPAD`；屋顶 `SEED_FLOWERPOT` 留给以后的屋顶场景）</summary>
+    /// <summary>助力垫子的卡 id：泳池 `SEED_LILYPAD`</summary>
     public static readonly StringName UNDER_PLANT_ID = "pvz:lily_pad";
+
+    /// <summary>屋顶版的同一张：`SEED_FLOWERPOT`（`Challenge::UpdateVSAddPlants()` 的屋顶分支）</summary>
+    public static readonly StringName UNDER_PLANT_POT_ID = "pvz:flower_pot";
+
+    /// <summary>
+    /// 开局预铺几列垫子：泳池两行水各第 0~3 列一张睡莲（电视版 `CutScene::PlaceLawnItems()` 188-192）；
+    /// 屋顶同数由关卡自己 `plant_flower_pot_columns(4)` 铺。
+    /// </summary>
+    public const int OPENING_UNDER_PLANT_COLUMNS = 4;
 
     /// <summary>死斗期冷却缩短的倍数（原作：冷却 /3）</summary>
     public const float SUDDEN_DEATH_COOLDOWN_SCALE = 3.0f;

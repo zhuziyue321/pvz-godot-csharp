@@ -115,6 +115,12 @@ public partial class PvpDirector : BattleMode
     /// <summary>本局是不是泳池场景（6 行、中间两行是水）：决定水路口径与助战垫子</summary>
     private bool _pool_stage = false;
 
+    /// <summary>本局有没有「助力垫子」这一支（泳池睡莲 / 屋顶花盆）</summary>
+    private bool _has_under_plants = false;
+
+    /// <summary>本轮要补的垫子卡（泳池 `pvz:lily_pad`、屋顶 `pvz:flower_pot`）</summary>
+    private StringName _under_plant_id = PvpRules.UNDER_PLANT_ID;
+
     /// <summary>距下一次补助力垫子还有多少秒（泳池 / 屋顶才有，见 `_tick_under_plants()`）</summary>
     private float _under_plants_countdown = 0.0f;
 
@@ -329,6 +335,9 @@ public partial class PvpDirector : BattleMode
         // 冒险那张白名单在这里换成 VS 口径；同时开「每 30 秒补垫子」的计时
         _pool_stage = _map.is_pool_stage();
         ZombieWaves.vs_pool_all = _pool_stage;
+        var roof_stage = _map.is_roof_stage();
+        _has_under_plants = _pool_stage || roof_stage;
+        _under_plant_id = roof_stage ? PvpRules.UNDER_PLANT_POT_ID : PvpRules.UNDER_PLANT_ID;
         _under_plants_countdown = PvpRules.UNDER_PLANT_INTERVAL_SECONDS;
 
         // 选边结果决定谁用哪套设备：1P = 鼠标、2P = 键盘（没走选边就还是「鼠标种植物」）
@@ -613,6 +622,7 @@ public partial class PvpDirector : BattleMode
     /// <summary>
     /// 开局布置（照电视版 `CutScene::PlaceLawnItems()` 的对战分支）：
     ///   · 第 1 行与倒数第 2 行：第 8 列一座墓碑（正好替那一行的靶子挡子弹）+ 第 0 列一株免费向日葵；
+    ///   · 泳池：两条水行第 0~3 列各预铺一张睡莲；
     ///   · 设置里的「开局墓碑数」是**这两座之外**的额外随机碑（默认 0，即电视版原样）。
     ///
     /// 送的那株向日葵不计阳光、直接 `spawn_plant_at()`（与关卡预摆睡莲同一条路），
@@ -637,10 +647,39 @@ public partial class PvpDirector : BattleMode
             {
                 _dress_grave(manager.spawn_grave_at(lane, PvpRules.OPENING_GRAVE_COL, false));
             }
-            if (manager.get_plant_at(lane, PvpRules.OPENING_PLANT_COL) == null)
+            var at = manager.get_plant_at(lane, PvpRules.OPENING_PLANT_COL);
+            // 屋顶这一格「有植物」其实可能只是花盆：盆上空着照样要种向日葵
+            if (at == null || at.id == PvpRules.UNDER_PLANT_POT_ID)
             {
-                manager.spawn_plant_at(PvpRules.OPENING_PLANT_ID, lane, PvpRules.OPENING_PLANT_COL);
+                // `from_host: true` 借用「叠层」口径：屋顶预先铺了花盆，向日葵要种在盆上
+                // （普通路径会判「这一格已有植物」直接跳过）。垫着盆时它会自己抬 5 px。
+                var sown = manager.spawn_plant_at(PvpRules.OPENING_PLANT_ID, lane, PvpRules.OPENING_PLANT_COL, 0, true);
+                if (sown == null)
+                {
+                    Log.Warn($"[pvp] 开局向日葵没种上（{lane}, {PvpRules.OPENING_PLANT_COL}），上面是 {at?.id}");
+                }
             }
+        }
+
+        // 泳池：两条水行的第 0~3 列各预铺一张睡莲（`CutScene::PlaceLawnItems()` 188-192）
+        if (_pool_stage && _map != null)
+        {
+            var pads = 0;
+            foreach (var lane in _map.pool_rows)
+            {
+                for (var col = 0; col < PvpRules.OPENING_UNDER_PLANT_COLUMNS; col++)
+                {
+                    if (manager.get_plant_at(lane, col) != null)
+                    {
+                        continue;
+                    }
+                    if (manager.spawn_plant_at(PvpRules.UNDER_PLANT_ID, lane, col) != null)
+                    {
+                        pads++;
+                    }
+                }
+            }
+            Log.Info($"[pvp] 开局泳池：预铺睡莲 {pads} 张（第 0~{PvpRules.OPENING_UNDER_PLANT_COLUMNS - 1} 列）");
         }
 
         _sow_extra_graves(Mathf.Max(0, _start_graves));
@@ -1159,7 +1198,7 @@ public partial class PvpDirector : BattleMode
     /// </summary>
     private void _tick_under_plants(float delta)
     {
-        if (!_pool_stage)
+        if (!_has_under_plants)
         {
             return;
         }
@@ -1175,7 +1214,7 @@ public partial class PvpDirector : BattleMode
     /// <summary>补一轮助力垫子（探针直接调这一支，省得等 30 秒）；返回这一轮铺了几张</summary>
     public int add_under_plants()
     {
-        if (!_pool_stage || manager == null || _map == null)
+        if (!_has_under_plants || manager == null || _map == null)
         {
             return 0;
         }
@@ -1183,21 +1222,26 @@ public partial class PvpDirector : BattleMode
         var rows = manager.get_row_count();
         for (var lane = 0; lane < rows; lane++)
         {
-            if (!_map.can_use_row(lane) || !_map.is_pool_row(lane))
+            if (!_map.can_use_row(lane))
             {
                 continue;
             }
-            var col = _under_plant_col(lane);
+            // 睡莲只铺水里；花盆每行都铺（屋顶整条草坪都要盆）
+            if (_pool_stage && !_map.is_pool_row(lane))
+            {
+                continue;
+            }
+            var col = _under_plant_col(lane, _under_plant_id);
             if (col < 0 || col > PvpRules.PLANT_MAX_COL)
             {
                 continue;
             }
             if (!string.IsNullOrEmpty(
-                manager.get_plant_place_reject_reason(PvpRules.UNDER_PLANT_ID, lane, col)))
+                manager.get_plant_place_reject_reason(_under_plant_id, lane, col)))
             {
                 continue;
             }
-            if (manager.spawn_plant_at(PvpRules.UNDER_PLANT_ID, lane, col) != null)
+            if (manager.spawn_plant_at(_under_plant_id, lane, col) != null)
             {
                 placed++;
             }
@@ -1213,14 +1257,13 @@ public partial class PvpDirector : BattleMode
     /// 这一行该补垫子的列（`Challenge::GetUnderPlantCol()`）：
     /// 第 0 列没睡莲就是 0；否则取「最左那张右边空着的睡莲」的右边一格。没得补返回 -1。
     /// </summary>
-    private int _under_plant_col(int lane)
+    private int _under_plant_col(int lane, StringName under_id)
     {
         var has_base = false;
         var target = -1;
         for (var col = 0; col <= PvpRules.PLANT_MAX_COL; col++)
         {
-            var plant = manager.get_plant_at(lane, col);
-            if (plant == null || !plant.is_lily_pad())
+            if (!_has_under_plant(lane, col, under_id))
             {
                 continue;
             }
@@ -1228,12 +1271,28 @@ public partial class PvpDirector : BattleMode
             {
                 has_base = true;
             }
-            if (manager.get_plant_at(lane, col + 1) == null && (target == -1 || col + 1 < target))
+            if (!_has_under_plant(lane, col + 1, under_id) && (target == -1 || col + 1 < target))
             {
                 target = col + 1;
             }
         }
         return has_base ? target : 0;
+    }
+
+    /// <summary>
+    /// 这一格有没有「垫子」那一层（睡莲 / 花盆）。原版问的是 `GetTopPlantAt(PLANT_ORDER_FOOT)`，
+    /// 也就是**不看上面种了什么**：盆里种了向日葵，这一格仍然算有盆。
+    /// </summary>
+    private bool _has_under_plant(int lane, int col, StringName under_id)
+    {
+        foreach (var plant in manager.get_plants_at(lane, col))
+        {
+            if (plant != null && GodotObject.IsInstanceValid(plant) && plant.id == under_id)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void _tick_sky(float delta)
