@@ -1,0 +1,1815 @@
+[
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/Plant/Shadow",
+    "order": 2,
+    "pos": [
+      532.0,
+      603.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/images/plantshadow.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 110,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/Plant/Animator/Body/Pot_bottom",
+    "order": 5,
+    "pos": [
+      506.5,
+      590.099975585938
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      0.800000011920929,
+      0.986000001430511
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Pot_bottom.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 110,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/Plant/Animator/Body/Pot_stem",
+    "order": 6,
+    "pos": [
+      516.200012207031,
+      549.5
+    ],
+    "region": [],
+    "rot": -0.259999573230743,
+    "scl": [
+      0.800000011920929,
+      0.800000011920929
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Pot_stem.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 110,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/Plant/Animator/Body/Pot_leaf1",
+    "order": 7,
+    "pos": [
+      521.599975585938,
+      545.5
+    ],
+    "region": [],
+    "rot": 0.261999994516373,
+    "scl": [
+      0.800000011920929,
+      0.800000011920929
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Pot_leaf1.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 110,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/Plant/Animator/Body/Pot_leaf2",
+    "order": 8,
+    "pos": [
+      510.299987792969,
+      549.799987792969
+    ],
+    "region": [],
+    "rot": -0.259999573230743,
+    "scl": [
+      0.800000011920929,
+      0.800000011920929
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Pot_leaf2.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 110,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/Plant/Animator/Body/Pot_top",
+    "order": 9,
+    "pos": [
+      500.200012207031,
+      550.099975585938
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      0.800000011920929,
+      0.800000011920929
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Pot_top.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 110,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@404/Animator/Body/Pumpkin_back",
+    "order": 98,
+    "pos": [
+      486.399993896484,
+      540.099975585938
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      0.800000011920929,
+      0.800000011920929
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Pumpkin_back.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 111,
+    "z_local": -3
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Shadow",
+    "order": 17,
+    "pos": [
+      533.0,
+      577.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/images/plantshadow.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BodyLayer/Body/Backleaf",
+    "order": 21,
+    "pos": [
+      520.599975585938,
+      562.111511230469
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      0.577172935009003,
+      0.504625380039215
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/PeaShooter_backleaf.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BodyLayer/Body/Backleaf_left_tip",
+    "order": 22,
+    "pos": [
+      517.902893066406,
+      562.505737304688
+    ],
+    "region": [],
+    "rot": 0.0353458113968372,
+    "scl": [
+      0.594288110733032,
+      0.522769451141357
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/PeaShooter_backleaf_lefttip.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BodyLayer/Body/Backleaf_right_tip",
+    "order": 23,
+    "pos": [
+      540.505737304688,
+      562.002868652344
+    ],
+    "region": [],
+    "rot": 0.019201721996069,
+    "scl": [
+      0.645633935928345,
+      0.522769451141357
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/PeaShooter_backleaf_righttip.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BodyLayer/Body/Stalk_bottom",
+    "order": 24,
+    "pos": [
+      530.511535644531,
+      558.085571289063
+    ],
+    "region": [],
+    "rot": 0.14609506726265,
+    "scl": [
+      0.559000015258789,
+      0.688951015472412
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 6.23372459411621,
+    "tex": "res://pak/reanim/PeaShooter_stalk_bottom.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BodyLayer/Body/Stalk_top",
+    "order": 25,
+    "pos": [
+      526.017272949219,
+      545.982727050781
+    ],
+    "region": [],
+    "rot": 0.127922162413597,
+    "scl": [
+      0.56008642911911,
+      0.810691595077515
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 6.2337818145752,
+    "tex": "res://pak/reanim/PeaShooter_stalk_top.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BodyLayer/Body/Frontleaf",
+    "order": 26,
+    "pos": [
+      515.397094726563,
+      563.105773925781
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      0.570115268230438,
+      0.532827079296112
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/PeaShooter_frontleaf.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BodyLayer/Body/Frontleaf_right_tip",
+    "order": 27,
+    "pos": [
+      548.897094726563,
+      564.302856445313
+    ],
+    "region": [],
+    "rot": -0.103806793689728,
+    "scl": [
+      0.671835720539093,
+      0.547971189022064
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/PeaShooter_frontleaf_righttip.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BodyLayer/Body/Frontleaf_tip_left",
+    "order": 28,
+    "pos": [
+      512.602905273438,
+      568.897094726563
+    ],
+    "region": [],
+    "rot": 0.0966627970337868,
+    "scl": [
+      0.604345798492432,
+      0.547942340373993
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/PeaShooter_frontleaf_lefttip.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BodyLayer/Body/Anim_sprout",
+    "order": 29,
+    "pos": [
+      493.0,
+      508.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BodyLayer/Body/Anim_face",
+    "order": 30,
+    "pos": [
+      493.0,
+      508.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BodyLayer/Body/Idle_mouth",
+    "order": 31,
+    "pos": [
+      493.0,
+      508.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BodyLayer/Body/Idle_shoot_blink",
+    "order": 32,
+    "pos": [
+      493.0,
+      508.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BodyLayer/Body/Anim_blink",
+    "order": 33,
+    "pos": [
+      530.5,
+      531.5
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      0.555000007152557,
+      0.555000007152557
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/PeaShooter_blink1.png",
+    "type": "sprite",
+    "vis": false,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/HeadLayer/Body/Backleaf",
+    "order": 45,
+    "pos": [
+      522.414428710938,
+      556.084106445313
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      0.555000007152557,
+      0.555000007152557
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/PeaShooter_backleaf.png",
+    "type": "sprite",
+    "vis": false,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/HeadLayer/Body/Backleaf_left_tip",
+    "order": 46,
+    "pos": [
+      519.714416503906,
+      556.984130859375
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      0.555000007152557,
+      0.555000007152557
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/PeaShooter_backleaf_lefttip.png",
+    "type": "sprite",
+    "vis": false,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/HeadLayer/Body/Backleaf_right_tip",
+    "order": 47,
+    "pos": [
+      541.814392089844,
+      555.984130859375
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      0.555000007152557,
+      0.555000007152557
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/PeaShooter_backleaf_righttip.png",
+    "type": "sprite",
+    "vis": false,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/HeadLayer/Body/Stalk_bottom",
+    "order": 48,
+    "pos": [
+      530.814392089844,
+      555.684143066406
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      0.555000007152557,
+      0.555000007152557
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/PeaShooter_stalk_bottom.png",
+    "type": "sprite",
+    "vis": false,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/HeadLayer/Body/Stalk_top",
+    "order": 49,
+    "pos": [
+      525.714416503906,
+      548.384155273438
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      0.555000007152557,
+      0.555000007152557
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/PeaShooter_stalk_top.png",
+    "type": "sprite",
+    "vis": false,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/HeadLayer/Body/Frontleaf",
+    "order": 50,
+    "pos": [
+      517.514404296875,
+      557.484130859375
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      0.555000007152557,
+      0.555000007152557
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/PeaShooter_frontleaf.png",
+    "type": "sprite",
+    "vis": false,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/HeadLayer/Body/Frontleaf_right_tip",
+    "order": 51,
+    "pos": [
+      551.014404296875,
+      559.084106445313
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      0.555000007152557,
+      0.555000007152557
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/PeaShooter_frontleaf_righttip.png",
+    "type": "sprite",
+    "vis": false,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/HeadLayer/Body/Frontleaf_tip_left",
+    "order": 52,
+    "pos": [
+      514.114440917969,
+      564.684143066406
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      0.555000007152557,
+      0.555000007152557
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/PeaShooter_frontleaf_lefttip.png",
+    "type": "sprite",
+    "vis": false,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/HeadLayer/Body/Anim_sprout",
+    "order": 53,
+    "pos": [
+      502.511535644531,
+      528.075500488281
+    ],
+    "region": [],
+    "rot": -0.200192749500275,
+    "scl": [
+      0.799000024795532,
+      0.799000024795532
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/anim_sprout.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/HeadLayer/Body/Anim_face",
+    "order": 54,
+    "pos": [
+      514.014404296875,
+      515.978393554688
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      0.555000007152557,
+      0.57005763053894
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/PeaShooter_Head.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/HeadLayer/Body/Idle_mouth",
+    "order": 55,
+    "pos": [
+      547.3115234375,
+      515.87548828125
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      0.555000007152557,
+      0.573172926902771
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/PeaShooter_mouth.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/HeadLayer/Body/Idle_shoot_blink",
+    "order": 56,
+    "pos": [
+      494.714416503906,
+      503.084136962891
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/HeadLayer/Body/Anim_blink",
+    "order": 57,
+    "pos": [
+      532.214416503906,
+      526.584106445313
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      0.555000007152557,
+      0.555000007152557
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/PeaShooter_blink1.png",
+    "type": "sprite",
+    "vis": false,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BlinkLayer/Body/Backleaf",
+    "order": 69,
+    "pos": [
+      494.814422607422,
+      495.684326171875
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.14011526107788
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": true,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BlinkLayer/Body/Backleaf_left_tip",
+    "order": 70,
+    "pos": [
+      494.814422607422,
+      495.684326171875
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.14011526107788
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": true,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BlinkLayer/Body/Backleaf_right_tip",
+    "order": 71,
+    "pos": [
+      494.814422607422,
+      495.684326171875
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.14011526107788
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": true,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BlinkLayer/Body/Stalk_bottom",
+    "order": 72,
+    "pos": [
+      494.814422607422,
+      495.684326171875
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.14011526107788
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": true,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BlinkLayer/Body/Stalk_top",
+    "order": 73,
+    "pos": [
+      494.814422607422,
+      495.684326171875
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.14011526107788
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": true,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BlinkLayer/Body/Frontleaf",
+    "order": 74,
+    "pos": [
+      494.814422607422,
+      495.684326171875
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.14011526107788
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": true,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BlinkLayer/Body/Frontleaf_right_tip",
+    "order": 75,
+    "pos": [
+      494.814422607422,
+      495.684326171875
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.14011526107788
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": true,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BlinkLayer/Body/Frontleaf_tip_left",
+    "order": 76,
+    "pos": [
+      494.814422607422,
+      495.684326171875
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.14011526107788
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": true,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BlinkLayer/Body/Anim_sprout",
+    "order": 77,
+    "pos": [
+      494.814422607422,
+      495.684326171875
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.14011526107788
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": true,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BlinkLayer/Body/Anim_face",
+    "order": 78,
+    "pos": [
+      494.814422607422,
+      495.684326171875
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.14011526107788
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": true,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BlinkLayer/Body/Idle_mouth",
+    "order": 79,
+    "pos": [
+      494.814422607422,
+      495.684326171875
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.14011526107788
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": true,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BlinkLayer/Body/Idle_shoot_blink",
+    "order": 80,
+    "pos": [
+      494.814422607422,
+      495.684326171875
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.14011526107788
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": true,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BlinkLayer/Body/Anim_blink",
+    "order": 81,
+    "pos": [
+      494.814422607422,
+      495.684326171875
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.14011526107788
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": true,
+    "z": 112,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@404/Shadow",
+    "order": 95,
+    "pos": [
+      533.0,
+      592.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.39999997615814,
+      1.39999997615814
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/images/plantshadow.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 114,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@404/Animator/Body/Pumpkin_front",
+    "order": 99,
+    "pos": [
+      485.899993896484,
+      540.099975585938
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      0.800000011920929,
+      0.800000011920929
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Pumpkin_front.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 114,
+    "z_local": 0
+  }
+]

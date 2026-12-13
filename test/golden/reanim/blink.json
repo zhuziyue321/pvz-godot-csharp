@@ -1,0 +1,1112 @@
+[
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Shadow",
+    "order": 2,
+    "pos": [
+      453.0,
+      682.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/images/plantshadow.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/Backleaf",
+    "order": 5,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/Backleaf_left_tip",
+    "order": 6,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/Backleaf_right_tip",
+    "order": 7,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/Stalk_bottom",
+    "order": 8,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/Stalk_top",
+    "order": 9,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/Frontleaf",
+    "order": 10,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/Frontleaf_right_tip",
+    "order": 11,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/Frontleaf_left_tip",
+    "order": 12,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/SunFlower_leftpetal8",
+    "order": 13,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/SunFlower_leftpetal7",
+    "order": 14,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/SunFlower_leftpetal6",
+    "order": 15,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/SunFlower_leftpetal5",
+    "order": 16,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/SunFlower_leftpetal4",
+    "order": 17,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/SunFlower_leftpetal3",
+    "order": 18,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/SunFlower_leftpetal2",
+    "order": 19,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/SunFlower_leftpetal1",
+    "order": 20,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/SunFlower_bottompetals",
+    "order": 21,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/SunFlower_rightpetal9",
+    "order": 22,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/SunFlower_rightpetal8",
+    "order": 23,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/SunFlower_rightpetal7",
+    "order": 24,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/SunFlower_rightpetal6",
+    "order": 25,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/SunFlower_rightpetal5",
+    "order": 26,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/SunFlower_rightpetal4",
+    "order": 27,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/SunFlower_rightpetal3",
+    "order": 28,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/SunFlower_rightpetal2",
+    "order": 29,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/SunFlower_rightpetal1",
+    "order": 30,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/SunFlower_toppetals",
+    "order": 31,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/Anim_idle",
+    "order": 32,
+    "pos": [
+      413.0,
+      613.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 160,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@408/Animator/Body/Anim_blink",
+    "order": 33,
+    "pos": [
+      440.100006103516,
+      638.179992675781
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      0.800000011920929,
+      0.800000011920929
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/SunFlower_blink2.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 160,
+    "z_local": 0
+  }
+]

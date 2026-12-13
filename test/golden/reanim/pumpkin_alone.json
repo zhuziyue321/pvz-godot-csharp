@@ -1,0 +1,113 @@
+[
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@406/Shadow",
+    "order": 2,
+    "pos": [
+      693.0,
+      592.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.39999997615814,
+      1.39999997615814
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/images/plantshadow.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 110,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@406/Animator/Body/Pumpkin_back",
+    "order": 5,
+    "pos": [
+      646.400024414063,
+      540.099975585938
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      0.800000011920929,
+      0.800000011920929
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Pumpkin_back.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 110,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@406/Animator/Body/Pumpkin_front",
+    "order": 6,
+    "pos": [
+      645.900024414063,
+      540.099975585938
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      0.800000011920929,
+      0.800000011920929
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Pumpkin_front.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 110,
+    "z_local": 0
+  }
+]

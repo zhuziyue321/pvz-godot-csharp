@@ -1,0 +1,1260 @@
+[
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/IceTrapBack",
+    "order": 58,
+    "pos": [
+      659.0,
+      475.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/images/icetrap2.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 79,
+    "z_local": -1
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Shadow",
+    "order": 2,
+    "pos": [
+      664.0,
+      501.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/images/plantshadow.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/_ground",
+    "order": 5,
+    "pos": [
+      610.02001953125,
+      423.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Anim_innerarm3",
+    "order": 6,
+    "pos": [
+      629.059997558594,
+      459.200012207031
+    ],
+    "region": [],
+    "rot": 0.270600259304047,
+    "scl": [
+      0.795199930667877,
+      0.795199930667877
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Zombie_innerarm_hand.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Anim_innerarm2",
+    "order": 7,
+    "pos": [
+      629.260009765625,
+      447.339996337891
+    ],
+    "region": [],
+    "rot": -0.0319998897612095,
+    "scl": [
+      0.796999990940094,
+      0.796999990940094
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Zombie_innerarm_lower.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Anim_innerarm1",
+    "order": 8,
+    "pos": [
+      636.320007324219,
+      425.399993896484
+    ],
+    "region": [],
+    "rot": 0.153399929404259,
+    "scl": [
+      0.995199978351593,
+      0.995199978351593
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Zombie_innerarm_upper.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Zombie_flaghand",
+    "order": 9,
+    "pos": [
+      601.0,
+      427.600006103516
+    ],
+    "region": [],
+    "rot": -0.409600079059601,
+    "scl": [
+      0.797199964523315,
+      0.797199964523315
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Zombie_flaghand.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Zombie_innerarm_screendoor",
+    "order": 10,
+    "pos": [
+      609.919982910156,
+      428.5
+    ],
+    "region": [],
+    "rot": 0.0207999367266893,
+    "scl": [
+      0.800000011920929,
+      0.800000011920929
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Zombie_innerarm_screendoor.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Zombie_neck",
+    "order": 11,
+    "pos": [
+      640.619995117188,
+      412.959991455078
+    ],
+    "region": [],
+    "rot": 0.146599978208542,
+    "scl": [
+      0.837000012397766,
+      0.796999931335449
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Zombie_neck.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Anim_head1",
+    "order": 12,
+    "pos": [
+      628.619995117188,
+      381.5
+    ],
+    "region": [],
+    "rot": 0.304999887943268,
+    "scl": [
+      0.797199964523315,
+      0.797199964523315
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Zombie_head.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Zombie_innerleg_upper",
+    "order": 13,
+    "pos": [
+      648.359985351563,
+      458.619995117188
+    ],
+    "region": [],
+    "rot": -0.70660001039505,
+    "scl": [
+      0.837799966335297,
+      0.920800089836121
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.27900019288063,
+    "tex": "res://pak/reanim/Zombie_innerleg_upper.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Zombie_innerleg_lower",
+    "order": 14,
+    "pos": [
+      643.140014648438,
+      479.580017089844
+    ],
+    "region": [],
+    "rot": -0.503399670124054,
+    "scl": [
+      0.797399997711182,
+      0.797399997711182
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Zombie_innerleg_lower.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Zombie_innerleg_foot",
+    "order": 15,
+    "pos": [
+      657.260009765625,
+      489.119995117188
+    ],
+    "region": [],
+    "rot": -0.0583995021879673,
+    "scl": [
+      0.799199998378754,
+      0.799199998378754
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Zombie_innerleg_foot.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Zombie_outerleg_upper",
+    "order": 16,
+    "pos": [
+      661.299987792969,
+      448.260009765625
+    ],
+    "region": [],
+    "rot": 0.223999887704849,
+    "scl": [
+      0.797199964523315,
+      0.797199964523315
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Zombie_outerleg_upper.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Zombie_outerleg_foot",
+    "order": 17,
+    "pos": [
+      648.960021972656,
+      494.700012207031
+    ],
+    "region": [],
+    "rot": -0.129399597644806,
+    "scl": [
+      0.799199938774109,
+      0.799199938774109
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Zombie_outerleg_foot.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Zombie_outerleg_lower",
+    "order": 18,
+    "pos": [
+      661.859985351563,
+      477.540008544922
+    ],
+    "region": [],
+    "rot": -0.218200042843819,
+    "scl": [
+      0.796999931335449,
+      0.796999931335449
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Zombie_outerleg_lower.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Zombie_body",
+    "order": 19,
+    "pos": [
+      640.140014648438,
+      412.459991455078
+    ],
+    "region": [],
+    "rot": 0.147399991750717,
+    "scl": [
+      0.797999918460846,
+      0.797999918460846
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Zombie_body.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Zombie_duckytube",
+    "order": 20,
+    "pos": [
+      609.760009765625,
+      423.700012207031
+    ],
+    "region": [],
+    "rot": 0.1171999797225,
+    "scl": [
+      0.799199998378754,
+      0.799199998378754
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Zombie_duckytube.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Zombie_whitewater",
+    "order": 21,
+    "pos": [
+      613.0,
+      383.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Zombie_tie",
+    "order": 22,
+    "pos": [
+      632.880004882813,
+      429.97998046875
+    ],
+    "region": [],
+    "rot": -0.0857999846339226,
+    "scl": [
+      0.797199964523315,
+      0.797199964523315
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Zombie_tie.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Anim_head2",
+    "order": 23,
+    "pos": [
+      625.279968261719,
+      416.220001220703
+    ],
+    "region": [],
+    "rot": 0.196399986743927,
+    "scl": [
+      0.797999978065491,
+      0.797199904918671
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0135999592021108,
+    "tex": "res://pak/reanim/Zombie_jaw.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Anim_tongue",
+    "order": 24,
+    "pos": [
+      631.52001953125,
+      421.0
+    ],
+    "region": [],
+    "rot": -0.0749996304512024,
+    "scl": [
+      0.799000084400177,
+      0.675399959087372
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 6.24558544158936,
+    "tex": "res://pak/reanim/Zombie_tongue.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Zombie_mustache",
+    "order": 25,
+    "pos": [
+      620.02001953125,
+      401.860015869141
+    ],
+    "region": [],
+    "rot": 0.304999887943268,
+    "scl": [
+      0.797199964523315,
+      0.797199964523315
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Zombie_mustache1.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Anim_screendoor",
+    "order": 26,
+    "pos": [
+      604.739990234375,
+      412.299987792969
+    ],
+    "region": [],
+    "rot": -0.0419996418058872,
+    "scl": [
+      0.800000011920929,
+      0.800000011920929
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Zombie_screendoor1.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Zombie_innerarm_screendoor_hand",
+    "order": 27,
+    "pos": [
+      605.859985351563,
+      430.200012207031
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      0.800000011920929,
+      0.800000011920929
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Zombie_innerarm_screendoor_hand.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Zombie_outerarm_screendoor",
+    "order": 28,
+    "pos": [
+      641.099975585938,
+      422.859985351563
+    ],
+    "region": [],
+    "rot": 0.0207999367266893,
+    "scl": [
+      0.800000011920929,
+      0.800000011920929
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Zombie_outerarm_screendoor.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Zombie_outerarm_hand",
+    "order": 29,
+    "pos": [
+      639.839965820313,
+      464.919982910156
+    ],
+    "region": [],
+    "rot": -0.45019942522049,
+    "scl": [
+      0.796200037002563,
+      0.796200037002563
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Zombie_outerarm_hand.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Zombie_outerarm_upper",
+    "order": 30,
+    "pos": [
+      650.359985351563,
+      419.019989013672
+    ],
+    "region": [],
+    "rot": -0.006199661642313,
+    "scl": [
+      0.798000037670136,
+      0.798000037670136
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Zombie_outerarm_upper.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Zombie_whitewater2",
+    "order": 31,
+    "pos": [
+      613.0,
+      383.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "",
+    "type": "sprite",
+    "vis": false,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Zombie_outerarm_lower",
+    "order": 32,
+    "pos": [
+      642.640014648438,
+      444.019989013672
+    ],
+    "region": [],
+    "rot": -0.168799698352814,
+    "scl": [
+      0.797199964523315,
+      0.797199964523315
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Zombie_outerarm_lower.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Anim_hair",
+    "order": 33,
+    "pos": [
+      623.099975585938,
+      379.940002441406
+    ],
+    "region": [],
+    "rot": 0.245599895715714,
+    "scl": [
+      0.797999978065491,
+      0.797999978065491
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Zombie_hair.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Anim_cone",
+    "order": 34,
+    "pos": [
+      635.52001953125,
+      359.239990234375
+    ],
+    "region": [],
+    "rot": 0.226799950003624,
+    "scl": [
+      0.798999965190887,
+      0.798999965190887
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Zombie_cone1.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.980392158031464,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      0.588235318660736,
+      0.588235318660736,
+      2.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/Body/Anim_bucket",
+    "order": 35,
+    "pos": [
+      623.47998046875,
+      366.279998779297
+    ],
+    "region": [],
+    "rot": 0.170799940824509,
+    "scl": [
+      0.799199998378754,
+      0.799199998378754
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/reanim/Zombie_bucket1.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 80,
+    "z_local": 0
+  },
+  {
+    "flash": 0.0,
+    "flip_h": false,
+    "flip_v": false,
+    "layer": 0,
+    "mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "node": "MapSlot/FrontDay/Lawn/@Node2D@410/Animator/IceTrapFront",
+    "order": 59,
+    "pos": [
+      659.0,
+      475.0
+    ],
+    "region": [],
+    "rot": 0.0,
+    "scl": [
+      1.0,
+      1.0
+    ],
+    "self_mod": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "shader": "",
+    "skew": 0.0,
+    "tex": "res://pak/images/icetrap.png",
+    "type": "sprite",
+    "vis": true,
+    "z": 81,
+    "z_local": 1
+  }
+]
