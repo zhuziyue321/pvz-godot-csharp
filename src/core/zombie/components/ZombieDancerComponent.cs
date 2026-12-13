@@ -595,7 +595,7 @@ public partial class ZombieDancerComponent : Node
 
 	public int _count_zombies_on_screen()
 	{
-		Node parent = _zombie.get_host_node().GetParent();
+		Node parent = _zombie.get_effect_layer();
 		if (parent == null)
 		{
 			return 0;

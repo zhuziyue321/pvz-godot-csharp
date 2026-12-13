@@ -274,7 +274,7 @@ public partial class ZombieJackboxComponent : Node, IZombieChillGate
 	/// <summary>原版 `GetCircleRectOverlap(aPosX, aPosY, JackInTheBoxPlantRadius, aPlant->GetPlantRect())`</summary>
 	private bool _has_plant_in_radius()
 	{
-		Node parent = _zombie.get_host_node().GetParent();
+		Node parent = _zombie.get_effect_layer();
 		if (parent == null)
 		{
 			return false;
@@ -315,7 +315,7 @@ public partial class ZombieJackboxComponent : Node, IZombieChillGate
 	{
 		_exploded = true;
 		_play(SOUND_EXPLOSION);
-		Node parent = _zombie.get_host_node().GetParent();
+		Node parent = _zombie.get_effect_layer();
 		Vector2 center = _zombie.get_zombie_rect().GetCenter();
 		/* 原版魅惑小丑只炸僵尸（`KillAllZombiesInRadius(..., 127)`），不炸植物 */
 		bool mind_controlled = _zombie.is_mind_controlled();

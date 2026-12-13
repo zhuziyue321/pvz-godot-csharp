@@ -3505,7 +3505,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 		{
 			return;
 		}
-		Node parent = GetParent();
+		Node parent = get_effect_layer();
 		if (parent == null)
 		{
 			return;
@@ -5041,6 +5041,10 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// </summary>
 	public BattleMap find_battle_map()
 	{
+		if (context != null && context.map != null && IsInstanceValid(context.map))
+		{
+			return context.map;
+		}
 		Node node = GetParent();
 		while (node != null)
 		{
@@ -5586,7 +5590,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// </summary>
 	internal void _spawn_charred()
 	{
-		Node parent = GetParent();
+		Node parent = get_effect_layer();
 		if (parent == null)
 		{
 			return;
@@ -7224,7 +7228,7 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// </summary>
 	internal int _count_zombies_on_screen()
 	{
-		Node parent = GetParent();
+		Node parent = get_effect_layer();
 		if (parent == null)
 		{
 			return 0;

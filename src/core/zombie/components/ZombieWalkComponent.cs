@@ -374,7 +374,7 @@ public partial class ZombieWalkComponent : Node
 	/// </summary>
 	public void _follow_row_y(float delta)
 	{
-		Node lawn = _pose.get_host_node().GetParent();
+		Node lawn = _pose.get_effect_layer();
 		Node map = lawn?.GetParent();
 		if (map == null || map.GetType().Name != "BattleMap")
 		{

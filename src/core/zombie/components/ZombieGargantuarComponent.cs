@@ -302,7 +302,7 @@ public partial class ZombieGargantuarComponent : Node
 		}
 		int lane = plant.lane;
 		int col = plant.col;
-		Node parent = _zombie.get_host_node().GetParent();
+		Node parent = _zombie.get_effect_layer();
 		if (parent == null)
 		{
 			return;
@@ -356,7 +356,7 @@ public partial class ZombieGargantuarComponent : Node
 	/// </summary>
 	public Zombie _find_zombie_target()
 	{
-		Node parent = _zombie.get_host_node().GetParent();
+		Node parent = _zombie.get_effect_layer();
 		if (parent == null)
 		{
 			return null;
@@ -409,7 +409,7 @@ public partial class ZombieGargantuarComponent : Node
 	/// </summary>
 	public Plant _find_plant()
 	{
-		Node parent = _zombie.get_host_node().GetParent();
+		Node parent = _zombie.get_effect_layer();
 		if (parent == null)
 		{
 			return null;

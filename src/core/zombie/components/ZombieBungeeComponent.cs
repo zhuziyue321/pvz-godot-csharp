@@ -581,7 +581,7 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 	/// </summary>
 	public Plant _find_umbrella()
 	{
-		Node parent = _zombie.get_host_node().GetParent();
+		Node parent = _zombie.get_effect_layer();
 		if (parent == null)
 		{
 			return null;
@@ -840,7 +840,7 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 	/// <summary>从父链上找战斗地图（蹦极落地 / 空投放怪要按格换算）；不在战场里返回 null</summary>
 	public BattleMap _find_map()
 	{
-		Node node = _zombie.get_host_node().GetParent();
+		Node node = _zombie.get_effect_layer();
 		while (node != null)
 		{
 			if (node is BattleMap map)

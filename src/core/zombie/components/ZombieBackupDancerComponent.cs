@@ -81,7 +81,7 @@ public partial class ZombieBackupDancerComponent : Node, IZombieBackupDancer
 		_zombie.rise_from_grave(_zombie.Position, 0.0f, false);
 		// 原版升起时 `SetAnimRate(0)`：冻在 `anim_armraise` 第 0 帧
 		_zombie.pose_rise_armraise();
-		Node parent = _zombie.get_host_node().GetParent();
+		Node parent = _zombie.get_effect_layer();
 		if (parent != null)
 		{
 			ZombieParticles.dancer_rise(parent, _zombie.Position + RISE_PARTICLE_OFFSET,

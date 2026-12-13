@@ -592,7 +592,7 @@ public partial class ZombieDolphinComponent : Node
 		{
 			return null;
 		}
-		Node parent = _zombie.get_host_node().GetParent();
+		Node parent = _zombie.get_effect_layer();
 		if (parent == null)
 		{
 			return null;

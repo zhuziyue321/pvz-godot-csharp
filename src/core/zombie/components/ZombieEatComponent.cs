@@ -419,7 +419,7 @@ public partial class ZombieEatComponent : Node
 	/// </summary>
 	public Plant _find_prey()
 	{
-		Node parent = _pose.get_host_node().GetParent();
+		Node parent = _pose.get_effect_layer();
 		if (parent == null)
 		{
 			return null;
@@ -509,7 +509,7 @@ public partial class ZombieEatComponent : Node
 	/// </summary>
 	public IZombieBattle _find_zombie_prey()
 	{
-		Node parent = _pose.get_host_node().GetParent();
+		Node parent = _pose.get_effect_layer();
 		if (parent == null)
 		{
 			return null;

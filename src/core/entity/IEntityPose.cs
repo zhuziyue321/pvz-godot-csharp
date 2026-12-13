@@ -41,4 +41,11 @@ public interface IEntityPose
 	/// （伤害字典的 `pvz:source`）时用，避免为了一个 `Node` 再持一份具体类型
 	/// </summary>
 	Node2D get_host_node();
+
+	/// <summary>
+	/// 特效 / 贴附件该挂的层（入场时注入的 `BattleContext.battlefield`；没注入退回父节点）
+	///
+	/// P1-2：组件要「同层遍历 / 挂粒子」时问它，别再 `get_host_node().GetParent()` 反向摸。
+	/// </summary>
+	Node get_effect_layer();
 }

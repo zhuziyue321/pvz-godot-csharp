@@ -1824,6 +1824,10 @@ public partial class Plant : Entity
 	/// </summary>
 	public BattleMap find_battle_map()
 	{
+		if (context != null && context.map != null && IsInstanceValid(context.map))
+		{
+			return context.map;
+		}
 		Node node = GetParent();
 		while (node != null)
 		{
@@ -1841,6 +1845,10 @@ public partial class Plant : Entity
 	/// </summary>
 	public BattleFlow find_battle_flow()
 	{
+		if (context != null && context.manager != null && IsInstanceValid(context.manager))
+		{
+			return context.manager.get_flow();
+		}
 		Node node = GetParent();
 		while (node != null)
 		{

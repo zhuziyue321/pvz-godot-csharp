@@ -915,7 +915,7 @@ public partial class Bullet : Entity
 	public void _explode_cob()
 	{
 		_cob_arrived = true;
-		Node parent = GetParent();
+		Node parent = get_effect_layer();
 		/* 原版 `KillAllZombiesInRadius(mRow, mPosX + 80, mPosY + 40, ...)`：圆心在落点格中心附近 */
 		Vector2 center = _cob_impact;
 		if (parent != null)
@@ -1263,6 +1263,10 @@ public partial class Bullet : Entity
 	/// <summary>往上找所在棋盘（`BattleMap`）；不在战场里（图鉴 / 预览）返回 null</summary>
 	public BattleMap _find_battle_map()
 	{
+		if (context != null && context.map != null && IsInstanceValid(context.map))
+		{
+			return context.map;
+		}
 		Node node = GetParent();
 		while (node != null)
 		{
@@ -1295,7 +1299,7 @@ public partial class Bullet : Entity
 		{
 			return;
 		}
-		Node parent = GetParent();
+		Node parent = get_effect_layer();
 		if (parent == null)
 		{
 			return;
@@ -1581,7 +1585,7 @@ public partial class Bullet : Entity
 	/// </summary>
 	public void _apply_splash(Entity primary)
 	{
-		Node parent = GetParent();
+		Node parent = get_effect_layer();
 		if (parent == null || definition == null)
 		{
 			return;

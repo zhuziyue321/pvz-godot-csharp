@@ -482,7 +482,7 @@ public partial class ZombiePogoComponent : Node, IZombieChillGate
 	/// </summary>
 	public Plant _find_plant_ahead()
 	{
-		Node parent = _zombie.get_host_node().GetParent();
+		Node parent = _zombie.get_effect_layer();
 		if (parent == null)
 		{
 			return null;

@@ -930,7 +930,7 @@ public partial class ZombieBossComponent : Node, IZombieChillGate
 	public bool _bungees_done()
 	{
 		int alive = 0;
-		foreach (Node child in _zombie.get_host_node().GetParent().GetChildren())
+		foreach (Node child in _zombie.get_effect_layer().GetChildren())
 		{
 			if (child is not Zombie other || !GodotObject.IsInstanceValid(other) || !other.is_alive())
 			{
@@ -1179,7 +1179,7 @@ public partial class ZombieBossComponent : Node, IZombieChillGate
 		{
 			return;
 		}
-		Node parent = _zombie.get_host_node().GetParent();
+		Node parent = _zombie.get_effect_layer();
 		Sprite2D head = _animator.get_sprite("Boss_head");
 		if (parent == null || head == null)
 		{
@@ -1277,11 +1277,11 @@ public partial class ZombieBossComponent : Node, IZombieChillGate
 	/// </summary>
 	public void _kill_buttered_bungees()
 	{
-		if (!_host_valid() || _zombie.get_host_node().GetParent() == null)
+		if (!_host_valid() || _zombie.get_effect_layer() == null)
 		{
 			return;
 		}
-		foreach (Node child in _zombie.get_host_node().GetParent().GetChildren())
+		foreach (Node child in _zombie.get_effect_layer().GetChildren())
 		{
 			if (child is not Zombie other || !GodotObject.IsInstanceValid(other) || !other.is_alive())
 			{

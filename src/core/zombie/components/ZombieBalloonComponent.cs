@@ -616,7 +616,7 @@ public partial class ZombieBalloonComponent : Node
 	/// <summary>从父链上找战斗地图；不在战场里返回 null</summary>
 	public BattleMap _find_map()
 	{
-		Node node = _zombie.get_host_node().GetParent();
+		Node node = _zombie.get_effect_layer();
 		while (node != null)
 		{
 			if (node is BattleMap map)
