@@ -101,6 +101,8 @@ public static class PvpDraftRules
         // 杰克逊：电视版 `SEED_ZOMBIE_JACKSON`（`GetVSCost` 150 / `GetVSRefreshTime` 6000），
         // 扩展僵尸里第一只接上行为的（舞王换皮，`is_dancer` 复用核心舞王组件）
         PvpExtraZombies.JACKSON,
+        // 鸽子喂食者：电视版 `SEED_ZOMBIE_PIGEON_FEEDER`（100 / 30 秒）；鸽子本身没有卡
+        PvpExtraZombies.PIGEON_FEEDER,
     };
 
     /// <summary>

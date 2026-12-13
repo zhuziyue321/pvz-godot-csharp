@@ -66,6 +66,19 @@ public partial class Main : ModBase
             {
                 PvpImpPopComponent.arm_on(zombie);
             }
+
+            return;
+        }
+        // 鸽子：飞 / 落 / 啄 / 起飞整段由组件接管（召唤出来的那几只由喂食者挂，这里兜底）
+        if (zombie.definition.has_flag("is_pigeon"))
+        {
+            PvpPigeonComponent.attach(zombie);
+
+            return;
+        }
+        if (zombie.definition.has_flag("is_pigeon_feeder"))
+        {
+            PvpPigeonFeederComponent.attach(zombie);
         }
     }
 

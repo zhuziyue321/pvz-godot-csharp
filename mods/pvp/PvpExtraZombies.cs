@@ -26,6 +26,12 @@ public static class PvpExtraZombies
     /// <summary>杰克逊僵尸（原版 `ZOMBIE_JACKSON`）</summary>
     public static readonly StringName JACKSON = new("pvp:jackson");
 
+    /// <summary>鸽子喂食者（原版 `ZOMBIE_PIGEON_FEEDER`，对战卡就是这一只）</summary>
+    public static readonly StringName PIGEON_FEEDER = new("pvp:pigeon_feeder");
+
+    /// <summary>鸽子（原版 `ZOMBIE_PIGEON`，只由喂食者召唤，不进选卡池）</summary>
+    public static readonly StringName PIGEON = new("pvp:pigeon");
+
     /// <summary>护盾种类：挂在 `anim_screendoor` 槽位（和铁网门同一根轨道）</summary>
     public const string TRASHCAN_GEAR = "trashcan";
 
@@ -41,7 +47,7 @@ public static class PvpExtraZombies
     };
 
     /// <summary>
-    /// 三只扩展僵尸的 `ZombieDef` 数据（字段口径同 `ZombieData`）。
+    /// 五只扩展僵尸的 `ZombieDef` 数据（字段口径同 `ZombieData`）。
     ///
     /// `weight` 都写 0：电视版那 4000 只服务于它自己的对战 / 砸罐子列表，
     /// 本作冒险波次按 weight 抽，照抄会满地扩展僵尸；对战里由选卡点名，不靠权重。
@@ -115,10 +121,59 @@ public static class PvpExtraZombies
             { (Variant)"hidden", (Variant)new GodotArray { (Variant)"Anim_cone", (Variant)"Anim_bucket", (Variant)"Anim_screendoor", (Variant)"Zombie_flaghand", (Variant)"Zombie_duckytube", (Variant)"Anim_tongue", (Variant)"Zombie_mustache", (Variant)"Zombie_innerarm_screendoor", (Variant)"Zombie_outerarm_screendoor" } },
             { (Variant)"shown", (Variant)new GodotArray {  } },
         },
+        new GodotDictionary
+        {
+            { (Variant)"id", (Variant)"pvp:pigeon_feeder" },
+            { (Variant)"name", (Variant)"鸽子喂食者" },
+            { (Variant)"reanim", (Variant)"Zombie_pigeon_feeder" },
+            { (Variant)"scene", (Variant)"res://mods/pvp/assets/reanim/tv/zombies/zombie_pigeon_feeder/Zombie_pigeon_feeder.tscn" },
+            { (Variant)"animations", (Variant)new GodotArray { (Variant)"walk", (Variant)"eat", (Variant)"feed", (Variant)"idle", (Variant)"losearm_eat", (Variant)"death" } },
+            { (Variant)"value", (Variant)5 },
+            { (Variant)"level", (Variant)18 },
+            { (Variant)"wave", (Variant)5 },
+            { (Variant)"weight", (Variant)0 },
+            { (Variant)"health", (Variant)500 },
+            { (Variant)"speed_min", (Variant)0.23f },
+            { (Variant)"speed_max", (Variant)0.37f },
+            { (Variant)"ticks_per_frame", (Variant)12 },
+            // is_pigeon_feeder = 出生挂 [PvpPigeonFeederComponent]（走近了就撒面包召唤鸽子）
+            { (Variant)"flags", (Variant)new GodotDictionary { { (Variant)"is_pigeon_feeder", (Variant)true } } },
+            { (Variant)"hidden", (Variant)new GodotArray { (Variant)"Anim_cone", (Variant)"Anim_bucket", (Variant)"Anim_screendoor", (Variant)"Zombie_flaghand", (Variant)"Zombie_duckytube", (Variant)"Anim_tongue", (Variant)"Zombie_mustache", (Variant)"Zombie_innerarm_screendoor", (Variant)"Zombie_outerarm_screendoor" } },
+            { (Variant)"shown", (Variant)new GodotArray {  } },
+        },
+        new GodotDictionary
+        {
+            { (Variant)"id", (Variant)"pvp:pigeon" },
+            { (Variant)"name", (Variant)"鸽子" },
+            { (Variant)"reanim", (Variant)"Zombie_pigeon" },
+            { (Variant)"scene", (Variant)"res://mods/pvp/assets/reanim/tv/zombies/zombie_pigeon/Zombie_pigeon.tscn" },
+            { (Variant)"animations", (Variant)new GodotArray { (Variant)"enter", (Variant)"fly", (Variant)"land", (Variant)"take_off", (Variant)"idle_peck", (Variant)"idle", (Variant)"walk", (Variant)"eat", (Variant)"death", (Variant)"flydeath", (Variant)"bandage", (Variant)"eyelid" } },
+            { (Variant)"value", (Variant)1 },
+            { (Variant)"level", (Variant)18 },
+            { (Variant)"wave", (Variant)1 },
+            { (Variant)"weight", (Variant)0 },
+            // 原版 `ZombieInitialize()`：`mBodyHealth = 25`
+            { (Variant)"health", (Variant)25 },
+            { (Variant)"speed_min", (Variant)0.23f },
+            { (Variant)"speed_max", (Variant)0.37f },
+            { (Variant)"ticks_per_frame", (Variant)12 },
+            // `mZombieRect = (30, mHasObject ? 15 : 75, 50, 55)`：飞 / 落两套框
+            { (Variant)"zombie_rect", (Variant)new GodotArray { (Variant)30, (Variant)75, (Variant)50, (Variant)55 } },
+            { (Variant)"air_zombie_rect", (Variant)new GodotArray { (Variant)30, (Variant)15, (Variant)50, (Variant)55 } },
+            // `mZombieAttackRect = (20, 60, 55, 65)`：啄的位置贴近地面
+            { (Variant)"attack_rect", (Variant)new GodotArray { (Variant)20, (Variant)60, (Variant)55, (Variant)65 } },
+            // `GetBiteDamage()` 对鸽子是 0.5 倍：4 → 2
+            { (Variant)"bite_damage", (Variant)2 },
+            // is_pigeon = 出生挂 [PvpPigeonComponent]（飞 / 落 / 啄 / 起飞）；同时钉住
+            // 「直线豌豆打不到、只有对空能打」与「啃防守卡不翻倍」两条
+            { (Variant)"flags", (Variant)new GodotDictionary { { (Variant)"is_pigeon", (Variant)true } } },
+            { (Variant)"hidden", (Variant)new GodotArray {  } },
+            { (Variant)"shown", (Variant)new GodotArray {  } },
+        },
     };
 
     /// <summary>
-    /// 三只扩展僵尸的卡面行：`[阳光价, 缩放, 落点, 画布锚点, 定格动作]`（与 `ZombieCardData` 同口径）。
+    /// 四只扩展僵尸的卡面行（鸽子只由喂食者召唤，没有卡面）：`[阳光价, 缩放, 落点, 画布锚点, 定格动作]`（与 `ZombieCardData` 同口径）。
     ///
     /// 放在模组里而不是本体卡表：本体卡表只登记冒险 / 我是僵尸用得上的卡，
     /// 对战卡由 [PvpRules.make_zombie_spec] 现拼。
@@ -133,6 +188,8 @@ public static class PvpExtraZombies
         // 杰克逊：和舞王同档缩放落点（`SeedPacket.cpp` 也没有 `SEED_ZOMBIE_JACKSON` 的特例，
         // 原版那张缓存图同样取不到 `anim_idle`，停的就是首段动作的第 0 帧）
         { (Variant)JACKSON, (Variant)new GodotArray { (Variant)150, (Variant)0.35f, (Variant)new Vector2(-3.0f, -7.0f) } },
+        // 鸽子喂食者：半人高、不动画时取 `idle` 首帧；落点比普通僵尸再往下压一点
+        { (Variant)PIGEON_FEEDER, (Variant)new GodotArray { (Variant)100, (Variant)0.38f, (Variant)new Vector2(-3.0f, -6.0f) } },
     };
 
     /// <summary>某个 id 的卡面行（不是扩展僵尸返回 null）</summary>
@@ -141,7 +198,7 @@ public static class PvpExtraZombies
         return CARD_ROWS.ContainsKey(zombie_id) ? CARD_ROWS[zombie_id].AsGodotArray() : null;
     }
 
-    /// <summary>把三只僵尸与垃圾桶护盾登记进注册表（`on_load()` 里调）</summary>
+    /// <summary>把五只僵尸与垃圾桶护盾登记进注册表（`on_load()` 里调）</summary>
     public static void register_into(Main mod)
     {
         if (mod == null)

@@ -23,8 +23,11 @@ namespace Pvz;
 /// `set_facing(1)`（掉头往右跑）才翻。与植物正好相反，别按植物那套写。
 ///
 /// 移植自 `src/core/zombie/zombie.gd`（`extends Entity`）；签名由 C0 契约波次冻结，实现层只改函数体。
+///
+/// P0-2 起同时实现四个能力接口（`docs/架构/重构路线.md`）：组件按需持 `IEntityPose` /
+/// `IEntityAnim` / `IEntityCombat` / `IZombieBattle`，不再人手一个 `Zombie host`。
 /// </summary>
-public partial class Zombie : Entity
+public partial class Zombie : Entity, IEntityPose, IEntityAnim, IEntityCombat, IZombieBattle
 {
 	/// <summary>
 	/// 走进房子（原版 `Board::ZombiesWon()` 的触发点）：由行走组件到 `BOARD_EDGE` 时发一次
@@ -485,33 +488,10 @@ public partial class Zombie : Entity
 	public const int BURN_DAMAGE = 1800;
 
 	/// <summary>
-	/// 烧死后的炭黑尸体（原版 `Zombie::ApplyBurn()` 的 `REANIM_ZOMBIE_CHARRED*` 分支）
+	/// 烧死后的炭黑尸体（原版 `Zombie::ApplyBurn()` 的 `REANIM_ZOMBIE_CHARRED*` 分支）；
+	/// 每型换哪份场景 / 往哪偏，写在 `ZombieDef.charred_scene` / `charred_offset`
 	/// </summary>
 	public const string CHARRED_SCENE = "res://assets/reanim/zombies/zombie_charred/Zombie_charred.scn";
-
-	public static readonly GodotDictionary CHARRED_SCENES = new GodotDictionary
-	{
-		{ (Variant)"pvz:imp", (Variant)"res://assets/reanim/zombies/zombie_charred_imp/Zombie_charred_imp.scn" },
-		{ (Variant)"pvz:digger", (Variant)"res://assets/reanim/zombies/zombie_charred_digger/Zombie_charred_digger.scn" },
-		{ (Variant)"pvz:zamboni", (Variant)"res://assets/reanim/zombies/zombie_charred_zamboni/Zombie_charred_zamboni.scn" },
-		{ (Variant)"pvz:catapult", (Variant)"res://assets/reanim/zombies/zombie_charred_catapult/Zombie_charred_catapult.scn" },
-		{ (Variant)"pvz:gargantuar", (Variant)"res://assets/reanim/zombies/zombie_charred_gargantuar/Zombie_charred_gargantuar.scn" },
-		{ (Variant)"pvz:redeye_gargantuar", (Variant)"res://assets/reanim/zombies/zombie_charred_gargantuar/Zombie_charred_gargantuar.scn" },
-	};
-
-	/// <summary>
-	/// 炭黑尸体的基准落点（原版 `mPosX + 22, mPosY - 10`）与按类型的修正
-	/// </summary>
-	public static readonly Vector2 CHARRED_OFFSET = new Vector2(22.0f, -10.0f);
-
-	public static readonly GodotDictionary CHARRED_OFFSETS = new GodotDictionary
-	{
-		{ (Variant)"pvz:imp", (Variant)new Vector2(-6.0f, 0.0f) },
-		{ (Variant)"pvz:zamboni", (Variant)new Vector2(61.0f, -16.0f) },
-		{ (Variant)"pvz:catapult", (Variant)new Vector2(-36.0f, -20.0f) },
-		{ (Variant)"pvz:gargantuar", (Variant)new Vector2(-15.0f, -10.0f) },
-		{ (Variant)"pvz:redeye_gargantuar", (Variant)new Vector2(-15.0f, -10.0f) },
-	};
 
 	/// <summary>
 	/// R2GA 场景里「整条 reanim 时间轴」的内联动画名（碎落 / 眨眼都在里面）
@@ -554,7 +534,7 @@ public partial class Zombie : Entity
 	/// <summary>
 	/// 策反僵尸走出棋盘右沿的余量（原版 `CheckForBoardEdge()`：`mPosX &gt; BOARD_WIDTH + 40`）
 	/// </summary>
-	public const float MIND_CONTROL_EXIT_X = 840.0f;
+	public const float MIND_CONTROL_EXIT_X = IZombieBattle.MIND_CONTROL_EXIT_X;
 
 	/// <summary>
 	/// 被吹走的速度（原版每 tick +10 px）与出界线（`mX &gt; 850`）
@@ -828,7 +808,7 @@ public partial class Zombie : Entity
 	/// 原版 `mIsAllergicToNuts`：普通僵尸 0.1%（`RandRangeInt(0,1000)==0`）「对坚果过敏」，
 	/// 咬坚果第一口当场倒地（`mBodyHealth = 0; PlayDeathAnim(0)`），彩蛋
 	/// </summary>
-	public bool allergic_to_nuts = false;
+	public bool allergic_to_nuts { get; set; } = false;
 
 	/// <summary>
 	/// 当前行为状态
@@ -962,7 +942,7 @@ public partial class Zombie : Entity
 	/// <summary>
 	/// 「刚挨过射击」的窗口（原版 `mJustGotShotCounter` 的 500 tick）：窗口内不享受防守卡翻倍
 	/// </summary>
-	public const float DEFENDER_BITE_BONUS_SHOT_SECONDS = 5.0f;
+	public const float DEFENDER_BITE_BONUS_SHOT_SECONDS = IZombieBattle.DEFENDER_BITE_BONUS_SHOT_SECONDS;
 
 	/// <summary>
 	/// 这只僵尸能不能享受「啃防守卡一口顶两口」。模式方开了 [field defender_bite_bonus] 也不一定轮得到它：
@@ -977,8 +957,12 @@ public partial class Zombie : Entity
 		{
 			return false;
 		}
-		StringName id = definition != null ? definition.id : "";
-		return id != "pvz:normal" && id != "pvz:bobsled" && id != "pvz:pea_head";
+		// 原版 `absorbedEating()` 里被剔掉的还有狗 / 鸽子（电视版 `Zombie.cpp` 6393-6396）
+		if (definition != null && definition.has_flag("is_pigeon"))
+		{
+			return false;
+		}
+		return definition == null || !definition.has_tag(ZombieDef.TAG_NO_DEFENDER_BITE_BONUS);
 	}
 
 	/// <summary>距离上一次挨伤害过了多少秒（0 = 刚挨打）</summary>
@@ -1408,7 +1392,7 @@ public partial class Zombie : Entity
 				}
 			}
 			// 原版：只有普通僵尸抽这一条，千分之一
-			if (def.id == "pvz:normal" && GD.RandRange(0, 1000) == 0)
+			if (def.has_tag(ZombieDef.TAG_ALLERGIC_TO_NUTS) && GD.RandRange(0, 1000) == 0)
 			{
 				allergic_to_nuts = true;
 			}
@@ -1497,9 +1481,9 @@ public partial class Zombie : Entity
 		}
 		// 原版 `GetDrawPos()`：橄榄球的大头小身要往上收一点，脚才踩在原位
 		_scale_offset = Vector2.Zero;
-		if (definition != null && definition.id == "pvz:football")
+		if (definition != null && definition.scale_offset_y != 0.0f)
 		{
-			_scale_offset.Y = 20.0f * (1.0f - value);
+			_scale_offset.Y = definition.scale_offset_y * (1.0f - value);
 		}
 		_apply_rise_offset(_body_offset_y);
 		if (shadow != null)
@@ -4361,7 +4345,7 @@ public partial class Zombie : Entity
 		{
 			return false;
 		}
-		return definition == null || definition.id != "pvz:zomboni";
+		return definition == null || !definition.has_tag(ZombieDef.TAG_NO_CHILL);
 	}
 
 	/// <summary>
@@ -4456,7 +4440,8 @@ public partial class Zombie : Entity
 	/// 挂上冰封的两层冰块（原版 `DrawIceTrap()`，`Update()` 里 `mIceTrapCounter &gt; 0` 时前后各画一遍）
 	///
 	/// 原版口径：泳池里的、僵王都不画；摆位默认 `(mX+46, mBodyY+92)`、缩放 1，
-	/// 撑杆跳 / 巨人 / 蹦极 / 矿工 / 投石车 / 气球各有一组偏移（见 `_ice_trap_pose()`）。
+	/// 撑杆跳 / 巨人 / 蹦极 / 矿工 / 投石车 / 气球各写在自己的数据条目里
+	/// （`ZombieDef.ice_trap_offset` / `ice_trap_scale`）。
 	/// 锚点跟着缩放走（1 倍左上角、放大居中，见下方注释），冰块也不随 `mScaleZombie` 缩放。
 	/// </summary>
 	public void _show_ice_trap()
@@ -4470,7 +4455,8 @@ public partial class Zombie : Entity
 		{
 			return;
 		}
-		(Vector2 offset, float extra_scale) = _ice_trap_pose();
+		Vector2 offset = definition != null ? definition.ice_trap_offset : new Vector2(46.0f, 92.0f);
+		float extra_scale = definition != null ? definition.ice_trap_scale : 1.0f;
 		/* 原版 `DrawIceTrap()` 两档走的是**两套锚点**：
 		   · `aScale == 1` → `TodDrawImageScaledF` 抄近路调 `DrawImageF`，贴图**左上角**落在 (x, y)；
 		   · `aScale != 1`（巨人 1.6 / 蹦极 1.2）→ 走 `TodBltMatrix`，贴图**中心**落在 (x, y)。
@@ -4531,45 +4517,6 @@ public partial class Zombie : Entity
 	}
 
 	/// <summary>
-	/// 各类僵尸的冰块偏移 / 额外缩放（原版 `DrawIceTrap()` 的 switch，单位是棋盘 px）
-	/// </summary>
-	private (Vector2 offset, float scale) _ice_trap_pose()
-	{
-		float x = 46.0f;
-		float y = 92.0f;
-		float scale = 1.0f;
-		switch (definition != null ? (string)definition.id : "")
-		{
-			case "pvz:pogo":
-				x -= 10.0f;
-				y += 20.0f;
-				break;
-			case "pvz:gargantuar":
-			case "pvz:redeye_gargantuar":
-				x -= 20.0f;
-				y -= 7.0f;
-				scale = 1.6f;
-				break;
-			case "pvz:bungee":
-				x -= 45.0f;
-				y -= 23.0f;
-				scale = 1.2f;
-				break;
-			case "pvz:digger":
-				x -= 27.0f;
-				break;
-			case "pvz:catapult":
-				x += 32.0f;
-				break;
-			case "pvz:balloon":
-				x -= 9.0f;
-				y += 27.0f;
-				break;
-		}
-		return (new Vector2(x, y), scale);
-	}
-
-	/// <summary>
 	/// 能不能被冻成冰块（原版 `CanBeFrozen()`：先过 `CanBeChilled()`；倒下 / 冰车不行；被策反的也不吃）
 	/// </summary>
 	public bool can_be_frozen()
@@ -4591,7 +4538,7 @@ public partial class Zombie : Entity
 		{
 			return false;
 		}
-		return definition == null || definition.id != "pvz:zomboni";
+		return definition == null || !definition.has_tag(ZombieDef.TAG_NO_FREEZE);
 	}
 
 	public bool is_frozen()
@@ -4642,7 +4589,7 @@ public partial class Zombie : Entity
 		{
 			backup_dancer.detach_leader();
 		}
-		if (definition != null && definition.id == "pvz:yeti")
+		if (definition != null && definition.has_tag(ZombieDef.TAG_LOOT_ON_MIND_CONTROL))
 		{
 			request_loot("mind_control");
 		}
@@ -5028,46 +4975,36 @@ public partial class Zombie : Entity
 	}
 
 	/// <summary>
-	/// 黄油相对头轨贴图中心的偏移（原版 `DrawButter()` 末尾那个按类型的 switch）
+	/// 黄油相对头轨贴图中心的偏移（原版 `DrawButter()` 末尾那个按类型的 switch，数值在
+	/// `ZombieDef.butter_offset`）
 	///
 	/// 普通僵尸 / 跳跳 / 巨人都在 `anim_head1` 上直接画；植物头僵尸（`zombotany_head`）
 	/// 仍然锚在 `anim_head1`，只是窝瓜 / 坚果 / 高坚果三种头各补一点。
 	/// </summary>
 	public Vector2 butter_offset()
 	{
-		switch (id.ToString())
-		{
-			case "pvz:pogo":
-				return new Vector2(0.0f, -5.0f);
-			case "pvz:gargantuar":
-			case "pvz:redeye_gargantuar":
-				return new Vector2(-5.0f, -15.0f);
-		}
+		Vector2 offset = definition != null ? definition.butter_offset : Vector2.Zero;
 		if (definition != null && definition.is_zombotany())
 		{
 			switch (definition.zombotany_head.ToString())
 			{
 				case "squash":
-					return new Vector2(6.0f, -9.0f);
+					return offset + new Vector2(6.0f, -9.0f);
 				case "wallnut":
-					return new Vector2(-6.0f, -1.0f);
+					return offset + new Vector2(-6.0f, -1.0f);
 				case "tallnut":
-					return new Vector2(-24.0f, -39.0f);
+					return offset + new Vector2(-24.0f, -39.0f);
 			}
 		}
-		return Vector2.Zero;
+		return offset;
 	}
 
 	/// <summary>
-	/// 黄油贴图倍率（原版 `DrawButter()` 的 `aScale`：巨人 1.2，其余 1.0）
+	/// 黄油贴图倍率（原版 `DrawButter()` 的 `aScale`：巨人 1.2，其余 1.0；数值在 `ZombieDef.butter_scale`）
 	/// </summary>
 	public float butter_scale()
 	{
-		if (definition != null && definition.is_gargantuar())
-		{
-			return 1.2f;
-		}
-		return 1.0f;
+		return definition != null ? definition.butter_scale : 1.0f;
 	}
 
 	#endregion
@@ -5440,8 +5377,8 @@ public partial class Zombie : Entity
 		{
 			return;
 		}
-		string scene_path = CHARRED_SCENES.ContainsKey(id)
-			? CHARRED_SCENES[id].AsString()
+		string scene_path = definition != null && definition.charred_scene != ""
+			? definition.charred_scene
 			: CHARRED_SCENE;
 		var body = AssetRegistry.instantiate(scene_path) as Node2D;
 		if (body == null)
@@ -5450,8 +5387,8 @@ public partial class Zombie : Entity
 			return;
 		}
 		body.Name = "ZombieCharred";
-		Vector2 extra = CHARRED_OFFSETS.ContainsKey(id) ? CHARRED_OFFSETS[id].AsVector2() : Vector2.Zero;
-		body.Position = Position + CHARRED_OFFSET + extra;
+		Vector2 extra = definition != null ? definition.charred_offset : new Vector2(22.0f, -10.0f);
+		body.Position = Position + extra;
 		body.ZIndex = ZIndex;
 		parent.AddChild(body);
 		AnimationPlayer player = _find_all_anims_player(body);
@@ -5769,6 +5706,12 @@ public partial class Zombie : Entity
 		if (balloon != null)
 		{
 			return balloon.is_flying_phase() || balloon.is_popping();
+		}
+		// `_airborne`：自己抬空 / 落地的（鸽子 `ZOMBIE_PIGEON` 的 `mHasObject`），
+		// 数据里的 `is_flying` 是气球那种常飞型
+		if (_airborne)
+		{
+			return true;
 		}
 		return definition != null && definition.is_flying();
 	}
@@ -6683,53 +6626,7 @@ public partial class Zombie : Entity
 		{
 			return _normal_fall_phase();
 		}
-		switch (definition.id.ToString())
-		{
-			case "pvz:normal":
-			case "pvz:flag":
-			case "pvz:cone":
-			case "pvz:bucket":
-			case "pvz:screen_door":
-			case "pvz:pea_head":
-			case "pvz:wallnut_head":
-			case "pvz:tallnut_head":
-			case "pvz:jalapeno_head":
-			case "pvz:gatling_head":
-			case "pvz:squash_head":
-			case "pvz:ducky_tube":
-				return _normal_fall_phase();
-			case "pvz:pole_vaulter":
-				return 0.68f;
-			case "pvz:football":
-				return 0.52f;
-			case "pvz:newspaper":
-				return 0.63f;
-			case "pvz:dancer":
-			case "pvz:backup_dancer":
-				return 0.83f;
-			case "pvz:bobsled":
-				return 0.81f;
-			case "pvz:jack_in_the_box":
-				return 0.64f;
-			case "pvz:balloon":
-				return 0.68f;
-			case "pvz:digger":
-				return 0.85f;
-			case "pvz:pogo":
-				return 0.84f;
-			case "pvz:yeti":
-				return 0.68f;
-			case "pvz:ladder":
-				return 0.62f;
-			case "pvz:gargantuar":
-			case "pvz:redeye_gargantuar":
-				return 0.86f;
-			case "pvz:snorkel":
-			case "pvz:dolphin_rider":
-				return 0.77f;
-			default:
-				return -1.0f;
-		}
+		return definition.fall_phase;
 	}
 
 	/// <summary>普通系三档倒地相位（`anim_superlongdeath` / `anim_death2` / 其余）</summary>
@@ -6800,7 +6697,7 @@ public partial class Zombie : Entity
 		_fall_sound_played = true;
 		string path = FALL_SOUNDS[(int)(GD.Randi() % (uint)FALL_SOUNDS.Count)];
 		SoundManager.Instance.play_foley(AssetRegistry.get_audio(path), 0.0f, FALL_GATE_KEY);
-		if (definition != null && (definition.id.ToString() == "pvz:gargantuar" || definition.id.ToString() == "pvz:redeye_gargantuar"))
+		if (definition != null && definition.has_tag(ZombieDef.TAG_HEAVY_FALL))
 		{
 			SoundManager.Instance.play_foley(AssetRegistry.get_audio(ZombieGargantuarComponent.SOUND_SMASH), 0.0f);
 		}
@@ -7138,6 +7035,90 @@ public partial class Zombie : Entity
 	private static bool _callable_valid(Callable callable)
 	{
 		return callable.Target != null || callable.Delegate != null;
+	}
+
+	#endregion
+
+	#region P0-2 窄接口（IZombieBattle 的宿主侧实现）
+
+	/// <summary>
+	/// 本只的注册表定义（组件过 `IZombieBattle` 读，别直拿字段）
+	/// </summary>
+	public ZombieDef get_def()
+	{
+		return definition;
+	}
+
+	/// <summary>
+	/// 是否已被小推车碾过（行为状态记在 `state`；这一状态不再吃残血流失）
+	/// </summary>
+	public bool is_mowered()
+	{
+		return state == State.MOWERED;
+	}
+
+	/// <summary>
+	/// 矿工是否还在地下（地面僵尸的索敌不该咬他）
+	/// </summary>
+	public bool is_underground()
+	{
+		return digger != null && digger.is_underground();
+	}
+
+	/// <summary>
+	/// 蹦极是否还在空中段（地面僵尸的索敌不该咬他）
+	/// </summary>
+	public bool is_bungee_airborne()
+	{
+		return bungee != null && bungee.is_airborne_phase();
+	}
+
+	/// <summary>
+	/// 僵王当前是否可打（没低头时不可打）
+	/// </summary>
+	public bool is_boss_vulnerable()
+	{
+		return boss != null && boss.is_vulnerable();
+	}
+
+	/// <summary>
+	/// 脑子吃完 / 换轮：断开本行的脑子目标
+	/// </summary>
+	public void clear_brain_target()
+	{
+		brain_target = null;
+	}
+
+	/// <summary>
+	/// 原版 `EatPlant()` 的白名单：这一口能不能咬（植物侧口径，组件不直接认识 `Plant` 的那半套）
+	/// </summary>
+	public bool accepts_plant_bite(Plant plant)
+	{
+		return plant != null && plant.accepts_zombie_bite(this);
+	}
+
+	/// <summary>
+	/// 迷糊菇策反（植物侧口径）：成功返回 true，植物当场 `Die()`
+	/// </summary>
+	public bool try_hypnotize_plant(Plant plant)
+	{
+		return plant != null && plant.try_hypnotize(this);
+	}
+
+	/// <summary>
+	/// 咬合演出（组件过接口触发，不直接认识 `ZombieChewEffect`）
+	/// </summary>
+	public void play_chew_effect(Plant prey)
+	{
+		ZombieChewEffect.play(this, prey);
+	}
+
+	/// <summary>
+	/// 橄榄球脚下扬尘（组件过接口触发，不直接认识 `ZombieParticles`）
+	/// </summary>
+	public void spawn_foot_dust()
+	{
+		ZombieParticles.dust_foot(this);
 	}
 
 	#endregion

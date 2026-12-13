@@ -254,6 +254,8 @@ public partial class PvpProbe : Node2D
             ("pvz:jalapeno_head", 125, 30.0f),
             // 杰克逊：`GetVSCost` 150、`GetVSRefreshTime` 6000
             ("pvp:jackson", 150, 60.0f),
+            // 鸽子喂食者：`GetVSCost` 100、`GetVSRefreshTime` 3000
+            ("pvp:pigeon_feeder", 100, 30.0f),
         };
 
         foreach (var (id, cost, cooldown) in new_zombies)
@@ -621,12 +623,12 @@ public partial class PvpProbe : Node2D
             );
         }
 
-        // 僵尸池按 `ZOMBIE_POOL_ORDER` 的版面：墓碑 + 21 只僵尸（5 列 × 5 行，还剩一格空着）
+        // 僵尸池按 `ZOMBIE_POOL_ORDER` 的版面：墓碑 + 22 只僵尸（5 列 × 5 行共 25 格，摆 23 格，空 2 格）
 
         if (zombie_pool.Count != PvpDraftRules.ZOMBIE_POOL_ORDER.Length)
         {
             _fail(
-                $"僵尸池应有 {PvpDraftRules.ZOMBIE_POOL_ORDER.Length} 只（墓碑 + 21 只僵尸），实际 {zombie_pool.Count}"
+                $"僵尸池应有 {PvpDraftRules.ZOMBIE_POOL_ORDER.Length} 只（墓碑 + 22 只僵尸），实际 {zombie_pool.Count}"
             );
         }
 
@@ -655,16 +657,17 @@ public partial class PvpProbe : Node2D
                 "pvz:jalapeno_head",
                 "pvz:squash_head",
                 "pvp:jackson",
+                "pvp:pigeon_feeder",
             }
         )
         {
             if (!zombie_pool.Contains(new StringName(must)))
             {
-                _fail($"僵尸池漏了 {must}（5 列 × 5 行版面的 22 张之一）");
+                _fail($"僵尸池漏了 {must}（5 列 × 5 行版面的 23 张之一）");
             }
         }
 
-        // 裁掉的七只不许再出现（池子只摆 22 格）
+        // 裁掉的七只不许再出现（池子只摆 23 格）
         foreach (var gone in new[] { "pvz:yeti", "pvz:bobsled", "pvz:snorkel", "pvz:dolphin_rider", "pvz:imp", "pvz:balloon", "pvp:super_fan_imp" })
         {
             if (zombie_pool.Contains(new StringName(gone)))
@@ -2220,6 +2223,121 @@ public partial class PvpProbe : Node2D
             }
 
             jackson.QueueFree();
+        }
+
+        // 鸽子喂食者（电视版 `ZOMBIE_PIGEON_FEEDER`）：走近了撒面包召唤 4~5 只鸽子；
+        // 鸽子自己一套「隐身 1 秒 → 进场 → 飞 → 落地啄 → 起飞」。这里验：
+        //   1. 喂食者出生就挂了组件；
+        //   2. `SummonPigeons()` 在 3 行 × 3 列里抽 4~5 只、不重位、不落水路；
+        //   3. 鸽子起手是 WAITING（隐身 + 抬空 + 不许啃），1 秒后现身播 `enter`，之后 `fly` 循环；
+        //   4. 飞行时受击框是 `air_zombie_rect`、`is_flying()` 为真（直线豌豆打不到）；
+        //   5. 每口只咬 2 血（`GetBiteDamage()` 鸽子 0.5 倍）。
+        var feeder = manager.spawn_summoned_zombie(
+            new StringName("pvp:pigeon_feeder"),
+            2,
+            new Vector2(300.0f, 0.0f),
+            0
+        );
+
+        if (feeder == null || PvpPigeonFeederComponent.of(feeder) == null)
+        {
+            _fail("鸽子喂食者起不来 / 出生没挂 PvpPigeonFeederComponent");
+        }
+        else
+        {
+            PvpPigeonFeederComponent feeder_component = PvpPigeonFeederComponent.of(feeder);
+            feeder_component._summon_pigeons();
+
+            var pigeons = new List<Zombie>();
+            var slots = new List<string>();
+
+            foreach (Node child in feeder.GetParent().GetChildren())
+            {
+                if (child is Zombie other && other.definition != null
+                    && other.definition.id == new StringName("pvp:pigeon"))
+                {
+                    pigeons.Add(other);
+                    slots.Add($"{other.lane}@{Mathf.RoundToInt(other.Position.X)}");
+                }
+            }
+
+            Log.Info($"probe: pigeon feeder summoned={pigeons.Count} slots=[{string.Join(",", slots)}]");
+
+            if (pigeons.Count < 4 || pigeons.Count > 5)
+            {
+                _fail($"喂食者应召 4~5 只鸽子，实际 {pigeons.Count}");
+            }
+
+            if (new HashSet<string>(slots).Count != slots.Count)
+            {
+                _fail($"鸽子召唤位置重了：[{string.Join(",", slots)}]");
+            }
+
+            if (pigeons.Count > 0)
+            {
+                Zombie pigeon = pigeons[0];
+                PvpPigeonComponent pigeon_component = PvpPigeonComponent.of(pigeon);
+
+                if (pigeon_component == null)
+                {
+                    _fail("召唤出来的鸽子没挂 PvpPigeonComponent");
+                }
+                else
+                {
+                    if (pigeon.Visible || !pigeon.is_flying() || pigeon.can_eat())
+                    {
+                        _fail("鸽子起手应是 WAITING：隐身 + 抬空 + 不许啃");
+                    }
+
+                    if (pigeon.definition.bite_damage != 2)
+                    {
+                        _fail($"鸽子每口应咬 2 血，实际 {pigeon.definition.bite_damage}");
+                    }
+
+                    // 1 秒等待 → 现身播 enter
+                    pigeon_component._Process(1.2);
+
+                    if (!pigeon.Visible)
+                    {
+                        _fail("鸽子过完 WAITING 还隐身");
+                    }
+
+                    if (pigeon.get_current_animation() != new StringName("Zombie_pigeon_enter"))
+                    {
+                        _fail($"鸽子进场应播 `Zombie_pigeon_enter`，实际 {pigeon.get_current_animation()}");
+                    }
+
+                    // 受击框的 y 口径：飞行时贴 `air_zombie_rect`（15），落地回 `zombie_rect`（75）
+                    float air_y = pigeon.get_zombie_rect().Position.Y - pigeon.Position.Y;
+                    pigeon.set_airborne(false);
+                    float ground_y = pigeon.get_zombie_rect().Position.Y - pigeon.Position.Y;
+                    pigeon.set_airborne(true);
+
+                    if (!pigeon.is_flying() || !Mathf.IsEqualApprox(air_y, 15.0f)
+                        || !Mathf.IsEqualApprox(ground_y, 75.0f))
+                    {
+                        _fail($"鸽子受击框应飞 15 / 落 75，实际 飞 {air_y} / 落 {ground_y}；is_flying={pigeon.is_flying()}");
+                    }
+
+                    // 进场播完（`Zombie_pigeon_enter` 有 3.67 秒）→ `fly` 循环
+                    pigeon_component._Process(4.0);
+
+                    if (pigeon.get_current_animation() != new StringName("Zombie_pigeon_fly"))
+                    {
+                        _fail($"鸽子进场后应循环 `Zombie_pigeon_fly`，实际 {pigeon.get_current_animation()}");
+                    }
+
+                    Log.Info($"probe: pigeon phase flying anim={pigeon.get_current_animation()} "
+                        + $"flying={pigeon.is_flying()} rect={pigeon.get_zombie_rect()}");
+                }
+            }
+
+            foreach (Zombie pigeon in pigeons)
+            {
+                pigeon.QueueFree();
+            }
+
+            feeder.QueueFree();
         }
 
         // 植物头（窝瓜 / 辣椒）：电视版这两只在 VS 下另有口径        //   · 窝瓜：本体半血及以下才碾压（`mBodyHealth <= mBodyMaxHealth / 2`）；        //   · 辣椒：出生改走 PRE_BURN 倒计时，到点还得「前方有目标」或「啃到有效植物」才炸。

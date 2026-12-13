@@ -305,6 +305,13 @@ public partial class ZombieDef : RefCounted
 	public float eat_rate = 0.0f;
 
 	/// <summary>
+	/// 一口咬掉多少血（原版 `Zombie::GetBiteDamage()` = `DAMAGE_PER_EAT × aDamageMultiplier`）
+	///
+	/// 0 = 普通僵尸的 4；鸽子 `ZOMBIE_PIGEON` 是 0.5 倍，也就是 2。
+	/// </summary>
+	public int bite_damage = 0;
+
+	/// <summary>
 	/// 啃食动画里的两个咬合时间点（原版 `Zombie::Animate()` 的 `aLeftHandTime` / `aRightHandTime`）
 	///
 	/// 空 = 0.14 / 0.68（普通僵尸的 `Zombie_eat` 骨架）；撑杆跳 0.38 / 0.80（手臂长、动作慢）。
@@ -362,9 +369,94 @@ public partial class ZombieDef : RefCounted
 	public Rect2 air_attack_rect = new Rect2();
 
 	/// <summary>
+	/// 进屋 / 无头撞线的判定线（原版 `CheckForBoardEdge()` 的 `aEdgeX`，棋盘 px）
+	///
+	/// 普通 -100；巨人 / 撑杆跳 -150；投石车 / 橄榄球 / 冰车 -175；舞王 / 伴舞 / 潜水 -130。
+	/// 无头僵尸的 1800 撞线是这条 + 70。
+	/// </summary>
+	public float board_edge = DEFAULT_BOARD_EDGE;
+
+	public const float DEFAULT_BOARD_EDGE = -100.0f;
+
+	/// <summary>
+	/// 冰封贴图相对身体的偏移（原版 `DrawIceTrap()` 的 switch，单位棋盘 px）
+	///
+	/// 默认 `(46, 92)`；撑杆跳 / 巨人 / 蹦极 / 矿工 / 投石车 / 气球各写各的。
+	/// </summary>
+	public Vector2 ice_trap_offset = new Vector2(46.0f, 92.0f);
+
+	/// <summary>
+	/// 冰封贴图的额外缩放（巨人 1.6 / 蹦极 1.2，其余 1）
+	///
+	/// 原版 `aScale != 1` 时贴图按中心落点画，`_show_ice_trap()` 靠它决定锚点。
+	/// </summary>
+	public float ice_trap_scale = 1.0f;
+
+	/// <summary>
+	/// 黄油相对头轨贴图中心的偏移（原版 `DrawButter()` 末尾的按类型 switch）
+	/// </summary>
+	public Vector2 butter_offset = Vector2.Zero;
+
+	/// <summary>
+	/// 黄油贴图倍率（原版 `DrawButter()` 的 `aScale`：巨人 1.2，其余 1.0）
+	/// </summary>
+	public float butter_scale = 1.0f;
+
+	/// <summary>
+	/// 倒地砸地的相位（原版 `UpdateDeath()` 的 `aFallTime`）；&lt; 0 = 这一型没有这一拍
+	///
+	/// 普通系不写这条、改标 [field falls_like_normal]：三档相位按当前倒地动画现判。
+	/// </summary>
+	public float fall_phase = -1.0f;
+
+	/// <summary>
+	/// 整体缩放时补偿的 Y 偏移（橄榄球 20：大头小身往上收，脚才踩在原位）
+	///
+	/// 原版 `GetDrawPos()` 的 `mScaleZombie` 分支；0 = 不补偿。
+	/// </summary>
+	public float scale_offset_y = 0.0f;
+
+	/// <summary>
+	/// 烧死后的炭黑尸体场景；空 = 通用 `Zombie_charred.scn`
+	/// </summary>
+	public string charred_scene = "";
+
+	/// <summary>
+	/// 炭黑尸体相对僵尸落点的偏移（默认 `(22, -10)`，原版 `mPosX + 22, mPosY - 10`）
+	/// </summary>
+	public Vector2 charred_offset = new Vector2(22.0f, -10.0f);
+
+	/// <summary>
 	/// 额外标记：`is_boss` / `is_aquatic` / `is_flying` / `is_pole_vaulter` / `has_flag_pole`
 	/// </summary>
 	public GodotDictionary flags = new GodotDictionary {  };
+
+	/// <summary>
+	/// 能力标签（`StringName` 集合）：能不能冻 / 能不能减速 / 防守卡啃食是否加成 …
+	///
+	/// 核心代码只问 [method has_tag]（`def.has_tag(&amp;"no_freeze")`），不再按 id 点名；
+	/// 新增一只「换皮 + 一个标签」的僵尸只改自己的数据条目，不动 `Zombie.cs`。
+	/// 标签名一次定好、不造同义词（`air` vs `flying` 只用后者）。
+	/// </summary>
+	public Godot.Collections.Array<StringName> tags = new Godot.Collections.Array<StringName> {  };
+
+	/// <summary>不吃减速（原版 `CanBeChilled()` 排除的冰车）</summary>
+	public static readonly StringName TAG_NO_CHILL = "no_chill";
+
+	/// <summary>不能被冻成冰块（原版 `CanBeFrozen()` 排除的冰车）</summary>
+	public static readonly StringName TAG_NO_FREEZE = "no_freeze";
+
+	/// <summary>对战防守卡啃一口顶两口的排除名单（普通 / 雪橇车 / 豌豆头）</summary>
+	public static readonly StringName TAG_NO_DEFENDER_BITE_BONUS = "no_defender_bite_bonus";
+
+	/// <summary>千分之一概率「对坚果过敏」，咬到坚果当场倒地（只有普通僵尸抽这一条）</summary>
+	public static readonly StringName TAG_ALLERGIC_TO_NUTS = "allergic_to_nuts";
+
+	/// <summary>被迷糊菇策反时掉奖励（雪人掉钻石，原版 `TrySpawnLevelAward()` 前的特判）</summary>
+	public static readonly StringName TAG_LOOT_ON_MIND_CONTROL = "loot_on_mind_control";
+
+	/// <summary>倒地砸地那一声之外再叠一声 `FOLEY_THUMP`（两只巨人）</summary>
+	public static readonly StringName TAG_HEAVY_FALL = "heavy_fall";
 
 	/// <summary>
 	/// 默认隐藏的部件名前缀（原版 render group HIDDEN）
@@ -445,6 +537,7 @@ public partial class ZombieDef : RefCounted
 		def.ticks_per_frame = Math.Max(_int(data, "ticks_per_frame", 0), 0);
 		def.death_rate = Mathf.Max(_float(data, "death_rate", 0.0f), 0.0f);
 		def.eat_rate = Mathf.Max(_float(data, "eat_rate", 0.0f), 0.0f);
+		def.bite_damage = Math.Max(_int(data, "bite_damage", 0), 0);
 		def.chew_phases = _to_floats(_var(data, "chew_phases", new GodotArray()));
 		def.helmet_health = Math.Max(_int(data, "helmet_health", 0), 0);
 		def.helmet_kind = new StringName(_str(data, "helmet", ""));
@@ -467,7 +560,59 @@ public partial class ZombieDef : RefCounted
 		def.zombotany_head = new StringName(_str(data, "zombotany", ""));
 		def.walk_role = new StringName(_str(data, "walk_role", ""));
 		def.falls_like_normal = _bool(data, "falls_like_normal", false);
+		def.tags = _to_name_set(_var(data, "tags", new GodotArray()));
+		def.board_edge = _float(data, "board_edge", DEFAULT_BOARD_EDGE);
+		def.ice_trap_offset = _vec2(data, "ice_trap_offset", new Vector2(46.0f, 92.0f));
+		def.ice_trap_scale = Mathf.Max(_float(data, "ice_trap_scale", 1.0f), 0.01f);
+		def.butter_offset = _vec2(data, "butter_offset", Vector2.Zero);
+		def.butter_scale = Mathf.Max(_float(data, "butter_scale", 1.0f), 0.01f);
+		def.fall_phase = _float(data, "fall_phase", -1.0f);
+		def.scale_offset_y = _float(data, "scale_offset_y", 0.0f);
+		def.charred_scene = _str(data, "charred_scene", "");
+		def.charred_offset = _vec2(data, "charred_offset", new Vector2(22.0f, -10.0f));
 		return def;
+	}
+
+	/// <summary>
+	/// 有没有某个能力标签（见 `TAG_*`）；没登记 `tags` 时恒 false
+	/// </summary>
+	public bool has_tag(StringName tag)
+	{
+		return tags.Contains(tag);
+	}
+
+	/// <summary>
+	/// `["no_freeze", ...]` → `Array[StringName]`；结构不对时返回空集合
+	/// </summary>
+	public static Godot.Collections.Array<StringName> _to_name_set(Variant raw)
+	{
+		var out_arr = new Godot.Collections.Array<StringName>();
+		if (raw.VariantType == Variant.Type.Array)
+		{
+			foreach (Variant item in raw.AsGodotArray())
+			{
+				out_arr.Add(new StringName(item.AsString()));
+			}
+		}
+		return out_arr;
+	}
+
+	/// <summary>
+	/// `Vector2` 或 `[x, y]` → `Vector2`；结构不对时用兜底值
+	/// </summary>
+	public static Vector2 _vec2(GodotDictionary data, string key, Vector2 fallback)
+	{
+		Variant raw = _var(data, key, fallback);
+		if (raw.VariantType == Variant.Type.Vector2)
+		{
+			return raw.AsVector2();
+		}
+		if (raw.VariantType == Variant.Type.Array && raw.AsGodotArray().Count == 2)
+		{
+			GodotArray values = raw.AsGodotArray();
+			return new Vector2(values[0].AsSingle(), values[1].AsSingle());
+		}
+		return fallback;
 	}
 
 	/// <summary>
@@ -812,33 +957,6 @@ public partial class ZombieDef : RefCounted
 			return 200;
 		}
 		return 0;
-	}
-
-	/// <summary>
-	/// 原版 `Zombie::CheckForBoardEdge()` 的 `aEdgeX`（进屋 / 无头撞线的判定线）
-	///
-	/// 普通 -100；巨人 / 红眼 / 撑杆跳 -150；投石车 / 橄榄球 / 冰车 -175；
-	/// 舞王 / 伴舞 / 潜水 -130。无头僵尸的 1800 撞线是这条 + 70。
-	/// </summary>
-	public float get_board_edge()
-	{
-		switch (id.ToString())
-		{
-			case "pvz:gargantuar":
-			case "pvz:redeye_gargantuar":
-			case "pvz:pole_vaulter":
-				return -150.0f;
-			case "pvz:catapult":
-			case "pvz:football":
-			case "pvz:zomboni":
-				return -175.0f;
-			case "pvz:backup_dancer":
-			case "pvz:dancer":
-			case "pvz:snorkel":
-				return -130.0f;
-			default:
-				return -100.0f;
-		}
 	}
 
 	/// <summary>

@@ -813,6 +813,8 @@ public static class PvpRules
             // 杰克逊：新表 `GetVSCost` 3000-3002 = 150（与双发 / 巨人头同档）；
             // 冷却 `GetVSRefreshTime` 3104-3107 = 6000（60 秒）
             { PvpExtraZombies.JACKSON, (150, 60.0f) },
+            // 鸽子喂食者：`GetVSCost` 2981 = 100；`GetVSRefreshTime` 3101 = 3000（30 秒）
+            { PvpExtraZombies.PIGEON_FEEDER, (100, 30.0f) },
         };
 
     /// <summary>
@@ -858,6 +860,8 @@ public static class PvpRules
             // 杰克逊旧表没列（`GetVSCostLegacy` / `GetVSRefreshTimeLegacy` 都只到植物头为止）：
             // 价落卡面 150，冷却按 `IsMPSeedType` 分支的默认 750（7.5 秒）
             { PvpExtraZombies.JACKSON, (150, 7.5f) },
+            // 鸽子喂食者旧表同样没列：价落卡面 100，冷却 7.5 秒
+            { PvpExtraZombies.PIGEON_FEEDER, (100, 7.5f) },
         };
 
     /// <summary>墓碑卡：50 脑 / 7.5s（原作 `SEED_ZOMBIE_GRAVESTONE` 走 MP 默认 750）</summary>
