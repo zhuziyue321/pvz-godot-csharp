@@ -808,7 +808,8 @@ public partial class PvpDraftScreen : Control
             return null;
         }
         var copy = source.plant_def != null ? CardDef.from_plant_def(source.plant_def) : source;
-        return PvpRules.apply_vs_plant_balance(copy, (PvpRules.BalanceMode)PvpSettings.balance_mode);
+        return PvpRules.apply_vs_plant_balance(copy, (PvpRules.BalanceMode)PvpSettings.balance_mode,
+            PvpSettings.is_night());
     }
 
     /// <summary>僵尸方卡 id → 当前配平口径的卡（墓碑卡也走这一条入口；缓存一份，卡槽和候选区共用）</summary>

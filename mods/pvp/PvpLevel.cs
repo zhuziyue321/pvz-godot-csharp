@@ -53,23 +53,40 @@ public partial class PvpLevel : BattleLevel
     public PvpLevel()
     {
         display_name = Main.LEVEL_NAME;
-        scene_id = BattleScenes.FRONT_DAY;
+        // 场景 / 起手资源 / 天降阳光都随设置走：设置里选「前院夜晚」才切夜间口径
+        scene_id = PvpSettings.scene_id();
         flow_id = BattleFlows.NORMAL;
         // 没有自然波次，这个 1 只让流程 / HUD 有个合法计数
         wave_count = 1;
         // 默认卡组（BP 没走或中途退出时用它）：不走选卡界面
         can_choose_cards = false;
-        starting_cards = PLANT_DECK;
-        card_slot_count = PLANT_DECK.Count;
-        starting_sun = 50;
+        starting_cards = PvpSettings.is_night() ? _night_deck() : PLANT_DECK;
+        card_slot_count = starting_cards.Count;
+        // 原作 VS 夜晚两边都是 150 起手（`Board::InitLevel()` 623-625）
+        starting_sun = PvpSettings.is_night() ? PvpRules.START_SUN_NIGHT : PvpRules.START_SUN;
         // 推车照电视版对战摆：一行一辆，同一行第二次破防才判负
         has_lawn_mowers = true;
         // 不打钉耙：开局那一耙是给单机关卡留的
         allow_rake = false;
-        // 天降阳光照常，植物方的经济与冒险一致
-        drop_sky_sun = true;
+        // 白天照常天降阳光；夜晚原版本来就不落阳光，经济全靠向日葵
+        drop_sky_sun = !PvpSettings.is_night();
         // 「最后一波之后墓碑爬僵尸」这一支在无波次关里不该触发
         rise_zombies_from_graves = false;
+    }
+
+    /// <summary>
+    /// 夜晚固定卡组：第 0 张向日葵换成阳光菇。夜里不落阳光，固定按原版 `VSAutoPickResourceGen()`
+    /// 给产阳光的那张（BP 那条路已经按 `StageIsNight()` 自动换，这里管「固定卡组直接开打」）。
+    /// </summary>
+    private static Godot.Collections.Array<StringName> _night_deck()
+    {
+        var deck = new Godot.Collections.Array<StringName>();
+        foreach (var id in PLANT_DECK)
+        {
+            deck.Add(id);
+        }
+        deck[0] = PvpDraftRules.LOCKED_PLANT_NIGHT;
+        return deck;
     }
 
     /// <summary>
@@ -82,6 +99,7 @@ public partial class PvpLevel : BattleLevel
     {
         var cards = base.get_starting_cards(registries);
         var mode = (PvpRules.BalanceMode)PvpSettings.balance_mode;
+        var night = PvpSettings.is_night();
         var tuned = new Godot.Collections.Array<CardDef>();
         foreach (var card in cards)
         {
@@ -90,7 +108,7 @@ public partial class PvpLevel : BattleLevel
                 continue;
             }
             var copy = card.plant_def != null ? CardDef.from_plant_def(card.plant_def) : card;
-            tuned.Add(PvpRules.apply_vs_plant_balance(copy, mode));
+            tuned.Add(PvpRules.apply_vs_plant_balance(copy, mode, night));
         }
         return tuned;
     }
@@ -228,7 +246,7 @@ public partial class PvpLevel : BattleLevel
     /// 走一遍 BP：第 0 格固定向日葵 / 墓碑，双方各禁 4 张、再各选「槽位数 - 1」张，
     /// 结果写回本关的卡组（`[0]` 就是那张固定卡）。
     ///
-    /// 电视版的先手是「白天僵尸先选、夜晚植物先选」；本关只有白天，所以僵尸先手。
+    /// 电视版的先手是「白天僵尸先选、夜晚植物先选」；本关按设置里的场景决定。
     /// 中途退出（返回 null）就退回固定卡组，不把开局卡死。
     /// </summary>
     private async Task _run_ban_pick(BattleScreen screen)
@@ -240,7 +258,8 @@ public partial class PvpLevel : BattleLevel
             return;
         }
         var slots = PvpDraftRules.slots(PvpSettings.extra_slot != 0);
-        var result = await PvpDraftScreen.run(overlay, ModLoader.Instance.registries, slots, DraftSide.Zombie, _draft_stage(screen));
+        var result = await PvpDraftScreen.run(overlay, ModLoader.Instance.registries, slots,
+            PvpRules.first_side(PvpSettings.is_night()), _draft_stage(screen));
         // BP 面板被摘掉（退关）时 `result` 是 null，宿主可能已经作废：这一步不要再动卡槽
         if (_is_cancelled())
         {

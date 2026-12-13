@@ -111,6 +111,9 @@ public partial class PvpProbe : Node2D
 
         PvpSettings.extra_slot = 0;
 
+        // 探针默认跑白天口径；夜晚那套在 `_check_night_battle()` 里临时切过去再切回来
+        PvpSettings.scene = 0;
+
         _check_draft(loader);
 
         _check_balance();
@@ -124,6 +127,8 @@ public partial class PvpProbe : Node2D
         else
         {
             await _check_bp_battle();
+
+            await _check_night_battle();
 
             await _check_battle();
         }
@@ -329,6 +334,48 @@ public partial class PvpProbe : Node2D
         {
             _fail("两套配平的开局脑都该是 50");
         }
+
+        // 夜晚口径（`Board::InitLevel()` 623-625、`Plant.cpp` 3023-3025）：两边 150、只给夜行植物 +25
+        if (
+            PvpRules.starting_brains(PvpRules.BalanceMode.TvBalanced, true) != 150
+            || PvpRules.starting_brains(PvpRules.BalanceMode.Legacy, true) != 150
+            || PvpRules.START_SUN_NIGHT != 150
+        )
+        {
+            _fail("夜晚两侧起手都该是 150");
+        }
+
+        if (PvpRules.first_side(false) != DraftSide.Zombie || PvpRules.first_side(true) != DraftSide.Plant)
+        {
+            _fail("BP 先手应为「白天僵尸、夜晚植物」");
+        }
+
+        var night_shroom = PvpRules.apply_vs_plant_balance(
+            new CardDef { id = new StringName("pvz:puff_shroom"), sun_cost = 0, refresh_seconds = 15.0f },
+            PvpRules.BalanceMode.TvBalanced, true);
+
+        var day_shroom = PvpRules.apply_vs_plant_balance(
+            new CardDef { id = new StringName("pvz:puff_shroom"), sun_cost = 0, refresh_seconds = 15.0f },
+            PvpRules.BalanceMode.TvBalanced);
+
+        if (night_shroom.sun_cost != 25 || day_shroom.sun_cost != 0)
+        {
+            _fail($"小喷菇应白天 0 / 夜晚 25（实际 {day_shroom.sun_cost} / {night_shroom.sun_cost}）");
+        }
+
+        var night_pea = PvpRules.apply_vs_plant_balance(
+            new CardDef { id = new StringName("pvz:peashooter"), sun_cost = 100, refresh_seconds = 7.5f },
+            PvpRules.BalanceMode.TvBalanced, true);
+
+        if (night_pea.sun_cost != 75)
+        {
+            _fail($"白天植物夜里不该加价（豌豆成了 {night_pea.sun_cost}，应仍 75）");
+        }
+
+        Log.Info(
+            $"probe: night rules sun=({day_shroom.sun_cost}->{night_shroom.sun_cost}) pea={night_pea.sun_cost} "
+                + $"first={(PvpRules.first_side(true))}"
+        );
     }
 
     /// <summary>关卡表里的定义：有小推车 / 固定 8 张卡 / 不选卡 / 前院白天</summary>
@@ -368,6 +415,48 @@ public partial class PvpProbe : Node2D
         if (level.scene_id != BattleScenes.FRONT_DAY)
         {
             _fail($"场地应为前院白天，实际 {level.scene_id}");
+        }
+
+        // 设置切到夜晚：关卡定义自己就该换成前院夜晚 + 两边 150 + 不落阳光
+        PvpSettings.scene = 1;
+
+        var night_level = BattleLevels.create(loader.registries, "pvp:duel");
+
+        PvpSettings.scene = 0;
+
+        if (night_level == null)
+        {
+            _fail("夜晚对战关卡建不起来（pvp:duel）");
+        }
+        else
+        {
+            Log.Info(
+                $"probe: night level scene={night_level.scene_id} sun={night_level.starting_sun} sky={night_level.drop_sky_sun}"
+            );
+
+            if (night_level.scene_id != BattleScenes.FRONT_NIGHT)
+            {
+                _fail($"夜晚场地的 scene_id 应为前院夜晚，实际 {night_level.scene_id}");
+            }
+
+            if (night_level.starting_sun != PvpRules.START_SUN_NIGHT)
+            {
+                _fail($"夜晚植物方起手应为 {PvpRules.START_SUN_NIGHT}，实际 {night_level.starting_sun}");
+            }
+
+            if (night_level.drop_sky_sun)
+            {
+                _fail("夜晚不该天降阳光");
+            }
+
+            if (night_level.starting_cards.Count != 8
+                || night_level.starting_cards[0] != PvpDraftRules.LOCKED_PLANT_NIGHT)
+            {
+                _fail(
+                    $"夜晚固定卡组应是 8 张、第 0 张阳光菇，实际 {night_level.starting_cards.Count} 张 / "
+                        + $"{night_level.starting_cards[0]}"
+                );
+            }
         }
 
         // 分界线照电视版：植物 0~5 列（6 列），第 6 列起归僵尸方
@@ -1180,8 +1269,8 @@ public partial class PvpProbe : Node2D
     /// <summary>按对战关的进关参数把真正的 BattleScreen 当子场景装起来，等它开打</summary>
 
 
-    private async Task<BattleScreen> _spawn_battle()    {
-        var screen = await _instantiate_battle();
+    private async Task<BattleScreen> _spawn_battle(string scene_id = "pvz:front_day")    {
+        var screen = await _instantiate_battle(scene_id);
 
         if (screen == null)
         {
@@ -1339,7 +1428,7 @@ public partial class PvpProbe : Node2D
     /// <summary>只把战斗场景装起来（不等开打：BP 会先卡在选卡界面）</summary>
 
 
-    private async Task<BattleScreen> _instantiate_battle()
+    private async Task<BattleScreen> _instantiate_battle(string scene_id = "pvz:front_day")
     {
         var entry = new GodotDictionary
         {
@@ -1347,7 +1436,7 @@ public partial class PvpProbe : Node2D
             { "level_id", "pvp:duel" },
             { "display_name", "双人对战" },
             { "custom_level", true },
-            { "scene_id", "pvz:front_day" },
+            { "scene_id", scene_id },
             { "flow_id", "pvz:normal" },
             { "wave_count", 1 },
         };
@@ -2311,6 +2400,73 @@ public partial class PvpProbe : Node2D
 
             flag.QueueFree();
         }
+    }
+
+    /// <summary>
+    /// 夜晚场景整局起来一遍：地面确实切成夜、两边 150 起手、不落阳光。
+    ///
+    /// 白天那套在 `_check_battle()` 里验；这里只加夜晚独有的三条（`Board::InitLevel()` 623-625
+    /// 的 `mSunMoney1 = mDeathMoney = 150` 与「夜晚不落阳光」）。
+    /// </summary>
+    private async Task _check_night_battle()
+    {
+        PvpSettings.scene = 1;
+
+        var scene = PvpSettings.scene_id().ToString();
+
+        var screen = await _spawn_battle(scene);
+
+        if (screen == null)
+        {
+            PvpSettings.scene = 0;
+
+            return;
+        }
+
+        var manager = screen.get_battle_manager();
+
+        var director = screen.FindChild("PvpDirector", true, false) as PvpDirector;
+
+        var bank = screen.get_seed_bank();
+
+        var level = screen.get_battle_level() as PvpLevel;
+
+        var night = manager != null && manager.is_night_stage();
+
+        var sun = bank != null ? bank.sun : -1;
+
+        var brains = director != null ? director.get_brains() : -1;
+
+        Log.Info(
+            $"probe: night battle scene={scene} night={night} sun={sun} brains={brains} "
+                + $"sky={(level != null && level.drop_sky_sun)}"
+        );
+
+        if (!night)
+        {
+            _fail("夜晚场景的地图仍是白天（`BattleScenes.FRONT_NIGHT` 没生效）");
+        }
+
+        if (sun != PvpRules.START_SUN_NIGHT)
+        {
+            _fail($"夜晚植物方起手应为 {PvpRules.START_SUN_NIGHT}，实际 {sun}");
+        }
+
+        if (brains != PvpRules.START_BRAINS_NIGHT)
+        {
+            _fail($"夜晚僵尸方起手应为 {PvpRules.START_BRAINS_NIGHT}，实际 {brains}");
+        }
+
+        if (level != null && level.drop_sky_sun)
+        {
+            _fail("夜晚关卡还开着天降阳光");
+        }
+
+        screen.QueueFree();
+
+        await _frames(4);
+
+        PvpSettings.scene = 0;
     }
 
     private async Task _check_battle()

@@ -335,7 +335,9 @@ public partial class PvpDirector : BattleMode
             Log.Info($"[pvp] 输入路由：植物方 {(_plant_mouse ? "鼠标" : "键盘")} / 僵尸方 {(_zombie_mouse ? "鼠标" : "键盘")}");
         }
 
-        _brains = PvpRules.starting_brains((PvpRules.BalanceMode)PvpSettings.balance_mode);        _brain_interval = PvpSettings.brain_interval;
+        _brains = PvpRules.starting_brains((PvpRules.BalanceMode)PvpSettings.balance_mode,
+            manager != null && manager.is_night_stage());
+        _brain_interval = PvpSettings.brain_interval;
         _start_graves = PvpSettings.start_graves;
         _clock = 0.0f;
         _sudden = false;

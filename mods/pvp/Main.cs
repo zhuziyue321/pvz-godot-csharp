@@ -23,8 +23,7 @@ public partial class Main : ModBase
     /// <summary>关卡显示名（结算 / 关卡表都用这一个）</summary>
     public const string LEVEL_NAME = "双人对战";
 
-    /// <summary>进关时的场地（白天前院；对战只做这一个场地）</summary>
-    public const string LEVEL_SCENE = "pvz:front_day";
+    /// <summary>进关场地不写死：读 `PvpSettings.scene_id()`（默认白天前院，设置里可切前院夜晚）</summary>
 
     private Label _status = null;
 
@@ -114,11 +113,18 @@ public partial class Main : ModBase
             + "多余的植物打不到靶子 —— 一条路要先清干净，豌豆才能飞到最右边打穿靶子。\n"
             + "键盘那一家：方向键移动光标 / 选框（植物限左六列），Z / X 前后换卡，回车种下或放下。\n"
             + "BP：左边植物池、右边僵尸池。禁对方的卡就点对方那一柜、选卡点自己那一柜；僵尸方也能方向键 + 回车。\n"
-            + "大脑：开局 50（电视版白天口径）；每座墓碑每过一会儿冒一颗脑子（25），自动飞进右边的计数里。\n"
+            + "大脑：开局 50（电视版白天口径；场景切到前院夜晚则两边各 150，且不落阳光、夜行植物 +25）；"
+            + "每座墓碑每过一会儿冒一颗脑子（25），自动飞进右边的计数里。\n"
             + "墓碑：50 大脑一座，场上最多 8 座，350 血 —— 植物方的子弹能把它打塌，碑立着时本行靶子也打不到。\n"
             + "死斗：倒计时到点后固定为电视版模式 1（产资源卡停用 / 冷却缩短 / 阳光与脑掉落双倍加速）。");
 
         page.add_section("对战设置");
+        var scenes = new Godot.Collections.Array<string>();
+        foreach (var label in PvpRules.SCENE_LABELS)
+        {
+            scenes.Add(label);
+        }
+        page.add_option("对战场景", scenes, PvpSettings.scene, _on_scene_changed);
         page.add_option("开局卡组",
             new Godot.Collections.Array<string> { "先走 BP 选卡（电视版自定义双选卡）", "固定卡组直接开打" },
             PvpSettings.draft_mode, _on_draft_mode_changed);
@@ -162,10 +168,18 @@ public partial class Main : ModBase
             3 => "墓碑 + 向日葵",
             _ => "关",
         };
-        return $"当前配置：死斗倒计时 {PvpSettings.match_seconds} 秒 · 墓碑每 {PvpSettings.brain_interval:0.#} 秒一颗脑子"
+        return $"当前配置：{PvpRules.SCENE_LABELS[PvpSettings.scene]}\n"
+            + $"死斗倒计时 {PvpSettings.match_seconds} 秒 · 墓碑每 {PvpSettings.brain_interval:0.#} 秒一颗脑子"
             + $" · 开局固定 2 座碑 + 额外 {PvpSettings.start_graves} 座\n"
             + $"开局 {(PvpSettings.draft_mode == (int)DraftMode.BanPick ? "BP 选卡" : "固定卡组")}"
             + $" · {PvpDraftRules.slots(PvpSettings.extra_slot != 0)} 张卡 · 配平 {balance} · 资源掉落 {drop}";
+    }
+
+    private void _on_scene_changed(int index)
+    {
+        PvpSettings.scene = Mathf.Clamp(index, 0, PvpRules.SCENE_LABELS.Length - 1);
+        PvpSettings.save();
+        _refresh_status();
     }
 
     private void _on_balance_mode_changed(int index)
@@ -246,7 +260,7 @@ public partial class Main : ModBase
             { "level_id", LEVEL_ID },
             { "display_name", LEVEL_NAME },
             { "custom_level", true },
-            { "scene_id", LEVEL_SCENE },
+            { "scene_id", PvpSettings.scene_id() },
             { "flow_id", BattleFlows.NORMAL },
             { "wave_count", 1 },
         };

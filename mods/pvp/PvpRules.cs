@@ -52,15 +52,36 @@ public static class PvpRules
     public const int BRAIN_VALUE = 25;
 
     /// <summary>
-    /// 僵尸方开局大脑：白天 50、夜晚 150（原作 `Board::InitLevel()` 的 VS 分支只判夜不判新旧表，
-    /// 所以旧版平衡也是同一个数）。本关只有白天。
+    /// 僵尸方开局大脑：白天 50、夜晚 150（原作 `Board::InitLevel()` 623-625：
+    /// `IsVSMode() && StageIsNight()` → `mSunMoney1 = mDeathMoney = 150`，只判夜不判新旧表）。
     /// </summary>
     public const int START_BRAINS = 50;
 
-    /// <summary>按配平口径取开局脑：两套表同价（电视版只在夜晚抬到 150）</summary>
-    public static int starting_brains(BalanceMode mode)
+    /// <summary>夜晚对战双方 150 起手（植物方阳光 `START_SUN_NIGHT`，僵尸方大脑同数）</summary>
+    public const int START_BRAINS_NIGHT = 150;
+
+    /// <summary>植物方白天起手阳光</summary>
+    public const int START_SUN = 50;
+
+    /// <summary>植物方夜晚起手阳光（与原版 VS 夜晚一致，僵尸方同步 150）</summary>
+    public const int START_SUN_NIGHT = 150;
+
+    /// <summary>夜晚对战里夜行植物的加价（`Plant.cpp` 3023-3025：+25，只加 `IsNocturnal()`）</summary>
+    public const int NIGHT_NOCTURNAL_SURCHARGE = 25;
+
+    /// <summary>按配平口径 / 昼夜取开局脑：两套表同价（电视版只在夜晚抬到 150）</summary>
+    public static int starting_brains(BalanceMode mode, bool night = false)
     {
-        return START_BRAINS;
+        return night ? START_BRAINS_NIGHT : START_BRAINS;
+    }
+
+    /// <summary>
+    /// BP 先手（电视版 `VSSetupMenu`）：白天僵尸先选、夜晚植物先选。
+    /// 只影响「谁先禁 / 先选」，与设备分配无关。
+    /// </summary>
+    public static DraftSide first_side(bool night)
+    {
+        return night ? DraftSide.Plant : DraftSide.Zombie;
     }
 
     /// <summary>
@@ -280,6 +301,13 @@ public static class PvpRules
 
     /// <summary>与 [constant MATCH_SECONDS_OPTIONS] 一一对应的下拉文案</summary>
     public static readonly string[] MATCH_SECONDS_LABELS = { "2 分钟", "3 分钟", "4 分钟", "5 分钟" };
+
+    /// <summary>场地下拉文案：下标对齐 `PvpSettings.scene`（0 = 白天、1 = 夜晚）</summary>
+    public static readonly string[] SCENE_LABELS =
+    {
+        "前院白天（50 起手 / 天降阳光 / 僵尸先选）",
+        "前院夜晚（两边 150 起手 / 不落阳光 / 夜行植物 +25 / 植物先选）",
+    };
 
     /// <summary>死斗期冷却缩短的倍数（原作：冷却 /3）</summary>
     public const float SUDDEN_DEATH_COOLDOWN_SCALE = 3.0f;
@@ -1021,20 +1049,28 @@ public static class PvpRules
     /// <summary>
     /// 给植物卡套上当前配平口径的对战价与冷却（返回新卡，不动全局 `PlantDef`）。
     /// 表里没有的卡 = 电视版也落 `mSeedCost` / `mRefreshTime`，原样返回。
+    ///
+    /// `night` 打开夜间加价（`Plant.cpp` 3023-3025：`GetVSCost()` 末尾
+    /// `if (mBoard->StageIsNight() && IsNocturnal()) aCost += 25;`）——
+    /// **只加夜行植物**（`GardenDefs.NOCTURNAL` 那张表就是原版 `IsNocturnal()`），
+    /// 且新旧两张表都加，表里没有的卡也加。
     /// </summary>
-    public static CardDef apply_vs_plant_balance(CardDef card, BalanceMode mode)
+    public static CardDef apply_vs_plant_balance(CardDef card, BalanceMode mode, bool night = false)
     {
         if (card == null)
         {
             return null;
         }
         var table = mode == BalanceMode.Legacy ? LEGACY_PLANT_BALANCE : TV_PLANT_BALANCE;
-        if (!table.TryGetValue(card.id, out var row))
+        if (table.TryGetValue(card.id, out var row))
         {
-            return card;
+            card.sun_cost = row.Cost;
+            card.refresh_seconds = row.Refresh;
         }
-        card.sun_cost = row.Cost;
-        card.refresh_seconds = row.Refresh;
+        if (night && GardenDefs.is_nocturnal(card.id))
+        {
+            card.sun_cost += NIGHT_NOCTURNAL_SURCHARGE;
+        }
         return card;
     }
 

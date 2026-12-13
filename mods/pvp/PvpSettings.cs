@@ -29,6 +29,8 @@ public static class PvpSettings
 
     private const string KEY_EXTRA_SLOT = "extra_slot";
 
+    private const string KEY_SCENE = "scene";
+
     #region 默认值
 
     /// <summary>死斗倒计时（秒）：到点进死斗，不是一局结束</summary>
@@ -56,6 +58,12 @@ public static class PvpSettings
 
     /// <summary>额外卡槽：0 = 各 5 张、1 = 各 6 张（电视版 7 包）</summary>
     public const int DEFAULT_EXTRA_SLOT = 0;
+
+    /// <summary>
+    /// 对战场景：0 = 前院白天（电视版白天口径，默认）、1 = 前院夜晚
+    /// （两边 150 起手 / 无天降阳光 / 夜行植物 +25 / BP 植物先选）
+    /// </summary>
+    public const int DEFAULT_SCENE = 0;
 
     /// <summary>墓碑产脑间隔的滑条范围（秒）：原版 30，滑条只给玩家调快调慢</summary>
     public const float BRAIN_INTERVAL_MIN = 10.0f;
@@ -92,6 +100,21 @@ public static class PvpSettings
     /// <summary>额外卡槽（0/1）：多选一张，植物方卡槽多一格</summary>
     public static int extra_slot = DEFAULT_EXTRA_SLOT;
 
+    /// <summary>对战场景（0 = 前院白天，1 = 前院夜晚）</summary>
+    public static int scene = DEFAULT_SCENE;
+
+    /// <summary>本局是不是夜晚场景（电视版 `Board::StageIsNight()`）</summary>
+    public static bool is_night()
+    {
+        return scene != 0;
+    }
+
+    /// <summary>本局场景 id：进关参数 / 关卡自己的 `scene_id` 都读它</summary>
+    public static StringName scene_id()
+    {
+        return is_night() ? BattleScenes.FRONT_NIGHT : BattleScenes.FRONT_DAY;
+    }
+
     /// <summary>读盘：没有文件 / 读坏了就用默认值（不报错，模组设置坏掉不该挡进游戏）</summary>
     public static void load()
     {
@@ -102,6 +125,7 @@ public static class PvpSettings
         resource_drop = DEFAULT_RESOURCE_DROP;
         draft_mode = DEFAULT_DRAFT_MODE;
         extra_slot = DEFAULT_EXTRA_SLOT;
+        scene = DEFAULT_SCENE;
 
         var config = new ConfigFile();
         if (config.Load(CONFIG_PATH) != Error.Ok)
@@ -129,6 +153,8 @@ public static class PvpSettings
             (int)DraftMode.Fixed, (int)DraftMode.BanPick);
         extra_slot = Mathf.Clamp(
             config.GetValue(SECTION, KEY_EXTRA_SLOT, DEFAULT_EXTRA_SLOT).AsInt32(), 0, 1);
+        scene = Mathf.Clamp(
+            config.GetValue(SECTION, KEY_SCENE, DEFAULT_SCENE).AsInt32(), 0, 1);
     }
 
     /// <summary>写盘（设置项的回调直接调；写失败只记一条警告）</summary>
@@ -142,6 +168,7 @@ public static class PvpSettings
         config.SetValue(SECTION, KEY_RESOURCE_DROP, resource_drop);
         config.SetValue(SECTION, KEY_DRAFT_MODE, draft_mode);
         config.SetValue(SECTION, KEY_EXTRA_SLOT, extra_slot);
+        config.SetValue(SECTION, KEY_SCENE, scene);
         if (config.Save(CONFIG_PATH) != Error.Ok)
         {
             Log.Warn($"[pvp] 设置写不进 {CONFIG_PATH}，本次改动只在本次运行里有效");
