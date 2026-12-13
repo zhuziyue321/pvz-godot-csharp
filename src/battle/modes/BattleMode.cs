@@ -129,6 +129,17 @@ public partial class BattleMode : Node
 		return manager != null ? manager.get_row_count() : 0;
 	}
 
+	/// <summary>
+	/// 本场地图（`BattleManager.map` 的只读捷径；管理器没装好时返回 null）
+	/// </summary>
+	public BattleMap map
+	{
+		get
+		{
+			return manager != null ? manager.map : null;
+		}
+	}
+
 	#endregion
 
 	#region 共用动作
