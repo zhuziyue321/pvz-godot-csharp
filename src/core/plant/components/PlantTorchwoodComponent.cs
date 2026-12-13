@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Collections.Generic;
 
 namespace Pvz;
 
@@ -38,6 +39,11 @@ public partial class PlantTorchwoodComponent : PlantBehaviorComponent
 
 	public static readonly StringName SNOW_PEA = "pvz:snowpea";
 
+	/// <summary>
+	/// 本帧要换的弹（每帧复用；`_Process` 里先收集再换，避免边遍历边改子节点）
+	/// </summary>
+	private readonly List<Bullet> _pending = new();
+
 	public static readonly StringName FIREBALL = "pvz:fireball";
 
 	private float _attack_left = ATTACK_LEFT;
@@ -71,9 +77,11 @@ public partial class PlantTorchwoodComponent : PlantBehaviorComponent
 		var zone = new Rect2(plant.Position + new Vector2(_attack_left, 0.0f),
 				new Vector2(_attack_width, CELL_HEIGHT));
 		// 先收集再换：换弹会往同一层加新子弹、删旧子弹，边遍历边改子节点会漏弹
-		var pending = new Godot.Collections.Array<Bullet> {  };
-		foreach (Node child in parent.GetChildren())
+		_pending.Clear();
+		int child_count = parent.GetChildCount();
+		for (int index = 0; index < child_count; index++)
 		{
+			Node child = parent.GetChild(index);
 			if (child is not Bullet bullet || !bullet.is_alive() || bullet.definition == null)
 			{
 				continue;
@@ -90,9 +98,9 @@ public partial class PlantTorchwoodComponent : PlantBehaviorComponent
 			{
 				continue;
 			}
-			pending.Add(bullet);
+			_pending.Add(bullet);
 		}
-		foreach (Bullet bullet in pending)
+		foreach (Bullet bullet in _pending)
 		{
 			_convert(bullet);
 		}
