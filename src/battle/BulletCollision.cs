@@ -2,6 +2,7 @@ using Godot;
 using GodotArray = Godot.Collections.Array;
 using GodotDictionary = Godot.Collections.Dictionary;
 using System;
+using System.Collections.Generic;
 
 namespace Pvz;
 
@@ -52,6 +53,16 @@ public partial class BulletCollision : Node
 	private BattleManager _manager = null;
 
 	/// <summary>
+	/// 每帧复用的僵尸表：`get_zombies()` 每次都复制一份，挨帧调就是纯分配
+	/// </summary>
+	private readonly List<Zombie> _zombie_buffer = new();
+
+	/// <summary>
+	/// 每帧复用的植物表（只有打植物的子弹才填，见 `_resolve_plants()`）
+	/// </summary>
+	private readonly List<Plant> _plant_buffer = new();
+
+	/// <summary>
 	/// 由战斗场景在管理器就绪后调用
 	/// </summary>
 	public void setup(BattleManager manager)
@@ -71,7 +82,8 @@ public partial class BulletCollision : Node
 		{
 			return;
 		}
-		var zombies = _manager.get_zombies();
+		var zombies = _zombie_buffer;
+		_manager.collect_zombies(zombies);
 		if (zombies.Count == 0)
 		{
 			// 场上没僵尸也要回收飞出棋盘的子弹（打植物的子弹仍要判植物）
@@ -89,7 +101,7 @@ public partial class BulletCollision : Node
 				_cull(bullet);
 				if (bullet.is_alive())
 				{
-					_resolve(bullet, zombies);
+					_resolve_any(bullet, zombies);
 				}
 			}
 			return;
@@ -114,7 +126,7 @@ public partial class BulletCollision : Node
 			{
 				continue;
 			}
-			_resolve(bullet, zombies);
+			_resolve_any(bullet, zombies);
 		}
 	}
 
@@ -149,8 +161,16 @@ public partial class BulletCollision : Node
 
 	/// <summary>
 	/// 命中判定：同行（僵王不限行）+ 敌对 + 矩形重叠 &gt; 0 → 打最靠前的那只
+	///
+	/// 公开重载只留给外部调用（签名按 C0 契约保留）；每帧热路径走 `_resolve_any()`，
+	/// 传的是 `_zombie_buffer`（托管表，不复制、不分配）。
 	/// </summary>
 	public void _resolve(Bullet bullet, Godot.Collections.Array<Zombie> zombies)
+	{
+		_resolve_any(bullet, zombies);
+	}
+
+	private void _resolve_any(Bullet bullet, IList<Zombie> zombies)
 	{
 		if (bullet.definition == null)
 		{
@@ -158,7 +178,7 @@ public partial class BulletCollision : Node
 		}
 		if (bullet.definition.hits_plants())
 		{
-			_resolve_plants(bullet);
+			_resolve_plants_any(bullet);
 			return;
 		}
 		if (bullet.get_motion() == BulletDef.MOTION_HOMING)
@@ -169,8 +189,10 @@ public partial class BulletCollision : Node
 		var rect = bullet.get_collision_rect();
 		Zombie best = null;
 		var best_x = 0.0f;
-		foreach (var zombie in zombies)
+		/* 下标循环：`IList<T>` 的 foreach 会装箱枚举器，这颗子弹每帧都跑，别在这里分配 */
+		for (int index = 0; index < zombies.Count; index++)
 		{
+			var zombie = zombies[index];
 			if (zombie == null || !IsInstanceValid(zombie) || !zombie.is_alive())
 			{
 				continue;
@@ -303,7 +325,16 @@ public partial class BulletCollision : Node
 	/// </summary>
 	public void _resolve_plants(Bullet bullet)
 	{
-		var plants = _manager.get_plants();
+		_resolve_plants_any(bullet);
+	}
+
+	/// <summary>
+	/// 打植物判定本体：用 `_plant_buffer`（每帧复用，只在真要判植物时填一次）
+	/// </summary>
+	private void _resolve_plants_any(Bullet bullet)
+	{
+		_manager.collect_plants(_plant_buffer);
+		var plants = _plant_buffer;
 		if (plants.Count == 0)
 		{
 			return;
@@ -311,8 +342,9 @@ public partial class BulletCollision : Node
 		var rect = bullet.get_collision_rect();
 		bool zombie_pea = bullet.definition.id == ZOMBIE_PEA_ID;
 		Plant best = null;
-		foreach (var plant in plants)
+		for (int index = 0; index < plants.Count; index++)
 		{
+			var plant = plants[index];
 			if (plant == null || !IsInstanceValid(plant) || !plant.is_alive())
 			{
 				continue;
@@ -369,11 +401,12 @@ public partial class BulletCollision : Node
 	/// 本作一格一栈、`stack_level` 按「种下的先后」递增，且南瓜头只能套在已有植物上 / 套不上第二层，
 	/// 所以 `stack_level` 最大的那株就是原版「吃的那一株」。
 	/// </summary>
-	public static Plant _top_plant_at(Godot.Collections.Array<Plant> plants, int lane, int col)
+	public static Plant _top_plant_at(IList<Plant> plants, int lane, int col)
 	{
 		Plant top = null;
-		foreach (var plant in plants)
+		for (int index = 0; index < plants.Count; index++)
 		{
+			var plant = plants[index];
 			if (plant == null || !IsInstanceValid(plant) || !plant.is_alive())
 			{
 				continue;

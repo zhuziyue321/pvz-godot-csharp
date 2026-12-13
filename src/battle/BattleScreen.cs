@@ -4431,19 +4431,8 @@ public partial class BattleScreen : Control
 	/// </summary>
 	private int _count_zombies_on_screen()
 	{
-		if (_manager == null)
-		{
-			return 0;
-		}
-		var count = 0;
-		foreach (var zombie in _manager.get_zombies())
-		{
-			if (zombie.is_alive() && zombie.has_head() && !zombie.is_mind_controlled())
-			{
-				count += 1;
-			}
-		}
-		return count;
+		// 每帧都被 `_Process` 读（鼓点分层）；走计数入口，别复制一份僵尸表
+		return _manager != null ? _manager.count_enemy_zombies() : 0;
 	}
 
 	/// <summary>

@@ -711,6 +711,70 @@ public partial class BattleManager : Node
 	}
 
 	/// <summary>
+	/// 把场上还活着的僵尸填进调用方复用的托管表（每帧热路径用）。
+	///
+	/// `get_zombies()` 每次调用都新建一份 Godot 数组并逐只复制，挨帧调就是纯分配；
+	/// 这里不清表构造、只清内容，语义与 `get_zombies()` 一致（只滤已释放）。
+	/// </summary>
+	public void collect_zombies(System.Collections.Generic.List<Zombie> into)
+	{
+		if (into == null)
+		{
+			return;
+		}
+		into.Clear();
+		foreach (var zombie in _zombies)
+		{
+			if (IsInstanceValid(zombie))
+			{
+				into.Add(zombie);
+			}
+		}
+	}
+
+	/// <summary>
+	/// 把场上还活着的植物填进调用方复用的托管表（口径同 `collect_zombies()`）
+	/// </summary>
+	public void collect_plants(System.Collections.Generic.List<Plant> into)
+	{
+		if (into == null)
+		{
+			return;
+		}
+		into.Clear();
+		foreach (var plant in _plants)
+		{
+			if (IsInstanceValid(plant))
+			{
+				into.Add(plant);
+			}
+		}
+	}
+
+	/// <summary>
+	/// 场上「算敌人」的僵尸数（活着 + 有头 + 没被策反；鼓点分层每帧要读）
+	///
+	/// 与 `has_enemy_zombie_on_screen()` 同一套谓词，只是数个数 —— 别为了计数去 `get_zombies()` 复制一份。
+	/// </summary>
+	public int count_enemy_zombies()
+	{
+		var count = 0;
+		foreach (var zombie in _zombies)
+		{
+			if (!IsInstanceValid(zombie) || !zombie.is_alive())
+			{
+				continue;
+			}
+			if (!zombie.has_head() || zombie.is_mind_controlled())
+			{
+				continue;
+			}
+			count += 1;
+		}
+		return count;
+	}
+
+	/// <summary>
 	/// 场上还活着的僵尸数
 	/// </summary>
 	public int get_living_zombie_count()
