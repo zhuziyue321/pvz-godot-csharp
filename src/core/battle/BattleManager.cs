@@ -412,6 +412,11 @@ public partial class BattleManager : Node
 	/// </summary>
 	public LadderService ladder_service = null;
 
+	/// <summary>
+	/// 投石车服务（首次投石车开火才建；选目标与抛物线都在 `CatapultService` 里）
+	/// </summary>
+	public CatapultService catapult_service = null;
+
 	private bool _boss_mode_field_unused = false;
 
 	#region 装配 / 生命周期
@@ -1166,76 +1171,47 @@ public partial class BattleManager : Node
 
 	#endregion
 
-	#region 投石车僵尸
+	#region 投石车僵尸（转发；实现全在 `CatapultService`）
 
 	/// <summary>
-	/// 投石车选目标（原版 `Zombie::FindCatapultTarget()`）：
-	/// 同行、目标植物整株在车头左侧至少 100 px、能吃、不是地刺 / 缠绕水草 / 载体（莲叶 / 花盆），
-	/// 取**最靠左**那一列最上面的植物。没有返回 null。
+	/// 投石车选目标（原版 `Zombie::FindCatapultTarget()`）；没有返回 null
 	/// </summary>
 	public Plant find_catapult_target(int lane, float zombie_x)
 	{
-		Plant best = null;
-		foreach (var plant in get_plants())
-		{
-			if (plant == null || !plant.is_alive())
-			{
-				continue;
-			}
-			if (plant.lane != lane || !plant.can_be_eaten() || plant.is_carrier())
-			{
-				continue;
-			}
-			if (zombie_x < plant.Position.X + 100.0f)
-			{
-				continue;
-			}
-			if (best == null || plant.col < best.col)
-			{
-				best = plant;
-			}
-		}
-		if (best == null)
-		{
-			return null;
-		}
-		return get_plant_at(lane, best.col);
+		var service = _ensure_catapult();
+		return service != null ? service.find_catapult_target(lane, zombie_x) : null;
 	}
 
 	/// <summary>
-	/// 投石车打一发篮球（原版 `Zombie::ZombieCatapultFire()`）：
-	/// 出膛点 = 僵尸 + `(113, -44)`；按目标植物中心反解抛物线（屋顶要带坡度补偿）；
-	/// 篮球归子弹层（`pvz:basketball`，75 伤害、`hits_plants`），撞到植物就收场。
+	/// 投石车打一发篮球（原版 `Zombie::ZombieCatapultFire()`）
 	/// </summary>
 	public Bullet catapult_fire(Zombie zombie, Plant target)
 	{
-		if (zombie == null || target == null || !zombie.is_alive() || !target.is_alive())
+		var service = _ensure_catapult();
+		return service != null ? service.catapult_fire(zombie, target) : null;
+	}
+
+	/// <summary>
+	/// 投石车服务按需建（第一次投石车开火时）
+	/// </summary>
+	public CatapultService _ensure_catapult()
+	{
+		if (catapult_service != null && IsInstanceValid(catapult_service))
 		{
+			return catapult_service;
+		}
+		catapult_service = new CatapultService
+		{
+			Name = "CatapultService",
+		};
+		AddChild(catapult_service);
+		if (!catapult_service.setup_mode(this, level))
+		{
+			catapult_service.QueueFree();
+			catapult_service = null;
 			return null;
 		}
-		var bullet = BulletRegistry.create(registries, "pvz:basketball", Entity.Faction.ZOMBIE, zombie);
-		if (bullet == null)
-		{
-			Log.Warn("投石车：篮球建不出来");
-			return null;
-		}
-		bullet.set_cell(zombie.lane);
-		get_battlefield().AddChild(bullet);
-		var muzzle = zombie.Position + new Vector2(113.0f, -44.0f);
-		var ground_delta = default(Callable);
-		if (map != null)
-		{
-			var lane = zombie.lane;
-			var origin_ground = map.get_zombie_y(muzzle.X, lane);
-			ground_delta = Callable.From((float x) => map.get_zombie_y(x, lane) - origin_ground);
-		}
-		var shadow = float.NaN;
-		if (map != null && zombie.lane >= 0)
-		{
-			shadow = map.grid_to_pixel(0, zombie.lane).Y + Bullet.SHADOW_GROUND_OFFSET;
-		}
-		bullet.launch_lobbed(muzzle, target.get_collision_rect(), ground_delta, shadow);
-		return bullet;
+		return catapult_service;
 	}
 
 	#endregion
