@@ -91,6 +91,9 @@ public partial class ZombieBalloonComponent : Node
 	/// </summary>
 	public const float POP_FALLBACK_SECONDS = 1.125f;
 
+	/// <summary>爆气动画键（原版 `anim_pop`；与 `Zombie.ANIM_POP` 同值）</summary>
+	private static readonly StringName ANIM_POP = "pop";
+
 	/// <summary>
 	/// 爆气后的下落速度：原版 `UpdateZombieFalling()` 每 tick `mAltitude--`，即 100 px/s
 	/// </summary>
@@ -118,7 +121,7 @@ public partial class ZombieBalloonComponent : Node
 		SINKING,
 	}
 
-	private Zombie _zombie = null;
+	private IZombieBalloonHost _zombie = null;
 
 	/// <summary>
 	/// 气球的飞行血（原版 `mFlyingHealth`）
@@ -256,7 +259,7 @@ public partial class ZombieBalloonComponent : Node
 	/// </summary>
 	public float izombie_pop_x = float.NaN;
 
-	public void setup(Zombie host)
+	public void setup(IZombieBalloonHost host)
 	{
 		_zombie = host;
 	}
@@ -273,10 +276,7 @@ public partial class ZombieBalloonComponent : Node
 		_started = true;
 		_apply_flight_pose();
 		_zombie.set_eat_blocked(true);
-		if (_zombie.eat != null)
-		{
-			_zombie.eat.target = null;
-		}
+		_zombie.clear_eat_target();
 		_zombie.play_balloon_fly();
 	}
 
@@ -383,7 +383,7 @@ public partial class ZombieBalloonComponent : Node
 		{
 			case Phase.AIR:
 				// 我是僵尸：气球飞到左沿固定高度就爆，落地后走进房子吃脑子
-				if (!float.IsNaN(izombie_pop_x) && _zombie.Position.X <= izombie_pop_x)
+				if (!float.IsNaN(izombie_pop_x) && _zombie.get_host_node().Position.X <= izombie_pop_x)
 				{
 					_begin_pop();
 					break;
@@ -432,7 +432,7 @@ public partial class ZombieBalloonComponent : Node
 	/// </summary>
 	private void _update_vs_hover(float dt)
 	{
-		Plant prey = _zombie.eat != null ? _zombie.eat._find_prey() : null;
+		Plant prey = _zombie.find_eat_prey();
 		if (prey != null)
 		{
 			if (prey.definition != null && prey.definition.id == TALL_NUT_ID)
@@ -500,7 +500,7 @@ public partial class ZombieBalloonComponent : Node
 	/// </summary>
 	private void _tick_pop(float dt)
 	{
-		if (_zombie.anim_state == null)
+		if (_zombie.get_anim_state() == null)
 		{
 			_timer = Mathf.Max(_timer - dt, 0.0f);
 		}
@@ -528,7 +528,7 @@ public partial class ZombieBalloonComponent : Node
 			return;
 		}
 		_phase = Phase.GROUND;
-		if (_zombie.state == Zombie.State.EAT)
+		if (_zombie.is_eating())
 		{
 			// 落地时正好压在植物上：啃食会接管动画（原版 `StartEating()` 同样会切走 `anim_pop`），
 			// 这里交棒给它，只把爆气段的「不推进」放开
@@ -547,15 +547,15 @@ public partial class ZombieBalloonComponent : Node
 	/// </summary>
 	private bool _pop_animation_finished()
 	{
-		if (_zombie.anim_state == null)
+		if (_zombie.get_anim_state() == null)
 		{
 			return _timer <= 0.0f;
 		}
-		if (!_zombie.anim_state.is_in_state(Zombie.ANIM_POP))
+		if (!_zombie.get_anim_state().is_in_state(ANIM_POP))
 		{
 			return true;
 		}
-		return GlobalUtils.is_empty_name(_zombie.anim_state.get_current_animation());
+		return GlobalUtils.is_empty_name(_zombie.get_anim_state().get_current_animation());
 	}
 
 	/// <summary>
@@ -594,12 +594,12 @@ public partial class ZombieBalloonComponent : Node
 		{
 			return false;
 		}
-		if (_zombie.Position.X >= POOL_LAND_MAX_X)
+		if (_zombie.get_host_node().Position.X >= POOL_LAND_MAX_X)
 		{
 			return false;
 		}
-		return _is_pool_at(map, _zombie.Position.X + 75.0f)
-			&& _is_pool_at(map, _zombie.Position.X + 45.0f);
+		return _is_pool_at(map, _zombie.get_host_node().Position.X + 75.0f)
+			&& _is_pool_at(map, _zombie.get_host_node().Position.X + 45.0f);
 	}
 
 	/// <summary>某个 x 落在不在水道格里（列号反推：`BattleMap.LAWN_XMIN = 40`）</summary>
@@ -610,13 +610,13 @@ public partial class ZombieBalloonComponent : Node
 		{
 			return false;
 		}
-		return map.is_pool_cell(col, _zombie.lane);
+		return map.is_pool_cell(col, _zombie.get_lane());
 	}
 
 	/// <summary>从父链上找战斗地图；不在战场里返回 null</summary>
 	public BattleMap _find_map()
 	{
-		Node node = _zombie.GetParent();
+		Node node = _zombie.get_host_node().GetParent();
 		while (node != null)
 		{
 			if (node is BattleMap map)
@@ -630,7 +630,7 @@ public partial class ZombieBalloonComponent : Node
 
 	public void _play(string path)
 	{
-		if (!_zombie.IsInsideTree())
+		if (!_zombie.get_host_node().IsInsideTree())
 		{
 			return;
 		}

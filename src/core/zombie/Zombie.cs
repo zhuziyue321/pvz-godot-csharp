@@ -28,7 +28,7 @@ namespace Pvz;
 /// 动画 `IEntityAnim` / 战斗 `IEntityCombat`）由 `Entity` 实现，本类只补僵尸特有的
 /// `IZombieBattle`；泳池那一块给 `ZombiePoolComponent` 单独收成 `IZombiePoolHost`；冻 / 减速的门槛由各组件实现 `IZombieChillGate` 自答。
 /// </summary>
-public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBobsledHost, IZombieZamboniHost, IZombieDolphinHost, IZombieGargantuarHost, IZombieBossHost, IZombieClimbHost, IZombieImpHost, IZombieLadderHost, IZombieNewspaperHost, IZombieJackboxHost, IZombieVaultHost, IZombieCatapultHost, IZombiePogoHost, IZombieBackupDancerHost, IZombieDancerHost, IZombieBackupDancerMember, IZombieDiggerHost
+public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBobsledHost, IZombieZamboniHost, IZombieDolphinHost, IZombieGargantuarHost, IZombieBossHost, IZombieClimbHost, IZombieImpHost, IZombieLadderHost, IZombieNewspaperHost, IZombieJackboxHost, IZombieVaultHost, IZombieCatapultHost, IZombiePogoHost, IZombieBackupDancerHost, IZombieDancerHost, IZombieBackupDancerMember, IZombieDiggerHost, IZombieBalloonHost
 {
 	/// <summary>
 	/// 走进房子（原版 `Board::ZombiesWon()` 的触发点）：由行走组件到 `BOARD_EDGE` 时发一次
@@ -2902,6 +2902,14 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	public bool has_eat_prey()
 	{
 		return eat != null && eat._find_prey() != null;
+	}
+
+	/// <summary>
+	/// 当前这一口能咬的植物（`IZombieBalloonHost`：对战悬停判高坚果）；没有返回 null
+	/// </summary>
+	public Plant find_eat_prey()
+	{
+		return eat != null ? eat._find_prey() : null;
 	}
 
 	/// <summary>
