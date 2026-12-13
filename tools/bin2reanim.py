@@ -95,11 +95,43 @@ def _name_at_raw(d, q):
         return None
     return raw.decode()
 
-def to_xml(fps, tracks):
+def _attach_images(tracks, resolver=None):
+    """逐帧换图的轨道在 compiled 里是「部件轨后面跟一条 `IMAGE_REANIM_...` 伪轨」：
+    伪轨的**名字**就是这张图的名字（PvZ2 版数据把图像列表塞进了轨道表）。
+    部件轨自己没图时先就近取后面那条伪轨的名字；再没有就按「部件轨名 = IMAGE_REANIM_<大写>」
+    推一张（PvZ 的老约定），`resolver` 给了就只在文件真的存在时才用这张。
+    多图轮流切换的（Endurian 尖刺 / Peanut 眨眼）只取第一张，切换动画丢失。"""
+    out = []
+    for i, (name, frames, imgs) in enumerate(tracks):
+        if name.startswith('IMAGE_'):
+            continue
+        if not imgs:
+            j = i + 1
+            while j < len(tracks) and tracks[j][0].startswith('IMAGE_'):
+                imgs = [tracks[j][0]]
+                break
+        # 少数文件把图名写成小写 `image_reanim_x`（LightningReed），统一成 R2Ga 认的大写形式
+        imgs = ['IMAGE_REANIM_' + x[len('image_reanim_'):].upper()
+                if x.lower().startswith('image_reanim_') and not x.startswith('IMAGE_REANIM_') else x
+                for x in imgs]
+        if not imgs:
+            guess = 'IMAGE_REANIM_%s' % name.upper()
+            if resolver is None or resolver(guess):
+                imgs = [guess]
+        out.append((name, frames, imgs))
+    return out
+
+
+def to_xml(fps, tracks, resolver=None):
     # 官方 .reanim 是**平铺**的：没有 xml 声明、没有 <reanim> 根节点，R2Ga 的扫描器只认这个形状
     out = []
     out.append('<fps>%s</fps>' % _fmt(fps))
-    for name, frames, imgs in tracks:
+    for name, frames, imgs in _attach_images(tracks, resolver):
+        # 逐帧换图的轨道在 compiled 里多带一条以图像名命名的伪轨（`IMAGE_REANIM_...`，
+        # 帧数据是把图像名块按 48 字节读出来的垃圾，几十个 `<f>0</f>` 会让 R2Ga 当成分段标记
+        # 去生成几十份动画、一动就是十几分钟）。真轨从来不以 `IMAGE_` 开头，直接丢。
+        if name.startswith('IMAGE_'):
+            continue
         out.append('<track>')
         out.append('<name>%s</name>' % name)
         img = imgs[0] if imgs else None
