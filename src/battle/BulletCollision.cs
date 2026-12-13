@@ -206,17 +206,19 @@ public partial class BulletCollision : Node
 			{
 				continue;
 			}
-			if (_rect_overlap(rect, zombie.get_zombie_rect()) <= 0.0f)
+			/* 同一只僵尸这一帧最多取一次矩形：原版一次判定只用一次，别为三种判重算三遍 */
+			Rect2 zombie_rect = zombie.get_zombie_rect();
+			if (_rect_overlap(rect, zombie_rect) <= 0.0f)
 			{
 				continue;
 			}
 			// 投手弹是「落在僵尸头上」：原版只卡 `mPosZ` 高度，本项目坐标里直接连 y 一起判，
 			// 免得弧线在屋顶斜面上空按 X 擦到前面的僵尸
-			if (bullet.is_lob_aimed() && !rect.Intersects(zombie.get_zombie_rect()))
+			if (bullet.is_lob_aimed() && !rect.Intersects(zombie_rect))
 			{
 				continue;
 			}
-			var zombie_x = zombie.get_zombie_rect().Position.X;
+			var zombie_x = zombie_rect.Position.X;
 			if (best == null || zombie_x < best_x)
 			{
 				best = zombie;
