@@ -66,6 +66,11 @@ public partial class PlantCactusComponent : PlantBehaviorComponent
 
 	private float _state_check = 0.0f;
 
+	/// <summary>
+	/// 起身 / 趴下动作还剩多少秒（逻辑计时，不依赖动画信号）
+	/// </summary>
+	private float _pose_left = 0.0f;
+
 	private float _shoot_fps = 35.0f;
 
 	private StringName _bullet_id = "pvz:spike";
@@ -117,12 +122,6 @@ public partial class PlantCactusComponent : PlantBehaviorComponent
 	{
 		int rate = definition != null ? definition.launch_rate : 150;
 		_reload = ticks_to_seconds(_rng.RandiRange(0, Mathf.Max(rate - 1, 0)));
-		if (plant != null && plant.animator != null
-				&& !plant.animator.IsConnected("animation_finished",
-						Callable.From<StringName>(_on_animation_finished)))
-		{
-			plant.animator.Connect("animation_finished", Callable.From<StringName>(_on_animation_finished));
-		}
 	}
 
 	public override void _Process(double delta)
@@ -134,6 +133,7 @@ public partial class PlantCactusComponent : PlantBehaviorComponent
 		float dt = (float)delta;
 		_advance_pending(dt);
 		_advance_pose(dt);
+		_advance_pose_anim(dt);
 		_reload -= dt;
 		if (_reload <= 0.0f)
 		{
@@ -162,35 +162,63 @@ public partial class PlantCactusComponent : PlantBehaviorComponent
 		if (_state == State.LOW && has_flying)
 		{
 			_state = State.RISING;
+			_pose_left = _role_seconds("rise", _anim_speed(), 0.3f);
 			plant.play_animation(_anim("rise"), false, _anim_speed());
 			SoundManager.Instance.play_foley(AssetRegistry.get_audio(PLANT_GROW_SOUND));
 		}
 		else if (_state == State.HIGH && !has_flying)
 		{
 			_state = State.LOWERING;
+			_pose_left = _role_seconds("lower", _anim_speed(), 0.3f);
 			plant.play_animation(_anim("lower"), false, _anim_speed());
 		}
 	}
 
-	public void _on_animation_finished(StringName anim_name)
+	/// <summary>
+	/// 起身 / 趴下按逻辑计时收尾（不监听动画结束）
+	/// </summary>
+	public void _advance_pose_anim(float delta)
 	{
-		if (definition == null)
+		if (_state != State.RISING && _state != State.LOWERING)
 		{
 			return;
 		}
-		if (anim_name == _anim("rise") && _state == State.RISING)
+		_pose_left -= delta;
+		if (_pose_left > 0.0f)
+		{
+			return;
+		}
+		_pose_left = 0.0f;
+		if (_state == State.RISING)
 		{
 			_state = State.HIGH;
 			plant.play_animation(_anim("idlehigh"), true, 1.0f);
 			// 原版 `mLaunchCounter = 1`：站起来立刻打一发
 			_reload = ticks_to_seconds(1.0f);
 		}
-		else if (anim_name == _anim("lower") && _state == State.LOWERING)
+		else
 		{
 			_state = State.LOW;
 			plant.play_idle(Plant.TRANSITION_BLEND_SECONDS);
 			_reload = ticks_to_seconds(1.0f);
 		}
+	}
+
+	/// <summary>
+	/// 某角色按给定倍速播完要几秒（按动画资源时长折算；读不到用 [param fallback]）
+	/// </summary>
+	public float _role_seconds(StringName role, float speed, float fallback)
+	{
+		if (definition == null || plant == null)
+		{
+			return fallback;
+		}
+		float clip = plant.clip_seconds(_anim(role));
+		if (clip <= 0.0f)
+		{
+			return fallback;
+		}
+		return clip / Mathf.Max(Mathf.Abs(speed), 0.01f);
 	}
 
 	#endregion

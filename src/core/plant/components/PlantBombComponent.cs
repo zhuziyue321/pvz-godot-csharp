@@ -430,6 +430,21 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 
 	private float _glow_flash_left = 0.0f;
 
+	/// <summary>
+	/// 起身动画还剩多少秒（逻辑计时，不依赖动画信号）
+	/// </summary>
+	private float _rise_left = 0.0f;
+
+	/// <summary>
+	/// 本次起身动画总时长（影子进度按它算）
+	/// </summary>
+	private float _rise_total = 0.0f;
+
+	/// <summary>
+	/// 眨眼动作还剩多少秒
+	/// </summary>
+	private float _blink_left = 0.0f;
+
 	public override void setup(Plant host, PlantDef def)
 	{
 		base.setup(host, def);
@@ -496,10 +511,7 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 		else
 		{
 			// 埋着：待机由宿主 `Plant._Ready()` 播（`idle` = 土堆）；`rise` 播完才算待发
-			if (plant != null && plant.animator != null)
-			{
-				plant.animator.Connect("animation_finished", Callable.From<StringName>(_on_animation_finished));
-			}
+			// 起身的结束由下面的 `_rise_left` 计时判定，不看动画信号
 		}
 	}
 
@@ -532,10 +544,16 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 				break;
 			case MineState.RISING:
 				_update_shadow();
+				_rise_left -= dt;
+				if (_rise_left <= 0.0f)
+				{
+					_arm();
+				}
 				break;
 			case MineState.ARMED:
 				_update_shadow();
 				_update_blink(dt);
+				_update_blink_finish(dt);
 				if (find_mine_target() != null)
 				{
 					_explode();
@@ -614,16 +632,11 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 		{
 			shadow_scale = BURIED_SHADOW_SCALE;
 		}
-		else if (_mine_state == MineState.RISING && definition != null && plant.animator != null)
+		else if (_mine_state == MineState.RISING && _rise_total > 0.0f)
 		{
-			var rise_name = definition.get_animation_name("rise");
-			var length = plant.animator.get_animation_length(rise_name);
-			var playhead = plant.animator.get_playback_position(rise_name);
-			if (length > 0.0f && playhead >= 0.0f)
-			{
-				shadow_scale = BURIED_SHADOW_SCALE
-						+ (1.0f - BURIED_SHADOW_SCALE) * Mathf.Clamp(playhead / length, 0.0f, 1.0f);
-			}
+			// 进度按逻辑计时算（原来读播放头，无播放器时影子会卡住）
+			float progress = Mathf.Clamp(1.0f - _rise_left / _rise_total, 0.0f, 1.0f);
+			shadow_scale = BURIED_SHADOW_SCALE + (1.0f - BURIED_SHADOW_SCALE) * progress;
 		}
 		plant.shadow.set_scale_factor(shadow_scale);
 	}
@@ -637,30 +650,10 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 		// 原版落点 `(mX + mWidth / 2, mY + mHeight / 2)` = 植物原点 + (40, 40)
 		_spawn_particle(MINE_RISE_PARTICLE, new Vector2(40.0f, 40.0f));
 		_play_sound(DIRT_RISE_SOUND);
-		if (!play_action("rise", false, RISE_ANIM_FPS / REANIM_FPS, Plant.TRANSITION_BLEND_SECONDS))
-		{
-			_arm();
-		}
-	}
-
-	/// <summary>
-	/// 动画播完：起身 → 待发；眨眼 → 回待发
-	/// </summary>
-	public void _on_animation_finished(StringName anim_name)
-	{
-		if (_mode != Mode.MINE || !is_active() || definition == null)
-		{
-			return;
-		}
-		if (_mine_state == MineState.RISING
-				&& anim_name == definition.get_animation_name("rise"))
-		{
-			_arm();
-		}
-		else if (_blinking && anim_name == definition.get_animation_name(PlantDef.ROLE_BLINK))
-		{
-			_end_blink();
-		}
+		float speed = RISE_ANIM_FPS / REANIM_FPS;
+		_rise_left = _role_seconds("rise", speed, 0.5f);
+		_rise_total = _rise_left;
+		play_action("rise", false, speed, Plant.TRANSITION_BLEND_SECONDS);
 	}
 
 	/// <summary>
@@ -865,12 +858,48 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 		}
 		_blinking = true;
 		plant.animator.set_visible_union(new Godot.Collections.Array<StringName> { blink_name, armed_name });
+		_blink_left = _role_seconds(PlantDef.ROLE_BLINK, BLINK_FPS / REANIM_FPS, 0.2f);
 		if (play_action(PlantDef.ROLE_BLINK, false, BLINK_FPS / REANIM_FPS))
 		{
 			return;
 		}
 		_blinking = false;
+		_blink_left = 0.0f;
 		plant.animator.clear_visible_union();
+	}
+
+	/// <summary>
+	/// 眨眼按逻辑计时收尾（不监听动画结束）
+	/// </summary>
+	public void _update_blink_finish(float delta)
+	{
+		if (!_blinking)
+		{
+			return;
+		}
+		_blink_left -= delta;
+		if (_blink_left <= 0.0f)
+		{
+			_blink_left = 0.0f;
+			_end_blink();
+		}
+	}
+
+	/// <summary>
+	/// 某角色按给定倍速播完要几秒（按动画资源时长折算；读不到用 [param fallback]）
+	/// </summary>
+	public float _role_seconds(StringName role, float speed, float fallback)
+	{
+		if (definition == null || plant == null)
+		{
+			return fallback;
+		}
+		float clip = plant.clip_seconds(definition.get_animation_name(role));
+		if (clip <= 0.0f)
+		{
+			return fallback;
+		}
+		return clip / Mathf.Max(speed, 0.01f);
 	}
 
 	/// <summary>

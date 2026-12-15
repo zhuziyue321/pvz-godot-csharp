@@ -18,6 +18,11 @@ namespace Pvz;
 /// **行为状态仍归宿主**（`Zombie.State`、大嘴花的 `_state`）：本组件只答「画面在播哪一段」，
 /// 不参与「能不能走 / 能不能咬」这类判定（红线 6）。
 ///
+/// **逻辑不依赖动画**：一次性状态播多久由本组件自己的**逻辑时钟**判定
+/// （时长 = 登记时给的 `duration`，否则读动画资源的时长，再否则兜底），
+/// 不监听 `animator.animation_finished`；没有播放器时状态与时钟照样推进，只是没画面。
+/// 所以「射击播完回待机」「起身播完待发」这类节拍在无头环境里也成立。
+///
 /// 状态里的 `role` / `speed` 可以写 `Callable`：僵尸走路角色（撑杆跳 `run` → `walk`）
 /// 和倍率（`mVelX` / 冰冻）都是现算的，登记时只能给「怎么算」。
 ///
@@ -46,6 +51,11 @@ public partial class AnimationStateMachine : Node
 	/// `play()` 的 `speed` 参数取这个值 = 用登记时的倍率
 	/// </summary>
 	public const float NO_SPEED = -1.0f;
+
+	/// <summary>
+	/// 一次性状态既没登记时长、又读不到动画资源时用的兜底秒数（逻辑要往前走，宁短勿停）
+	/// </summary>
+	public const float FALLBACK_ONE_SHOT_SECONDS = 0.4f;
 
 	/// <summary>
 	/// 宿主实体（`Entity`）；`setup()` 之后才有
@@ -88,24 +98,28 @@ public partial class AnimationStateMachine : Node
 	private Godot.Collections.Array<StringName> _union_roles = new Godot.Collections.Array<StringName> {  };
 
 	/// <summary>
-	/// 绑定宿主与它的播放器；`Entity._setup_entity()` 在 animator 建好后调
+	/// 一次性状态的剩余逻辑时长（秒）；&lt;= 0 = 没有在计时的状态
+	/// </summary>
+	private float _clock_left = 0.0f;
+
+	/// <summary>
+	/// 一次性状态的总时长（秒，已除过倍率）；换倍率时按比例折剩余
+	/// </summary>
+	private float _clock_total = 0.0f;
+
+	/// <summary>
+	/// 启动这次计时用的倍率（`refresh_speed()` 折算剩余用）
+	/// </summary>
+	private float _clock_rate = 1.0f;
+
+	/// <summary>
+	/// 绑定宿主与它的播放器（没有播放器也照样绑，逻辑自己走）
 	/// </summary>
 	public void setup(Entity host_)
 	{
 		host = host_;
-		var target = host != null ? host.animator : null;
-		if (target == null)
-		{
-			Log.Warn("AnimationStateMachine：宿主没有动画宿主，状态机只能空转");
-			return;
-		}
-		_animator = target;
-		// 源版是 `if not animation_finished.is_connected(...)`：C# 侧用同一个委托组建成等值 Callable 判连接
-		var finished = Callable.From<StringName>(_on_animation_finished);
-		if (!_animator.IsConnected(ReanimAnimator.SignalName.animation_finished, finished))
-		{
-			_animator.Connect(ReanimAnimator.SignalName.animation_finished, finished);
-		}
+		_animator = host_ != null ? host_.animator : null;
+		// 不再连 `animation_finished`：一次性状态的结束由本组件的逻辑时钟判定（见类注释）
 	}
 
 	#region 登记 / 查询
@@ -120,8 +134,9 @@ public partial class AnimationStateMachine : Node
 	/// [param fallback] 一次性播完后自动切过去的状态（空 = 停在末帧）
 	/// [param locked] 是否终态（倒地）：普通 `play()` 不许覆盖
 	/// [param union_roles] 可见并集：这些角色亮过的部件一起显示（植物「动作 + 待机」用）
+	/// [param duration] 逻辑时长（秒，1.0 倍速口径）；&lt;0 = 读动画资源时长，再读不到用兜底
 	/// </summary>
-	public void register(StringName state, Variant role, bool loop = true, Variant speed = default, StringName fallback = default, bool locked = false, GodotArray union_roles = null)
+	public void register(StringName state, Variant role, bool loop = true, Variant speed = default, StringName fallback = default, bool locked = false, GodotArray union_roles = null, float duration = -1.0f)
 	{
 		if (state.ToString().Length == 0)
 		{
@@ -142,6 +157,7 @@ public partial class AnimationStateMachine : Node
 			{ (Variant)"locked", (Variant)locked },
 			// 必须复制：调用方常常把登记表里共享的那份数组传进来
 			{ (Variant)"union", union_roles != null ? union_roles.Duplicate() : (Variant)new GodotArray() },
+			{ (Variant)"duration", (Variant)duration },
 		};
 	}
 
@@ -173,9 +189,12 @@ public partial class AnimationStateMachine : Node
 		return _locked;
 	}
 
+	/// <summary>
+	/// 当前状态是否还在走（循环状态一直算走；一次性状态看逻辑时钟，不看画面）
+	/// </summary>
 	public bool is_playing()
 	{
-		return _animator != null && _animator.is_playing();
+		return _current.ToString().Length > 0 && (_clock_total <= 0.0f || _clock_left > 0.0f);
 	}
 
 	#endregion
@@ -201,11 +220,6 @@ public partial class AnimationStateMachine : Node
 			Log.Warn($"AnimationStateMachine：没有登记状态 {state}");
 			return false;
 		}
-		if (_animator == null)
-		{
-			Log.Warn($"AnimationStateMachine：没有播放器，状态 {state} 播不了");
-			return false;
-		}
 		if (_locked && state != _current && !force)
 		{
 			return false;
@@ -217,34 +231,37 @@ public partial class AnimationStateMachine : Node
 			Log.Warn($"AnimationStateMachine：状态 {state} 没有角色");
 			return false;
 		}
-		var anim_name = _animator.resolve_role_name(role);
-		if (anim_name.ToString().Length == 0)
+		// 没有播放器时不解析完整动画名：逻辑照样切状态，画面缺省
+		var anim_name = _animator != null ? _animator.resolve_role_name(role) : new StringName("");
+		if (_animator != null && anim_name.ToString().Length == 0)
 		{
 			Log.Warn($"AnimationStateMachine：状态 {state} 的角色 {role} 没有动画");
 			return false;
 		}
 		var loop = entry["loop"].AsBool();
 		var rate = speed >= 0.0f ? speed : (float)_resolve(entry["speed"]);
-		// 同状态同动画且还在播：不必打断（外部直连播了别的动画时 `_playing_name` 对不上，会重播）
-		if (_current == state && !restart && _playing_name == anim_name && _animator.is_playing())
+		// 同状态同动画且还在走：不必打断（外部直连播了别的动画时 `_playing_name` 对不上，会重播）
+		if (_current == state && !restart && _playing_name == anim_name && is_playing())
 		{
 			return true;
 		}
 		var previous = _current;
 		_leave_state();
-		if (!_animator.play_role(role, loop, rate, blend_seconds))
+		_stop_clock();
+		if (_animator != null && !_animator.play_role(role, loop, rate, blend_seconds))
 		{
-			_current = "";
-			_playing_name = "";
-			_fallback = "";
-			_locked = false;
-			return false;
+			// 画面没播起来不影响逻辑：状态与时钟照走，只是这一帧没画面
+			Log.Warn($"AnimationStateMachine：状态 {state} 的画面没播起来（逻辑继续）");
 		}
 		_current = state;
 		_playing_name = anim_name;
 		_fallback = entry["fallback"].AsStringName();
 		_locked = entry["locked"].AsBool();
 		_enter_state(entry);
+		if (!loop)
+		{
+			_start_clock(entry, anim_name, rate);
+		}
 		if (previous != state)
 		{
 			EmitSignal(SignalName.state_changed, previous, state);
@@ -272,7 +289,7 @@ public partial class AnimationStateMachine : Node
 	/// </summary>
 	public bool refresh_speed()
 	{
-		if (_current.ToString().Length == 0 || _animator == null)
+		if (_current.ToString().Length == 0)
 		{
 			return false;
 		}
@@ -281,7 +298,19 @@ public partial class AnimationStateMachine : Node
 			return false;
 		}
 		var entry = _states[_current].AsGodotDictionary();
-		_animator.set_play_rate((float)_resolve(entry["speed"]));
+		var rate = (float)_resolve(entry["speed"]);
+		// 一次性状态还在计时：剩余按倍率比例折算，不把时钟拉回起点
+		if (_clock_total > 0.0f && _clock_rate > 0.01f && Mathf.Abs(rate) > 0.01f)
+		{
+			float scale = _clock_rate / Mathf.Abs(rate);
+			_clock_left *= scale;
+			_clock_total *= scale;
+			_clock_rate = Mathf.Abs(rate);
+		}
+		if (_animator != null)
+		{
+			_animator.set_play_rate(rate);
+		}
 		return true;
 	}
 
@@ -295,6 +324,7 @@ public partial class AnimationStateMachine : Node
 		_current = "";
 		_playing_name = "";
 		_fallback = "";
+		_stop_clock();
 		_clear_union();
 	}
 
@@ -307,6 +337,7 @@ public partial class AnimationStateMachine : Node
 		_playing_name = "";
 		_fallback = "";
 		_locked = false;
+		_stop_clock();
 		_clear_union();
 	}
 
@@ -328,6 +359,71 @@ public partial class AnimationStateMachine : Node
 	#region 内部
 
 	/// <summary>
+	/// 逻辑时钟：一次性状态到点就结束（与画面无关，进程停走 / 无播放器都照走）
+	/// </summary>
+	public override void _Process(double delta)
+	{
+		if (_clock_left <= 0.0f)
+		{
+			return;
+		}
+		_clock_left -= (float)delta;
+		if (_clock_left > 0.0f)
+		{
+			return;
+		}
+		_clock_left = 0.0f;
+		_finish_one_shot();
+	}
+
+	/// <summary>
+	/// 启动一次性状态的计时：登记时长 → 动画资源时长 → 兜底，再按倍率折算
+	/// </summary>
+	public void _start_clock(GodotDictionary entry, StringName anim_name, float rate)
+	{
+		float seconds = entry.ContainsKey("duration") ? (float)entry["duration"] : -1.0f;
+		if (seconds < 0.0f && host != null && !GlobalUtils.is_empty_name(anim_name))
+		{
+			seconds = host.clip_seconds(anim_name);
+		}
+		if (seconds < 0.0f)
+		{
+			seconds = FALLBACK_ONE_SHOT_SECONDS;
+		}
+		_clock_rate = Mathf.Max(Mathf.Abs(rate), 0.01f);
+		_clock_total = seconds / _clock_rate;
+		_clock_left = _clock_total;
+	}
+
+	public void _stop_clock()
+	{
+		_clock_left = 0.0f;
+		_clock_total = 0.0f;
+		_clock_rate = 1.0f;
+	}
+
+	/// <summary>
+	/// 一次性状态到点：先发 `state_finished` 给宿主，再自动回退
+	/// </summary>
+	public void _finish_one_shot()
+	{
+		if (_current.ToString().Length == 0)
+		{
+			return;
+		}
+		var finished_state = _current;
+		_playing_name = "";
+		_clock_total = 0.0f;
+		EmitSignal(SignalName.state_finished, finished_state);
+		// 宿主可能在 `state_finished` 里直接切了状态 / 锁了终态，这里以它为准
+		if (finished_state != _current || GlobalUtils.is_empty_name(_fallback))
+		{
+			return;
+		}
+		play(_fallback);
+	}
+
+	/// <summary>
 	/// 退出当前状态：清可见并集（`AnimationPlayer` 每帧写 `visible`，并集必须在它之后撤掉）
 	/// </summary>
 	public void _leave_state()
@@ -343,6 +439,11 @@ public partial class AnimationStateMachine : Node
 		var roles = entry.ContainsKey("union") ? entry["union"] : default;
 		if (roles.VariantType != Variant.Type.Array)
 		{
+			return;
+		}
+		if (_animator == null)
+		{
+			// 没有画面就没有并集可开
 			return;
 		}
 		var role_list = roles.AsGodotArray();
@@ -384,26 +485,6 @@ public partial class AnimationStateMachine : Node
 		{
 			_animator.clear_visible_union();
 		}
-	}
-
-	/// <summary>
-	/// 一次性状态播完：先发 `state_finished` 给宿主，再自动回退
-	/// </summary>
-	public void _on_animation_finished(StringName anim_name)
-	{
-		if (_current.ToString().Length == 0 || anim_name != _playing_name)
-		{
-			return;
-		}
-		var finished_state = _current;
-		_playing_name = "";
-		EmitSignal(SignalName.state_finished, finished_state);
-		// 宿主可能在 `state_finished` 里直接切了状态 / 锁了终态，这里以它为准
-		if (finished_state != _current || GlobalUtils.is_empty_name(_fallback))
-		{
-			return;
-		}
-		play(_fallback);
 	}
 
 	public Variant _resolve(Variant value)

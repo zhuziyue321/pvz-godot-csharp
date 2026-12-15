@@ -101,9 +101,22 @@ public partial class Entity : Node2D
 	public ReanimAnimator animator = null;
 
 	/// <summary>
-	/// 动画状态机：有播放器时自动建，记「画面在播哪一段」（角色 / 循环 / 回退 / 终态锁）
+	/// 动画状态机：**与播放器无关地**建好，记「逻辑在走哪一段」（角色 / 循环 / 回退 / 终态锁）
+	///
+	/// 一次性状态的结束由它自己的逻辑时钟判定（见 `AnimationStateMachine`），
+	/// 不监听 `animator.animation_finished` —— 没有播放器（无头测试 / 纯逻辑）时照样推进。
 	/// </summary>
 	public AnimationStateMachine anim_state = null;
+
+	/// <summary>
+	/// 动画片段时长缓存（秒，1.0 倍速）；查不到是 -1
+	/// </summary>
+	private readonly System.Collections.Generic.Dictionary<StringName, float> _clip_seconds_cache = new System.Collections.Generic.Dictionary<StringName, float>();
+
+	/// <summary>
+	/// 没有播放器时只提醒一次（逻辑照走，别每帧刷日志）
+	/// </summary>
+	private bool _warned_no_animator = false;
 
 	/// <summary>
 	/// 血量组件（状态本体），由 `_setup_entity()` 建好
@@ -508,14 +521,15 @@ public partial class Entity : Node2D
 	/// </summary>
 	public virtual bool play_animation(StringName anim_name, bool loop = true, float speed = 1.0f, float blend_seconds = 0.0f)
 	{
-		if (animator == null)
-		{
-			Log.Warn($"{_log_tag()}：还没有动画宿主，播放 {anim_name} 被忽略");
-			return false;
-		}
 		if (anim_state != null)
 		{
 			anim_state.mark_external();
+		}
+		if (animator == null)
+		{
+			// 逻辑不依赖画面：没播放器也认「动作已经开始」，时长由调用方的计时器管
+			_warn_no_animator("play_animation", anim_name);
+			return true;
 		}
 		return animator.play(anim_name, loop, speed, 0.0f, blend_seconds);
 	}
@@ -527,10 +541,44 @@ public partial class Entity : Node2D
 	{
 		if (animator == null)
 		{
-			Log.Warn($"{_log_tag()}：还没有动画宿主，角色 {role} 被忽略");
-			return false;
+			_warn_no_animator("play_role", role);
+			return true;
 		}
 		return animator.play_role(role, loop, speed);
+	}
+
+	/// <summary>
+	/// 某段动画按 1.0 倍速播完要多久（秒，读的是动画资源本身，不是播放进度）；查不到 -1
+	///
+	/// 这是**数据**不是**事件**：行为组件只拿它当「这次动作该持续多久」的秒数，
+	/// 不依赖动画真的在播（无播放器时返回 -1，调用方用自己的 tick 常量兜底）。
+	/// </summary>
+	public float clip_seconds(StringName anim_name)
+	{
+		if (GlobalUtils.is_empty_name(anim_name))
+		{
+			return -1.0f;
+		}
+		if (_clip_seconds_cache.TryGetValue(anim_name, out float cached))
+		{
+			return cached;
+		}
+		float length = animator != null ? animator.get_animation_length(anim_name) : -1.0f;
+		_clip_seconds_cache[anim_name] = length;
+		return length;
+	}
+
+	/// <summary>
+	/// 装配阶段没给播放器时的统一提示（每个实体只打一次）
+	/// </summary>
+	private void _warn_no_animator(string what, StringName anim_name)
+	{
+		if (_warned_no_animator)
+		{
+			return;
+		}
+		_warned_no_animator = true;
+		Log.Info($"{_log_tag()}：没有动画宿主，{what}({anim_name}) 只走逻辑（画面缺省）");
 	}
 
 	/// <summary>
@@ -917,14 +965,11 @@ public partial class Entity : Node2D
 				AddChild(created);
 			}
 		}
-		// 状态机排在 Animator 之后：它只转发布尔值 / 信号，不画东西，顺序只为读代码时顺
-		if (animator != null)
-		{
-			anim_state = new AnimationStateMachine();
-			anim_state.Name = "AnimationStateMachine";
-			AddChild(anim_state);
-			anim_state.setup(this);
-		}
+		// 状态机与播放器解耦：没有播放器也建（逻辑照样推进，画面缺省）
+		anim_state = new AnimationStateMachine();
+		anim_state.Name = "AnimationStateMachine";
+		AddChild(anim_state);
+		anim_state.setup(this);
 		_setup_animation_states();
 		_apply_facing();
 		return true;

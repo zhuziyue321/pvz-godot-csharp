@@ -124,6 +124,11 @@ public partial class PlantSunComponent : PlantBehaviorComponent
 	/// </summary>
 	private float _grow_anim_left = 0.0f;
 
+	/// <summary>
+	/// 本次生长动画的总时长（影子进度按它算，不读播放头）
+	/// </summary>
+	private float _grow_anim_total = 0.0f;
+
 	private float _countdown = 0.0f;
 
 	/// <summary>
@@ -158,10 +163,6 @@ public partial class PlantSunComponent : PlantBehaviorComponent
 		int first = _rng.RandiRange(FIRST_PRODUCE_MIN_TICKS,
 				Mathf.Min(FIRST_PRODUCE_MAX_TICKS, Mathf.Max(rate, FIRST_PRODUCE_MIN_TICKS)));
 		_countdown = ticks_to_seconds(first);
-		if (plant != null && plant.animator != null)
-		{
-			plant.animator.Connect("animation_finished", Callable.From<StringName>(_on_animation_finished));
-		}
 	}
 
 	public override void _Process(double delta)
@@ -243,16 +244,11 @@ public partial class PlantSunComponent : PlantBehaviorComponent
 		{
 			shadow_scale = SMALL_SHADOW_SCALE;
 		}
-		else if (_growing && definition != null && plant.animator != null)
+		else if (_growing && _grow_anim_total > 0.0f)
 		{
-			var grow_name = definition.get_animation_name("grow");
-			var length = plant.animator.get_animation_length(grow_name);
-			var playhead = plant.animator.get_playback_position(grow_name);
-			if (length > 0.0f && playhead >= 0.0f)
-			{
-				shadow_scale = SMALL_SHADOW_SCALE + (1.0f - SMALL_SHADOW_SCALE)
-						* Mathf.Clamp(playhead / length, 0.0f, 1.0f);
-			}
+			// 进度按逻辑计时算（原来读播放头，无播放器时会永远停在 0.5）
+			float progress = Mathf.Clamp(1.0f - _grow_anim_left / _grow_anim_total, 0.0f, 1.0f);
+			shadow_scale = SMALL_SHADOW_SCALE + (1.0f - SMALL_SHADOW_SCALE) * progress;
 		}
 		plant.shadow.set_scale_factor(shadow_scale);
 	}
@@ -263,14 +259,12 @@ public partial class PlantSunComponent : PlantBehaviorComponent
 	public void _start_grow()
 	{
 		_growing = true;
-		_grow_anim_left = 1.0f;
+		float speed = GROW_ANIM_FPS / REANIM_FPS;
+		_grow_anim_left = _role_seconds("grow", speed, 1.0f);
+		_grow_anim_total = _grow_anim_left;
 		plant.set_flash(0.0f);
 		SoundManager.Instance.play_foley(AssetRegistry.get_audio(GROW_SOUND));
-		if (!play_action("grow", false, GROW_ANIM_FPS / REANIM_FPS,
-				Plant.SHORT_BLEND_SECONDS))
-		{
-			_finish_grow();
-		}
+		play_action("grow", false, speed, Plant.SHORT_BLEND_SECONDS);
 	}
 
 	/// <summary>
@@ -303,16 +297,21 @@ public partial class PlantSunComponent : PlantBehaviorComponent
 				Plant.SHORT_BLEND_SECONDS);
 	}
 
-	public void _on_animation_finished(StringName anim_name)
+	/// <summary>
+	/// 某角色按给定倍速播完要几秒（按动画资源时长折算；读不到用 [param fallback]）
+	/// </summary>
+	public float _role_seconds(StringName role, float speed, float fallback)
 	{
-		if (!_growing || definition == null)
+		if (definition == null || plant == null)
 		{
-			return;
+			return fallback;
 		}
-		if (anim_name == definition.get_animation_name("grow"))
+		float clip = plant.clip_seconds(definition.get_animation_name(role));
+		if (clip <= 0.0f)
 		{
-			_finish_grow();
+			return fallback;
 		}
+		return clip / Mathf.Max(speed, 0.01f);
 	}
 
 	/// <summary>

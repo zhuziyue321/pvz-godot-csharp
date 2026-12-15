@@ -440,10 +440,6 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 		// 原版 `mLaunchCounter = Rand(0, mLaunchRate)`：`Rand(n)` 取 `[0, n)`，出场后随机一段才开始第一次
 		int rate = definition != null ? definition.launch_rate : 150;
 		_reload = ticks_to_seconds(_rng.RandiRange(0, Mathf.Max(rate - 1, 0)));
-		if (plant != null && plant.animator != null)
-		{
-			plant.animator.Connect("animation_finished", Callable.From<StringName>(_on_animation_finished));
-		}
 	}
 
 	public override void _Process(double delta)
@@ -487,7 +483,7 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 			if (near)
 			{
 				_scare_state = ScareState.LOWERING;
-				_scare_left = 0.6f;
+				_scare_left = _role_seconds("scared", 10.0f / REANIM_FPS, 0.6f);
 				play_action("scared", false, 10.0f / REANIM_FPS, Plant.SHORT_BLEND_SECONDS);
 			}
 		}
@@ -505,9 +501,9 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 			if (!near)
 			{
 				_scare_state = ScareState.RAISING;
-				_scare_left = 0.6f;
-				play_action("grow", false, _rng.RandfRange(7.0f, 12.0f) / REANIM_FPS,
-						Plant.SHORT_BLEND_SECONDS);
+				float raise_speed = _rng.RandfRange(7.0f, 12.0f) / REANIM_FPS;
+				_scare_left = _role_seconds("grow", raise_speed, 0.6f);
+				play_action("grow", false, raise_speed, Plant.SHORT_BLEND_SECONDS);
 			}
 		}
 		else if (_scare_state == ScareState.RAISING)
@@ -572,7 +568,7 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 			{
 				return;
 			}
-			plant.play_shoot(_shoot_fps / REANIM_FPS, Plant.TRANSITION_BLEND_SECONDS);
+			_begin_shoot();
 			for (int index = 0; index < GLOOM_SHOT_TICKS.Count; index++)
 			{
 				_pending.Add(ticks_to_seconds(GLOOM_SHOT_TICKS[index]));
@@ -587,7 +583,7 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 			{
 				return;
 			}
-			plant.play_shoot(_shoot_fps / REANIM_FPS, Plant.TRANSITION_BLEND_SECONDS);
+			_begin_shoot();
 			_pending.Add(ticks_to_seconds(_first_shot_ticks));
 			_pending_back.Add(false);
 			_homing_extra_fired = false;
@@ -605,7 +601,7 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 			{
 				return;
 			}
-			plant.play_shoot(_shoot_fps / REANIM_FPS, Plant.TRANSITION_BLEND_SECONDS);
+			_begin_shoot();
 			_pending.Add(ticks_to_seconds(_first_shot_ticks));
 			_pending_back.Add(false);
 			return;
@@ -628,7 +624,7 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 			}
 		}
 		// 原版 `FindTargetAndFire()` 起手 `StartBlend(20)`（分层是头层、单场景是整株）
-		plant.play_shoot(_shoot_fps / REANIM_FPS, Plant.TRANSITION_BLEND_SECONDS);
+		_begin_shoot();
 		for (int index = 0; index < _burst; index++)
 		{
 			float delay = ticks_to_seconds(_first_shot_ticks);
@@ -657,7 +653,7 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 		}
 		if (forward)
 		{
-			plant.play_shoot(_shoot_fps / REANIM_FPS, Plant.TRANSITION_BLEND_SECONDS);
+			_begin_shoot();
 		}
 		if (backward)
 		{
@@ -677,6 +673,31 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 			_pending.Add(ticks_to_seconds(_first_shot_ticks * 2));
 			_pending_back.Add(true);
 		}
+	}
+
+	/// <summary>
+	/// 起手一次射击动作（回待机由状态机的 `shoot → idle` 逻辑时钟负责，不再等动画信号）
+	/// </summary>
+	public void _begin_shoot()
+	{
+		plant.play_shoot(_shoot_fps / REANIM_FPS, Plant.TRANSITION_BLEND_SECONDS);
+	}
+
+	/// <summary>
+	/// 某角色按给定倍速播完要几秒（按动画资源时长折算；读不到用 [param fallback]）
+	/// </summary>
+	public float _role_seconds(StringName role, float speed, float fallback)
+	{
+		if (definition == null || plant == null)
+		{
+			return fallback;
+		}
+		float clip = plant.clip_seconds(definition.get_animation_name(role));
+		if (clip <= 0.0f)
+		{
+			return fallback;
+		}
+		return clip / Mathf.Max(speed, 0.01f);
 	}
 
 	/// <summary>
@@ -778,7 +799,7 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 		// （`mShootingCounter` 走到 25 时又设一遍），所以有第二个前冲；单发不重播。
 		if (_burst > 1 && _replay_burst_anim && _pending.Count > 0)
 		{
-			plant.play_shoot(_shoot_fps / REANIM_FPS, Plant.TRANSITION_BLEND_SECONDS);
+			_begin_shoot();
 		}
 	}
 
@@ -1200,7 +1221,7 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 			return;
 		}
 		_homing_extra_fired = true;
-		plant.play_shoot(_shoot_fps / REANIM_FPS, Plant.TRANSITION_BLEND_SECONDS);
+		_begin_shoot();
 		_pending.Add(ticks_to_seconds(_first_shot_ticks));
 		_pending_back.Add(false);
 	}
@@ -1262,42 +1283,6 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 		var at = muzzle + SNOW_PEA_PUFF_OFFSET;
 		TodParticle.spawn(parent, at, SNOW_PEA_PUFF);
 		TodParticle.spawn(parent, at, SNOW_PEA_BITS);
-	}
-
-	/// <summary>
-	/// 射击动作播完回待机（`shooting` 是一次性动画，播完停在末帧）；胆小菇的趴下 / 起身也在这里换段
-	/// </summary>
-	public void _on_animation_finished(StringName anim_name)
-	{
-		if (definition == null)
-		{
-			return;
-		}
-		if (_scaredy)
-		{
-			if (anim_name == definition.get_animation_name("scared"))
-			{
-				_scare_state = ScareState.SCARED;
-				play_action("scaredidle", true, 1.0f, Plant.SHORT_BLEND_SECONDS);
-				return;
-			}
-			if (anim_name == definition.get_animation_name("grow")
-					&& _scare_state == ScareState.RAISING)
-			{
-				_scare_state = ScareState.READY;
-				plant.play_idle(Plant.TRANSITION_BLEND_SECONDS);
-				return;
-			}
-		}
-		if (!is_active())
-		{
-			return;
-		}
-		// 原版 `Plant::Animate()` 射击计数归零走 `PlayIdleAnim()`，也是 20 tick 混合
-		if (anim_name == definition.get_animation_name(PlantDef.ROLE_SHOOT) && _pending.Count == 0)
-		{
-			plant.play_idle(Plant.TRANSITION_BLEND_SECONDS);
-		}
 	}
 
 	/// <summary>

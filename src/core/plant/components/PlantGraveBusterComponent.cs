@@ -131,6 +131,11 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 	private bool _chomping = false;
 
 	/// <summary>
+	/// 落地动作还剩多少秒（逻辑计时，不依赖动画信号）
+	/// </summary>
+	private float _land_left = 0.0f;
+
+	/// <summary>
 	/// 本格的墓碑（啃食时每帧把进度写回去，让碑顶越啃越矮）
 	/// </summary>
 	private GraveStone _grave = null;
@@ -142,10 +147,6 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 
 	public override void _Ready()
 	{
-		if (plant != null && plant.animator != null)
-		{
-			plant.animator.Connect("animation_finished", Callable.From<StringName>(_on_animation_finished));
-		}
 		// 原版碑顶裁切是「每帧查本格最上层植物是否还在吃」：
 		// 本体中途被啃死 / 被清场时碑要立刻恢复满高，不能把缺角留在场上
 		if (plant != null)
@@ -165,8 +166,17 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 
 	public override void _Process(double delta)
 	{
-		if (!is_active() || _state != GraveState.EATING)
+		if (!is_active())
 		{
+			return;
+		}
+		if (_state == GraveState.LANDING)
+		{
+			_land_left -= (float)delta;
+			if (_land_left <= 0.0f)
+			{
+				_start_eating();
+			}
 			return;
 		}
 		_countdown -= (float)delta;
@@ -193,22 +203,25 @@ public partial class PlantGraveBusterComponent : PlantBehaviorComponent
 		_state = GraveState.LANDING;
 		SoundManager.Instance.play_foley(AssetRegistry.get_audio(CHOMP_FOLEY));
 		var land_speed = (float)GD.RandRange(10.0, 15.0) / REANIM_FPS;
-		if (!play_action("land", false, land_speed))
-		{
-			_start_eating();
-		}
+		_land_left = _role_seconds("land", land_speed, 0.45f);
+		play_action("land", false, land_speed);
 	}
 
-	public void _on_animation_finished(StringName anim_name)
+	/// <summary>
+	/// 某角色按给定倍速播完要几秒（按动画资源时长折算；读不到用 [param fallback]）
+	/// </summary>
+	public float _role_seconds(StringName role, float speed, float fallback)
 	{
-		if (!is_active() || definition == null || _state != GraveState.LANDING)
+		if (definition == null || plant == null)
 		{
-			return;
+			return fallback;
 		}
-		if (anim_name == definition.get_animation_name("land"))
+		float clip = plant.clip_seconds(definition.get_animation_name(role));
+		if (clip <= 0.0f)
 		{
-			_start_eating();
+			return fallback;
 		}
+		return clip / Mathf.Max(speed, 0.01f);
 	}
 
 	/// <summary>

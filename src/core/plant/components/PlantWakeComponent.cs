@@ -28,10 +28,6 @@ public partial class PlantWakeComponent : PlantBehaviorComponent
 
 	public override void _Ready()
 	{
-		if (plant != null && plant.animator != null)
-		{
-			plant.animator.Connect("animation_finished", Callable.From<StringName>(_on_animation_finished));
-		}
 		Callable.From(_wake).CallDeferred();
 	}
 
@@ -68,7 +64,27 @@ public partial class PlantWakeComponent : PlantBehaviorComponent
 		if (!play_action("crumble", false, 1.0f, Plant.TRANSITION_BLEND_SECONDS))
 		{
 			_fallback = 0.0f;
+			return;
 		}
+		// 碎掉动画按其数据时长计时收尾（不监听动画结束）
+		_fallback = _role_seconds("crumble", 1.0f, CRUMBLE_FALLBACK_SECONDS);
+	}
+
+	/// <summary>
+	/// 某角色按给定倍速播完要几秒（按动画资源时长折算；读不到用 [param fallback]）
+	/// </summary>
+	public float _role_seconds(StringName role, float speed, float fallback)
+	{
+		if (definition == null || plant == null)
+		{
+			return fallback;
+		}
+		float clip = plant.clip_seconds(definition.get_animation_name(role));
+		if (clip <= 0.0f)
+		{
+			return fallback;
+		}
+		return clip / Mathf.Max(speed, 0.01f);
 	}
 
 	/// <summary>
@@ -97,18 +113,6 @@ public partial class PlantWakeComponent : PlantBehaviorComponent
 			}
 		}
 		return best;
-	}
-
-	public void _on_animation_finished(StringName anim_name)
-	{
-		if (definition == null || _done)
-		{
-			return;
-		}
-		if (anim_name == definition.get_animation_name("crumble"))
-		{
-			_finish();
-		}
 	}
 
 	public void _finish()

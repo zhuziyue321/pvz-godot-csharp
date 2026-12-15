@@ -128,12 +128,18 @@ public partial class PlantImitaterComponent : PlantBehaviorComponent
 	/// </summary>
 	private bool _puff_played = false;
 
+	/// <summary>
+	/// 变身动画还剩多少秒（逻辑计时，不依赖动画信号）
+	/// </summary>
+	private float _morph_left = 0.0f;
+
+	/// <summary>
+	/// 变身动画总时长（烟雾按 80% 进度触发）
+	/// </summary>
+	private float _morph_total = 0.0f;
+
 	public override void _Ready()
 	{
-		if (plant != null && plant.animator != null)
-		{
-			plant.animator.Connect("animation_finished", Callable.From<StringName>(_on_animation_finished));
-		}
 		_countdown = ticks_to_seconds(param("morph_ticks", MORPH_TICKS).AsSingle());
 		if (plant != null && plant.imitater_target == new StringName(""))
 		{
@@ -158,7 +164,7 @@ public partial class PlantImitaterComponent : PlantBehaviorComponent
 		}
 		else if (_phase == Phase.MORPHING)
 		{
-			_play_puff_when_due();
+			_advance_morph((float)delta);
 		}
 	}
 
@@ -170,7 +176,7 @@ public partial class PlantImitaterComponent : PlantBehaviorComponent
 	public void _begin_morph()
 	{
 		_phase = Phase.MORPHING;
-		if (definition == null || plant == null || plant.animator == null)
+		if (definition == null || plant == null)
 		{
 			_morph();
 			return;
@@ -181,33 +187,56 @@ public partial class PlantImitaterComponent : PlantBehaviorComponent
 			_morph();
 			return;
 		}
-		var animation = plant.animator.get_animation(_explode_name);
-		float step = animation != null ? (float)animation.Step : 1.0f / REANIM_FPS;
-		// 原版 `PLAY_ONCE_AND_HOLD`：播完停在最后一帧，等 `mLoopCount > 0` 再收场
-		if (!plant.play_animation(_explode_name, false, EXPLODE_FPS * step))
+		// 倍率：`.tres` 是 12 fps 的素材，按原版 26 fps 播；拿不到步长就按 12 fps 算
+		float step = 1.0f / REANIM_FPS;
+		if (plant.animator != null)
 		{
-			_explode_name = new StringName("");
+			var animation = plant.animator.get_animation(_explode_name);
+			if (animation != null)
+			{
+				step = (float)animation.Step;
+			}
+		}
+		float speed = EXPLODE_FPS * step;
+		_morph_left = _role_seconds(_explode_name, speed, 0.5f);
+		_morph_total = _morph_left;
+		_puff_played = false;
+		// 原版 `PLAY_ONCE_AND_HOLD`：播完停在最后一帧，等 `mLoopCount > 0` 再收场
+		plant.play_animation(_explode_name, false, speed);
+	}
+
+	/// <summary>
+	/// 变身按逻辑计时推进：80% 冒烟雾，100% 变身（不读播放头、不监听动画结束）
+	/// </summary>
+	public void _advance_morph(float delta)
+	{
+		if (_morph_total <= 0.0f)
+		{
+			return;
+		}
+		_morph_left -= delta;
+		float progress = Mathf.Clamp(1.0f - _morph_left / _morph_total, 0.0f, 1.0f);
+		if (!_puff_played && progress >= PARTICLE_AT)
+		{
+			_puff_played = true;
+			_spawn_morph_particles();
+		}
+		if (_morph_left <= 0.0f)
+		{
+			_morph_left = 0.0f;
 			_morph();
 		}
 	}
 
 	/// <summary>
-	/// 动画播到 80%：原版 `ShouldTriggerTimedEvent(0.8f)` → `PARTICLE_IMITATER_MORPH`
+	/// 变身烟雾（原版 `ShouldTriggerTimedEvent(0.8f)` → `PARTICLE_IMITATER_MORPH`）
 	/// </summary>
-	public void _play_puff_when_due()
+	public void _spawn_morph_particles()
 	{
-		if (_puff_played || _explode_name == new StringName("")
-				|| plant == null || plant.animator == null)
+		if (plant == null)
 		{
 			return;
 		}
-		float length = plant.animator.get_animation_length(_explode_name);
-		float playhead = plant.animator.get_playback_position(_explode_name);
-		if (length <= 0.0f || playhead < length * PARTICLE_AT)
-		{
-			return;
-		}
-		_puff_played = true;
 		var parent = plant.GetParent();
 		if (parent == null)
 		{
@@ -219,18 +248,20 @@ public partial class PlantImitaterComponent : PlantBehaviorComponent
 	}
 
 	/// <summary>
-	/// `anim_explode` 播完：原版 `mLoopCount &gt; 0` → `ImitaterMorph()`
+	/// 某动画名按给定倍速播完要几秒（按动画资源时长折算；读不到用 [param fallback]）
 	/// </summary>
-	public void _on_animation_finished(StringName anim_name)
+	public float _role_seconds(StringName anim_name, float speed, float fallback)
 	{
-		if (_phase != Phase.MORPHING || !is_active())
+		if (plant == null)
 		{
-			return;
+			return fallback;
 		}
-		if (anim_name == _explode_name)
+		float clip = plant.clip_seconds(anim_name);
+		if (clip <= 0.0f)
 		{
-			_morph();
+			return fallback;
 		}
+		return clip / Mathf.Max(Mathf.Abs(speed), 0.01f);
 	}
 
 	/// <summary>

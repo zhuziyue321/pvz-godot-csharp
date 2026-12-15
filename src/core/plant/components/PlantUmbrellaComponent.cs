@@ -38,6 +38,30 @@ public partial class PlantUmbrellaComponent : PlantBehaviorComponent
 	private bool _blocking = false;
 
 	/// <summary>
+	/// 挡下动作还剩多少秒（逻辑计时，不依赖动画信号）
+	/// </summary>
+	private float _block_left = 0.0f;
+
+	public override void _Process(double delta)
+	{
+		if (!_blocking)
+		{
+			return;
+		}
+		_block_left -= (float)delta;
+		if (_block_left > 0.0f)
+		{
+			return;
+		}
+		_block_left = 0.0f;
+		_blocking = false;
+		if (plant != null && IsInstanceValid(plant) && plant.is_alive())
+		{
+			plant.play_idle(Plant.TRANSITION_BLEND_SECONDS);
+		}
+	}
+
+	/// <summary>
 	/// 这一格在不在保护圈里（含斜对角，行 / 列差都 ≤ 1）
 	/// </summary>
 	public bool protects_cell(int lane_, int col_)
@@ -66,25 +90,15 @@ public partial class PlantUmbrellaComponent : PlantBehaviorComponent
 		}
 		_blocking = true;
 		var anim_name = definition != null ? definition.get_animation_name("block") : new StringName("");
-		if (anim_name == "" || !plant.play_animation(anim_name, false, 1.0f, Plant.SHORT_BLEND_SECONDS))
+		if (anim_name == "")
 		{
 			_blocking = false;
 			return;
 		}
-		if (plant.animator != null)
-		{
-			// 原版 `CONNECT_ONE_SHOT`：播完一次就自动断开
-			plant.animator.Connect("animation_finished", Callable.From<StringName>(_on_animation_finished),
-					(uint)GodotObject.ConnectFlags.OneShot);
-		}
-	}
-
-	public void _on_animation_finished(StringName _anim_name)
-	{
-		_blocking = false;
-		if (plant != null && IsInstanceValid(plant) && plant.is_alive())
-		{
-			plant.play_idle(Plant.TRANSITION_BLEND_SECONDS);
-		}
+		// `BLOCK_FPS` 与素材的 12 fps 相同 → 1.0 倍速（原版同样按原速播一遍）
+		float speed = 1.0f;
+		float clip = plant.clip_seconds(anim_name);
+		_block_left = clip > 0.0f ? clip : 0.3f;
+		plant.play_animation(anim_name, false, speed, Plant.SHORT_BLEND_SECONDS);
 	}
 }
