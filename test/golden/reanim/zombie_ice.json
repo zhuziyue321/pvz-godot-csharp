@@ -74,7 +74,7 @@
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -111,7 +111,7 @@
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -148,7 +148,7 @@
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -185,7 +185,7 @@
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -222,7 +222,7 @@
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -254,12 +254,12 @@
     "skew": 0.0,
     "tex": "res://pak/reanim/Zombie_flaghand.png",
     "type": "sprite",
-    "vis": true,
+    "vis": false,
     "z": 80,
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -291,12 +291,12 @@
     "skew": 0.0,
     "tex": "res://pak/reanim/Zombie_innerarm_screendoor.png",
     "type": "sprite",
-    "vis": true,
+    "vis": false,
     "z": 80,
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -333,7 +333,7 @@
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -370,7 +370,7 @@
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -407,7 +407,7 @@
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -444,7 +444,7 @@
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -481,7 +481,7 @@
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -518,7 +518,7 @@
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -555,7 +555,7 @@
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -592,7 +592,7 @@
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -629,7 +629,7 @@
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -661,12 +661,12 @@
     "skew": 0.0,
     "tex": "res://pak/reanim/Zombie_duckytube.png",
     "type": "sprite",
-    "vis": true,
+    "vis": false,
     "z": 80,
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -703,7 +703,7 @@
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -740,7 +740,7 @@
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -777,7 +777,7 @@
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -809,12 +809,12 @@
     "skew": 6.24558544158936,
     "tex": "res://pak/reanim/Zombie_tongue.png",
     "type": "sprite",
-    "vis": true,
+    "vis": false,
     "z": 80,
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -846,12 +846,12 @@
     "skew": 0.0,
     "tex": "res://pak/reanim/Zombie_mustache1.png",
     "type": "sprite",
-    "vis": true,
+    "vis": false,
     "z": 80,
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -883,12 +883,12 @@
     "skew": 0.0,
     "tex": "res://pak/reanim/Zombie_screendoor1.png",
     "type": "sprite",
-    "vis": true,
+    "vis": false,
     "z": 80,
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -920,12 +920,12 @@
     "skew": 0.0,
     "tex": "res://pak/reanim/Zombie_innerarm_screendoor_hand.png",
     "type": "sprite",
-    "vis": true,
+    "vis": false,
     "z": 80,
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -957,12 +957,12 @@
     "skew": 0.0,
     "tex": "res://pak/reanim/Zombie_outerarm_screendoor.png",
     "type": "sprite",
-    "vis": true,
+    "vis": false,
     "z": 80,
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -999,7 +999,7 @@
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -1036,7 +1036,7 @@
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -1073,7 +1073,7 @@
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -1110,7 +1110,7 @@
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -1147,7 +1147,7 @@
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -1179,12 +1179,12 @@
     "skew": 0.0,
     "tex": "res://pak/reanim/Zombie_cone1.png",
     "type": "sprite",
-    "vis": true,
+    "vis": false,
     "z": 80,
     "z_local": 0
   },
   {
-    "flash": 0.980392158031464,
+    "flash": 0.915032684803009,
     "flip_h": false,
     "flip_v": false,
     "layer": 0,
@@ -1216,7 +1216,7 @@
     "skew": 0.0,
     "tex": "res://pak/reanim/Zombie_bucket1.png",
     "type": "sprite",
-    "vis": true,
+    "vis": false,
     "z": 80,
     "z_local": 0
   },

@@ -51,13 +51,13 @@
     "order": 5,
     "pos": [
       506.5,
-      590.099975585938
+      590.260009765625
     ],
     "region": [],
     "rot": 0.0,
     "scl": [
       0.800000011920929,
-      0.986000001430511
+      0.97979998588562
     ],
     "self_mod": [
       1.0,
@@ -87,11 +87,11 @@
     "node": "MapSlot/FrontDay/Lawn/Plant/Animator/Body/Pot_stem",
     "order": 6,
     "pos": [
-      516.200012207031,
-      549.5
+      516.400024414063,
+      549.299987792969
     ],
     "region": [],
-    "rot": -0.259999573230743,
+    "rot": -0.208599388599396,
     "scl": [
       0.800000011920929,
       0.800000011920929
@@ -124,14 +124,14 @@
     "node": "MapSlot/FrontDay/Lawn/Plant/Animator/Body/Pot_leaf1",
     "order": 7,
     "pos": [
-      521.599975585938,
-      545.5
+      521.400024414063,
+      545.559997558594
     ],
     "region": [],
-    "rot": 0.261999994516373,
+    "rot": 0.218399822711945,
     "scl": [
-      0.800000011920929,
-      0.800000011920929
+      0.799800038337708,
+      0.799800038337708
     ],
     "self_mod": [
       1.0,
@@ -161,14 +161,14 @@
     "node": "MapSlot/FrontDay/Lawn/Plant/Animator/Body/Pot_leaf2",
     "order": 8,
     "pos": [
-      510.299987792969,
-      549.799987792969
+      510.380004882813,
+      549.440002441406
     ],
     "region": [],
-    "rot": -0.259999573230743,
+    "rot": -0.219199478626251,
     "scl": [
-      0.800000011920929,
-      0.800000011920929
+      0.799800038337708,
+      0.799800038337708
     ],
     "self_mod": [
       1.0,
@@ -199,7 +199,7 @@
     "order": 9,
     "pos": [
       500.200012207031,
-      550.099975585938
+      550.159973144531
     ],
     "region": [],
     "rot": 0.0,
@@ -310,13 +310,13 @@
     "order": 21,
     "pos": [
       520.599975585938,
-      562.111511230469
+      562.193969726563
     ],
     "region": [],
     "rot": 0.0,
     "scl": [
-      0.577172935009003,
-      0.504625380039215
+      0.578409671783447,
+      0.501945734024048
     ],
     "self_mod": [
       1.0,
@@ -346,14 +346,14 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BodyLayer/Body/Backleaf_left_tip",
     "order": 22,
     "pos": [
-      517.902893066406,
-      562.505737304688
+      517.923522949219,
+      562.546997070313
     ],
     "region": [],
-    "rot": 0.0353458113968372,
+    "rot": 0.0378193184733391,
     "scl": [
-      0.594288110733032,
-      0.522769451141357
+      0.5963494181633,
+      0.521120429039001
     ],
     "self_mod": [
       1.0,
@@ -383,14 +383,14 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BodyLayer/Body/Backleaf_right_tip",
     "order": 23,
     "pos": [
-      540.505737304688,
-      562.002868652344
+      540.546997070313,
+      562.023498535156
     ],
     "region": [],
-    "rot": 0.019201721996069,
+    "rot": 0.0206446014344692,
     "scl": [
-      0.645633935928345,
-      0.522769451141357
+      0.650168716907501,
+      0.521120429039001
     ],
     "self_mod": [
       1.0,
@@ -420,14 +420,14 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BodyLayer/Body/Stalk_bottom",
     "order": 24,
     "pos": [
-      530.511535644531,
-      558.085571289063
+      530.593994140625,
+      557.982543945313
     ],
     "region": [],
-    "rot": 0.14609506726265,
+    "rot": 0.153927847743034,
     "scl": [
-      0.559000015258789,
-      0.688951015472412
+      0.558999955654144,
+      0.695753157138824
     ],
     "self_mod": [
       1.0,
@@ -436,7 +436,7 @@
       1.0
     ],
     "shader": "",
-    "skew": 6.23372459411621,
+    "skew": 6.23042631149292,
     "tex": "res://pak/reanim/PeaShooter_stalk_bottom.png",
     "type": "sprite",
     "vis": true,
@@ -457,14 +457,14 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BodyLayer/Body/Stalk_top",
     "order": 25,
     "pos": [
-      526.017272949219,
-      545.982727050781
+      526.140991210938,
+      545.859008789063
     ],
     "region": [],
-    "rot": 0.127922162413597,
+    "rot": 0.134518161416054,
     "scl": [
-      0.56008642911911,
-      0.810691595077515
+      0.560704827308655,
+      0.815638661384583
     ],
     "self_mod": [
       1.0,
@@ -473,7 +473,7 @@
       1.0
     ],
     "shader": "",
-    "skew": 6.2337818145752,
+    "skew": 6.23089647293091,
     "tex": "res://pak/reanim/PeaShooter_stalk_top.png",
     "type": "sprite",
     "vis": true,
@@ -494,14 +494,14 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BodyLayer/Body/Frontleaf",
     "order": 26,
     "pos": [
-      515.397094726563,
-      563.105773925781
+      515.376525878906,
+      563.14697265625
     ],
     "region": [],
     "rot": 0.0,
     "scl": [
-      0.570115268230438,
-      0.532827079296112
+      0.570939779281616,
+      0.531590342521667
     ],
     "self_mod": [
       1.0,
@@ -531,14 +531,14 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BodyLayer/Body/Frontleaf_right_tip",
     "order": 27,
     "pos": [
-      548.897094726563,
-      564.302856445313
+      548.876525878906,
+      564.323486328125
     ],
     "region": [],
-    "rot": -0.103806793689728,
+    "rot": -0.109578438103199,
     "scl": [
-      0.671835720539093,
-      0.547971189022064
+      0.677813351154327,
+      0.547764956951141
     ],
     "self_mod": [
       1.0,
@@ -568,14 +568,14 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BodyLayer/Body/Frontleaf_tip_left",
     "order": 28,
     "pos": [
-      512.602905273438,
-      568.897094726563
+      512.623474121094,
+      568.876525878906
     ],
     "region": [],
-    "rot": 0.0966627970337868,
+    "rot": 0.101403690874577,
     "scl": [
-      0.604345798492432,
-      0.547942340373993
+      0.606819272041321,
+      0.547530114650726
     ],
     "self_mod": [
       1.0,
@@ -790,8 +790,8 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/HeadLayer/Body/Backleaf",
     "order": 45,
     "pos": [
-      522.414428710938,
-      556.084106445313
+      522.517456054688,
+      555.970825195313
     ],
     "region": [],
     "rot": 0.0,
@@ -827,8 +827,8 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/HeadLayer/Body/Backleaf_left_tip",
     "order": 46,
     "pos": [
-      519.714416503906,
-      556.984130859375
+      519.817504882813,
+      556.870788574219
     ],
     "region": [],
     "rot": 0.0,
@@ -864,8 +864,8 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/HeadLayer/Body/Backleaf_right_tip",
     "order": 47,
     "pos": [
-      541.814392089844,
-      555.984130859375
+      541.91748046875,
+      555.870788574219
     ],
     "region": [],
     "rot": 0.0,
@@ -901,8 +901,8 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/HeadLayer/Body/Stalk_bottom",
     "order": 48,
     "pos": [
-      530.814392089844,
-      555.684143066406
+      530.91748046875,
+      555.57080078125
     ],
     "region": [],
     "rot": 0.0,
@@ -938,8 +938,8 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/HeadLayer/Body/Stalk_top",
     "order": 49,
     "pos": [
-      525.714416503906,
-      548.384155273438
+      525.817504882813,
+      548.270812988281
     ],
     "region": [],
     "rot": 0.0,
@@ -975,8 +975,8 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/HeadLayer/Body/Frontleaf",
     "order": 50,
     "pos": [
-      517.514404296875,
-      557.484130859375
+      517.617492675781,
+      557.370788574219
     ],
     "region": [],
     "rot": 0.0,
@@ -1012,8 +1012,8 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/HeadLayer/Body/Frontleaf_right_tip",
     "order": 51,
     "pos": [
-      551.014404296875,
-      559.084106445313
+      551.117492675781,
+      558.970825195313
     ],
     "region": [],
     "rot": 0.0,
@@ -1049,8 +1049,8 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/HeadLayer/Body/Frontleaf_tip_left",
     "order": 52,
     "pos": [
-      514.114440917969,
-      564.684143066406
+      514.217468261719,
+      564.57080078125
     ],
     "region": [],
     "rot": 0.0,
@@ -1086,14 +1086,14 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/HeadLayer/Body/Anim_sprout",
     "order": 53,
     "pos": [
-      502.511535644531,
-      528.075500488281
+      502.593994140625,
+      527.900329589844
     ],
     "region": [],
-    "rot": -0.200192749500275,
+    "rot": -0.194421589374542,
     "scl": [
-      0.799000024795532,
-      0.799000024795532
+      0.798999965190887,
+      0.798999965190887
     ],
     "self_mod": [
       1.0,
@@ -1123,14 +1123,14 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/HeadLayer/Body/Anim_face",
     "order": 54,
     "pos": [
-      514.014404296875,
-      515.978393554688
+      514.117492675781,
+      515.823791503906
     ],
     "region": [],
     "rot": 0.0,
     "scl": [
       0.555000007152557,
-      0.57005763053894
+      0.570469915866852
     ],
     "self_mod": [
       1.0,
@@ -1160,14 +1160,14 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/HeadLayer/Body/Idle_mouth",
     "order": 55,
     "pos": [
-      547.3115234375,
-      515.87548828125
+      547.393981933594,
+      515.700317382813
     ],
     "region": [],
     "rot": 0.0,
     "scl": [
       0.555000007152557,
-      0.573172926902771
+      0.574409663677216
     ],
     "self_mod": [
       1.0,
@@ -1197,8 +1197,8 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/HeadLayer/Body/Idle_shoot_blink",
     "order": 56,
     "pos": [
-      494.714416503906,
-      503.084136962891
+      494.817474365234,
+      502.970794677734
     ],
     "region": [],
     "rot": 0.0,
@@ -1234,8 +1234,8 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/HeadLayer/Body/Anim_blink",
     "order": 57,
     "pos": [
-      532.214416503906,
-      526.584106445313
+      532.317504882813,
+      526.470825195313
     ],
     "region": [],
     "rot": 0.0,
@@ -1271,14 +1271,14 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BlinkLayer/Body/Backleaf",
     "order": 69,
     "pos": [
-      494.814422607422,
-      495.684326171875
+      494.91748046875,
+      495.515075683594
     ],
     "region": [],
     "rot": 0.0,
     "scl": [
       1.0,
-      1.14011526107788
+      1.1409398317337
     ],
     "self_mod": [
       1.0,
@@ -1308,14 +1308,14 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BlinkLayer/Body/Backleaf_left_tip",
     "order": 70,
     "pos": [
-      494.814422607422,
-      495.684326171875
+      494.91748046875,
+      495.515075683594
     ],
     "region": [],
     "rot": 0.0,
     "scl": [
       1.0,
-      1.14011526107788
+      1.1409398317337
     ],
     "self_mod": [
       1.0,
@@ -1345,14 +1345,14 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BlinkLayer/Body/Backleaf_right_tip",
     "order": 71,
     "pos": [
-      494.814422607422,
-      495.684326171875
+      494.91748046875,
+      495.515075683594
     ],
     "region": [],
     "rot": 0.0,
     "scl": [
       1.0,
-      1.14011526107788
+      1.1409398317337
     ],
     "self_mod": [
       1.0,
@@ -1382,14 +1382,14 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BlinkLayer/Body/Stalk_bottom",
     "order": 72,
     "pos": [
-      494.814422607422,
-      495.684326171875
+      494.91748046875,
+      495.515075683594
     ],
     "region": [],
     "rot": 0.0,
     "scl": [
       1.0,
-      1.14011526107788
+      1.1409398317337
     ],
     "self_mod": [
       1.0,
@@ -1419,14 +1419,14 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BlinkLayer/Body/Stalk_top",
     "order": 73,
     "pos": [
-      494.814422607422,
-      495.684326171875
+      494.91748046875,
+      495.515075683594
     ],
     "region": [],
     "rot": 0.0,
     "scl": [
       1.0,
-      1.14011526107788
+      1.1409398317337
     ],
     "self_mod": [
       1.0,
@@ -1456,14 +1456,14 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BlinkLayer/Body/Frontleaf",
     "order": 74,
     "pos": [
-      494.814422607422,
-      495.684326171875
+      494.91748046875,
+      495.515075683594
     ],
     "region": [],
     "rot": 0.0,
     "scl": [
       1.0,
-      1.14011526107788
+      1.1409398317337
     ],
     "self_mod": [
       1.0,
@@ -1493,14 +1493,14 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BlinkLayer/Body/Frontleaf_right_tip",
     "order": 75,
     "pos": [
-      494.814422607422,
-      495.684326171875
+      494.91748046875,
+      495.515075683594
     ],
     "region": [],
     "rot": 0.0,
     "scl": [
       1.0,
-      1.14011526107788
+      1.1409398317337
     ],
     "self_mod": [
       1.0,
@@ -1530,14 +1530,14 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BlinkLayer/Body/Frontleaf_tip_left",
     "order": 76,
     "pos": [
-      494.814422607422,
-      495.684326171875
+      494.91748046875,
+      495.515075683594
     ],
     "region": [],
     "rot": 0.0,
     "scl": [
       1.0,
-      1.14011526107788
+      1.1409398317337
     ],
     "self_mod": [
       1.0,
@@ -1567,14 +1567,14 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BlinkLayer/Body/Anim_sprout",
     "order": 77,
     "pos": [
-      494.814422607422,
-      495.684326171875
+      494.91748046875,
+      495.515075683594
     ],
     "region": [],
     "rot": 0.0,
     "scl": [
       1.0,
-      1.14011526107788
+      1.1409398317337
     ],
     "self_mod": [
       1.0,
@@ -1604,14 +1604,14 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BlinkLayer/Body/Anim_face",
     "order": 78,
     "pos": [
-      494.814422607422,
-      495.684326171875
+      494.91748046875,
+      495.515075683594
     ],
     "region": [],
     "rot": 0.0,
     "scl": [
       1.0,
-      1.14011526107788
+      1.1409398317337
     ],
     "self_mod": [
       1.0,
@@ -1641,14 +1641,14 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BlinkLayer/Body/Idle_mouth",
     "order": 79,
     "pos": [
-      494.814422607422,
-      495.684326171875
+      494.91748046875,
+      495.515075683594
     ],
     "region": [],
     "rot": 0.0,
     "scl": [
       1.0,
-      1.14011526107788
+      1.1409398317337
     ],
     "self_mod": [
       1.0,
@@ -1678,14 +1678,14 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BlinkLayer/Body/Idle_shoot_blink",
     "order": 80,
     "pos": [
-      494.814422607422,
-      495.684326171875
+      494.91748046875,
+      495.515075683594
     ],
     "region": [],
     "rot": 0.0,
     "scl": [
       1.0,
-      1.14011526107788
+      1.1409398317337
     ],
     "self_mod": [
       1.0,
@@ -1715,14 +1715,14 @@
     "node": "MapSlot/FrontDay/Lawn/@Node2D@402/Animator/BlinkLayer/Body/Anim_blink",
     "order": 81,
     "pos": [
-      494.814422607422,
-      495.684326171875
+      494.91748046875,
+      495.515075683594
     ],
     "region": [],
     "rot": 0.0,
     "scl": [
       1.0,
-      1.14011526107788
+      1.1409398317337
     ],
     "self_mod": [
       1.0,

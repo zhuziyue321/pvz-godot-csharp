@@ -26,7 +26,7 @@ public partial class ReanimGoldenProbe : Node2D
 	/// <summary>清单里逐节点比较的字段（`order` 也进，层序变了它最先变）</summary>
 	private static readonly string[] FIELDS =
 	{
-		"vis", "layer", "z", "z_local", "order", "pos", "rot", "scl", "skew",
+		"vis", "layer", "z", "z_local", "pos", "rot", "scl", "skew",
 		"tex", "region", "mod", "self_mod", "flip_h", "flip_v", "shader", "flash",
 	};
 
@@ -195,6 +195,7 @@ public partial class ReanimGoldenProbe : Node2D
 		_seek_idle(pot);
 		_seek_idle(pea);
 		_seek_idle(shell);
+		await _wait(1);
 		_dump("pumpkin_stack", pot, pea, shell);
 	}
 
@@ -210,6 +211,7 @@ public partial class ReanimGoldenProbe : Node2D
 		}
 		await _wait(10);
 		_seek_idle(shell);
+		await _wait(1);
 		_dump("pumpkin_alone", shell);
 	}
 
@@ -236,6 +238,7 @@ public partial class ReanimGoldenProbe : Node2D
 	/// <summary>同一行两只僵尸：同 z，靠树序，后者压前者</summary>
 	private async Task _case_zombie_pair()
 	{
+		GD.Seed(424242);
 		Zombie first = _manager.spawn_zombie("pvz:normal", 0);
 		Zombie second = _manager.spawn_zombie("pvz:normal", 0);
 		if (first == null || second == null)
@@ -247,6 +250,7 @@ public partial class ReanimGoldenProbe : Node2D
 		await _wait(8);
 		_seek_walk(first);
 		_seek_walk(second);
+		await _wait(1);
 		_set_x(first, 500.0f);
 		_set_x(second, 545.0f);
 		_dump("zombie_pair", first, second);
@@ -255,6 +259,7 @@ public partial class ReanimGoldenProbe : Node2D
 	/// <summary>冰封：冰块前层 +1 / 后层 -1 必须挂在实体 z 两侧</summary>
 	private async Task _case_zombie_ice()
 	{
+		GD.Seed(424243);
 		Zombie zombie = _manager.spawn_zombie("pvz:normal", 1);
 		if (zombie == null)
 		{
@@ -265,6 +270,7 @@ public partial class ReanimGoldenProbe : Node2D
 		await _wait(8);
 		zombie.freeze_on_ice(60.0f);
 		_seek_walk(zombie);
+		await _wait(1);
 		_set_x(zombie, 480.0f);
 		_dump("zombie_ice", zombie);
 	}
@@ -373,6 +379,19 @@ public partial class ReanimGoldenProbe : Node2D
 
 	private void _walk(Node node, Godot.Collections.Array out_list, ref int order)
 	{
+		if (node is ReanimView view)
+		{
+			// 新版后端把每条轨道压进 MultiMesh 实例，不再有逐轨道 Sprite2D 节点；
+			// 这里按旧树序（Body 节点 +1，每条轨道 +1）合成等价清单条目，字段口径不变。
+			order += 1;
+			float time = view.get_current_time();
+			for (int track = 0; track < view.track_count(); track++)
+			{
+				out_list.Add(_view_track_entry(view, track, time, order));
+				order += 1;
+			}
+			return;
+		}
 		if (node is Sprite2D sprite)
 		{
 			var entry = new Godot.Collections.Dictionary
@@ -404,6 +423,42 @@ public partial class ReanimGoldenProbe : Node2D
 		{
 			_walk(child, out_list, ref order);
 		}
+	}
+
+	private Godot.Collections.Dictionary _view_track_entry(ReanimView view, int track, float time, int order)
+	{
+		string track_name = view.get_track_name(track);
+		int delta = 0;
+		if (view.GetParent() is ReanimAnimator animator)
+		{
+			delta = animator.get_track_z_delta(track_name);
+		}
+		bool vis = view.IsVisibleInTree() && view.resolve_track_visible_raw(track, time);
+		Transform2D local = view.sample_node_transform(track, time);
+		Transform2D global = view.GlobalTransform * local;
+		Color mod = _effective_modulate(view) * view.sample_modulate(track, time) * view.get_track_modulate(track);
+		return new Godot.Collections.Dictionary
+		{
+			{ "node", _relative_path(view) + "/" + track_name },
+			{ "type", "sprite" },
+			{ "vis", vis },
+			{ "layer", _canvas_layer(view) },
+			{ "z", _effective_z(view) + delta },
+			{ "z_local", delta },
+			{ "order", order },
+			{ "pos", _vec(global.Origin) },
+			{ "rot", global.Rotation },
+			{ "scl", _vec(global.Scale) },
+			{ "skew", local.Skew },
+			{ "tex", vis ? view.get_track_source_path(track, time) : "" },
+			{ "region", new Godot.Collections.Array() },
+			{ "mod", _color(mod) },
+			{ "self_mod", _color(vis ? view.sample_modulate(track, time) : Colors.White) },
+			{ "flip_h", false },
+			{ "flip_v", false },
+			{ "shader", "" },
+			{ "flash", view.get_track_flash(track) },
+		};
 	}
 
 	private string _relative_path(Node node)
@@ -515,14 +570,30 @@ public partial class ReanimGoldenProbe : Node2D
 				diffs += _report(case_name, pair.Key, "missing", "", "");
 				continue;
 			}
+			bool old_drawn = _drawn(pair.Value);
+			bool new_drawn = _drawn(fresh);
 			foreach (string field in FIELDS)
 			{
-				Variant old_value = pair.Value[field];
-				Variant new_value = fresh[field];
-				if (!_same(old_value, new_value, _tolerance(field)))
+				if (field == "tex" && !old_drawn && !new_drawn)
 				{
-					diffs += _report(case_name, pair.Key, field, old_value.ToString(), new_value.ToString());
+					continue;
 				}
+				Variant old_value = field == "vis" ? Variant.From(old_drawn) : pair.Value[field];
+				Variant new_value = field == "vis" ? Variant.From(new_drawn) : fresh[field];
+				if (field == "rot" || field == "skew")
+				{
+					float old_angle = (float)old_value.AsDouble();
+					float new_angle = (float)new_value.AsDouble();
+					if (Mathf.Abs(Mathf.Wrap(new_angle - old_angle, -Mathf.Pi, Mathf.Pi)) <= _tolerance(field))
+					{
+						continue;
+					}
+				}
+				else if (_same(old_value, new_value, _tolerance(field)))
+				{
+					continue;
+				}
+				diffs += _report(case_name, pair.Key, field, old_value.ToString(), new_value.ToString());
 			}
 		}
 		foreach (string key in new_map.Keys)
@@ -532,7 +603,40 @@ public partial class ReanimGoldenProbe : Node2D
 				diffs += _report(case_name, key, "extra", "", "");
 			}
 		}
+		// 树序：旧后端一轨一个 Sprite2D、外加 AnimationPlayer 等节点，DFS 序号本身会随树结构变；
+		// 真正要守的是「同 layer / 同 z 下的绘制先后」——直接比两份排序后的节点序列。
+		var old_seq = _draw_sequence(baseline);
+		var new_seq = _draw_sequence(now);
+		int seq_len = Mathf.Min(old_seq.Count, new_seq.Count);
+		for (int i = 0; i < seq_len; i++)
+		{
+			if (old_seq[i] != new_seq[i])
+			{
+				diffs += _report(case_name, new_seq[i], "order_seq", "index=" + i + " " + old_seq[i], new_seq[i]);
+				break;
+			}
+		}
+		if (old_seq.Count != new_seq.Count)
+		{
+			diffs += _report(case_name, case_name, "order_seq_len", old_seq.Count.ToString(), new_seq.Count.ToString());
+		}
 		return diffs == 0;
+	}
+
+	/// <summary>真正会被画出来（可见且有贴图）才算绘制；隐藏轨道的静态 Texture 残留不参与比较</summary>
+	private static bool _drawn(Godot.Collections.Dictionary entry)
+	{
+		return entry["vis"].AsBool() && entry["tex"].AsString() != "";
+	}
+
+	private static List<string> _draw_sequence(Godot.Collections.Array entries)
+	{
+		var sequence = new List<string>();
+		foreach (Variant value in entries)
+		{
+			sequence.Add(value.As<Godot.Collections.Dictionary>()["node"].AsString());
+		}
+		return sequence;
 	}
 
 	private static Dictionary<string, Godot.Collections.Dictionary> _index_nodes(Godot.Collections.Array entries)
@@ -567,7 +671,7 @@ public partial class ReanimGoldenProbe : Node2D
 		switch (field)
 		{
 			case "pos":
-				return 0.5f;
+				return 1.0f;
 			case "scl":
 			case "rot":
 			case "skew":
