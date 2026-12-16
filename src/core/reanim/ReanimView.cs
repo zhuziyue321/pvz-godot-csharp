@@ -47,7 +47,8 @@ uniform float clip_bottom = 1e9;
 varying vec2 world_pos;
 void vertex() {
 	vec4 rect = INSTANCE_CUSTOM;
-	UV = rect.xy + UV * rect.zw;
+	// QuadMesh 的 UV 是 3D 口径（v=0 在下方），2D 贴图要翻回 v=0 在上方
+	UV = rect.xy + vec2(UV.x, 1.0 - UV.y) * rect.zw;
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy;
 }
 void fragment() {
@@ -88,7 +89,8 @@ void fragment() {
 		discard;
 	}
 	vec2 px = TEXTURE_PIXEL_SIZE;
-	vec2 base = atlas_rect.xy + UV * atlas_rect.zw;
+	// QuadMesh 的 UV 是 3D 口径（v=0 在下方），图集采样同样翻回 2D 的 v=0 在上方
+	vec2 base = atlas_rect.xy + vec2(UV.x, 1.0 - UV.y) * atlas_rect.zw;
 	vec2 lo = atlas_rect.xy;
 	vec2 hi = atlas_rect.xy + atlas_rect.zw;
 	vec4 c = vec4(0.0);
