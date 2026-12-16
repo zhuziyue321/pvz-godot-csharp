@@ -115,6 +115,11 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	private List<string> _recoil_sprites = new List<string>();
 
+	/// <summary>视图后端：`_recoil_sprites` 对应的轨道下标 / 分组号，避免每帧查字典</summary>
+	private int[] _recoil_track_indices = System.Array.Empty<int>();
+	private byte[] _recoil_group_ids = System.Array.Empty<byte>();
+	private bool _recoil_applied = false;
+
 	private StringName[] _recoil_groups = System.Array.Empty<StringName>();
 	private List<StringName> _recoil_groups_build = new List<StringName>();
 
@@ -963,6 +968,8 @@ public partial class ZombieAnimator : ReanimAnimator
 		if (is_view_backend())
 		{
 			ReanimView view = get_reanim_view();
+			var recoil_indices = new List<int>(view.track_count());
+			var recoil_group_ids = new List<byte>(view.track_count());
 			for (int track = 0; track < view.track_count(); track++)
 			{
 				string name_text = view.get_track_name(track);
@@ -980,12 +987,17 @@ public partial class ZombieAnimator : ReanimAnimator
 				_sprite_groups[name_text] = group;
 				_recoil_sprites.Add(name_text);
 				_recoil_groups_build.Add(group);
+				recoil_indices.Add(track);
+				recoil_group_ids.Add((byte)group_id);
 				if (!_hit_flash.ContainsKey(group))
 				{
 					_hit_flash[group] = 0.0f;
 					_hit_recoil[group] = 0.0f;
 				}
 			}
+			_recoil_track_indices = recoil_indices.ToArray();
+			_recoil_group_ids = recoil_group_ids.ToArray();
+			_recoil_applied = false;
 			_recoil_groups = _recoil_groups_build.ToArray();
 			view.set_clip_bottom(_clip_bottom);
 			return;
@@ -1068,18 +1080,57 @@ public partial class ZombieAnimator : ReanimAnimator
 	{
 		if (is_view_backend())
 		{
-			bool active = _recoil_nonzero && is_playing();
 			ReanimView view = get_reanim_view();
-			for (int index = 0; index < _recoil_sprites.Count; index++)
+			if (view == null)
 			{
-				StringName group = _recoil_groups[index];
-				float offset = active && _hit_recoil.ContainsKey(group) ? _hit_recoil[group].AsSingle() : 0.0f;
-				int track = view.find_track(_recoil_sprites[index]);
-				if (track >= 0)
-				{
-					view.set_track_offset(track, new Vector2(offset, 0.0f));
-				}
+				return;
 			}
+			if (_recoil_track_indices.Length != _recoil_sprites.Count)
+			{
+				int[] indices = new int[_recoil_sprites.Count];
+				byte[] group_ids = new byte[_recoil_sprites.Count];
+				for (int index = 0; index < _recoil_sprites.Count; index++)
+				{
+					indices[index] = view.find_track(_recoil_sprites[index]);
+					StringName group = index < _recoil_groups.Length ? _recoil_groups[index] : "body";
+					group_ids[index] = (byte)(group == "helmet" ? 1 : group == "shield" ? 2 : 0);
+				}
+				_recoil_track_indices = indices;
+				_recoil_group_ids = group_ids;
+			}
+			bool active = _recoil_nonzero && is_playing();
+			float helmet_offset = active && _hit_recoil.ContainsKey("helmet") ? _hit_recoil["helmet"].AsSingle() : 0.0f;
+			float shield_offset = active && _hit_recoil.ContainsKey("shield") ? _hit_recoil["shield"].AsSingle() : 0.0f;
+			bool any = !Mathf.IsZeroApprox(helmet_offset) || !Mathf.IsZeroApprox(shield_offset);
+			if (!any)
+			{
+				if (!_recoil_applied)
+				{
+					return;
+				}
+				for (int index = 0; index < _recoil_track_indices.Length; index++)
+				{
+					int track = _recoil_track_indices[index];
+					if (track >= 0)
+					{
+						view.set_track_offset(track, Vector2.Zero);
+					}
+				}
+				_recoil_applied = false;
+				return;
+			}
+			for (int index = 0; index < _recoil_track_indices.Length; index++)
+			{
+				int track = _recoil_track_indices[index];
+				if (track < 0)
+				{
+					continue;
+				}
+				byte group_id = index < _recoil_group_ids.Length ? _recoil_group_ids[index] : (byte)0;
+				float offset = group_id == 1 ? helmet_offset : group_id == 2 ? shield_offset : 0.0f;
+				view.set_track_offset(track, new Vector2(offset, 0.0f));
+			}
+			_recoil_applied = true;
 			return;
 		}
 		if (!_recoil_nonzero || !is_playing())

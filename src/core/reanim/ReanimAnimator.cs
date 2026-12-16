@@ -707,6 +707,7 @@ void fragment()
 			}
 			_view.set_track_visibility_policy(track, policy);
 		}
+		_mask_dirty = false;
 	}
 
 	/// <summary>

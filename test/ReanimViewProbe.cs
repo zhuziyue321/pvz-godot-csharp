@@ -122,7 +122,7 @@ public partial class ReanimViewProbe : Node
 	{
 		string baked_path = ReanimView.find_baked_path(scene_path);
 		baked = baked_path != "" ? RbanimFile.Load(baked_path) : null;
-		var view = new ReanimView();
+		var view = new ReanimView { debug_mirror = true };
 		AddChild(view);
 		bool ok = view.setup_scene(scene_path, "probe");
 		Expect(ok, $"setup_scene 失败 {scene_path}");
@@ -656,7 +656,7 @@ public partial class ReanimViewProbe : Node
 		var holder = new Node2D();
 		AddChild(holder);
 		string anim_name = "";
-		ReanimView probe = new ReanimView();
+		ReanimView probe = new ReanimView { debug_mirror = true };
 		probe.setup_scene(scene_path, "bench");
 		foreach (string name in probe.get_animation_names())
 		{
@@ -674,7 +674,7 @@ public partial class ReanimViewProbe : Node
 		}
 		for (int i = 0; i < count; i++)
 		{
-			var view = new ReanimView();
+			var view = new ReanimView { debug_mirror = true };
 			view.setup_scene(scene_path, $"bench{i}");
 			view.play(anim_name, true);
 			holder.AddChild(view);

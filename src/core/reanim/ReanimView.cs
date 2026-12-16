@@ -21,6 +21,8 @@ public partial class ReanimView : Node2D
 {
 	/// <summary>闪白强度 uniform（口径同 `ReanimAnimator.HIT_FLASH_SHADER`）</summary>
 	public const string FLASH_PARAM = "hit_flash";
+	/// <summary>探针 / 单测用：把逐实例数据顺手记进 CPU 镜像（正式渲染不需要，关掉省每帧写入）</summary>
+	public bool debug_mirror = false;
 
 	/// <summary>世界 y 裁剪线 uniform（出土僵尸用）</summary>
 	public const string CLIP_PARAM = "clip_bottom";
@@ -1374,8 +1376,11 @@ void fragment() {
 	{
 		slot.Mesh.SetInstanceTransform2D(track, xform);
 		slot.Mesh.SetInstanceColor(track, color);
-		_mirror_xform[track] = xform;
-		_mirror_color[track] = color;
+		if (debug_mirror)
+		{
+			_mirror_xform[track] = xform;
+			_mirror_color[track] = color;
+		}
 	}
 
 	private void render(bool force)
@@ -1488,7 +1493,10 @@ void fragment() {
 			{
 				slot.Mesh.SetInstanceCustomData(track, uv_rect);
 				_track_uv[track] = uv_rect;
-				_mirror_uv[track] = uv_rect;
+				if (debug_mirror)
+				{
+					_mirror_uv[track] = uv_rect;
+				}
 			}
 
 			// 采样（SoA 直接取帧；旋转 / 倾斜按原版 FloatLerp 线性插值）
@@ -1534,13 +1542,16 @@ void fragment() {
 			var quad_local = new Transform2D(0.0f, tex_size, 0.0f, tex_size * 0.5f);
 			Transform2D instance_xform = node_xform * quad_local;
 			slot.Mesh.SetInstanceTransform2D(track, instance_xform);
-			_mirror_xform[track] = instance_xform;
+			if (debug_mirror)
+			{
+				_mirror_xform[track] = instance_xform;
+				_mirror_color[track] = mod;
+			}
 			if (force || _track_color[track] != mod)
 			{
 				slot.Mesh.SetInstanceColor(track, mod);
 				_track_color[track] = mod;
 			}
-			_mirror_color[track] = mod;
 			_track_shown[track] = true;
 		}
 	}
