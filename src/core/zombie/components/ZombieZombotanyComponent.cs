@@ -239,7 +239,7 @@ public partial class ZombieZombotanyComponent : Node
 	/// 挂点骨（`anim_head1`）的贴图节点：出膛点要它的**绝对**位置（原版 `mPos + 骨当前平移`），
 	/// 而不是挂点相对第 0 帧的变化量
 	/// </summary>
-	private Sprite2D _neck_sprite = null;
+	private StringName _neck_track = "";
 
 	/// <summary>头的可见包围盒中心（`_head`/`_pose` 坐标系，= 原版 reanim 坐标），砸击矩形用</summary>
 	private Vector2 _head_centre = Vector2.Zero;
@@ -373,7 +373,7 @@ public partial class ZombieZombotanyComponent : Node
 		_pose.Name = "Pose";
 		_pose.Rotation = HEAD_TILT;
 		_pose.Scale = _config["scale"].AsVector2();
-		_head = new ReanimAnimator();
+		_head = new ReanimAnimator { force_legacy_backend = true };
 		_head.Name = "Head";
 		_pose.AddChild(_head);
 		_attach.AddChild(_pose);
@@ -417,13 +417,8 @@ public partial class ZombieZombotanyComponent : Node
 		{
 			return false;
 		}
-		var body = zombie_animator.GetNodeOrNull<Node2D>("Body");
-		if (body == null)
-		{
-			return false;
-		}
-		var track = body.GetNodeOrNull<Sprite2D>(_config["track"].AsString());
-		if (track == null)
+		StringName resolved_track = zombie_animator.resolve_track_name(_config["track"].AsStringName());
+		if (resolved_track == "")
 		{
 			return false;
 		}
@@ -438,7 +433,7 @@ public partial class ZombieZombotanyComponent : Node
 			_pose_base = _pose.Position;
 			_pivot_set = true;
 		}
-		_neck_sprite = track;
+		_neck_track = resolved_track;
 		// 荚果中心（原版 reanim 坐标）：砸击矩形 / 落点用它，别用 `_pose` 原点
 		_head_centre = local_box.GetCenter();
 		// 只做体检，不再改位置：落点按原版 offset 走，头离脖子差太多说明参数/资源不对。
@@ -447,10 +442,10 @@ public partial class ZombieZombotanyComponent : Node
 		if (_config["track"].AsString() == "Anim_head1")
 		{
 			Transform2D to_attach = _attach.GetGlobalTransform().AffineInverse();
-			var neck_track = body.GetNodeOrNull<Sprite2D>("Anim_head1");
-			if (neck_track != null
+			StringName neck_track = zombie_animator.resolve_track_name("Anim_head1");
+			if (neck_track != ""
 				&& _visible_bounds(_attach, to_attach, out Rect2 head_box)
-				&& _sprite_bounds(neck_track, to_attach, out Rect2 neck_box))
+				&& _track_bounds(zombie_animator, neck_track, to_attach, out Rect2 neck_box))
 			{
 				float gap = head_box.End.Y - neck_box.End.Y;
 				if (Mathf.Abs(gap) > HEAD_GAP_WARN)
@@ -459,6 +454,23 @@ public partial class ZombieZombotanyComponent : Node
 						"检查 offset / 贴图资源是否与原版对得上");
 				}
 			}
+		}
+		return true;
+	}
+
+	/// <summary>动画器某条 track 的贴图四角，换算到 `to_local` 后的轴对齐包围盒</summary>
+	private bool _track_bounds(ZombieAnimator animator, StringName track, Transform2D to_local, out Rect2 box)
+	{
+		box = default;
+		Vector2[] corners = new Vector2[4];
+		if (!animator.get_track_global_corners(track, corners))
+		{
+			return false;
+		}
+		box = new Rect2(to_local * corners[0], Vector2.Zero);
+		for (int index = 1; index < corners.Length; index++)
+		{
+			box = box.Expand(to_local * corners[index]);
 		}
 		return true;
 	}
@@ -691,9 +703,16 @@ public partial class ZombieZombotanyComponent : Node
 		_play(THROW_SOUND);
 		// 原版 `mPos + 骨当前平移 + (-9, +6)`：取挂点骨的**绝对**位置（`Anim_head1` 的 position
 		// 就是动画写进去的骨平移），不能用 `_pose`（它是植物原点，还叠了 offset）
-		Vector2 muzzle_origin = _neck_sprite != null && GodotObject.IsInstanceValid(_neck_sprite)
-			? _neck_sprite.GlobalPosition
-			: _pose.GlobalPosition;
+		Vector2 muzzle_origin = _pose.GlobalPosition;
+		if (_neck_track != "")
+		{
+			ReanimAnimator animator = _zombie.get_animator();
+			StringName resolved = animator != null ? animator.resolve_track_name(_neck_track) : "";
+			if (resolved != "")
+			{
+				muzzle_origin = animator.get_track_global_position(resolved);
+			}
+		}
 		Vector2 from = muzzle_origin + new Vector2(-9.0f, 6.0f);
 		// 僵尸没列，影子按自己这一行的行顶算（原版 `GridToPixelY(gridX, row) + 67`）
 		BattleMap map = _zombie.find_battle_map();

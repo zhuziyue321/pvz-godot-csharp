@@ -111,7 +111,7 @@ public partial class PlantSpikeComponent : PlantBehaviorComponent
 	/// <summary>
 	/// 解析好的部件（`_Ready` 里按 [member _tier_specs] 找节点）
 	/// </summary>
-	private readonly System.Collections.Generic.List<(int health, Sprite2D sprite)> _tiers = new();
+	private readonly System.Collections.Generic.List<(int health, StringName track)> _tiers = new();
 
 	public override void setup(Plant host, PlantDef def)
 	{
@@ -149,12 +149,16 @@ public partial class PlantSpikeComponent : PlantBehaviorComponent
 	{
 		base._Ready();
 		_tiers.Clear();
+		if (plant == null || plant.animator == null)
+		{
+			return;
+		}
 		foreach (var (health, node) in _tier_specs)
 		{
-			var sprite = plant != null ? plant.GetNodeOrNull<Sprite2D>(node) : null;
-			if (sprite != null)
+			StringName track = plant.animator.resolve_track_name(node);
+			if (track != "")
 			{
-				_tiers.Add((health, sprite));
+				_tiers.Add((health, track));
 			}
 		}
 	}
@@ -245,11 +249,11 @@ public partial class PlantSpikeComponent : PlantBehaviorComponent
 			return;
 		}
 		int current = plant.health.current;
-		foreach (var (health, sprite) in _tiers)
+		foreach (var (health, track) in _tiers)
 		{
-			if (current <= health && IsInstanceValid(sprite) && sprite.Visible)
+			if (current <= health && plant.animator != null)
 			{
-				sprite.Visible = false;
+				plant.animator.set_track_visible(track, false);
 			}
 		}
 	}

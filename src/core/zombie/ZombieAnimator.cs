@@ -78,7 +78,7 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// <summary>
 	/// 节点名 → `Sprite2D`（遮罩 / 覆盖 / 附件都按 track 名找）
 	/// </summary>
-	private GodotDictionary _sprite_cache = new GodotDictionary {  };
+	private HashSet<string> _sprite_cache = new HashSet<string>();
 
 	/// <summary>
 	/// 受击闪白：一层一个 shader uniform（原版三层各自的 `m*JustGotShotCounter`）
@@ -113,7 +113,7 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// <summary>
 	/// 回弹用的精灵表与各自的 render group（`_setup_hit_flash()` 建一次，帧循环不再遍历节点树 / 拼名字）
 	/// </summary>
-	private List<Sprite2D> _recoil_sprites = new List<Sprite2D>();
+	private List<string> _recoil_sprites = new List<string>();
 
 	private StringName[] _recoil_groups = System.Array.Empty<StringName>();
 	private List<StringName> _recoil_groups_build = new List<StringName>();
@@ -166,9 +166,9 @@ public partial class ZombieAnimator : ReanimAnimator
 		_apply_body_transform();
 		definition = def;
 		_sprite_cache.Clear();
-		foreach (Sprite2D sprite in _all_sprites())
+		foreach (string track_name in _all_track_names())
 		{
-			_sprite_cache[sprite.Name.ToString()] = sprite;
+			_sprite_cache.Add(track_name);
 		}
 		_mask_hidden = new List<string>(_to_text_list(def.hidden_prefixes));
 		_mask_shown = new List<string>(_to_text_list(def.shown_prefixes));
@@ -249,8 +249,7 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public Texture2D get_track_texture(StringName node_name)
 	{
-		var sprite = _cached_sprite(node_name.ToString());
-		return sprite != null ? sprite.Texture : null;
+		return base.get_track_current_texture(node_name);
 	}
 
 	/// <summary>
@@ -304,7 +303,7 @@ public partial class ZombieAnimator : ReanimAnimator
 			if (_texture_overrides.ContainsKey(text))
 			{
 				_texture_overrides.Remove(text);
-				_apply_texture_overrides();
+				clear_sprite_texture(text);
 			}
 			return;
 		}
@@ -332,21 +331,33 @@ public partial class ZombieAnimator : ReanimAnimator
 		{
 			body.AddChild(node);
 		}
-		var track_sprite = _cached_sprite(track.ToString());
-		if (track_sprite != null)
+		StringName resolved = resolve_track_name(track);
+		string track_text = resolved != "" ? resolved.ToString() : track.ToString();
+		bool exists = resolved != "";
+		if (exists)
 		{
-			// 原版 `DrawRenderGroup()`：`mRenderInBack` 的 track 先画挂件再画自己（挂件在后面），
-			// 其余 track 先画自己再画挂件（挂件压在上面）
-			int index = track_sprite.GetIndex();
-			body.MoveChild(node, behind ? index : index + 1);
+			if (is_view_backend())
+			{
+				// MultiMesh 段节点按 z 排在前面，挂件用子节点顺序近似「最前 / 最后」
+				body.MoveChild(node, behind ? 0 : body.GetChildCount() - 1);
+			}
+			else
+			{
+				var track_sprite = _cached_sprite(track_text);
+				if (track_sprite != null)
+				{
+					int index = track_sprite.GetIndex();
+					body.MoveChild(node, behind ? index : index + 1);
+				}
+			}
 		}
 		_attachments.Add(new GodotDictionary
 		{
 			{ "node", (Variant)node },
-			{ "track", (Variant)track.ToString() },
+			{ "track", (Variant)track_text },
 			{ "offset", (Variant)offset },
 			{ "scale", (Variant)scale },
-			{ "base", (Variant)(track_sprite != null ? track_sprite.Transform : Transform2D.Identity) },
+			{ "base", (Variant)(exists ? get_track_transform(track_text) : Transform2D.Identity) },
 		});
 		_sync_attachments();
 	}
@@ -372,18 +383,31 @@ public partial class ZombieAnimator : ReanimAnimator
 		{
 			body.AddChild(node);
 		}
-		var track_sprite = _cached_sprite(track.ToString());
-		if (track_sprite != null)
+		StringName resolved = resolve_track_name(track);
+		string track_text = resolved != "" ? resolved.ToString() : track.ToString();
+		bool exists = resolved != "";
+		if (exists)
 		{
-			// 原版 `AttachReanim` 把附件的 track 追加到 body 的 track 数组**末尾**（后画 = 盖在最上层），
-			// 不是紧跟挂点骨之后 —— `Anim_head1` 在节点列表中间，后面还有脖子 / 手臂，跟着它插会被盖住
-			int index = behind ? track_sprite.GetIndex() : body.GetChildCount() - 1;
-			body.MoveChild(node, index);
+			if (is_view_backend())
+			{
+				body.MoveChild(node, behind ? 0 : body.GetChildCount() - 1);
+			}
+			else
+			{
+				var track_sprite = _cached_sprite(track_text);
+				if (track_sprite != null)
+				{
+					// 原版 `AttachReanim` 把附件的 track 追加到 body 的 track 数组**末尾**（后画 = 盖在最上层），
+					// 不是紧跟挂点骨之后 —— `Anim_head1` 在节点列表中间，后面还有脖子 / 手臂，跟着它插会被盖住
+					int index = behind ? track_sprite.GetIndex() : body.GetChildCount() - 1;
+					body.MoveChild(node, index);
+				}
+			}
 		}
 		_attachments.Add(new GodotDictionary
 		{
 			{ "node", (Variant)node },
-			{ "track", (Variant)track.ToString() },
+			{ "track", (Variant)track_text },
 			{ "offset", (Variant)Vector2.Zero },
 			{ "scale", (Variant)1.0f },
 			{ "base", (Variant)Transform2D.Identity },
@@ -410,8 +434,8 @@ public partial class ZombieAnimator : ReanimAnimator
 		}
 		// 不同僵尸的 reanim 大小写不统一（普通僵尸 `Anim_head1`、巨人 `anim_head1`），
 		// 挂之前先把真实节点名解析出来，`_sync_attachments()` 才找得到
-		Sprite2D target = _find_sprite_any_case(track.ToString());
-		string track_name = target != null ? target.Name.ToString() : track.ToString();
+		StringName resolved = resolve_track_name(track);
+		string track_name = resolved != "" ? resolved.ToString() : track.ToString();
 		if (node.GetParent() != body)
 		{
 			body.AddChild(node);
@@ -439,16 +463,12 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public Vector2 get_track_center(StringName track)
 	{
-		Sprite2D sprite = _find_sprite_any_case(track.ToString());
-		if (sprite == null || sprite.Texture == null)
+		StringName resolved = resolve_track_name(track);
+		if (resolved == "")
 		{
 			return Vector2.Zero;
 		}
-		if (sprite.Centered)
-		{
-			return sprite.Transform.Origin;
-		}
-		return sprite.Transform * (sprite.Texture.GetSize() * 0.5f);
+		return base.get_track_center(resolved);
 	}
 
 	/// <summary>
@@ -461,6 +481,16 @@ public partial class ZombieAnimator : ReanimAnimator
 	public bool _sample_pose_at_frame0(StringName anim_name, string track_name, out Transform2D pose)
 	{
 		pose = Transform2D.Identity;
+		if (is_view_backend())
+		{
+			StringName resolved = resolve_track_name(track_name);
+			if (resolved == "" || !has_animation(anim_name))
+			{
+				return false;
+			}
+			pose = get_track_transform_at(anim_name, resolved, 0.0f);
+			return true;
+		}
 		Animation animation = get_animation(anim_name);
 		if (animation == null)
 		{
@@ -725,6 +755,11 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public void _write_rise_clip()
 	{
+		if (is_view_backend())
+		{
+			get_reanim_view().set_clip_bottom(_clip_bottom);
+			return;
+		}
 		foreach (Variant value in _flash_materials.Values)
 		{
 			var material = value.AsGodotObject() as ShaderMaterial;
@@ -812,7 +847,7 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public override void _after_advance()
 	{
-		if (_texture_overrides.Count > 0)
+		if (_texture_overrides.Count > 0 && !is_view_backend())
 		{
 			_apply_texture_overrides();
 		}
@@ -849,11 +884,7 @@ public partial class ZombieAnimator : ReanimAnimator
 	{
 		foreach (Variant key in _texture_overrides.Keys)
 		{
-			var sprite = _cached_sprite(key.AsString());
-			if (sprite != null)
-			{
-				sprite.Texture = _texture_overrides[key].AsGodotObject() as Texture2D;
-			}
+			set_sprite_texture(key.AsString(), _texture_overrides[key].AsGodotObject() as Texture2D);
 		}
 	}
 
@@ -872,8 +903,8 @@ public partial class ZombieAnimator : ReanimAnimator
 				continue;
 			}
 			var node = raw_node.AsGodotObject() as Node2D;
-			var track = _cached_sprite(entry["track"].AsString());
-			if (node == null || track == null)
+			StringName resolved = resolve_track_name(entry["track"].AsString());
+			if (node == null || resolved == "")
 			{
 				continue;
 			}
@@ -905,7 +936,7 @@ public partial class ZombieAnimator : ReanimAnimator
 					entry["base_anim"] = current_anim;
 				}
 			}
-			Transform2D overlay = track.Transform * base_pose.AffineInverse();
+			Transform2D overlay = get_track_transform(resolved) * base_pose.AffineInverse();
 			// 原版 `AttachEffect::mOffset.m00/m11`：缩放作用在挂件自身坐标系上，再加偏移
 			float attach_scale = entry.ContainsKey("scale") ? entry["scale"].AsSingle() : 1.0f;
 			if (!Mathf.IsEqualApprox(attach_scale, 1.0f))
@@ -923,14 +954,48 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public void _setup_hit_flash()
 	{
+		if (definition == null)
+		{
+			return;
+		}
+		string helmet_track = Zombie.get_gear_track(definition.helmet_kind).ToString();
+		string shield_track = Zombie.get_gear_track(definition.shield_kind).ToString();
+		if (is_view_backend())
+		{
+			ReanimView view = get_reanim_view();
+			for (int track = 0; track < view.track_count(); track++)
+			{
+				string name_text = view.get_track_name(track);
+				int group_id = 0;
+				if (helmet_track != "" && name_text == helmet_track)
+				{
+					group_id = 1;
+				}
+				else if (shield_track != "" && name_text == shield_track)
+				{
+					group_id = 2;
+				}
+				view.set_track_group(track, group_id, 3);
+				StringName group = group_id == 1 ? "helmet" : group_id == 2 ? "shield" : "body";
+				_sprite_groups[name_text] = group;
+				_recoil_sprites.Add(name_text);
+				_recoil_groups_build.Add(group);
+				if (!_hit_flash.ContainsKey(group))
+				{
+					_hit_flash[group] = 0.0f;
+					_hit_recoil[group] = 0.0f;
+				}
+			}
+			_recoil_groups = _recoil_groups_build.ToArray();
+			view.set_clip_bottom(_clip_bottom);
+			return;
+		}
 		List<Sprite2D> sprites = _all_sprites();
-		if (sprites.Count == 0 || definition == null)
+		if (sprites.Count == 0)
 		{
 			return;
 		}
 		_hit_flash_shader = _make_flash_shader();
-		string helmet_track = Zombie.get_gear_track(definition.helmet_kind).ToString();
-		string shield_track = Zombie.get_gear_track(definition.shield_kind).ToString();
 		foreach (Sprite2D sprite in sprites)
 		{
 			string name_text = sprite.Name.ToString();
@@ -944,7 +1009,7 @@ public partial class ZombieAnimator : ReanimAnimator
 				group = "shield";
 			}
 			_sprite_groups[name_text] = group;
-			_recoil_sprites.Add(sprite);
+			_recoil_sprites.Add(name_text);
 			_recoil_groups_build.Add(group);
 			if (!_hit_flash.ContainsKey(group))
 			{
@@ -975,6 +1040,12 @@ public partial class ZombieAnimator : ReanimAnimator
 	{
 		float value = Mathf.Clamp(amount, 0.0f, 1.0f);
 		_hit_flash[group] = value;
+		if (is_view_backend())
+		{
+			int group_id = group == "helmet" ? 1 : group == "shield" ? 2 : 0;
+			get_reanim_view().set_group_flash(group_id, value);
+			return;
+		}
 		// 这层没精灵就没材质（没头盔 / 没盾牌 / 场景还没搭出精灵）：只记强度，不查空表
 		if (!_flash_materials.ContainsKey(group))
 		{
@@ -995,6 +1066,22 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	public void _apply_hit_recoil()
 	{
+		if (is_view_backend())
+		{
+			bool active = _recoil_nonzero && is_playing();
+			ReanimView view = get_reanim_view();
+			for (int index = 0; index < _recoil_sprites.Count; index++)
+			{
+				StringName group = _recoil_groups[index];
+				float offset = active && _hit_recoil.ContainsKey(group) ? _hit_recoil[group].AsSingle() : 0.0f;
+				int track = view.find_track(_recoil_sprites[index]);
+				if (track >= 0)
+				{
+					view.set_track_offset(track, new Vector2(offset, 0.0f));
+				}
+			}
+			return;
+		}
 		if (!_recoil_nonzero || !is_playing())
 		{
 			return;
@@ -1010,7 +1097,11 @@ public partial class ZombieAnimator : ReanimAnimator
 			float offset = _hit_recoil.ContainsKey(group) ? _hit_recoil[group].AsSingle() : 0.0f;
 			if (!Mathf.IsZeroApprox(offset))
 			{
-				_recoil_sprites[index].Position += new Vector2(offset, 0.0f);
+				Sprite2D sprite = _cached_sprite(_recoil_sprites[index]);
+				if (sprite != null)
+				{
+					sprite.Position += new Vector2(offset, 0.0f);
+				}
 			}
 		}
 	}
@@ -1022,10 +1113,9 @@ public partial class ZombieAnimator : ReanimAnimator
 	{
 		_recoil_sprites.Clear();
 		_recoil_groups_build.Clear();
-		foreach (Sprite2D sprite in _all_sprites())
+		foreach (string name_text in _all_track_names())
 		{
-			string name_text = sprite.Name.ToString();
-			_recoil_sprites.Add(sprite);
+			_recoil_sprites.Add(name_text);
 			_recoil_groups_build.Add(_sprite_groups.ContainsKey(name_text)
 				? _sprite_groups[name_text].AsStringName()
 				: new StringName("body"));
@@ -1042,7 +1132,7 @@ public partial class ZombieAnimator : ReanimAnimator
 	/// </summary>
 	private Sprite2D _cached_sprite(string node_name)
 	{
-		return _sprite_cache.ContainsKey(node_name) ? _sprite_cache[node_name].AsGodotObject() as Sprite2D : null;
+		return _sprite_cache.Contains(node_name) ? get_sprite(node_name) : null;
 	}
 
 	/// <summary>
@@ -1095,6 +1185,26 @@ public partial class ZombieAnimator : ReanimAnimator
 			}
 		}
 		return _cached_body;
+	}
+
+	/// <summary>当前后端全部 track 名（顺序与场景树 / `.rbanim` 轨道序一致）</summary>
+	private List<string> _all_track_names()
+	{
+		var names = new List<string>();
+		if (is_view_backend())
+		{
+			ReanimView view = get_reanim_view();
+			for (int track = 0; track < view.track_count(); track++)
+			{
+				names.Add(view.get_track_name(track));
+			}
+			return names;
+		}
+		foreach (Sprite2D sprite in _all_sprites())
+		{
+			names.Add(sprite.Name.ToString());
+		}
+		return names;
 	}
 
 	/// <summary>

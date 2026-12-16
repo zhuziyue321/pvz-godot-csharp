@@ -1931,6 +1931,11 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	public override ReanimAnimator _create_animator()
 	{
 		var zombie_animator = new ZombieAnimator();
+		if (definition != null && definition.is_boss())
+		{
+			// 僵王组件直接拿 `Boss_head` 的 Sprite2D 当粒子挂点，暂留旧后端
+			zombie_animator.force_legacy_backend = true;
+		}
 		if (!zombie_animator.setup(definition))
 		{
 			zombie_animator.Free();
@@ -3396,10 +3401,10 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	{
 		if (animator != null && track != "")
 		{
-			var sprite = animator.FindChild(track.ToString(), true, false) as Sprite2D;
-			if (sprite != null)
+			StringName resolved = animator.resolve_track_name(track);
+			if (resolved != "")
 			{
-				return sprite.GlobalPosition;
+				return animator.get_track_global_position(resolved);
 			}
 		}
 		Rect2 hit_rect = get_zombie_rect();

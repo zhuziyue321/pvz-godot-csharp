@@ -200,7 +200,7 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 
 	private Sprite2D _target_icon = null;
 
-	private Sprite2D _body_sprite = null;
+	private bool _has_body_track = false;
 
 	public void setup(IZombieBungeeHost host)
 	{
@@ -772,7 +772,7 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 				Log.Warn($"蹦极僵尸：取不到靶心贴图 {TARGET_TEXTURE}");
 			}
 		}
-		_body_sprite = _zombie.get_animator()?.FindChild(BODY_TRACK, true, false) as Sprite2D;
+		_has_body_track = _zombie.get_animator()?.resolve_track_name(BODY_TRACK) != "";
 		_hide_visuals();
 	}
 
@@ -789,13 +789,15 @@ public partial class ZombieBungeeComponent : Node, IZombieChillGate
 		{
 			return;
 		}
-		if (_body_sprite == null || !GodotObject.IsInstanceValid(_body_sprite))
+
+		if (!_has_body_track)
 		{
-			_body_sprite = _zombie.get_animator()?.FindChild(BODY_TRACK, true, false) as Sprite2D;
+			_has_body_track = _zombie.get_animator()?.resolve_track_name(BODY_TRACK) != "";
 		}
-		if (_cord != null && _body_sprite != null && GodotObject.IsInstanceValid(_body_sprite))
+		StringName body_track = _zombie.get_animator()?.resolve_track_name(BODY_TRACK) ?? "";
+		if (_cord != null && _has_body_track && body_track != "")
 		{
-			Vector2 body_local = _zombie.get_host_node().ToLocal(_body_sprite.GlobalPosition);
+			Vector2 body_local = _zombie.get_host_node().ToLocal(_zombie.get_animator().get_track_global_position(body_track));
 			_cord.Visible = true;
 			// 原版第一格画在 `aPosY - celHeight`（占 [aPosY-64, aPosY]），整根绳的下沿就是身体轨道
 			_cord.Position = new Vector2(CORD_X, body_local.Y - CORD_REGION_HEIGHT);

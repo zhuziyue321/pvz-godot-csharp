@@ -191,10 +191,10 @@ public partial class PlantImitaterComponent : PlantBehaviorComponent
 		float step = 1.0f / REANIM_FPS;
 		if (plant.animator != null)
 		{
-			var animation = plant.animator.get_animation(_explode_name);
-			if (animation != null)
+			float got = plant.animator.get_animation_step(_explode_name);
+			if (got > 0.0f)
 			{
-				step = (float)animation.Step;
+				step = got;
 			}
 		}
 		float speed = EXPLODE_FPS * step;

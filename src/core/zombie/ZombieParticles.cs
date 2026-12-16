@@ -1028,13 +1028,12 @@ public partial class ZombieParticles : RefCounted
 		{
 			return fallback;
 		}
-		var sprite = animator.FindChild(track.ToString(), true, false) as Sprite2D;
-		if (sprite == null)
+		StringName resolved = animator.resolve_track_name(track);
+		if (resolved == "")
 		{
 			return fallback;
 		}
-		// 动画把 track 变换写在 `Sprite2D.position` 上（R2GA 场景根 = reanim 原点）
-		return sprite.GlobalPosition - zombie.GlobalPosition;
+		return animator.get_track_global_position(resolved) - zombie.GlobalPosition;
 	}
 
 	#endregion

@@ -200,7 +200,7 @@ public partial class GardenStinky : Node2D
 
     private void _build_art()
     {
-        _animator = new ReanimAnimator { Name = "Animator" };
+        _animator = new ReanimAnimator { Name = "Animator", force_legacy_backend = true };
         if (!_animator.setup_scene(SCENE, "Stinky"))
         {
             _animator.Free();

@@ -163,6 +163,7 @@ void fragment() {
 
 	/// <summary>轨道位置附加偏移（僵尸护甲回弹等；不改烘焙数据）</summary>
 	private Vector2[] _track_offset = System.Array.Empty<Vector2>();
+	private Color[] _track_modulate = System.Array.Empty<Color>();
 
 	/// <summary>轨道贴图覆盖（非空时用外部贴图，UV 取整图）</summary>
 	private Texture2D[] _override_textures = System.Array.Empty<Texture2D>();
@@ -284,6 +285,7 @@ void fragment() {
 		_track_page = new int[_track_count];
 		_visibility_policy = new int[_track_count];
 		_track_offset = new Vector2[_track_count];
+		_track_modulate = new Color[_track_count];
 		_override_textures = new Texture2D[_track_count];
 		_track_group = new int[_track_count];
 		_track_z = new int[_track_count];
@@ -303,6 +305,7 @@ void fragment() {
 			_track_page[i] = -999999;
 			_visibility_policy[i] = -1;
 			_track_group[i] = 0;
+			_track_modulate[i] = Colors.White;
 			_mirror_xform[i] = zero_transform();
 			_mirror_color[i] = new Color(1.0f, 1.0f, 1.0f, 0.0f);
 			_mirror_uv[i] = new Color(0.0f, 0.0f, 1.0f, 1.0f);
@@ -451,7 +454,35 @@ void fragment() {
 		return anim.Step;
 	}
 
-	/// <summary>某动画某轨道某时刻的源采样值（`_ground` 行走 / 挂点对齐用）</summary>
+	/// <summary>把某段动画里亮的轨道名收进集合（旧 `_collect_visible` 口径：默认只认第 0 帧）</summary>
+	public void collect_visible_tracks(string anim_name, bool all_keys, HashSet<string> into)
+	{
+		if (string.IsNullOrEmpty(anim_name) || !_anim_by_name.TryGetValue(anim_name, out RbanimFile.Animation anim))
+		{
+			return;
+		}
+		for (int track = 0; track < _track_count; track++)
+		{
+			string name = _file.TrackNames[track];
+			if (all_keys)
+			{
+				for (int frame = 0; frame < anim.FrameCount; frame++)
+				{
+					if (anim.IsVisible(track, frame))
+					{
+						into.Add(name);
+						break;
+					}
+				}
+			}
+			else if (anim.FrameCount > 0 && anim.IsVisible(track, 0))
+			{
+				into.Add(name);
+			}
+		}
+	}
+
+	/// <summary>某动画某时刻的源采样值（`_ground` 行走 / 挂点对齐用）</summary>
 	public Vector2 sample_track_position(string anim_name, int track, float time)
 	{
 		if (_anim_by_name.TryGetValue(anim_name ?? "", out RbanimFile.Animation anim) && track >= 0 && track < _track_count)
@@ -812,6 +843,16 @@ void fragment() {
 		return _group_flash.TryGetValue(group, out float value) ? value : 0.0f;
 	}
 
+	/// <summary>某轨道当前生效的白闪强度（按其所属闪白分组）</summary>
+	public float get_track_flash(int track)
+	{
+		if (track < 0 || track >= _track_count)
+		{
+			return 0.0f;
+		}
+		return get_group_flash(_track_group[track]);
+	}
+
 	/// <summary>出土裁剪世界 y（`CLIP_OFF` = 不裁）</summary>
 	public void set_clip_bottom(float world_bottom)
 	{
@@ -857,6 +898,10 @@ void fragment() {
 		{
 			return false;
 		}
+		if (_override_textures[track] == texture)
+		{
+			return true;
+		}
 		_override_textures[track] = texture;
 		_track_page[track] = -999999;
 		if (_ready && _current != null)
@@ -864,6 +909,45 @@ void fragment() {
 			render_track_force(track);
 		}
 		return true;
+	}
+
+	/// <summary>撤掉贴图覆盖，回烘焙图集里的原图</summary>
+	public bool clear_track_texture_override(int track)
+	{
+		if (track < 0 || track >= _track_count)
+		{
+			return false;
+		}
+		if (_override_textures[track] == null)
+		{
+			return true;
+		}
+		_override_textures[track] = null;
+		_track_page[track] = -999999;
+		if (_ready && _current != null)
+		{
+			render_track_force(track);
+		}
+		return true;
+	}
+
+	/// <summary>轨道额外染色（乘在采样 self_modulate 上；玉米加农炮闪光等用）</summary>
+	public void set_track_modulate(int track, Color color)
+	{
+		if (track < 0 || track >= _track_count)
+		{
+			return;
+		}
+		_track_modulate[track] = color;
+	}
+
+	/// <summary>清掉可见性策略（回到跟动画）</summary>
+	public void clear_track_visibility_policy(int track)
+	{
+		if (track >= 0 && track < _track_count)
+		{
+			_visibility_policy[track] = -1;
+		}
 	}
 
 	public bool set_sprite_texture_override(string track_name, Texture2D texture)
@@ -896,6 +980,45 @@ void fragment() {
 	}
 
 	// ── 查询（给旧 Sprite2D 接口迁移 / 探针用）─────────────────
+
+	/// <summary>某轨道在某时刻按当前策略是否应可见（不看有没有贴图；旧 `Sprite2D.Visible` 口径）</summary>
+	public bool resolve_track_visible_raw(int track, float time)
+	{
+		if (!_ready || _current == null || track < 0 || track >= _track_count || _hide_all)
+		{
+			return false;
+		}
+		if (_visibility_policy[track] == 0)
+		{
+			return false;
+		}
+		return _visibility_policy[track] == 1 || _current.IsVisible(track, _current.DiscreteFrame(time));
+	}
+
+	/// <summary>某轨道某时刻实际画的源贴图路径（烘焙图集里记录的源图；无贴图返回空串）</summary>
+	public string get_track_source_path(int track, float time)
+	{
+		if (!_ready || _current == null || track < 0 || track >= _track_count)
+		{
+			return "";
+		}
+		if (_override_textures[track] != null)
+		{
+			return _override_textures[track].ResourcePath;
+		}
+		ushort index = _current.SampleTextureIndex(track, time);
+		if (index == RbanimFile.NoTexture || index >= _file.Textures.Count)
+		{
+			return "";
+		}
+		return _file.Textures[index].SourcePath;
+	}
+
+	/// <summary>轨道额外染色（未设置时为白色）</summary>
+	public Color get_track_modulate(int track)
+	{
+		return track >= 0 && track < _track_count ? _track_modulate[track] : Colors.White;
+	}
 
 	/// <summary>某轨道在某时刻按当前策略是否应当画</summary>
 	public bool resolve_track_visible(int track, float time)
@@ -977,6 +1100,97 @@ void fragment() {
 		Vector2 scale = _current.SampleScale(track, time);
 		float skew = _current.SampleSkew(track, time);
 		return new Transform2D(rot, scale, skew, pos);
+	}
+
+	/// <summary>某轨道当前时刻的本地节点变换（含 offset）</summary>
+	public Transform2D sample_current_transform(int track)
+	{
+		return sample_node_transform(track, _current != null ? (float)_time_pos : 0.0f);
+	}
+
+	/// <summary>指定动画某时刻的节点变换（不含 offset；`frame0` 基准姿势读取用）</summary>
+	public Transform2D sample_anim_transform(string anim_name, int track, float time)
+	{
+		if (string.IsNullOrEmpty(anim_name) || !_anim_by_name.TryGetValue(anim_name, out RbanimFile.Animation anim)
+				|| track < 0 || track >= _track_count)
+		{
+			return Transform2D.Identity;
+		}
+		return new Transform2D(
+				anim.SampleRotation(track, time),
+				anim.SampleScale(track, time),
+				anim.SampleSkew(track, time),
+				anim.SamplePosition(track, time));
+	}
+
+	/// <summary>某轨道当前时刻的贴图中心（本节点本地坐标 = 旧 `Sprite2D.Transform * (texSize * 0.5)`）</summary>
+	public Vector2 sample_current_center(int track)
+	{
+		if (!_ready || _current == null || track < 0 || track >= _track_count)
+		{
+			return Vector2.Zero;
+		}
+		Vector2 tex_size;
+		if (_override_textures[track] != null)
+		{
+			tex_size = _override_textures[track].GetSize();
+		}
+		else
+		{
+			ushort index = _current.SampleTextureIndex(track, (float)_time_pos);
+			if (index == RbanimFile.NoTexture || index >= _file.Textures.Count)
+			{
+				return Vector2.Zero;
+			}
+			RbanimFile.TextureEntry entry = _file.Textures[index];
+			tex_size = new Vector2(entry.Width, entry.Height);
+		}
+		return sample_current_transform(track) * (tex_size * 0.5f);
+	}
+
+	/// <summary>某轨道节点原点当前的世界坐标（旧 `sprite.GlobalPosition` 口径）</summary>
+	public Vector2 sample_global_position(int track)
+	{
+		if (!_ready || _current == null || track < 0 || track >= _track_count)
+		{
+			return GlobalPosition;
+		}
+		return GlobalTransform * sample_current_transform(track).Origin;
+	}
+
+	/// <summary>某轨道当前贴图尺寸（含覆盖；无贴图返回 0）</summary>
+	public Vector2 get_current_track_size(int track)
+	{
+		if (!_ready || _current == null || track < 0 || track >= _track_count)
+		{
+			return Vector2.Zero;
+		}
+		if (_override_textures[track] != null)
+		{
+			return _override_textures[track].GetSize();
+		}
+		ushort index = _current.SampleTextureIndex(track, (float)_time_pos);
+		if (index == RbanimFile.NoTexture || index >= _file.Textures.Count)
+		{
+			return Vector2.Zero;
+		}
+		RbanimFile.TextureEntry entry = _file.Textures[index];
+		return new Vector2(entry.Width, entry.Height);
+	}
+
+	/// <summary>某轨道当前实际用的贴图（含覆盖；无贴图 / 无动画返回 null）</summary>
+	public Texture2D get_current_track_texture(int track)
+	{
+		if (!_ready || _current == null || track < 0 || track >= _track_count)
+		{
+			return null;
+		}
+		return get_track_texture(track, (float)_time_pos);
+	}
+
+	public float get_current_time()
+	{
+		return _current != null ? (float)_time_pos : 0.0f;
 	}
 
 	/// <summary>探针用：某轨道的 MultiMeshInstance2D 及其实例变换（未画时返回 null）</summary>
@@ -1313,6 +1527,7 @@ void fragment() {
 				mod = _blend_mod[track].Lerp(mod, weight);
 			}
 
+			mod *= _track_modulate[track];
 			Vector2 pos = new Vector2(px, py) + _track_offset[track];
 			Transform2D node_xform = new Transform2D(rot, new Vector2(sx, sy), skew, pos);
 			// QuadMesh 中心在原点：把单位方块 [−0.5, 0.5]² 铺成 [0, w]×[0, h]（旧 Sprite2D centered=false）

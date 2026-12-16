@@ -86,7 +86,7 @@ public partial class PlantRegistry : RefCounted
 	///
 	/// 失败返回 null（未登记 / 场景坏 / 场景里没有 AnimationPlayer，已打日志）。
 	/// </summary>
-	public static PlantAnimator create_animator(ModRegistries registries, Variant plant_id)
+	public static PlantAnimator create_animator(ModRegistries registries, Variant plant_id, bool force_legacy = false)
 	{
 		var def = find(registries, plant_id);
 		if (def == null)
@@ -96,6 +96,7 @@ public partial class PlantRegistry : RefCounted
 		}
 		var animator = new PlantAnimator();
 		animator.Name = "PlantAnimator";
+		animator.force_legacy_backend = force_legacy;
 		if (!animator.setup(def))
 		{
 			animator.Free();

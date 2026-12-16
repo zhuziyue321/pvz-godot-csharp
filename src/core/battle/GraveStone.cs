@@ -372,10 +372,7 @@ public partial class GraveStone : Node2D
 		// 原版 `AssignRenderGroupToTrack("Stone dirt", RENDER_GROUP_HIDDEN)`：reanim 自带的那块土
 		// 永远不画，碑脚由下面的 `IMAGE_VS_STONE_DIRT` 单独盖。动画会每帧写 `visible` / `self_modulate`，
 		// 只有 `modulate` 不归它管 —— 把 alpha 压成 0，才能真的一直藏着。
-		if (body.FindChild("Stone dirt", true, false) is Sprite2D stone_dirt)
-		{
-			stone_dirt.Modulate = new Color(1.0f, 1.0f, 1.0f, 0.0f);
-		}
+		body.set_track_modulate("Stone dirt", new Color(1.0f, 1.0f, 1.0f, 0.0f));
 		// 原版 `PlayReanim("anim_idle", REANIM_PLAY_ONCE_AND_HOLD, 0, 12.0)`
 		body.play(ANIM_BODY_IDLE, false, 1.0f);
 		_anim_clip = clip;

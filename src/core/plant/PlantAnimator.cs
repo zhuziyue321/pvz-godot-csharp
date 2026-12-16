@@ -269,16 +269,16 @@ public partial class PlantAnimator : ReanimAnimator
 	/// 双向射手 / 机枪射手这类「挂点被剪枝」的替补：只取位移的几根锚点（茎上下两截、或原版标记，见 [method _collect_translation_anchors]）
 	/// 与其基准帧位置
 	/// </summary>
-	private Godot.Collections.Array<Sprite2D> _anchor_sprites = new Godot.Collections.Array<Sprite2D> {  };
+	private Godot.Collections.Array<StringName> _anchor_sprites = new Godot.Collections.Array<StringName> {  };
 
 	private Godot.Collections.Array<Vector2> _anchor_bases = new Godot.Collections.Array<Vector2> {  };
 
 	/// <summary>
 	/// 三重射手三个头的挂点：`Anim_headN` 还在就用它，被剪枝时退回那根茎（`&lt;Reanim&gt;_stemN`）
 	/// </summary>
-	private Godot.Collections.Array<Sprite2D> _head_anchors = new Godot.Collections.Array<Sprite2D> { null, null, null };
+	private Godot.Collections.Array<StringName> _head_anchors = new Godot.Collections.Array<StringName> { "", "", "" };
 
-	private Godot.Collections.Array<Sprite2D> _head_stems = new Godot.Collections.Array<Sprite2D> { null, null, null };
+	private Godot.Collections.Array<StringName> _head_stems = new Godot.Collections.Array<StringName> { "", "", "" };
 
 	/// <summary>
 	/// 茎替换模型的输入：茎在基准帧的姿势、头脸基准点在茎局部空间的偏移，以及那个基准点本身
@@ -421,12 +421,12 @@ public partial class PlantAnimator : ReanimAnimator
 		{
 			return 1.0f / REANIM_FPS;
 		}
-		var animation = get_animation(anim_name);
-		if (animation == null || animation.Step <= 0.0)
+		float step = get_animation_step(anim_name);
+		if (step <= 0.0f)
 		{
 			return 1.0f / REANIM_FPS;
 		}
-		return (float)animation.Step;
+		return step;
 	}
 
 	/// <summary>
@@ -457,8 +457,7 @@ public partial class PlantAnimator : ReanimAnimator
 		{
 			return point;
 		}
-		var stem = _body_layer.get_sprite(_stem_track);
-		if (stem == null)
+		if (!_body_layer.has_track(_stem_track))
 		{
 			if (_anchor_delta(out Vector2 delta))
 			{
@@ -466,7 +465,7 @@ public partial class PlantAnimator : ReanimAnimator
 			}
 			return point;
 		}
-		return stem.Transform * _stem_base.AffineInverse() * point;
+		return _body_layer.get_track_transform(_stem_track) * _stem_base.AffineInverse() * point;
 	}
 
 	/// <summary>
@@ -515,7 +514,7 @@ public partial class PlantAnimator : ReanimAnimator
 		_blink_layer = _create_layer(BLINK_LAYER_NAME);
 		if (_body_layer == null || _head_layer == null || _blink_layer == null
 				|| !_setup_stem_anchor()
-				|| _head_layer.get_sprite(FACE_TRACK) == null)
+				|| !_head_layer.has_track(FACE_TRACK))
 		{
 			Log.Warn($"PlantAnimator：{def.id} 的层挂点不全（Body/Head/Blink 或 Anim_stem/Anim_face 缺），退回单场景播放");
 			_drop_layers();
@@ -666,8 +665,8 @@ public partial class PlantAnimator : ReanimAnimator
 		   不能再拿 `get_sprite()` 判空（那样整株会静默退回单场景、两个头都不画）。
 		   挂点改成：有 `Anim_idle` 就用它，没有就用茎上下两截求中点。 */
 		if (_body_layer == null || _head_layer == null || _back_layer == null || _blink_layer == null
-				|| _head_layer.get_sprite(FACE_TRACK) == null
-				|| _back_layer.get_sprite(BACK_HEAD_TRACK) == null
+				|| !_head_layer.has_track(FACE_TRACK)
+				|| !_back_layer.has_track(BACK_HEAD_TRACK)
 				|| !_collect_translation_anchors(SPLIT_ANCHOR_TRACK))
 		{
 			Log.Warn($"PlantAnimator：{def.id} 的双向射手挂点不全，退回单场景播放");
@@ -739,14 +738,14 @@ public partial class PlantAnimator : ReanimAnimator
 	{
 		for (int index = 0; index < 3; index++)
 		{
-			if (index < _head_anchors.Count && _head_anchors[index] != null)
+			if (index < _head_anchors.Count && _head_anchors[index] != "" && _body_layer.has_track(_head_anchors[index]))
 			{
-				_head_bases[index] = _head_anchors[index].Transform;
+				_head_bases[index] = _body_layer.get_track_transform(_head_anchors[index]);
 				continue;
 			}
-			if (index < _head_stems.Count && _head_stems[index] != null)
+			if (index < _head_stems.Count && _head_stems[index] != "" && _body_layer.has_track(_head_stems[index]))
 			{
-				_head_stem_bases[index] = _head_stems[index].Transform;
+				_head_stem_bases[index] = _body_layer.get_track_transform(_head_stems[index]);
 				_head_stem_local_ready[index] = false;
 			}
 		}
@@ -764,13 +763,17 @@ public partial class PlantAnimator : ReanimAnimator
 		for (int index = 0; index < 3; index++)
 		{
 			int n = index + 1;
-			Sprite2D anchor = _body_layer.get_sprite(_head_tracks[index]);
-			Sprite2D stem = null;
-			if (anchor == null && definition != null)
+			StringName anchor = _body_layer.has_track(_head_tracks[index]) ? _head_tracks[index] : "";
+			StringName stem = "";
+			if (anchor == "" && definition != null)
 			{
-				stem = _body_layer.get_sprite(string.Format(MULTI_STEM_TRACK_FORMAT, definition.reanim_name, n));
+				StringName stem_candidate = string.Format(MULTI_STEM_TRACK_FORMAT, definition.reanim_name, n);
+				if (_body_layer.has_track(stem_candidate))
+				{
+					stem = stem_candidate;
+				}
 			}
-			if (anchor == null && stem == null)
+			if (anchor == "" && stem == "")
 			{
 				Log.Warn($"PlantAnimator：{definition?.id} 的第 {n} 个头既没有 {_head_tracks[index]} 挂点也没有茎");
 				return false;
@@ -843,7 +846,12 @@ public partial class PlantAnimator : ReanimAnimator
 		{
 			// 真播动画时把卡面补出来的头层收掉，别让它们留在身上
 			_clear_static_face_layers();
+			bool had_waterline_hide = _static_hide_waterline;
 			_static_hide_waterline = false;
+			if (had_waterline_hide)
+			{
+				clear_track_visible(WATERLINE_TRACK);
+			}
 			return base.play(anim_name, loop, speed, start_time, blend_seconds);
 		}
 		if (anim_name == _shoot_anim || (_multi && _shoot_anims.Contains(anim_name)))
@@ -892,11 +900,10 @@ public partial class PlantAnimator : ReanimAnimator
 		{
 			return false;
 		}
-		Sprite2D waterline = get_sprite(WATERLINE_TRACK);
-		_static_hide_waterline = waterline != null;
-		if (waterline != null)
+		_static_hide_waterline = has_track(WATERLINE_TRACK);
+		if (_static_hide_waterline)
 		{
-			waterline.Visible = false;
+			set_track_visible(WATERLINE_TRACK, false);
 		}
 		_build_static_face_layers(anim_name);
 		return true;
@@ -907,14 +914,13 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public override void _after_advance()
 	{
-		if (!_static_hide_waterline)
+		if (!_static_hide_waterline || is_view_backend())
 		{
 			return;
 		}
-		Sprite2D waterline = get_sprite(WATERLINE_TRACK);
-		if (waterline != null)
+		if (has_track(WATERLINE_TRACK))
 		{
-			waterline.Visible = false;
+			set_track_visible(WATERLINE_TRACK, false);
 		}
 	}
 
@@ -1578,9 +1584,8 @@ public partial class PlantAnimator : ReanimAnimator
 			_update_split_pea_attachment();
 			return;
 		}
-		var stem = _body_layer.get_sprite(_stem_track);
 		Transform2D head_transform;
-		if (stem == null)
+		if (!_body_layer.has_track(_stem_track))
 		{
 			// 茎轨被剪枝：只剩挂点那份位移（原版机枪射手就是挂 `anim_idle`）
 			if (!_anchor_delta(out Vector2 delta))
@@ -1591,15 +1596,14 @@ public partial class PlantAnimator : ReanimAnimator
 		}
 		else
 		{
-			head_transform = stem.Transform * _stem_base.AffineInverse();
+			head_transform = _body_layer.get_track_transform(_stem_track) * _stem_base.AffineInverse();
 		}
 		_head_layer.Transform = head_transform;
-		var face = _head_layer.get_sprite(FACE_TRACK);
-		if (face == null)
+		if (!_head_layer.has_track(FACE_TRACK))
 		{
 			return;
 		}
-		_blink_layer.Transform = head_transform * face.Transform * _face_base.AffineInverse();
+		_blink_layer.Transform = head_transform * _head_layer.get_track_transform(FACE_TRACK) * _face_base.AffineInverse();
 	}
 
 	/// <summary>
@@ -1624,12 +1628,12 @@ public partial class PlantAnimator : ReanimAnimator
 				continue;
 			}
 			Transform2D head_transform;
-			Sprite2D anchor = index < _head_anchors.Count ? _head_anchors[index] : null;
-			if (anchor != null && IsInstanceValid(anchor))
+			StringName anchor = index < _head_anchors.Count ? _head_anchors[index] : "";
+			if (anchor != "" && _body_layer.has_track(anchor))
 			{
 				// 静态头：`Anim_head1..3` 是身体 idle 画的整颗头
-				anchor.Visible = false;
-				head_transform = anchor.Transform * _head_bases[index].AffineInverse();
+				_body_layer.set_track_visible(anchor, false);
+				head_transform = _body_layer.get_track_transform(anchor) * _head_bases[index].AffineInverse();
 			}
 			else
 			{
@@ -1641,12 +1645,11 @@ public partial class PlantAnimator : ReanimAnimator
 				head_transform = new Transform2D(0.0f, stem_point - anchor_point);
 			}
 			head_layer.Transform = head_transform;
-			var face = head_layer.get_sprite(_face_tracks[index]);
-			if (face == null || index >= _blink_layers.Count || _blink_layers[index] == null)
+			if (!head_layer.has_track(_face_tracks[index]) || index >= _blink_layers.Count || _blink_layers[index] == null)
 			{
 				continue;
 			}
-			_blink_layers[index].Transform = head_transform * face.Transform
+			_blink_layers[index].Transform = head_transform * head_layer.get_track_transform(_face_tracks[index])
 					* _head_face_bases[index].AffineInverse();
 		}
 	}
@@ -1661,7 +1664,7 @@ public partial class PlantAnimator : ReanimAnimator
 	{
 		stem_point = Vector2.Zero;
 		anchor_point = Vector2.Zero;
-		if (index >= _head_stems.Count || _head_stems[index] == null || !IsInstanceValid(_head_stems[index]))
+		if (index >= _head_stems.Count || _head_stems[index] == "" || !_body_layer.has_track(_head_stems[index]))
 		{
 			return false;
 		}
@@ -1675,9 +1678,8 @@ public partial class PlantAnimator : ReanimAnimator
 			_head_stem_locals[index] = _head_stem_bases[index].AffineInverse() * anchor_point;
 			_head_stem_local_ready[index] = true;
 		}
-		Sprite2D stem = _head_stems[index];
 		/* 精灵坐标在层根里面（被 `draw_scale` 缩过），层根的平移不受那份缩放影响 */
-		stem_point = _body_layer.get_draw_scale() * (stem.Transform * _head_stem_locals[index]);
+		stem_point = _body_layer.get_draw_scale() * (_body_layer.get_track_transform(_head_stems[index]) * _head_stem_locals[index]);
 		anchor_point = _body_layer.get_draw_scale() * _head_face_bases[index].Origin;
 		return true;
 	}
@@ -1698,12 +1700,11 @@ public partial class PlantAnimator : ReanimAnimator
 		var head_transform = new Transform2D(0.0f, delta);
 		_head_layer.Transform = head_transform;
 		_back_layer.Transform = head_transform;
-		var face = _head_layer.get_sprite(FACE_TRACK);
-		if (face == null || _blink_layer == null)
+		if (!_head_layer.has_track(FACE_TRACK) || _blink_layer == null)
 		{
 			return;
 		}
-		_blink_layer.Transform = head_transform * face.Transform * _face_base.AffineInverse();
+		_blink_layer.Transform = head_transform * _head_layer.get_track_transform(FACE_TRACK) * _face_base.AffineInverse();
 	}
 
 	/// <summary>
@@ -1720,16 +1721,16 @@ public partial class PlantAnimator : ReanimAnimator
 		{
 			return false;
 		}
-		foreach (Sprite2D anchor in _anchor_sprites)
+		foreach (StringName anchor in _anchor_sprites)
 		{
-			if (anchor == null || !IsInstanceValid(anchor))
+			if (anchor == "" || !_body_layer.has_track(anchor))
 			{
 				return false;
 			}
 		}
 		for (int index = 0; index < _anchor_sprites.Count; index++)
 		{
-			delta += _anchor_sprites[index].Position - _anchor_bases[index];
+			delta += _body_layer.get_track_position(_anchor_sprites[index]) - _anchor_bases[index];
 		}
 		delta /= _anchor_sprites.Count;
 		delta *= _body_layer.get_draw_scale();
@@ -1753,23 +1754,17 @@ public partial class PlantAnimator : ReanimAnimator
 		{
 			return false;
 		}
-		if (marker_track != "")
+		if (marker_track != "" && _body_layer.has_track(marker_track))
 		{
-			Sprite2D marker = _body_layer.get_sprite(marker_track);
-			if (marker != null)
-			{
-				_anchor_sprites.Add(marker);
-				return true;
-			}
+			_anchor_sprites.Add(marker_track);
+			return true;
 		}
-		Sprite2D bottom = _body_layer.get_sprite(STEM_BOTTOM_TRACK);
-		Sprite2D top = _body_layer.get_sprite(STEM_TOP_TRACK);
-		if (bottom == null || top == null)
+		if (!_body_layer.has_track(STEM_BOTTOM_TRACK) || !_body_layer.has_track(STEM_TOP_TRACK))
 		{
 			return false;
 		}
-		_anchor_sprites.Add(bottom);
-		_anchor_sprites.Add(top);
+		_anchor_sprites.Add(STEM_BOTTOM_TRACK);
+		_anchor_sprites.Add(STEM_TOP_TRACK);
 		return true;
 	}
 
@@ -1780,9 +1775,10 @@ public partial class PlantAnimator : ReanimAnimator
 	public bool _setup_stem_anchor()
 	{
 		_stem_track = "";
-		foreach (StringName candidate in new Godot.Collections.Array<StringName> { STEM_TRACK, IDLE_ANCHOR_TRACK })
+		string[] candidates = { STEM_TRACK.ToString(), IDLE_ANCHOR_TRACK.ToString() };
+		foreach (string candidate in candidates)
 		{
-			if (_body_layer.get_sprite(candidate) != null)
+			if (_body_layer.has_track(candidate))
 			{
 				_stem_track = candidate;
 				return true;
@@ -1797,9 +1793,11 @@ public partial class PlantAnimator : ReanimAnimator
 	public void _read_anchor_bases()
 	{
 		_anchor_bases.Clear();
-		foreach (Sprite2D anchor in _anchor_sprites)
+		foreach (StringName anchor in _anchor_sprites)
 		{
-			_anchor_bases.Add(anchor != null && IsInstanceValid(anchor) ? anchor.Position : Vector2.Zero);
+			_anchor_bases.Add(anchor != "" && _body_layer.has_track(anchor)
+					? _body_layer.get_track_position(anchor)
+					: Vector2.Zero);
 		}
 	}
 
@@ -1820,8 +1818,7 @@ public partial class PlantAnimator : ReanimAnimator
 	/// </summary>
 	public Transform2D _read_transform(ReanimAnimator layer, StringName track_name)
 	{
-		var sprite = layer.get_sprite(track_name);
-		return sprite != null ? sprite.Transform : Transform2D.Identity;
+		return layer.has_track(track_name) ? layer.get_track_transform(track_name) : Transform2D.Identity;
 	}
 
 	/// <summary>

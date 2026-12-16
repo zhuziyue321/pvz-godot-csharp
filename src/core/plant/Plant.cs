@@ -357,7 +357,7 @@ public partial class Plant : Entity
 	/// <summary>
 	/// 南瓜壳的后壁 Sprite（`Pumpkin_back`）；只查一次，见 `_sync_pumpkin_back_layer()`
 	/// </summary>
-	private Sprite2D _pumpkin_back = null;
+	private bool _pumpkin_back = false;
 
 	private bool _pumpkin_back_looked_up = false;
 
@@ -658,21 +658,21 @@ public partial class Plant : Entity
 			_pumpkin_back_looked_up = true;
 			if (definition != null && definition.id == PUMPKIN_ID && animator != null)
 			{
-				_pumpkin_back = animator.get_sprite(PUMPKIN_BACK_TRACK);
-				if (_pumpkin_back == null)
+				_pumpkin_back = animator.has_track(PUMPKIN_BACK_TRACK);
+				if (!_pumpkin_back)
 				{
 					Log.Warn("南瓜头：场景里没有 Pumpkin_back 轨道，背壳会跟着本体一起画在前面");
 				}
 			}
 		}
-		if (_pumpkin_back == null)
+		if (!_pumpkin_back)
 		{
 			return;
 		}
 		int want = _pumpkin_covers_normal ? PUMPKIN_BACK_Z_DELTA : 0;
-		if (_pumpkin_back.ZIndex != want)
+		if (animator.get_track_z_delta(PUMPKIN_BACK_TRACK) != want)
 		{
-			_pumpkin_back.ZIndex = want;
+			animator.set_track_z_delta(PUMPKIN_BACK_TRACK, want);
 		}
 	}
 
@@ -1661,7 +1661,7 @@ public partial class Plant : Entity
 			return "";
 		}
 		var anim_name = new StringName(definition.reanim_name + "_" + suffix.ToString());
-		if (animator.get_animation(anim_name) == null)
+		if (!animator.has_animation(anim_name))
 		{
 			return "";
 		}
@@ -1673,12 +1673,12 @@ public partial class Plant : Entity
 	/// </summary>
 	public float _blink_step(StringName anim_name)
 	{
-		var animation = animator != null ? animator.get_animation(anim_name) : null;
-		if (animation == null || animation.Step <= 0.0)
+		float step = animator != null ? animator.get_animation_step(anim_name) : 0.0f;
+		if (step <= 0.0f)
 		{
 			return 1.0f / REANIM_FPS;
 		}
-		return (float)animation.Step;
+		return step;
 	}
 
 	/// <summary>

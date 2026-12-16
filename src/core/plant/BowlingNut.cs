@@ -270,7 +270,8 @@ public partial class BowlingNut : Node2D
 		giant = plant_id == GIANT_PLANT;
 		_drop_coin = drop_coin;
 		_coin_rewards = coin_rewards;
-		var animator = PlantRegistry.create_animator(ModLoader.Instance.registries, plant_id);
+		// 需直接读 Animation 关键帧算 `_ground` 滚动速度，固定走旧后端
+		var animator = PlantRegistry.create_animator(ModLoader.Instance.registries, plant_id, true);
 		if (animator == null)
 		{
 			Log.Error($"BowlingNut：取不到 {plant_id} 的动画");

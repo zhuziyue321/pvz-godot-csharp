@@ -1160,6 +1160,12 @@ public partial class BattleCrazyDave : Node2D
 	/// </summary>
 	public partial class DaveAnimator : ReanimAnimator
 	{
+		public DaveAnimator()
+		{
+			// 眨眼 / 嘴型直接改 Sprite2D，暂不迁新后端
+			force_legacy_backend = true;
+		}
+
 		/// <summary>
 		/// 原版 `anim_blink` 的贴图帧（时间已按 24 fps 烘进 `.tres`）
 		/// </summary>

@@ -424,7 +424,7 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// <summary>
 	/// 待发红灯（原版独立 light reanim 的 `anim_glow`；这里直接开关已烘进 `armed` 的那个部件）
 	/// </summary>
-	private Sprite2D _glow_sprite = null;
+	private bool _has_glow_sprite = false;
 
 	private float _glow_left = 0.0f;
 
@@ -684,7 +684,7 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 		_blink_countdown = _roll_ticks(BLINK_FIRST_TICKS_MIN, BLINK_FIRST_TICKS_MAX);
 		if (plant != null && plant.animator != null)
 		{
-			_glow_sprite = plant.animator.get_sprite(GLOW_TRACK);
+			_has_glow_sprite = plant.animator.has_track(GLOW_TRACK);
 		}
 		_glow_left = 0.0f;
 		_glow_flash_left = 0.0f;
@@ -819,7 +819,7 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _update_glow(float delta)
 	{
-		if (_glow_sprite == null)
+		if (!_has_glow_sprite)
 		{
 			return;
 		}
@@ -832,7 +832,7 @@ public partial class PlantBombComponent : PlantBehaviorComponent
 		}
 		_glow_left -= delta;
 		_glow_flash_left = Mathf.Max(_glow_flash_left - delta, 0.0f);
-		_glow_sprite.Visible = _glow_flash_left > 0.0f;
+		plant.animator.set_track_visible(GLOW_TRACK, _glow_flash_left > 0.0f);
 	}
 
 	/// <summary>

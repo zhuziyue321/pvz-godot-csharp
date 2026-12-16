@@ -85,7 +85,7 @@ public partial class PlantNutComponent : PlantBehaviorComponent
 	/// </summary>
 	private int _stage = 0;
 
-	private Sprite2D _face = null;
+	private bool _has_face = false;
 
 	private Godot.Collections.Array<Texture2D> _textures = new Godot.Collections.Array<Texture2D> {  };
 
@@ -138,8 +138,8 @@ public partial class PlantNutComponent : PlantBehaviorComponent
 			// 原版：爆炸坚果换档撒的那把碎屑也要乘红色
 			_particle_tint = Plant.EXPLODE_O_NUT_TINT;
 		}
-		_face = plant.animator.get_sprite(_crack_track);
-		if (_face == null)
+		_has_face = plant.animator.has_track(_crack_track);
+		if (!_has_face)
 		{
 			Log.Warn($"坚果：场景里没有 {_crack_track} 轨道，裂纹不生效");
 			return;
@@ -150,16 +150,13 @@ public partial class PlantNutComponent : PlantBehaviorComponent
 
 	public override void _Process(double _delta)
 	{
-		if (!is_active() || _face == null)
+		if (!is_active() || !_has_face)
 		{
 			return;
 		}
 		int stage = _crack_stage();
-		if (stage > 0)
-		{
-			// 动画播放器每帧都会把轨道贴图写回来，这里必须每帧重顶
-			_face.Texture = _textures[stage];
-		}
+		// 旧后端每帧都会被动画冲掉，必须每帧重顶；新版是持久覆盖，同图调用内部会直接返回
+		_apply_texture(stage);
 		if (stage == _stage)
 		{
 			return;
@@ -204,9 +201,16 @@ public partial class PlantNutComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _apply_texture(int stage)
 	{
-		if (_face != null && stage >= 0 && stage < _textures.Count)
+		if (_has_face && stage >= 0 && stage < _textures.Count)
 		{
-			_face.Texture = _textures[stage];
+			if (stage == 0)
+			{
+				plant.animator.clear_sprite_texture(_crack_track);
+			}
+			else
+			{
+				plant.animator.set_sprite_texture(_crack_track, _textures[stage]);
+			}
 		}
 	}
 

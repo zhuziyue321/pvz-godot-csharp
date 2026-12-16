@@ -1724,6 +1724,18 @@ public partial class AlmanacScreen : Control
     {
         var result = new Rect2();
         var first = true;
+        var inv = space.GetGlobalTransform().AffineInverse();
+        if (root is ReanimAnimator animator)
+        {
+            Rect2 world = animator.get_visible_bounds_global();
+            if (world.Size.X <= 0.0f || world.Size.Y <= 0.0f)
+            {
+                return result;
+            }
+            var xf = inv;
+            var rect = _transformed_rect(xf, world);
+            return rect;
+        }
         foreach (var child in root.FindChildren("*", "Sprite2D", true, false))
         {
             var sprite = child as Sprite2D;
@@ -1731,7 +1743,7 @@ public partial class AlmanacScreen : Control
             {
                 continue;
             }
-            var xf = space.GetGlobalTransform().AffineInverse() * sprite.GetGlobalTransform();
+            var xf = inv * sprite.GetGlobalTransform();
             var rect = _transformed_rect(xf, sprite.GetRect());
             result = first ? rect : result.Merge(rect);
             first = false;

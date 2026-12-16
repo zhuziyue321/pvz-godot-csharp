@@ -113,7 +113,7 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 	/// <summary>
 	/// 就绪时炮口玉米的闪烁（原版 `GetFlashingColor(mMainCounter, 75)`）
 	/// </summary>
-	private Sprite2D _cob_track = null;
+	private static readonly StringName COB_TRACK = "CobCannon_cob";
 
 	private float _flash_clock = 0.0f;
 
@@ -222,9 +222,9 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 		_launch_left = LAUNCH_DELAY_SECONDS;
 		_pending_click = target_center;
 		_pending_row = row;
-		if (_cob_track != null)
+		if (plant != null && plant.animator != null && plant.animator.has_track(COB_TRACK))
 		{
-			_cob_track.Modulate = Colors.White;
+			plant.animator.set_track_modulate(COB_TRACK, Colors.White);
 		}
 		plant.set_flash(0.0f);
 		_play_role("shooting", false);
@@ -315,11 +315,7 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 	/// </summary>
 	public void _advance_cob_flash(float delta)
 	{
-		if (_cob_track == null && plant != null && plant.animator != null)
-		{
-			_cob_track = plant.animator.FindChild("CobCannon_cob", true, false) as Sprite2D;
-		}
-		if (_cob_track == null)
+		if (plant == null || plant.animator == null || !plant.animator.has_track(COB_TRACK))
 		{
 			return;
 		}
@@ -328,7 +324,7 @@ public partial class PlantCobCannonComponent : PlantBehaviorComponent
 		float age = Mathf.PosMod(_flash_clock / COB_FLASH_SECONDS * 75.0f, 75.0f);
 		const float half = 37.5f;
 		float gray = Mathf.Clamp(55.0f + 200.0f * Mathf.Abs(half - age) / half, 0.0f, 255.0f) / 255.0f;
-		_cob_track.Modulate = new Color(gray, gray, gray, 1.0f);
+		plant.animator.set_track_modulate(COB_TRACK, new Color(gray, gray, gray, 1.0f));
 	}
 
 	/// <summary>

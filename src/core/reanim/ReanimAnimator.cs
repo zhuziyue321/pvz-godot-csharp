@@ -167,6 +167,59 @@ void fragment()
 	private Node2D _body = null;
 
 	/// <summary>
+	/// 新版 MultiMesh 视图后端（`null` = 旧 `Sprite2D` + `AnimationPlayer` 后端）
+	/// </summary>
+	private ReanimView _view = null;
+
+	/// <summary>
+	/// 强制本实例走旧后端（少数直接操作 `get_sprite()` 返回节点的老逻辑用）
+	/// </summary>
+	public bool force_legacy_backend = false;
+
+	private static int _legacy_flag = -1;
+
+	/// <summary>命令行 `--legacy-reanim`：整场退回旧的 Sprite2D + AnimationPlayer 后端</summary>
+	public static bool legacy_reanim_enabled()
+	{
+		if (_legacy_flag < 0)
+		{
+			bool found = false;
+			foreach (string arg in OS.GetCmdlineArgs())
+			{
+				if (arg == "--legacy-reanim")
+				{
+					found = true;
+					break;
+				}
+			}
+			if (!found)
+			{
+				foreach (string arg in OS.GetCmdlineUserArgs())
+				{
+					if (arg == "--legacy-reanim")
+					{
+						found = true;
+						break;
+					}
+				}
+			}
+			_legacy_flag = found ? 1 : 0;
+		}
+		return _legacy_flag == 1;
+	}
+
+	public bool is_view_backend()
+	{
+		return _view != null;
+	}
+
+	/// <summary>新版视图后端（旧后端为 null；子类适配分组 / 裁剪等专用接口时用）</summary>
+	public ReanimView get_reanim_view()
+	{
+		return _view;
+	}
+
+	/// <summary>
 	/// 本实例的缩放锚点（默认格子底边中点；僵尸动画器改成 reanim 的 `(30,120)`，见 `set_draw_pivot()`）
 	/// </summary>
 	private Vector2 _draw_pivot = DRAW_SCALE_PIVOT;
@@ -391,6 +444,33 @@ void fragment()
 			Log.Error($"{_log_name}：动画场景路径为空");
 			return false;
 		}
+		if (!force_legacy_backend && !legacy_reanim_enabled())
+		{
+			string baked_path = ReanimView.find_baked_path(scene_path);
+			if (baked_path != "")
+			{
+				var view = new ReanimView { Name = "Body" };
+				AddChild(view);
+				if (view.setup_baked(baked_path, label))
+				{
+					_view = view;
+					_body = view;
+					_body_base_position = _body.Position;
+					_manual_advance = manual_advance;
+					_apply_body_transform();
+					view.set_frozen(_frozen);
+					view.set_play_rate(_speed);
+					view.set_flash(_flash);
+					if (_paper_on)
+					{
+						view.set_paper_filter(true);
+					}
+					view.AnimationFinished += _on_view_animation_finished;
+					return true;
+				}
+				view.QueueFree();
+			}
+		}
 		Node instance = AssetRegistry.instantiate(scene_path);
 		if (instance == null)
 		{
@@ -455,6 +535,11 @@ void fragment()
 		_hidden_prefixes = (string[])hidden.Clone();
 		_shown_prefixes = (string[])shown.Clone();
 		_mask_dirty = true;
+		if (_view != null)
+		{
+			_view_update_mask();
+			return;
+		}
 		_apply_mask();
 	}
 
@@ -471,6 +556,11 @@ void fragment()
 				? System.Array.Empty<string>()
 				: (string[])prefixes.Clone();
 		_hidden_part_sprite_count = -1;
+		if (_view != null)
+		{
+			_view_update_mask();
+			return;
+		}
 		_apply_hidden_parts();
 	}
 
@@ -479,6 +569,10 @@ void fragment()
 	/// </summary>
 	public void _apply_hidden_parts()
 	{
+		if (_view != null)
+		{
+			return;
+		}
 		if (_hidden_part_prefixes.Length == 0)
 		{
 			return;
@@ -529,6 +623,20 @@ void fragment()
 	public void set_visible_union(Godot.Collections.Array<StringName> anim_names, bool all_keys = false)
 	{
 		_force_visible.Clear();
+		if (_view != null)
+		{
+			var names = new System.Collections.Generic.HashSet<string>();
+			foreach (StringName anim_name in anim_names)
+			{
+				_view.collect_visible_tracks(anim_name.ToString(), all_keys, names);
+			}
+			foreach (string name in names)
+			{
+				_force_visible[name] = true;
+			}
+			_view_update_mask();
+			return;
+		}
 		foreach (StringName anim_name in anim_names)
 		{
 			_collect_visible(anim_name, all_keys);
@@ -547,8 +655,58 @@ void fragment()
 			return;
 		}
 		_force_visible.Clear();
+		if (_view != null)
+		{
+			_view_update_mask();
+			return;
+		}
 		_mask_dirty = true;
 		_apply_mask();
+	}
+
+	/// <summary>把当前前缀遮罩 / 可见并集折算成 ReanimView 的逐轨道可见性策略</summary>
+	private void _view_update_mask()
+	{
+		if (_view == null)
+		{
+			return;
+		}
+		bool union_only = _force_visible.Count > 0;
+		for (int track = 0; track < _view.track_count(); track++)
+		{
+			string name = _view.get_track_name(track);
+			bool hidden_part = false;
+			foreach (string prefix in _hidden_part_prefixes)
+			{
+				if (name.StartsWith(prefix))
+				{
+					hidden_part = true;
+					break;
+				}
+			}
+			int policy;
+			if (hidden_part)
+			{
+				policy = 0;
+			}
+			else if (union_only)
+			{
+				policy = _force_visible.ContainsKey(name) || _is_forced_shown(name) ? 1 : 0;
+			}
+			else if (_is_forced_shown(name))
+			{
+				policy = 1;
+			}
+			else if (_is_hidden_by_mask(name))
+			{
+				policy = 0;
+			}
+			else
+			{
+				policy = -1;
+			}
+			_view.set_track_visibility_policy(track, policy);
+		}
 	}
 
 	/// <summary>
@@ -565,6 +723,17 @@ void fragment()
 		if (anim_name == "")
 		{
 			return false;
+		}
+		if (_view != null)
+		{
+			bool ok = _view.play(anim_name.ToString(), loop, speed, start_time, blend_seconds);
+			if (ok)
+			{
+				_current_name = anim_name;
+				_posed = true;
+				_speed = speed;
+			}
+			return ok;
 		}
 		if (_players.Count == 0)
 		{
@@ -624,6 +793,11 @@ void fragment()
 			return;
 		}
 		_frozen = frozen;
+		if (_view != null)
+		{
+			_view.set_frozen(frozen);
+			return;
+		}
 		foreach (AnimationPlayer player in _players)
 		{
 			player.SpeedScale = frozen ? 0.0f : _speed;
@@ -650,6 +824,11 @@ void fragment()
 	{
 		/* 不夹掉负号：原版 `mAnimRate < 0` 是「倒放」（潜水僵尸 DOWN_FROM_EAT） */
 		_speed = rate;
+		if (_view != null)
+		{
+			_view.set_play_rate(rate);
+			return;
+		}
 		/* 定格期间只记下新倍率，**不**把它写进播放器：原版 `mAnimRate` 与「冻住」是两件事，
 		   冰封 / 被啃 / 黄油定身时算速度（`refresh_speed()` → 这里）不能顺手解冻，
 		   否则地面轨道又走起来，僵尸会带着冰块往前飘。等 `set_frozen(false)` 时再用 `_speed` 恢复 */
@@ -676,6 +855,16 @@ void fragment()
 	/// </summary>
 	public virtual bool play_static(StringName anim_name)
 	{
+		if (_view != null)
+		{
+			bool ok = _view.play_static(anim_name.ToString());
+			if (ok)
+			{
+				_current_name = anim_name;
+				_posed = true;
+			}
+			return ok;
+		}
 		if (!play(anim_name, false))
 		{
 			return false;
@@ -716,12 +905,22 @@ void fragment()
 
 	public virtual void stop()
 	{
+		if (_view != null)
+		{
+			_view.stop();
+			_current_name = "";
+			return;
+		}
 		_stop_all();
 		_current_name = "";
 	}
 
 	public virtual bool is_playing()
 	{
+		if (_view != null)
+		{
+			return _view.is_playing();
+		}
 		foreach (AnimationPlayer player in _players)
 		{
 			if (player.IsPlaying())
@@ -746,6 +945,14 @@ void fragment()
 	public virtual Godot.Collections.Array<StringName> get_animation_names()
 	{
 		Godot.Collections.Array<StringName> names = new();
+		if (_view != null)
+		{
+			foreach (string anim_name in _view.get_animation_names())
+			{
+				names.Add(new StringName(anim_name));
+			}
+			return names;
+		}
 		foreach (AnimationPlayer player in _players)
 		{
 			/* C# 的 `GetAnimationList()` 返回 `string[]`（GDScript 是 `PackedStringArray`） */
@@ -784,6 +991,11 @@ void fragment()
 	/// </summary>
 	public void hide_sprites()
 	{
+		if (_view != null)
+		{
+			_view.hide_sprites();
+			return;
+		}
 		foreach (Sprite2D sprite in _sprites)
 		{
 			sprite.Visible = false;
@@ -799,6 +1011,14 @@ void fragment()
 	/// </summary>
 	public void set_sprite_texture(StringName node_name, Texture2D texture)
 	{
+		if (_view != null)
+		{
+			if (!_view.set_sprite_texture_override(node_name.ToString(), texture))
+			{
+				Log.Warn($"{_log_name}：场景里没有部件 {node_name}，贴图覆盖跳过");
+			}
+			return;
+		}
 		Sprite2D sprite = get_sprite(node_name);
 		if (sprite == null)
 		{
@@ -808,11 +1028,315 @@ void fragment()
 		sprite.Texture = texture;
 	}
 
+	/// <summary>撤掉 `set_sprite_texture` 的覆盖（旧后端靠动画下一帧写回来，所以什么都不做）</summary>
+	public void clear_sprite_texture(StringName node_name)
+	{
+		if (_view != null)
+		{
+			_view.clear_track_texture_override(_view.find_track(node_name.ToString()));
+		}
+	}
+
+	// ── 轨道访问门面（新旧后端统一；迁移 Sprite2D 调用点后都用这一组）─────────
+
+	/// <summary>有没有这条轨道（按名字精确找）</summary>
+	public bool has_track(StringName node_name)
+	{
+		if (_view != null)
+		{
+			return _view.has_track(node_name.ToString());
+		}
+		return get_sprite(node_name) != null;
+	}
+
+	/// <summary>忽略大小写解析真实轨道名；没有返回空</summary>
+	public StringName resolve_track_name(StringName node_name)
+	{
+		string wanted = node_name.ToString();
+		if (_view != null)
+		{
+			int track = _view.find_track(wanted);
+			if (track >= 0)
+			{
+				return new StringName(_view.get_track_name(track));
+			}
+			for (int index = 0; index < _view.track_count(); index++)
+			{
+				string name = _view.get_track_name(index);
+				if (string.Equals(name, wanted, StringComparison.OrdinalIgnoreCase))
+				{
+					return new StringName(name);
+				}
+			}
+			return "";
+		}
+		Sprite2D exact = get_sprite(node_name);
+		if (exact != null)
+		{
+			return exact.Name;
+		}
+		foreach (Sprite2D sprite in _sprites)
+		{
+			if (string.Equals(sprite.Name.ToString(), wanted, StringComparison.OrdinalIgnoreCase))
+			{
+				return sprite.Name;
+			}
+		}
+		return "";
+	}
+
+	/// <summary>轨道当前本地节点变换（旧 `Sprite2D.Transform`）</summary>
+	public Transform2D get_track_transform(StringName node_name)
+	{
+		if (_view != null)
+		{
+			int track = _view.find_track(node_name.ToString());
+			return track >= 0 ? _view.sample_current_transform(track) : Transform2D.Identity;
+		}
+		Sprite2D sprite = get_sprite(node_name);
+		return sprite != null ? sprite.Transform : Transform2D.Identity;
+	}
+
+	/// <summary>指定动画某时刻的轨道变换（不含轨道偏移；读基准姿势用）</summary>
+	public Transform2D get_track_transform_at(StringName anim_name, StringName node_name, float time)
+	{
+		if (_view != null)
+		{
+			int track = _view.find_track(resolve_track_name(node_name).ToString());
+			return track >= 0 ? _view.sample_anim_transform(anim_name.ToString(), track, time) : Transform2D.Identity;
+		}
+		return Transform2D.Identity;
+	}
+
+	/// <summary>轨道当前本地坐标位置（旧 `Sprite2D.Position`）</summary>
+	public Vector2 get_track_position(StringName node_name)
+	{
+		if (_view != null)
+		{
+			int track = _view.find_track(node_name.ToString());
+			return track >= 0 && _view.is_ready() ? _view.sample_position(track, _view.get_current_time()) : Vector2.Zero;
+		}
+		Sprite2D sprite = get_sprite(node_name);
+		return sprite != null ? sprite.Position : Vector2.Zero;
+	}
+
+	/// <summary>轨道节点原点当前世界坐标（旧 `sprite.GlobalPosition`）</summary>
+	public Vector2 get_track_global_position(StringName node_name)
+	{
+		if (_view != null)
+		{
+			int track = _view.find_track(node_name.ToString());
+			return track >= 0 ? _view.sample_global_position(track) : GlobalPosition;
+		}
+		Sprite2D sprite = get_sprite(node_name);
+		return sprite != null ? sprite.GlobalPosition : GlobalPosition;
+	}
+
+	/// <summary>轨道贴图中心当前本地坐标（旧 `Sprite2D.Transform * (texSize / 2)`）</summary>
+	public Vector2 get_track_center(StringName node_name)
+	{
+		if (_view != null)
+		{
+			int track = _view.find_track(node_name.ToString());
+			return track >= 0 ? _view.sample_current_center(track) : Vector2.Zero;
+		}
+		Sprite2D sprite = get_sprite(node_name);
+		if (sprite == null || sprite.Texture == null)
+		{
+			return Vector2.Zero;
+		}
+		if (sprite.Centered)
+		{
+			return sprite.Transform.Origin;
+		}
+		return sprite.Transform * (sprite.Texture.GetSize() * 0.5f);
+	}
+
+	/// <summary>当前可见轨道的世界轴对齐包围盒（旧 `Sprite2D` 并集口径；无可见返回空 Rect2）</summary>
+	public Rect2 get_visible_bounds_global()
+	{
+		var result = new Rect2();
+		bool has_any = false;
+		if (_view != null)
+		{
+			float time = _view.get_current_time();
+			int count = _view.track_count();
+			Vector2[] corners = new Vector2[4];
+			for (int track = 0; track < count; track++)
+			{
+				if (!_view.resolve_track_visible(track, time))
+				{
+					continue;
+				}
+				Vector2 size = _view.get_current_track_size(track);
+				if (size.X <= 0.0f || size.Y <= 0.0f)
+				{
+					continue;
+				}
+				Transform2D global = _view.GlobalTransform * _view.sample_current_transform(track);
+				corners[0] = global * new Vector2(0.0f, 0.0f);
+				corners[1] = global * new Vector2(size.X, 0.0f);
+				corners[2] = global * new Vector2(0.0f, size.Y);
+				corners[3] = global * new Vector2(size.X, size.Y);
+				var track_rect = new Rect2(corners[0], Vector2.Zero);
+				for (int index = 1; index < 4; index++)
+				{
+					track_rect = track_rect.Expand(corners[index]);
+				}
+				result = has_any ? result.Merge(track_rect) : track_rect;
+				has_any = true;
+			}
+			return has_any ? result : new Rect2();
+		}
+		foreach (Node node in FindChildren("*", "Sprite2D", true, false))
+		{
+			if (node is not Sprite2D sprite || !sprite.Visible || sprite.Texture == null)
+			{
+				continue;
+			}
+			Rect2 rect = sprite.GetGlobalTransform() * sprite.GetRect();
+			result = has_any ? result.Merge(rect) : rect;
+			has_any = true;
+		}
+		return has_any ? result : new Rect2();
+	}
+
+	/// <summary>轨道贴图四角当前世界坐标（TL/TR/BL/BR；给范围体检 / 包围盒用）</summary>
+	public bool get_track_global_corners(StringName node_name, Vector2[] corners)
+	{
+		if (corners == null || corners.Length < 4)
+		{
+			return false;
+		}
+		if (_view != null)
+		{
+			int track = _view.find_track(resolve_track_name(node_name).ToString());
+			if (track < 0)
+			{
+				return false;
+			}
+			Vector2 size = _view.get_current_track_size(track);
+			if (size.X <= 0.0f || size.Y <= 0.0f)
+			{
+				return false;
+			}
+			Transform2D local = _view.sample_current_transform(track);
+			Transform2D global = _view.GlobalTransform * local;
+			corners[0] = global * new Vector2(0.0f, 0.0f);
+			corners[1] = global * new Vector2(size.X, 0.0f);
+			corners[2] = global * new Vector2(0.0f, size.Y);
+			corners[3] = global * new Vector2(size.X, size.Y);
+			return true;
+		}
+		Sprite2D sprite = get_sprite(node_name);
+		if (sprite == null || sprite.Texture == null)
+		{
+			return false;
+		}
+		Vector2 legacy_size = sprite.Texture.GetSize();
+		Vector2 top_left = sprite.Offset + (sprite.Centered ? -legacy_size * 0.5f : Vector2.Zero);
+		Transform2D transform = sprite.GetGlobalTransform();
+		corners[0] = transform * top_left;
+		corners[1] = transform * (top_left + new Vector2(legacy_size.X, 0.0f));
+		corners[2] = transform * (top_left + new Vector2(0.0f, legacy_size.Y));
+		corners[3] = transform * (top_left + legacy_size);
+		return true;
+	}
+
+	/// <summary>轨道当前贴图（旧 `sprite.Texture`）</summary>
+	public Texture2D get_track_current_texture(StringName node_name)
+	{
+		if (_view != null)
+		{
+			int track = _view.find_track(node_name.ToString());
+			return track >= 0 ? _view.get_current_track_texture(track) : null;
+		}
+		Sprite2D sprite = get_sprite(node_name);
+		return sprite != null ? sprite.Texture : null;
+	}
+
+	/// <summary>按轨道名设可见性（旧写 `sprite.Visible`）：true 强制显示、false 强制隐藏</summary>
+	public void set_track_visible(StringName node_name, bool visible)
+	{
+		if (_view != null)
+		{
+			_view.set_track_visibility_policy(node_name.ToString(), visible ? 1 : 0);
+			return;
+		}
+		Sprite2D sprite = get_sprite(node_name);
+		if (sprite != null)
+		{
+			sprite.Visible = visible;
+		}
+	}
+
+	/// <summary>取消按轨道名设的可见性策略（回到跟动画）</summary>
+	public void clear_track_visible(StringName node_name)
+	{
+		if (_view != null)
+		{
+			int track = _view.find_track(node_name.ToString());
+			if (track >= 0)
+			{
+				_view.clear_track_visibility_policy(track);
+			}
+		}
+	}
+
+	/// <summary>轨道额外染色（旧写 `Sprite2D.Modulate`；乘算）</summary>
+	public void set_track_modulate(StringName node_name, Color color)
+	{
+		if (_view != null)
+		{
+			int track = _view.find_track(node_name.ToString());
+			if (track >= 0)
+			{
+				_view.set_track_modulate(track, color);
+			}
+			return;
+		}
+		Sprite2D sprite = get_sprite(node_name);
+		if (sprite != null)
+		{
+			sprite.Modulate = color;
+		}
+	}
+
+	/// <summary>轨道相对本体的 z 偏移（南瓜背壳分 z 段）</summary>
+	public void set_track_z_delta(StringName node_name, int delta)
+	{
+		if (_view != null)
+		{
+			_view.set_sprite_z(node_name.ToString(), delta);
+			return;
+		}
+		Sprite2D sprite = get_sprite(node_name);
+		if (sprite != null)
+		{
+			sprite.ZIndex = delta;
+		}
+	}
+
+	/// <summary>轨道相对本体的当前 z 偏移</summary>
+	public int get_track_z_delta(StringName node_name)
+	{
+		if (_view != null)
+		{
+			return _view.get_sprite_z(node_name.ToString());
+		}
+		Sprite2D sprite = get_sprite(node_name);
+		return sprite != null ? sprite.ZIndex : 0;
+	}
+
 	/// <summary>
 	/// 某段动画现在的播放位置（秒）；没在播返回 -1
 	/// </summary>
 	public float get_playback_position(StringName anim_name)
 	{
+		if (_view != null)
+		{
+			return _view.get_playback_position(anim_name.ToString());
+		}
 		foreach (AnimationPlayer player in _players)
 		{
 			if (player.CurrentAnimation == anim_name)
@@ -853,6 +1377,10 @@ void fragment()
 		{
 			return -1.0f;
 		}
+		if (_view != null)
+		{
+			return _view.get_animation_length(anim_name.ToString());
+		}
 		foreach (AnimationPlayer player in _players)
 		{
 			if (!player.HasAnimation(anim_name))
@@ -882,6 +1410,10 @@ void fragment()
 		{
 			return REANIM_NATIVE_FPS;
 		}
+		if (_view != null)
+		{
+			return _view.get_native_frame_rate(anim_name.ToString());
+		}
 		if (_native_rate_cache.TryGetValue(anim_name, out float cached))
 		{
 			return cached;
@@ -909,6 +1441,26 @@ void fragment()
 		return rate;
 	}
 
+	public bool has_animation(StringName anim_name)
+	{
+		if (_view != null)
+		{
+			return _view.has_animation(anim_name.ToString());
+		}
+		return get_animation(anim_name) != null;
+	}
+
+	/// <summary>某段动画的源帧长（秒）；取不到返回 0（旧实现读 `Animation.Step`）</summary>
+	public float get_animation_step(StringName anim_name)
+	{
+		if (_view != null)
+		{
+			return _view.get_animation_step(anim_name.ToString());
+		}
+		Animation animation = get_animation(anim_name);
+		return animation != null ? (float)animation.Step : 0.0f;
+	}
+
 	/// <summary>
 	/// 把正在播的某段动画定位到指定秒（`update = true` 时立刻写属性）
 	///
@@ -917,6 +1469,11 @@ void fragment()
 	/// </summary>
 	public void seek_animation(StringName anim_name, float seconds, bool update = true)
 	{
+		if (_view != null)
+		{
+			_view.seek_animation(anim_name.ToString(), seconds, update);
+			return;
+		}
 		foreach (AnimationPlayer player in _players)
 		{
 			if (player.CurrentAnimation != anim_name)
@@ -943,6 +1500,16 @@ void fragment()
 		if (anim_name == "")
 		{
 			return false;
+		}
+		if (_view != null)
+		{
+			bool ok = _view.set_base_pose(anim_name.ToString());
+			if (ok)
+			{
+				_current_name = "";
+				_posed = false;
+			}
+			return ok;
 		}
 		foreach (AnimationPlayer player in _players)
 		{
@@ -978,6 +1545,10 @@ void fragment()
 		if (anim_name == "")
 		{
 			return new GodotDictionary();
+		}
+		if (_view != null)
+		{
+			return _view.get_ground_metrics(anim_name.ToString());
 		}
 		foreach (AnimationPlayer player in _players)
 		{
@@ -1020,6 +1591,15 @@ void fragment()
 	/// </summary>
 	public float get_ground_offset_x()
 	{
+		if (_view != null)
+		{
+			int track = _view.find_track(GROUND_NODE_NAME);
+			if (track < 0)
+			{
+				return float.NaN;
+			}
+			return _view.sample_position(track, _view.get_current_time()).X;
+		}
 		if (_ground_sprite == null)
 		{
 			return float.NaN;
@@ -1129,6 +1709,11 @@ void fragment()
 	public virtual void set_flash(float amount)
 	{
 		_flash = Mathf.Clamp(amount, 0.0f, 1.0f);
+		if (_view != null)
+		{
+			_view.set_flash(_flash);
+			return;
+		}
 		// 纸板剪影自带 shader：白闪写进它自己的参数，别再把材质换回原图
 		if (_paper_on && _paper_material != null)
 		{
@@ -1163,6 +1748,12 @@ void fragment()
 	public virtual void set_paper_filter(bool on)
 	{
 		_paper_on = on;
+		if (_view != null)
+		{
+			_view.set_flash(_flash);
+			_view.set_paper_filter(on);
+			return;
+		}
 		if (_sprites.Count == 0)
 		{
 			return;
@@ -1216,6 +1807,19 @@ void fragment()
 
 	public override void _Process(double delta)
 	{
+		if (_view != null)
+		{
+			bool playing = _view.is_playing();
+			if (playing)
+			{
+				_view.advance(delta);
+			}
+			if (_manual_advance || playing)
+			{
+				_after_advance();
+			}
+			return;
+		}
 		if (!_manual_advance)
 		{
 			return;
@@ -1544,6 +2148,14 @@ void fragment()
 	/// </summary>
 	public void _apply_mask()
 	{
+		if (_view != null)
+		{
+			if (_mask_dirty)
+			{
+				_view_update_mask();
+			}
+			return;
+		}
 		if (_hidden_prefixes.Length == 0 && _shown_prefixes.Length == 0 && _force_visible.Count == 0)
 		{
 			return;
@@ -1729,6 +2341,11 @@ void fragment()
 			}
 		}
 		return false;
+	}
+
+	private void _on_view_animation_finished(string anim_name)
+	{
+		_on_player_animation_finished(new StringName(anim_name));
 	}
 
 	public void _on_player_animation_finished(StringName anim_name)

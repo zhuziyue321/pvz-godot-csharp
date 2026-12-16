@@ -393,12 +393,12 @@ public partial class PlantChomperComponent : PlantBehaviorComponent
 	/// </summary>
 	public float _animation_step(StringName anim_name)
 	{
-		var animation = plant.animator != null ? plant.animator.get_animation(anim_name) : null;
-		if (animation == null || animation.Step <= 0.0)
+		float step = plant.animator != null ? plant.animator.get_animation_step(anim_name) : 0.0f;
+		if (step <= 0.0f)
 		{
 			return 1.0f / REANIM_FPS;
 		}
-		return (float)animation.Step;
+		return step;
 	}
 
 	/// <summary>

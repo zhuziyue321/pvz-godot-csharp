@@ -464,13 +464,7 @@ public partial class ZombiquariumPet : Node2D
             return;
         }
         float speed = _rng.RandfRange(rate.X, rate.Y) / ZombiquariumConst.REANIM_BASE_FPS;
-        foreach (Node child in _animator.GetChildren())
-        {
-            if (child is AnimationPlayer player)
-            {
-                player.SpeedScale = speed;
-            }
-        }
+        _animator.set_play_rate(speed);
     }
 
     private void _play_anim(StringName anim_name, bool loop, float rate)

@@ -28,7 +28,7 @@ public static class ItemIcon
 			return null;
 		}
 		var root = new Node2D { Name = "IconArt" };
-		var animator = new ReanimAnimator { Name = "Animator" };
+		var animator = new ReanimAnimator { Name = "Animator", force_legacy_backend = true };
 		if (!animator.setup_scene(def.icon_scene_path, def.icon_scene_name))
 		{
 			animator.Free();
