@@ -72,6 +72,7 @@ uniform float hit_flash : hint_range(0.0, 1.0) = 0.0;
 uniform float clip_bottom = 1e9;
 varying vec2 world_pos;
 varying vec4 atlas_rect;
+varying vec4 vertex_modulate;
 
 vec4 over(vec4 dst, vec3 rgb, float src_a) {
 	float a = src_a + dst.a * (1.0 - src_a);
@@ -80,6 +81,7 @@ vec4 over(vec4 dst, vec3 rgb, float src_a) {
 }
 
 void vertex() {
+	vertex_modulate = COLOR;
 	atlas_rect = INSTANCE_CUSTOM;
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy;
 }
@@ -112,8 +114,9 @@ void fragment() {
 		}
 		c = over(c, cols[i], a);
 	}
-	COLOR.rgb = mix(c.rgb, vec3(1.0), hit_flash);
-	COLOR.a = c.a * COLOR.a;
+	// 自定义 fragment 里 COLOR 初值是「顶点/实例色 × 纹理采样」，纹理采样用的是未翻转的原始 UV；
+	// 纸板剪影要完全重写颜色 + alpha，必须用 vertex 传下来的纯顶点色，不能再乘纹理 alpha
+	COLOR = vec4(mix(c.rgb, vec3(1.0), hit_flash), c.a) * vertex_modulate;
 }
 ";
 
@@ -1310,11 +1313,6 @@ void fragment() {
 	{
 		Segment segment = _ensure_segment(segment_delta);
 		long key = slot_key(page_key, group);
-		if (segment.Slots.TryGetValue(key, out Slot existing))
-		{
-			created = false;
-			return existing;
-		}
 		Texture2D texture;
 		if (page_key >= 0)
 		{
@@ -1324,6 +1322,17 @@ void fragment() {
 		{
 			int override_track = -2 - page_key;
 			texture = override_track >= 0 && override_track < _override_textures.Length ? _override_textures[override_track] : null;
+		}
+		if (segment.Slots.TryGetValue(key, out Slot existing))
+		{
+			// 覆盖贴图可能被换成另一张：同一个 slot 不换节点，只换 Texture
+			if (texture != null && existing.Texture != texture)
+			{
+				existing.Texture = texture;
+				existing.Node.Texture = texture;
+			}
+			created = false;
+			return existing;
 		}
 		if (texture == null)
 		{
