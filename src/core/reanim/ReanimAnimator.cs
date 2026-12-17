@@ -288,7 +288,10 @@ void fragment()
 	/// <summary>
 	/// 混合起点：`Sprite2D` → `{position, rotation, scale, skew, self_modulate}`
 	/// </summary>
-	private GodotDictionary _blend_pose = new GodotDictionary {  };
+	private GodotDictionary _blend_pose = null;
+
+	/// <summary>旧后端混合起点（延迟建：视图后端不用，别每只实体建一份 native 字典）</summary>
+	private GodotDictionary BlendPose => _blend_pose ??= new GodotDictionary {  };
 
 	/// <summary>
 	/// 默认隐藏 / 强制显示的节点名前缀
@@ -322,12 +325,16 @@ void fragment()
 	/// 只播它就会把身体藏掉。战斗动作（射击 / 咬 / 吞）用「动作 + 待机」的可见并集来兜住身体，
 	/// 见 `Plant.play_shoot()`。
 	/// </summary>
-	private GodotDictionary _force_visible = new GodotDictionary {  };
+	private GodotDictionary _force_visible = null;
+
+	/// <summary>可见并集（延迟建：每只实体都建一份 native 字典，绝大多数从没写过并集）</summary>
+	private GodotDictionary ForceVisible => _force_visible ??= new GodotDictionary {  };
 
 	/// <summary>
 	/// 部件遮罩的缓存：`_sprites` 对应的节点名（`Name` 是 `StringName`，每帧 `ToString()` 会一直分配）
+	/// 视图后端没有 Sprite2D，这列只在旧后端 `_collect_nodes()` 时才分配
 	/// </summary>
-	private System.Collections.Generic.List<string> _sprite_names = new System.Collections.Generic.List<string>();
+	private System.Collections.Generic.List<string> _sprite_names = null;
 
 	/// <summary>
 	/// 遮罩算出来的目标可见性：`1` 强制显示、`-1` 强制隐藏、`0` 不碰（听动画的 `visible` 轨道）。
@@ -351,7 +358,7 @@ void fragment()
 	/// <summary>
 	/// `Animation` → 有没有 `visible` 轨道（见 `_animation_writes_visible()`）
 	/// </summary>
-	private readonly System.Collections.Generic.Dictionary<Animation, bool> _visible_track_cache = new System.Collections.Generic.Dictionary<Animation, bool>();
+	private System.Collections.Generic.Dictionary<Animation, bool> _visible_track_cache = null;
 
 	/// <summary>
 	/// 日志前缀（"PlantAnimator" / "ZombieAnimator"）
@@ -601,7 +608,7 @@ void fragment()
 		var found = new System.Collections.Generic.List<int>();
 		for (int index = 0; index < _sprites.Count; index++)
 		{
-			string node_name = index < _sprite_names.Count ? _sprite_names[index] : _sprites[index].Name.ToString();
+			string node_name = _sprite_names != null && index < _sprite_names.Count ? _sprite_names[index] : _sprites[index].Name.ToString();
 			foreach (string prefix in _hidden_part_prefixes)
 			{
 				if (node_name.StartsWith(prefix))
@@ -625,7 +632,7 @@ void fragment()
 	/// </summary>
 	public void set_visible_union(Godot.Collections.Array<StringName> anim_names, bool all_keys = false)
 	{
-		_force_visible.Clear();
+		_force_visible?.Clear();
 		if (_view != null)
 		{
 			var names = new System.Collections.Generic.HashSet<string>();
@@ -635,7 +642,7 @@ void fragment()
 			}
 			foreach (string name in names)
 			{
-				_force_visible[name] = true;
+				ForceVisible[name] = true;
 			}
 			_view_update_mask();
 			return;
@@ -653,7 +660,7 @@ void fragment()
 	/// </summary>
 	public void clear_visible_union()
 	{
-		if (_force_visible.Count == 0)
+		if (_force_visible == null || _force_visible.Count == 0)
 		{
 			return;
 		}
@@ -674,7 +681,7 @@ void fragment()
 		{
 			return;
 		}
-		bool union_only = _force_visible.Count > 0;
+		bool union_only = _force_visible != null && _force_visible.Count > 0;
 		for (int track = 0; track < _view.track_count(); track++)
 		{
 			string name = _view.get_track_name(track);
@@ -694,7 +701,7 @@ void fragment()
 			}
 			else if (union_only)
 			{
-				policy = _force_visible.ContainsKey(name) || _is_forced_shown(name) ? 1 : 0;
+				policy = (_force_visible != null && _force_visible.ContainsKey(name)) || _is_forced_shown(name) ? 1 : 0;
 			}
 			else if (_is_forced_shown(name))
 			{
@@ -2009,7 +2016,7 @@ void fragment()
 	/// </summary>
 	public void _begin_blend(float seconds)
 	{
-		_blend_pose.Clear();
+		_blend_pose?.Clear();
 		_blend_total = 0.0f;
 		_blend_left = 0.0f;
 		if (seconds <= 0.0f || !_manual_advance || !_posed)
@@ -2032,7 +2039,7 @@ void fragment()
 			{
 				continue;
 			}
-			_blend_pose[sprite] = new GodotDictionary
+			BlendPose[sprite] = new GodotDictionary
 			{
 				{ "position", sprite.Position },
 				{ "rotation", sprite.Rotation },
@@ -2050,7 +2057,7 @@ void fragment()
 	/// </summary>
 	public void _apply_blend(float delta)
 	{
-		if (_blend_pose.Count == 0 || _blend_total <= 0.0f)
+		if (_blend_pose == null || _blend_pose.Count == 0 || _blend_total <= 0.0f)
 		{
 			return;
 		}
@@ -2075,7 +2082,7 @@ void fragment()
 		}
 		if (_blend_left <= 0.0f)
 		{
-			_blend_pose.Clear();
+			_blend_pose?.Clear();
 			_blend_total = 0.0f;
 		}
 	}
@@ -2105,6 +2112,7 @@ void fragment()
 				_sprites.Add(sprite);
 				/* 节点名缓存下来：遮罩每帧都要用，`Name.ToString()` 会一直分配新的 string */
 				string sprite_name = sprite.Name.ToString();
+				_sprite_names ??= new System.Collections.Generic.List<string>();
 				_sprite_names.Add(sprite_name);
 				if (sprite_name == GROUND_NODE_NAME)
 				{
@@ -2163,7 +2171,7 @@ void fragment()
 			}
 			return;
 		}
-		if (_hidden_prefixes.Length == 0 && _shown_prefixes.Length == 0 && _force_visible.Count == 0)
+		if (_hidden_prefixes.Length == 0 && _shown_prefixes.Length == 0 && (_force_visible == null || _force_visible.Count == 0))
 		{
 			return;
 		}
@@ -2202,6 +2210,10 @@ void fragment()
 		{
 			return false;
 		}
+		if (_visible_track_cache == null)
+		{
+			_visible_track_cache = new System.Collections.Generic.Dictionary<Animation, bool>();
+		}
 		if (_visible_track_cache.TryGetValue(animation, out bool cached))
 		{
 			return cached;
@@ -2229,15 +2241,15 @@ void fragment()
 	/// </summary>
 	private void _rebuild_mask_target()
 	{
-		bool union_only = _force_visible.Count > 0;
+		bool union_only = _force_visible != null && _force_visible.Count > 0;
 		sbyte[] target = new sbyte[_sprites.Count];
 		for (int index = 0; index < _sprites.Count; index++)
 		{
-			string node_name = index < _sprite_names.Count ? _sprite_names[index] : _sprites[index].Name.ToString();
+			string node_name = _sprite_names != null && index < _sprite_names.Count ? _sprite_names[index] : _sprites[index].Name.ToString();
 			if (union_only)
 			{
 				/* 并集：点过亮的显示，其余一律按下去（叠层动画是「只画这几条」的语义） */
-				target[index] = _force_visible.ContainsKey(node_name) || _is_forced_shown(node_name) ? (sbyte)1 : (sbyte)-1;
+				target[index] = (_force_visible != null && _force_visible.ContainsKey(node_name)) || _is_forced_shown(node_name) ? (sbyte)1 : (sbyte)-1;
 			}
 			else if (_is_forced_shown(node_name))
 			{
@@ -2297,7 +2309,7 @@ void fragment()
 				if (_track_lights_up(animation, index, all_keys))
 				{
 					/* GDScript 的 `trim_suffix(":visible")`：去掉末尾属性名，只剩节点路径 */
-					_force_visible[path_text.Substring(0, path_text.Length - ":visible".Length)] = true;
+					ForceVisible[path_text.Substring(0, path_text.Length - ":visible".Length)] = true;
 				}
 			}
 		}

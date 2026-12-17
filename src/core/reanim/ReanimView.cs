@@ -135,8 +135,18 @@ void fragment() {
 	private bool _ready;
 	private int _track_count;
 
-	private readonly Dictionary<string, int> _track_by_name = new Dictionary<string, int>(StringComparer.Ordinal);
-	private readonly Dictionary<string, RbanimFile.Animation> _anim_by_name = new Dictionary<string, RbanimFile.Animation>(StringComparer.Ordinal);
+	private Dictionary<string, int> _track_by_name = null;
+	private Dictionary<string, RbanimFile.Animation> _anim_by_name = null;
+
+	/// <summary>同一份 .rbanim 的轨道名表 / 动画名表 / 图集页贴图：同场景多实例（植物三层）共享只读一份</summary>
+	private sealed class SharedBakedMeta
+	{
+		public Dictionary<string, int> TrackByName;
+		public Dictionary<string, RbanimFile.Animation> AnimByName;
+		public Texture2D[] Pages;
+	}
+
+	private static readonly Dictionary<string, SharedBakedMeta> _shared_meta_cache = new Dictionary<string, SharedBakedMeta>(StringComparer.Ordinal);
 
 	/// <summary>图集页贴图（下标 = page；没有图集/加载失败时为空）</summary>
 	private Texture2D[] _page_textures = System.Array.Empty<Texture2D>();
@@ -273,18 +283,44 @@ void fragment() {
 		}
 		_file = file;
 		_track_count = file.TrackNames.Count;
-		for (int i = 0; i < _track_count; i++)
+		if (!_shared_meta_cache.TryGetValue(baked_path, out SharedBakedMeta meta))
 		{
-			string name = file.TrackNames[i];
-			if (!_track_by_name.ContainsKey(name))
+			meta = new SharedBakedMeta
 			{
-				_track_by_name[name] = i;
+				TrackByName = new Dictionary<string, int>(StringComparer.Ordinal),
+				AnimByName = new Dictionary<string, RbanimFile.Animation>(StringComparer.Ordinal),
+			};
+			for (int i = 0; i < _track_count; i++)
+			{
+				string name = file.TrackNames[i];
+				if (!meta.TrackByName.ContainsKey(name))
+				{
+					meta.TrackByName[name] = i;
+				}
 			}
+			foreach (RbanimFile.Animation anim in file.Animations)
+			{
+				meta.AnimByName[anim.Name] = anim;
+			}
+			// 图集页贴图
+			string base_path = baked_path.Substring(0, baked_path.Length - ".rbanim".Length);
+			meta.Pages = new Texture2D[file.Pages.Count];
+			for (int p = 0; p < file.Pages.Count; p++)
+			{
+				string page_path = $"{base_path}.atlas{p}.png";
+				Texture2D tex = AssetRegistry.get_texture(page_path);
+				if (tex == null)
+				{
+					Log.Error($"{_label}：读不到图集页 {page_path}");
+					return false;
+				}
+				meta.Pages[p] = tex;
+			}
+			_shared_meta_cache[baked_path] = meta;
 		}
-		foreach (RbanimFile.Animation anim in file.Animations)
-		{
-			_anim_by_name[anim.Name] = anim;
-		}
+		_track_by_name = meta.TrackByName;
+		_anim_by_name = meta.AnimByName;
+		_page_textures = meta.Pages;
 		_track_live_slot = new Slot[_track_count];
 		_track_shown = new bool[_track_count];
 		_track_color = new Color[_track_count];
@@ -316,21 +352,6 @@ void fragment() {
 			_mirror_xform[i] = zero_transform();
 			_mirror_color[i] = new Color(1.0f, 1.0f, 1.0f, 0.0f);
 			_mirror_uv[i] = new Color(0.0f, 0.0f, 1.0f, 1.0f);
-		}
-
-		// 图集页贴图
-		string base_path = baked_path.Substring(0, baked_path.Length - ".rbanim".Length);
-		_page_textures = new Texture2D[file.Pages.Count];
-		for (int p = 0; p < file.Pages.Count; p++)
-		{
-			string page_path = $"{base_path}.atlas{p}.png";
-			Texture2D tex = AssetRegistry.get_texture(page_path);
-			if (tex == null)
-			{
-				Log.Error($"{_label}：读不到图集页 {page_path}");
-				return false;
-			}
-			_page_textures[p] = tex;
 		}
 
 		_ensure_segment(0);
@@ -672,6 +693,11 @@ void fragment() {
 	public bool advance(double delta)
 	{
 		if (!_ready || _current == null)
+		{
+			return false;
+		}
+		// 冻结 / 暂停且没有未完成的混合：时间与姿势都不会变，别每帧重写整棵 MultiMesh
+		if ((!_playing || _paused || _frozen) && !(_blend_total > 0.0f && delta > 0.0))
 		{
 			return false;
 		}

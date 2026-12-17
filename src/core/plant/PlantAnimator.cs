@@ -1848,7 +1848,7 @@ public partial class PlantAnimator : ReanimAnimator
 			layer.Free();
 			return null;
 		}
-		layer.Connect("animation_finished", Callable.From<StringName>(_on_layer_animation_finished));
+		layer.animation_finished += _on_layer_animation_finished;
 		AddChild(layer);
 		return layer;
 	}
@@ -1861,11 +1861,7 @@ public partial class PlantAnimator : ReanimAnimator
 			{
 				continue;
 			}
-			var finished_cb = Callable.From<StringName>(_on_layer_animation_finished);
-			if (layer.IsConnected("animation_finished", finished_cb))
-			{
-				layer.Disconnect("animation_finished", finished_cb);
-			}
+			layer.animation_finished -= _on_layer_animation_finished;
 			RemoveChild(layer);
 			layer.QueueFree();
 		}
