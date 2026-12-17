@@ -171,6 +171,9 @@ void fragment()
 	/// </summary>
 	private ReanimView _view = null;
 
+	/// <summary>视图后端 `_ground` 轨道下标（-2 = 还没查；每帧走路都要读，不能反复按名查字典）</summary>
+	private int _ground_track_index = -2;
+
 	/// <summary>
 	/// 强制本实例走旧后端（少数直接操作 `get_sprite()` 返回节点的老逻辑用）
 	/// </summary>
@@ -1594,12 +1597,15 @@ void fragment()
 	{
 		if (_view != null)
 		{
-			int track = _view.find_track(GROUND_NODE_NAME);
-			if (track < 0)
+			if (_ground_track_index == -2)
+			{
+				_ground_track_index = _view.find_track(GROUND_NODE_NAME);
+			}
+			if (_ground_track_index < 0)
 			{
 				return float.NaN;
 			}
-			return _view.sample_position(track, _view.get_current_time()).X;
+			return _view.sample_position(_ground_track_index, _view.get_current_time()).X;
 		}
 		if (_ground_sprite == null)
 		{

@@ -152,6 +152,10 @@ public partial class ShadowSprite : Sprite2D
 	/// </summary>
 	public void set_scale_factor(float value)
 	{
+		if (Mathf.IsEqualApprox(_scale_factor, value))
+		{
+			return;
+		}
 		_scale_factor = value;
 		_apply_position();
 	}

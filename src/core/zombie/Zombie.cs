@@ -2470,11 +2470,11 @@ public partial class Zombie : Entity, IZombieBattle, IZombiePoolHost, IZombieBob
 	/// </summary>
 	internal bool has_animation(StringName role)
 	{
-		if (animator == null || definition == null || role.ToString().Length == 0)
+		if (animator == null || definition == null || role == "")
 		{
 			return false;
 		}
-		return animator.resolve_role_name(role).ToString().Length > 0;
+		return animator.resolve_role_name(role) != "";
 	}
 
 	/// <summary>

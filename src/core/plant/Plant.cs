@@ -641,8 +641,21 @@ public partial class Plant : Entity
 		}
 		_sync_pumpkin_back_layer();
 		y += _pool_float_y();
-		set_draw_offset_y(y);
+		if (!_draw_offset_synced || y != _last_draw_offset_y)
+		{
+			_draw_offset_synced = true;
+			_last_draw_offset_y = y;
+			set_draw_offset_y(y);
+		}
 	}
+
+	/// <summary>上一次写进 `Entity.set_draw_offset_y` 的基础绘制偏移（每帧重算，值没变就不写引擎节点）</summary>
+	private bool _draw_offset_synced = false;
+
+	private float _last_draw_offset_y = 0.0f;
+
+	/// <summary>水池格缓存：-1 未知 / 0 非水池 / 1 水池（格子固定不动，只查一次地图）</summary>
+	private int _pool_float_cache = -1;
 
 	/// <summary>
 	/// 南瓜壳的后壁（`Pumpkin_back`）压到「内层植物之下」：原版重写绘制顺序，
@@ -693,14 +706,22 @@ public partial class Plant : Entity
 	/// </summary>
 	private float _pool_float_y()
 	{
-		BattleMap map = find_battle_map();
-		if (map == null)
+		if (_pool_float_cache == 0)
 		{
 			return 0.0f;
 		}
-		if (!map.is_pool_cell(col, lane))
+		if (_pool_float_cache < 0)
 		{
-			return 0.0f;
+			BattleMap map_probe = find_battle_map();
+			if (map_probe == null)
+			{
+				return 0.0f;
+			}
+			_pool_float_cache = map_probe.is_pool_cell(col, lane) ? 1 : 0;
+			if (_pool_float_cache == 0)
+			{
+				return 0.0f;
+			}
 		}
 		float t = (float)Godot.Time.GetTicksMsec() / 1000.0f;
 		float phase = lane * Mathf.Pi + col * 0.25f * Mathf.Pi;
@@ -941,7 +962,12 @@ public partial class Plant : Entity
 	/// </summary>
 	public void set_flash(float amount)
 	{
-		_flash_amount = Mathf.Clamp(amount, 0.0f, 1.0f);
+		float clamped = Mathf.Clamp(amount, 0.0f, 1.0f);
+		if (Mathf.IsEqualApprox(_flash_amount, clamped))
+		{
+			return;
+		}
+		_flash_amount = clamped;
 		_apply_flash();
 	}
 

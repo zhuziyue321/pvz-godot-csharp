@@ -89,6 +89,24 @@ public partial class ZombieWalkComponent : Node
 
 	private bool _dust_second = false;
 
+	/// <summary>宿主定义在 setup 时缓存（definition 出场后不变）</summary>
+	private float _board_edge = BOARD_EDGE;
+
+	private bool _is_football = false;
+
+	private bool _is_zamboni = false;
+
+	/// <summary>当前走路角色的 _ground 度量（纯字段缓存，避免每帧经 GodotDictionary 读写）</summary>
+	private bool _metric_ready = false;
+
+	private StringName _metric_role = "";
+
+	private bool _has_ground = false;
+
+	private float _metric_frames = 0.0f;
+
+	private float _metric_distance = 0.0f;
+
 	/// <summary>
 	/// 绑定宿主并抽速度；`def` 为空时用原版兜底区间
 	/// </summary>
@@ -97,6 +115,11 @@ public partial class ZombieWalkComponent : Node
 		_pose = host;
 		_anim = host;
 		_battle = host;
+		_board_edge = def != null ? def.board_edge : BOARD_EDGE;
+		_is_football = def != null && def.is_football();
+		_is_zamboni = def != null && def.is_zamboni();
+		_metric_ready = false;
+		_metric_role = "";
 		if (def == null)
 		{
 			speed = ZombieDef.DEFAULT_WALK_SPEED_MIN;
@@ -201,11 +224,47 @@ public partial class ZombieWalkComponent : Node
 	/// </summary>
 	public float _step_chill_factor()
 	{
-		if (_battle != null && _battle.get_def() != null && _battle.get_def().is_zamboni())
+		if (_is_zamboni)
 		{
 			return 1.0f;
 		}
 		return get_chill_factor();
+	}
+
+	private void _ensure_metric_cache(StringName role)
+	{
+		if (_metric_ready && _metric_role == role)
+		{
+			return;
+		}
+		_metric_ready = true;
+		_metric_role = role;
+		GodotDictionary metrics = _battle != null ? _battle.get_ground_metrics(role) : new GodotDictionary();
+		_has_ground = metrics.Count > 0;
+		_metric_frames = metrics.ContainsKey("frames") ? (float)metrics["frames"].AsInt32() : 0.0f;
+		_metric_distance = metrics.ContainsKey("distance") ? Mathf.Abs(metrics["distance"].AsSingle()) : 0.0f;
+	}
+
+	private float _take_step_cached(float delta, StringName role)
+	{
+		if (!_has_ground)
+		{
+			_last_ground_x = float.NaN;
+			return speed * _step_chill_factor() * TICKS_PER_SECOND * delta;
+		}
+		float current = _anim.get_animator().get_ground_offset_x();
+		float previous = _last_ground_x;
+		_last_ground_x = current;
+		if (float.IsNaN(current) || float.IsNaN(previous))
+		{
+			return 0.0f;
+		}
+		float step = current - previous;
+		if (role == ZombieDef.ROLE_MOONWALK)
+		{
+			return step < 0.0f ? -step * _body_scale() : 0.0f;
+		}
+		return step > 0.0f ? step * _body_scale() : 0.0f;
 	}
 
 	public override void _Process(double delta)
@@ -216,16 +275,29 @@ public partial class ZombieWalkComponent : Node
 			_last_ground_x = float.NaN;
 			return;
 		}
-		_pose.Position = new Vector2(
-			_pose.Position.X + _take_step((float)delta) * _forward_sign(),
-			_pose.Position.Y);
-		_follow_row_y((float)delta);
-		_foot_dust((float)delta);
+		float dt = (float)delta;
+		StringName role = _battle.get_walk_role();
+		_ensure_metric_cache(role);
+		Vector2 position = _pose.Position;
+		float new_x = position.X + _take_step_cached(dt, role) * _forward_sign();
+		float new_y = position.Y;
+		BattleMap map = _battle.get_battle_map();
+		if (map != null)
+		{
+			float desired = map.get_zombie_y(new_x, _pose.get_lane());
+			float max_step = MAX_Y_STEP_PER_TICK * TICKS_PER_SECOND * dt;
+			new_y = Mathf.MoveToward(position.Y, desired, max_step);
+		}
+		if (new_x != position.X || new_y != position.Y)
+		{
+			_pose.Position = new Vector2(new_x, new_y);
+		}
+		_foot_dust(dt);
 		// 倒着走（矿工出土 / 雪人逃跑）：朝右走出棋盘就消失（原版 `CheckForBoardEdge()`
 		// 的 `if (IsWalkingBackwards() && mPosX > 850) DieNoLoot()`）
 		if (_battle.is_walking_backwards())
 		{
-			if (_pose.Position.X >= IZombieBattle.MIND_CONTROL_EXIT_X)
+			if (new_x >= IZombieBattle.MIND_CONTROL_EXIT_X)
 			{
 				passive = true;
 				_battle.disappear("walk_backwards_exit");
@@ -235,7 +307,7 @@ public partial class ZombieWalkComponent : Node
 		// 被迷糊菇策反：朝右走出棋盘就消失（原版 `mMindControlled` 的右沿处理）
 		if (_battle.is_mind_controlled())
 		{
-			if (_pose.Position.X >= IZombieBattle.MIND_CONTROL_EXIT_X)
+			if (new_x >= IZombieBattle.MIND_CONTROL_EXIT_X)
 			{
 				passive = true;
 				_battle.leave_field();
@@ -244,13 +316,8 @@ public partial class ZombieWalkComponent : Node
 		}
 		// 原版 `CheckForBoardEdge()` 的 `aEdgeX` 按类型取（普通 -100 / 撑杆 -150 / 冰车 -175 …），
 		// 数值在 `ZombieDef.board_edge`
-		float edge = BOARD_EDGE;
-		if (_battle.get_def() != null)
-		{
-			edge = _battle.get_def().board_edge;
-		}
-		// 无头僵尸不吃「进屋判负」，到 edge+70 直接吃 1800
-		if (_pose.Position.X <= edge + HEADLESS_EDGE_MARGIN && !_battle.has_head())
+		float edge = _board_edge;
+		if (new_x <= edge + HEADLESS_EDGE_MARGIN && !_battle.has_head())
 		{
 			_battle.take_body_damage(HEADLESS_EDGE_DAMAGE);
 			if (!_battle.is_alive())
@@ -259,7 +326,7 @@ public partial class ZombieWalkComponent : Node
 				return;
 			}
 		}
-		if (_pose.Position.X <= edge)
+		if (new_x <= edge)
 		{
 			// 无头僵尸继续往左（上面每帧补 1800，正常一发就死），不会触发 `ZombiesWon()`
 			if (!_battle.has_head())
@@ -279,26 +346,9 @@ public partial class ZombieWalkComponent : Node
 	/// </summary>
 	public float _take_step(float delta)
 	{
-		if (_ground_metrics().Count == 0)
-		{
-			_last_ground_x = float.NaN;
-			return speed * _step_chill_factor() * TICKS_PER_SECOND * delta;
-		}
-		float current = _anim.get_animator().get_ground_offset_x();
-		float previous = _last_ground_x;
-		_last_ground_x = current;
-		if (float.IsNaN(current) || float.IsNaN(previous))
-		{
-			return 0.0f;
-		}
-		float step = current - previous;
-		// 太空步的 `_ground` 是往负方向走的（角色相对地面向后），循环回卷那一下是正跳；
-		// 普通走路反过来：正走、回卷是负跳。两种都取「真正迈出去的那一段」。
-		if (_battle.get_walk_role() == ZombieDef.ROLE_MOONWALK)
-		{
-			return step < 0.0f ? -step * _body_scale() : 0.0f;
-		}
-		return step > 0.0f ? step * _body_scale() : 0.0f;
+		StringName role = _battle != null ? _battle.get_walk_role() : "";
+		_ensure_metric_cache(role);
+		return _take_step_cached(delta, role);
 	}
 
 	/// <summary>
@@ -307,7 +357,7 @@ public partial class ZombieWalkComponent : Node
 	/// </summary>
 	public void _foot_dust(float delta)
 	{
-		if (_battle.get_def() == null || !_battle.get_def().is_football())
+		if (!_is_football)
 		{
 			return;
 		}
@@ -374,15 +424,18 @@ public partial class ZombieWalkComponent : Node
 	/// </summary>
 	public void _follow_row_y(float delta)
 	{
-		Node lawn = _pose.get_effect_layer();
-		Node map = lawn?.GetParent();
-		if (map == null || map.GetType().Name != "BattleMap")
+		BattleMap map = _battle != null ? _battle.get_battle_map() : null;
+		if (map == null)
 		{
 			return;
 		}
-		float desired = map.Call("get_zombie_y", _pose.Position.X, _pose.get_lane()).AsSingle();
+		Vector2 position = _pose.Position;
+		float desired = map.get_zombie_y(position.X, _pose.get_lane());
 		float step = MAX_Y_STEP_PER_TICK * TICKS_PER_SECOND * delta;
-		_pose.Position = new Vector2(_pose.Position.X,
-			Mathf.MoveToward(_pose.Position.Y, desired, step));
+		float new_y = Mathf.MoveToward(position.Y, desired, step);
+		if (new_y != position.Y)
+		{
+			_pose.Position = new Vector2(position.X, new_y);
+		}
 	}
 }
