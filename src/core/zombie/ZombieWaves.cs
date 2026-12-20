@@ -62,6 +62,9 @@ public partial class ZombieWaves : RefCounted
 
 	public static readonly StringName FINAL_BOSS_ZOMBIE = "pvz:gargantuar";
 
+	/// <summary>雪人（原版 4-10 固定登场；解锁后也会进随机池）</summary>
+	public static readonly StringName YETI_ID = "pvz:yeti";
+
 	/// <summary>
 	/// 新登场僵尸「提前到第 7 波」的两类（原版 `ZOMBIE_DIGGER` / `ZOMBIE_BALLOON`）
 	/// </summary>
@@ -169,8 +172,20 @@ public partial class ZombieWaves : RefCounted
 		}
 
 		// 本关新登场的僵尸：中间波与最后一波各固定一只
+		// 4-10 的「新登场」是雪人（原版 `GetIntroducedZombieType()` 返回 YETI，条件 `!mSawYeti`）：
+		// 只在中间波固定放一只、扣 4 点，最后一波不补（原版 `aIntroZombieType == ZOMBIE_YETI` 分支）
 		StringName intro = get_introduced_type(registries, allowed, adventure_level);
-		if (intro != "" && _is_intro_wave(intro, wave_index, total_waves)
+		if (adventure_level == 40 && _opt_bool(options, "can_spawn_yeti", false))
+		{
+			if (!_opt_bool(options, "yeti_blocked", false)
+				&& wave_index == Mathf.FloorToInt((float)total_waves / 2.0f)
+				&& ids.Count < MAX_ZOMBIES_IN_WAVE)
+			{
+				ids.Add(YETI_ID);
+				points -= value_of(registries, YETI_ID);
+			}
+		}
+		else if (intro != "" && _is_intro_wave(intro, wave_index, total_waves)
 			&& ids.Count < MAX_ZOMBIES_IN_WAVE)
 		{
 			ids.Add(intro);
@@ -195,9 +210,19 @@ public partial class ZombieWaves : RefCounted
 		}
 
 		// 剩余点数：按权重抽（先排掉买不起的，再抽 —— 原版 `PickZombieType()` 的做法）
+		// 冒险模式解锁雪人后，原版 `CanZombieSpawnOnLevel(YETI)` 返回 `CanSpawnYetis()`，
+		// 所有冒险关的 `mZombieAllowed` 都会挂上雪人（权重 1 / value 4 / first_wave 1），随机池照挂
+		Godot.Collections.Array<StringName> pick_pool = allowed;
+		if (_opt_bool(options, "yeti_in_random", false) && !allowed.Contains(YETI_ID))
+		{
+			pick_pool = new Godot.Collections.Array<StringName>();
+			foreach (StringName allowed_id in allowed)
+				pick_pool.Add(allowed_id);
+			pick_pool.Add(YETI_ID);
+		}
 		while (points > 0 && ids.Count < MAX_ZOMBIES_IN_WAVE)
 		{
-			StringName picked = _pick_type(registries, allowed, wave_index, points, generator,
+			StringName picked = _pick_type(registries, pick_pool, wave_index, points, generator,
 				respect_first_wave, _opt_bool(options, "ignore_zombie_value", false));
 			if (picked == "")
 			{

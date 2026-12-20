@@ -30,7 +30,7 @@ public partial class Adventure0309 : BattleLevel
 		// 本关允许出怪（原版 `gZombieAllowedLevels` 第 29 关一行；权重 0 的只由固定规则放）
 		allowed_zombies = new Godot.Collections.Array<StringName>
 		{
-			"pvz:normal", "pvz:flag", "pvz:cone", "pvz:bucket", "pvz:pole_vaulter",
+			"pvz:normal", "pvz:flag", "pvz:cone", "pvz:pole_vaulter", "pvz:bucket",
 			"pvz:zomboni", "pvz:bobsled", "pvz:dolphin_rider",
 		};
 	}

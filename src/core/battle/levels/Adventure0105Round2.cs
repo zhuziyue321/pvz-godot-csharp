@@ -41,8 +41,9 @@ public partial class Adventure0105Round2 : BattleLevel
 		wave_count = 8;
 		// 原版坚果保龄球 `mZombieCountDown = 200` tick
 		first_wave_delay = 2.0f;
-		// 本关允许出怪（原版 `gZombieAllowedLevels` 第 5 关一行；旗帜只由旗帜波固定放）
-		allowed_zombies = new Godot.Collections.Array<StringName> { "pvz:normal", "pvz:flag", "pvz:cone" };
+		// 本关允许出怪（原版 `InitZombieWavesForLevel()`：保龄球 + 非首周目改走
+		// `Challenge::InitZombieWaves()` 的保龄球分支 → 普 / 路障 / 铁桶 / 撑杆 / 读报；旗帜只由旗帜波固定放）
+		allowed_zombies = new Godot.Collections.Array<StringName> { "pvz:normal", "pvz:flag", "pvz:cone", "pvz:pole_vaulter", "pvz:bucket", "pvz:newspaper" };
 		// 保龄球：不选卡、没有阳光账户、点草坪发射而不是种植
 		can_choose_cards = false;
 		starting_sun = 0;

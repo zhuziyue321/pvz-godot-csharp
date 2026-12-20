@@ -25,7 +25,7 @@ public partial class Adventure0109 : BattleLevel
 		scene_id = BattleScenes.FRONT_DAY;
 		wave_count = 20;
 		// 本关允许出怪（原版 `gZombieAllowedLevels` 第 9 关一行；权重 0 的只由固定规则放）
-		allowed_zombies = new Godot.Collections.Array<StringName> { "pvz:normal", "pvz:flag", "pvz:cone", "pvz:bucket", "pvz:pole_vaulter" };
+		allowed_zombies = new Godot.Collections.Array<StringName> { "pvz:normal", "pvz:flag", "pvz:cone", "pvz:pole_vaulter", "pvz:bucket" };
 		// 不写 `complete_loot`：x-9 的纸条收在 `LootAwards.adventure_reward()`，一处事实不拆两处
 	}
 

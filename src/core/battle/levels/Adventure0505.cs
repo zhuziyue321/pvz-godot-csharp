@@ -155,6 +155,21 @@ public partial class Adventure0505 : BattleLevel
 	}
 
 	/// <summary>
+	/// 原版 `PickZombieWaves()`：蹦极闪电战的每个**非最终**旗帜波只塞 5 只蹦极就 `continue`，
+	/// 所以波表本身就只有这 5 只（不参与常规点数计算 / 不留被抑制的普通波内容）
+	/// </summary>
+	public override Godot.Collections.Array<StringName> decorate_wave(Godot.Collections.Array<StringName> wave_ids, int wave, int total, int _round_index)
+	{
+		int per_flag = total < 10 ? total : 10;
+		if (wave % per_flag != 0 || wave >= total)
+			return wave_ids;
+		var bungees = new Godot.Collections.Array<StringName>();
+		for (int index = 0; index < FLAG_BUNGEE_COUNT; index++)
+			bungees.Add(BUNGEE_ID);
+		return bungees;
+	}
+
+	/// <summary>
 	/// 本波进场：常规僵尸全部由蹦极吊下来；旗帜波另加 5 只偷植物的蹦极
 	///
 	/// 「出哪些僵尸」仍由 `ZombieWaves` / 预生成表决定，这里只换进场方式；
@@ -167,18 +182,19 @@ public partial class Adventure0505 : BattleLevel
 			return spawner.spawn_wave(zombie_ids, wave, is_flag);
 		int total = get_wave_count(manager.round_index);
 		var spawned = new Godot.Collections.Array<Zombie>();
+		if (is_flag && wave < total)
+		{
+			// 非最终旗帜波：原版塞完 5 只就 `continue`，整波只有这 5 只偷植物的蹦极
+			spawned.AddRange(spawner.spawn_wave(zombie_ids, wave, true));
+			Log.Info($"5-5：第 {wave} 波旗帜波只来 {FLAG_BUNGEE_COUNT} 只偷植物的蹦极");
+			return spawned;
+		}
 		if (is_flag)
 		{
 			var thieves = new Godot.Collections.Array<StringName>();
 			for (int index = 0; index < FLAG_BUNGEE_COUNT; index++)
 				thieves.Add(BUNGEE_ID);
 			spawned.AddRange(spawner.spawn_wave(thieves, wave, true));
-			if (wave < total)
-			{
-				// 非最终旗帜波：原版塞完 5 只就 `continue`，整波没有常规僵尸
-				Log.Info($"5-5：第 {wave} 波旗帜波只来 {FLAG_BUNGEE_COUNT} 只偷植物的蹦极");
-				return spawned;
-			}
 		}
 		_drop_cells.Clear();
 		foreach (StringName zombie_id in zombie_ids)

@@ -3822,6 +3822,8 @@ public partial class BattleScreen : Control
 		// 雪人必掉 4 颗钻石；已被魅惑的雪人在魅惑那一刻就掉过
 		if (zombie.definition != null && zombie.definition.is_yeti())
 		{
+			// 原版 `Zombie::DropLoot()` 只要雪人落了战利品就记 `mBoard->mKilledYeti = true`
+			Adventure0410.mark_yeti_killed();
 			if (reason == "mind_control" || !zombie.is_mind_controlled())
 			{
 				var dropped = YetiLoot.drop(this, zombie);
@@ -6623,6 +6625,8 @@ public partial class BattleScreen : Control
 		{
 			return;
 		}
+		// 原版 `FinishRestartConfirmDialog()` / 暂停菜单重开：把「本局杀没杀掉雪人」带进下一场
+		Adventure0410.on_restart_level();
 		_release_pause();
 		_leaving = true;
 		_timeline?.stop();

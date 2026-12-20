@@ -29,7 +29,7 @@ public partial class Adventure0110 : BattleLevel
 		// 原版迷你 boss `mZombieCountDown = 100` tick：开战 1 秒就发第一波
 		first_wave_delay = 1.0f;
 		// 本关允许出怪（原版 `gZombieAllowedLevels` 第 10 关一行；旗帜只由旗帜波固定放）
-		allowed_zombies = new Godot.Collections.Array<StringName> { "pvz:normal", "pvz:flag", "pvz:cone", "pvz:bucket", "pvz:pole_vaulter" };
+		allowed_zombies = new Godot.Collections.Array<StringName> { "pvz:normal", "pvz:flag", "pvz:cone", "pvz:pole_vaulter", "pvz:bucket" };
 		// 迷你 boss：二周目波数停在 20（原版 `PickZombieWaves()` 的 `!IsMiniBossLevel()` 分支）
 		is_mini_boss = true;
 		// 传送带关：不选卡、没有阳光账户、不掉天降阳光（原版传送带卡不花阳光）

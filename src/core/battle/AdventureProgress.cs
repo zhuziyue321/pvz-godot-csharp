@@ -46,6 +46,20 @@ public partial class AdventureProgress : RefCounted
 	}
 
 	/// <summary>
+	/// 原版 `LawnApp::CanSpawnYetis()`：通关过一次冒险，且二周目（`finished_adventure &gt;= 2`）
+	/// 或当前进度已到雪人的起始关（`profile.level &gt;= 40`）
+	/// </summary>
+	public const int YETI_STARTING_LEVEL = 40;
+
+	public static bool can_spawn_yetis()
+	{
+		var profile = UserManager.Instance.get_current_profile();
+		if (profile == null || profile.finished_adventure <= 0)
+			return false;
+		return profile.finished_adventure >= 2 || profile.level >= YETI_STARTING_LEVEL;
+	}
+
+	/// <summary>
 	/// 拼出进关参数；[param level] 传 0 = 打当前该打的那一关。
 	/// 没用户 / 序号非法 / 关卡脚本坏了都返回空字典（调用方据此提示，不要进关）。
 	/// </summary>

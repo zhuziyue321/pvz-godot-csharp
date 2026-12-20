@@ -46,6 +46,16 @@ public partial class ZombieSpawner : Node
 	public const int FIRST_POOL_SAFE_WAVES = 5;
 
 	/// <summary>
+	/// 原版 `Board::CanAddBobSled()`：至少有一行的冰道已进入这个 x 以内（`mIceMinX &lt; 700`）
+	/// </summary>
+	public const float BOBSLED_MIN_ICE_X = 700.0f;
+
+	/// <summary>
+	/// 原版 `SpawnZombieWave()` 放不了雪橇车时改放的普通僵尸数（`MAX_ZOMBIE_FOLLOWERS = 4`）
+	/// </summary>
+	public const int BOBSLED_REPLACEMENT_COUNT = 4;
+
+	/// <summary>
 	/// 本场管理器（进程内唯一入口；随战斗场景销毁）
 	/// </summary>
 	public BattleManager manager = null;
@@ -80,6 +90,12 @@ public partial class ZombieSpawner : Node
 
 	private RandomNumberGenerator _rng;
 
+	/// <summary>原版 `CanSpawnYetis()` 在本场开局时的快照（雪人固定登场 / 随机池 &amp; 预览共用）</summary>
+	private bool _can_spawn_yeti = false;
+
+	/// <summary>原版 `mSawYeti`：上一局杀掉雪人后立刻重开，这一场不再安排固定雪人（随机池仍可抽到）</summary>
+	private bool _yeti_blocked = false;
+
 	/// <summary>
 	/// 接管一场战斗：取本关允许列表并订阅 `wave_started`
 	///
@@ -98,6 +114,11 @@ public partial class ZombieSpawner : Node
 		_rng ??= new RandomNumberGenerator();
 		_rng.Randomize();
 		_allowed = manager.level.get_allowed_zombies(registries);
+		// 原版 `InitZombieWaves()`：`PickZombieWaves()` 读上一局重开带来的 `mSawYeti`，随后清回 false；
+		// `mKilledYeti` 属于每一局，新开一场从 false 起算
+		_yeti_blocked = Adventure0410.consume_pending_saw_yeti();
+		_can_spawn_yeti = AdventureProgress.can_spawn_yetis();
+		Adventure0410.killed_yeti_this_battle = false;
 		// 打僵尸没有常规出怪表：僵尸由关卡脚本从墓碑里一只只放（见 `WhackAZombieDirector`）
 		if (manager.level != null && manager.level.is_whack_a_zombie)
 		{
@@ -165,6 +186,19 @@ public partial class ZombieSpawner : Node
 		var extra = is_flag ? FLAG_WAVE_EXTRA_OFFSET : 0.0f;
 		foreach (var zombie_id in zombie_ids)
 		{
+			// 原版 `SpawnZombieWave()`：抽到雪橇车但全场没有可用冰道（`CanAddBobSled() == false`，
+			// 至少一行 `mIceMinX < 700` 才算有）→ 改放 4 只普通僵尸，每只各自选行
+			if (zombie_id == "pvz:bobsled" && !_can_add_bobsled())
+			{
+				for (int count = 0; count < BOBSLED_REPLACEMENT_COUNT; count++)
+				{
+					var normal_lane = _pick_lane("pvz:normal", wave_number);
+					var normal = manager.spawn_zombie("pvz:normal", normal_lane, extra, wave_number);
+					if (normal != null)
+						_wave_zombies.Add(normal);
+				}
+				continue;
+			}
 			var lane = _pick_lane(zombie_id, wave_number);
 			var zombie = manager.spawn_zombie(zombie_id, lane, extra, wave_number);
 			if (zombie != null)
@@ -238,6 +272,9 @@ public partial class ZombieSpawner : Node
 				manager.level.respect_zombie_first_wave,
 				new GodotDictionary
 				{
+					{ "can_spawn_yeti", _can_spawn_yeti },
+					{ "yeti_blocked", _yeti_blocked },
+					{ "yeti_in_random", manager.level.adventure_level > 0 && _can_spawn_yeti },
 					{ "mini_boss", manager.level.is_mini_boss },
 					{ "final_boss", manager.level.is_final_boss },
 					{ "flag_wave_plain", manager.level.flag_wave_spawns_plain_zombies },
@@ -295,10 +332,13 @@ public partial class ZombieSpawner : Node
 				manager.level.respect_zombie_first_wave,
 				new GodotDictionary
 				{
-					{ "absolute_wave_index", stage * total + wave },
+					{ "absolute_wave_index", stage * total + wave - 1 },
 					{ "survival_points", true },
 					{ "wave_point_offset", manager.level.wave_point_offset },
 					{ "allow_missing_fill", fill_missing },
+					{ "can_spawn_yeti", _can_spawn_yeti },
+					{ "yeti_blocked", _yeti_blocked },
+					{ "yeti_in_random", manager.level.adventure_level > 0 && _can_spawn_yeti },
 					{ "mini_boss", manager.level.is_mini_boss },
 					{ "final_boss", manager.level.is_final_boss },
 					{ "flag_wave_plain", manager.level.flag_wave_spawns_plain_zombies },
@@ -333,6 +373,9 @@ public partial class ZombieSpawner : Node
 				manager.level.respect_zombie_first_wave,
 				new GodotDictionary
 				{
+					{ "can_spawn_yeti", _can_spawn_yeti },
+					{ "yeti_blocked", _yeti_blocked },
+					{ "yeti_in_random", manager.level.adventure_level > 0 && _can_spawn_yeti },
 					{ "mini_boss", manager.level.is_mini_boss },
 					{ "final_boss", manager.level.is_final_boss },
 					{ "flag_wave_plain", manager.level.flag_wave_spawns_plain_zombies },
@@ -347,6 +390,26 @@ public partial class ZombieSpawner : Node
 	#endregion
 
 	#region 内部：选行
+
+	/// <summary>
+	/// 原版 `Board::CanAddBobSled()`：任意一行有冰且 `mIceMinX &lt; 700`
+	/// （没有冰的行 `get_ice_min_x()` 返回 `NO_ICE_X = 800`，天然不满足）
+	/// </summary>
+	private bool _can_add_bobsled()
+	{
+		if (manager == null || !GodotObject.IsInstanceValid(manager))
+			return false;
+		var map = manager.get_map();
+		if (map == null)
+			return false;
+		var rows = manager.get_row_count();
+		for (int row = 0; row < rows; row++)
+		{
+			if (map.get_ice_min_x(row) < BOBSLED_MIN_ICE_X)
+				return true;
+		}
+		return false;
+	}
 
 	/// <summary>
 	/// 挑一条这一只僵尸能走的行（原版 `Board::PickRowForNewZombie()`）

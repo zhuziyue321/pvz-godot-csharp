@@ -16,7 +16,8 @@ namespace Pvz;
 ///
 /// 4-10 在原版同时是「暴雨夜」（`LawnApp::IsStormyNightLevel()` = 冒险 40 关）：
 /// 平时整块草坪纯黑、打闪电的那一瞬才亮起来（`StormWeather`，见 `docs/模块/关卡4-10.md`）；
-/// 二周目起中段还会夹带一只**雪人**客串（`decorate_wave()`，见 `docs/模块/迷雾僵尸.md` §6）。
+/// 二周目起中段还会夹带一只**雪人**客串（由 `ZombieWaves.build_wave()` 按原版 intro 规则生成并扣点数；
+/// 出现条件 / 重开语义见 `docs/模块/迷雾僵尸.md` §6）。
 ///
 /// 一关一个脚本：场景 / 波数 / 特殊标记都写在这里，改这一关的节奏只动本文件。
 /// 二周目的波数换算在 `BattleLevel.get_wave_count()`，不要在这里展开。
@@ -30,20 +31,42 @@ namespace Pvz;
 public partial class Adventure0410 : BattleLevel
 {
 	/// <summary>
-	/// 雪人（原版只在 4-10 中段来一次）
+	/// 雪人（原版 4-10 中段固定登场；解锁后也进随机池，见 `ZombieWaves.build_wave()`）
 	/// </summary>
 	public static readonly StringName YETI_ID = "pvz:yeti";
 
 	/// <summary>
-	/// 本进程内雪人是否已经**真的进场**（原版 `LawnApp::mSawYeti`：会话级，重开游戏才复位；
-	/// 同一局里重打 4-10 不会再见到第二只）
+	/// 原版 `LawnApp::mSawYeti`：只在「重开本关」确认瞬间写成上一局有没有杀掉雪人
+	/// （`FinishRestartConfirmDialog()` / 暂停菜单重开），下一场战斗发出怪表时读一次即清回 false。
+	/// 不是进程级：正常从菜单重进 4-10 每次都会再排雪人。
 	/// </summary>
-	private static bool _yeti_seen = false;
+	public static bool pending_saw_yeti = false;
 
 	/// <summary>
-	/// 本局雪人安排在哪一波（1 起；0 = 本局不来）
+	/// 原版 `Board::mKilledYeti`：本局有没有杀掉雪人（`Zombie::DropLoot()` 置真），重开时写进 `pending_saw_yeti`
 	/// </summary>
-	private static int _yeti_wave = 0;
+	public static bool killed_yeti_this_battle = false;
+
+	/// <summary>出怪表生成前读一次并清掉（原版 `InitZombieWaves()` 在 `PickZombieWaves()` 之后复位）</summary>
+	public static bool consume_pending_saw_yeti()
+	{
+		bool blocked = pending_saw_yeti;
+		pending_saw_yeti = false;
+		return blocked;
+	}
+
+	/// <summary>重开确认：把本局「杀没杀掉雪人」带进下一场（原版 `FinishRestartConfirmDialog()`）</summary>
+	public static void on_restart_level()
+	{
+		pending_saw_yeti = killed_yeti_this_battle;
+		killed_yeti_this_battle = false;
+	}
+
+	/// <summary>雪人被杀掉掉战利品时置真（原版 `Zombie::DropLoot()` 的 `ZOMBIE_YETI` 分支）</summary>
+	public static void mark_yeti_killed()
+	{
+		killed_yeti_this_battle = true;
+	}
 
 	public Adventure0410()
 	{
@@ -118,45 +141,11 @@ public partial class Adventure0410 : BattleLevel
 	}
 
 	/// <summary>
-	/// 暴雨夜的固定客串：中段那一波多带一只雪人（原版 `PickZombieWaves()` 的 `aWave == mNumWaves / 2`）
-	///
-	/// 原版还要 `CanSpawnYetis()`：通关过一次冒险、且二周目或当前进度已到 40 关；
-	/// 雪人来了就记进 `mSawYeti`，一个进程只来一次。这里照抄这个口径。
-	/// </summary>
-	public override Godot.Collections.Array<StringName> decorate_wave(Godot.Collections.Array<StringName> wave_ids, int wave, int total, int _round_index)
-	{
-				if (_yeti_seen || !can_spawn_yeti())
-		{
-			_yeti_wave = 0;
-			return wave_ids;
-		}
-		var mid_wave = Mathf.FloorToInt(total / 2.0f) + 1;
-		_yeti_wave = mid_wave;
-		if (wave != mid_wave)
-			return wave_ids;
-		wave_ids.Add(YETI_ID);
-		return wave_ids;
-	}
-
-	/// <summary>
-	/// 雪人**真的进场**那一拍才记 `mSawYeti`（原版在 `ZombieInitialize()` 里写）：
-	/// 没打到中段就重开，这次客串机会还在，不会被出怪表预生成白吃掉
-	/// </summary>
-	public override void on_wave_started(BattleFlow _flow, int wave, bool _is_flag)
-	{
-				if (_yeti_wave > 0 && wave == _yeti_wave)
-			_yeti_seen = true;
-	}
-
-	/// <summary>
 	/// 原版 `LawnApp::CanSpawnYetis()`：没通关过冒险就不来；
 	/// 二周目（`finished_adventure &gt;= 2`）或进度已到 40 关（`level &gt;= adventure_level`）才来
 	/// </summary>
 	public bool can_spawn_yeti()
 	{
-				var profile = UserManager.Instance.get_current_profile();
-		if (profile == null || profile.finished_adventure <= 0)
-			return false;
-		return profile.finished_adventure >= 2 || profile.level >= adventure_level;
+		return AdventureProgress.can_spawn_yetis();
 	}
 }
