@@ -2817,6 +2817,15 @@ public partial class BattleScreen : Control
 	/// </summary>
 	public async void begin_choose_card(Godot.Collections.Array<CardDef> preselect = null)
 	{
+		await _run_choose_card_flow(preselect);
+	}
+
+	/// <summary>
+	/// 选卡整段（可 await 的 Task 版）：[see cref="begin_choose_card"] 与生存阶间过场共用；
+	/// 确认 → 等 0.24 秒 → 面板滑出 + 镜头归位 1.5 秒并行 → 释放面板才返回
+	/// </summary>
+	private async Task _run_choose_card_flow(Godot.Collections.Array<CardDef> preselect = null)
+	{
 		if (_leaving)
 		{
 			return;
@@ -4500,6 +4509,13 @@ public partial class BattleScreen : Control
 
 	#region 生存模式
 
+	/// <summary>
+	/// 阶间过场在「展示新一阶僵尸」前已经建好出怪计划的阶号（-1 = 没预建）：
+	/// 换阶信号 `next_stage_started` 随后到同一阶时不再 `rebuild_survival_stage()` 重掷一次骰，
+	/// 保证预览摆的僵尸 = 下一阶真正要出的僵尸（原版 `InitZombieWaves()` 每阶只跑一次）
+	/// </summary>
+	private int _survival_stage_prebuilt = -1;
+
 	private bool _is_survival_level()
 	{
 		return _level_def != null && _level_def.is_survival;
@@ -4522,7 +4538,7 @@ public partial class BattleScreen : Control
 		{
 			return;
 		}
-		// 整段过场（5 秒 + 重选卡 + 准备安放）记进「演出中」：
+		// 整段过场（5 秒 + 展示新一阶僵尸 + 重选卡 + 准备安放）记进「演出中」：
 		// 开战事件会先 `wait_cinematic_idle()` 再 `start_next_stage()`
 		_cinematic_busy += 1;
 		try
@@ -4559,18 +4575,57 @@ public partial class BattleScreen : Control
 			return;
 		}
 		show_tutorial_hint("");
+		// 原版 `Board::InitSurvivalStage()`：先 `InitZombieWaves()` 按下一阶允许表重算整阶出怪表，
+		// 再 `StartLevelIntro()` **重播整段开场** ——
+		//   收卡槽 → 展示新一阶僵尸（停 1.5 秒 → 镜头右移 2 秒看街道 → 停 0.5 秒）
+		//   → 重选卡（面板滑出 + 镜头归位 1.5 秒并行）→ 重播「准备安放」→ 放开操作。
+		if (_spawner != null && _flow is BattleFlowSurvival survival_flow)
+		{
+			// 下一阶的出怪表先建好：预览摆的就是下一阶真正要出的僵尸
+			// （`next_stage_started` 到的同一阶不再重建，见 `_survival_stage_prebuilt`）
+			var next_stage = survival_flow.survival_stage + 1;
+			_spawner.rebuild_survival_stage(next_stage);
+			_survival_stage_prebuilt = next_stage;
+			_hud?.hide_seed_bank();
+			if (_level_def != null)
+			{
+				await _level_def.preview_zombie();
+			}
+			if (!IsInstanceValid(this) || _leaving)
+			{
+				return;
+			}
+		}
 		// 重选卡：原版 `ShowSeedChooserScreen()` 会把上一阶选的卡留在界面上
-		begin_choose_card(_current_bank_cards());
-		_operation_allowed = true;
+		await _run_choose_card_flow(_current_bank_cards());
+		if (!IsInstanceValid(this) || _leaving)
+		{
+			return;
+		}
 		if (_level_def != null && _level_def.can_play_ready_set_plant())
 		{
-			play_ready_set_plant();
+			await _play_ready_set_plant_task();
+			if (!IsInstanceValid(this) || _leaving)
+			{
+				return;
+			}
 		}
+		// 原版 `mApp->StartPlaying()`：整段开场（含「准备安放」）播完才放开操作
+		_operation_allowed = true;
 	}
 
 	private void _on_survival_next_stage(int stage, int flags_completed)
 	{
-		_spawner?.rebuild_survival_stage(stage);
+		if (stage == _survival_stage_prebuilt)
+		{
+			// 这一阶的整阶计划在阶间过场「展示新一阶僵尸」前已经建好，别再建一次把允许表 / 出怪重掷掉
+			Log.Info($"战斗场景：生存第 {stage + 1} 阶出怪计划沿用阶间预览前的那份");
+		}
+		else
+		{
+			_spawner?.rebuild_survival_stage(stage);
+		}
+		_survival_stage_prebuilt = -1;
 		_manager?.reset_mower_wave_history();
 		if (_hud != null && _flow != null)
 		{
@@ -5964,6 +6019,15 @@ public partial class BattleScreen : Control
 	/// 「准备…安放…植物」：整条 reanim 播一次（1.75 秒），挂 `Overlay` 画在最上面
 	/// </summary>
 	public async void play_ready_set_plant()
+	{
+		await _play_ready_set_plant_task();
+	}
+
+	/// <summary>
+	/// 可 await 的 Task 版（[see cref="play_ready_set_plant"] 与生存阶间过场共用）：
+	/// 播完 1.75 秒字卡才返回
+	/// </summary>
+	private async Task _play_ready_set_plant_task()
 	{
 		if (_leaving)
 		{
