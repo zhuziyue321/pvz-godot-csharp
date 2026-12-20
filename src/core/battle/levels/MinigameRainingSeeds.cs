@@ -65,7 +65,7 @@ public partial class MinigameRainingSeeds : BattleLevel
 	}
 
 	/// <summary>
-	/// 流程：起雨 → 预览僵尸 → 镜头归位 → 小推车 → 种子雨 → 开战 → 结算
+	/// 流程：起雨 → 预览僵尸 → 镜头归位 → 小推车 → 准备安放植物 → 种子雨 → 开战 → 结算
 	///
 	/// 没有选卡 / 卡槽落下：本关 `has_seed_bank = false`，宿主不会建卡槽，
 	/// 玩家能种的只有天上掉下来的那几张卡。
@@ -82,6 +82,8 @@ public partial class MinigameRainingSeeds : BattleLevel
 		await preview_zombie();
 		await camera_back();
 		await init_lawn_mover();
+		// 原版 `StartLevelIntro()` 没有把本关列进 `mReadySetPlantTime = 0` 的名单（不选卡也照播红字）
+		await ready_set_plant();
 		// 掉种子包的节拍从开战起算（原版 `UpdateRainingSeeds()` 不在过场里跑）
 		if (_screen != null && GodotObject.IsInstanceValid(_screen))
 		{

@@ -66,10 +66,10 @@ public partial class Minigame11PortalCombat : BattleLevel
 	}
 
 	/// <summary>
-	/// 流程：预览僵尸 → 镜头归位 → 装配传送带 → 卡槽落下 → 小推车 → 皮带开转 → 开战 → 结算
+	/// 流程：预览僵尸 → 镜头归位 → 装配传送带 → 卡槽落下 → 小推车 → 准备安放植物 → 皮带开转 → 开战 → 结算
 	///
-	/// 不选卡；原版这一关不在「非滚动过场」名单里，所以照冒险关走预览 + 镜头归位，
-	/// 只是把「准备…安放…植物」换成了传送带的装配 / 落下。
+	/// 不选卡；原版这一关不在「非滚动过场」名单里，也不在 `mReadySetPlantTime = 0` 名单里，
+	/// 所以照冒险关走预览 + 镜头归位 + 准备安放植物，卡槽走传送带装配 / 落下。
 	/// </summary>
 	public override async Task run_flow(Node host)
 	{
@@ -87,6 +87,10 @@ public partial class Minigame11PortalCombat : BattleLevel
 		if (_is_flow_cancelled())
 			return;
 		await init_lawn_mover();
+		if (_is_flow_cancelled())
+			return;
+		// 原版 `StartLevelIntro()` 没有把本关列进 `mReadySetPlantTime = 0` 的名单（不选卡也照播红字）
+		await ready_set_plant();
 		if (_is_flow_cancelled())
 			return;
 		await start_conveyor();

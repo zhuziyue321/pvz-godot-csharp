@@ -120,6 +120,8 @@ public partial class BeghouledLevel : BattleLevel
 		// 记下来给 `is_custom_victory_met()` 用：宿主句柄在基类里是私有的，本关只能自己留一份
 		_beghouled_mode = mode;
 		mode.setup_board();
+		// 原版 `StartLevelIntro()` 没有把僵尸迷阵 / 旋风列进 `mReadySetPlantTime = 0` 的名单（不选卡也照播红字）
+		await ready_set_plant();
 		await allow_operation(false);
 		mode.show_intro_hint();
 		await start_battle(wave_count, ZOMBIES);
