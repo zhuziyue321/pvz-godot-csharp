@@ -19,7 +19,9 @@ namespace Pvz;
 ///     30 波里只打后 21 波，第一波就是旗帜波；每波点数 ×6，第 20 波补 3 只巨人、第 30 波补 5 只。
 ///
 /// 原版 `Board::PickZombieWaves()` 的 COLUMN 分支还固定往「0 起第 5 / 8 波」塞 10 只梯子 /
-/// 10 只玩偶匣——这两波在本关的数据下永远轮不到（开局已经过了），照抄保留条件判断。
+/// 10 只玩偶匣、第 19 波塞 3 只巨人、第 29 波塞 5 只巨人（都在最后一波补齐之后、随机抽点之前扣点加入）。
+/// 开局从第 10 波起发，所以实际吃到固定塞怪的是第 16 / 26 波（梯子）、第 19 / 29 波（玩偶匣）、
+/// 第 20 / 30 波（巨人），由 `ZombieWaves.build_wave()` 的 `column` 选项处理。
 ///
 /// 移植自 `src/core/battle/levels/minigame_12_column.gd`（`extends BattleLevel`）；签名由 C0 契约波次冻结，实现层只改函数体。
 /// </summary>
@@ -87,13 +89,15 @@ public partial class Minigame12Column : BattleLevel
 		};
 		// 原版每波点数 ×6（`aZombiePoints *= 6`）
 		zombie_points_multiplier = 6.0f;
-		// 原版允许列表只有这四种；梯子 / 玩偶匣 / 巨人由固定规则塞（见 `decorate_wave()`）
+		// 原版允许列表只有这四种；梯子 / 玩偶匣 / 巨人由固定规则塞（`column_waves` → `build_wave()`）
 		allowed_zombies = new Godot.Collections.Array<StringName>
 		{
 			"pvz:normal", "pvz:flag", "pvz:cone", "pvz:bucket", "pvz:football",
 		};
-		// 挑战关的出怪表整行全开：随机抽怪不按僵尸的 `first_wave` 卡
-		respect_zombie_first_wave = false;
+		column_waves = true;
+		respect_zombie_first_wave = true;
+		// 解锁雪人后进随机池（原版 `Challenge::InitZombieWaves()` 末尾统一追加）
+		yeti_in_random_pool = true;
 	}
 
 	/// <summary>
@@ -173,43 +177,6 @@ public partial class Minigame12Column : BattleLevel
 	}
 
 	/// <summary>
-	/// 固定塞怪（原版 `Board::PickZombieWaves()` 的 COLUMN 分支，排在「最后一波补齐」之后、
-	/// 随机抽点之前）：
-	///   · 0 起第 5 波（5 % 10 == 5）补 10 只梯子僵尸；
-	///   · 0 起第 8 波补 10 只玩偶匣僵尸；
-	///   · 0 起第 19 波补 3 只巨人、第 29 波（最后一波）补 5 只巨人。
-	/// </summary>
-	public override Godot.Collections.Array<StringName> decorate_wave(Godot.Collections.Array<StringName> wave_ids, int wave, int _total, int _round_index)
-	{
-		var ids = new Godot.Collections.Array<StringName>();
-		if (wave_ids != null)
-		{
-			foreach (StringName zombie_id in wave_ids)
-			{
-				ids.Add(zombie_id);
-			}
-		}
-		int index = Math.Max(wave - 1, 0);
-		if (index % 10 == 5)
-		{
-			_add_zombies(ids, "pvz:ladder", 10);
-		}
-		if (index % 10 == 8)
-		{
-			_add_zombies(ids, "pvz:jack_in_the_box", 10);
-		}
-		if (index == 19)
-		{
-			_add_zombies(ids, "pvz:gargantuar", 3);
-		}
-		if (index == 29)
-		{
-			_add_zombies(ids, "pvz:gargantuar", 5);
-		}
-		return ids;
-	}
-
-	/// <summary>
 	/// 场上某种植物的存活数（原版 `CountPlantByType()`）
 	/// </summary>
 	public int _count_plants(BattleManager manager, StringName plant_id)
@@ -225,17 +192,4 @@ public partial class Minigame12Column : BattleLevel
 		return count;
 	}
 
-	/// <summary>
-	/// 往一波里补固定僵尸（原版 `PutZombieInWave()`）
-	///
-	/// 原版这里是把类型写进 `mZombiesInWave` 的定长数组（50 格），点数已顶到 50 只的波次再补
-	/// 就是越界写；本作不照抄这个坑，超出 50 只也照发（末波 5 只巨人不能被吞掉）。
-	/// </summary>
-	private static void _add_zombies(Godot.Collections.Array<StringName> ids, StringName zombie_id, int count)
-	{
-		for (int i = 0; i < count; i += 1)
-		{
-			ids.Add(zombie_id);
-		}
 	}
-}

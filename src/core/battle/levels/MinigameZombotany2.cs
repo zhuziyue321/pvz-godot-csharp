@@ -44,8 +44,10 @@ public partial class MinigameZombotany2 : BattleLevel
 			"pvz:pea_head", "pvz:wallnut_head", "pvz:jalapeno_head",
 			"pvz:gatling_head", "pvz:tallnut_head", "pvz:squash_head",
 		};
-		respect_zombie_first_wave = false;
+		respect_zombie_first_wave = true;
 		flag_wave_spawns_plain_zombies = false;
+		// 解锁雪人后进随机池（原版 `Challenge::InitZombieWaves()` 末尾统一追加）
+		yeti_in_random_pool = true;
 	}
 
 	/// <summary>

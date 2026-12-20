@@ -13,8 +13,9 @@ namespace Pvz;
 ///   · 首波 **55 秒**（`Challenge::StartLevel()` 的 `mZombieCountDown = 5500`），
 ///     不是常规挑战关的 2 秒 / 18 秒；
 ///   · `Challenge::InitZombieWaves()` 的 POGO_PARTY 分支：只允许 `ZOMBIE_POGO`；
-///   · 旗帜波照常 ×2.5，但普僵 / 旗帜僵尸不在允许列表里（原版 `PutZombieInWave()` 会拒收），
-///     所以大波也只有蹦蹦僵尸 —— 对应本作 `flag_wave_spawns_plain_zombies = false`；
+///   · 旗帜波照常 ×2.5，并照原版先补 `min(points, 8)` 只普通僵尸 + 1 只旗帜僵尸
+///     （`PutZombieInWave()` 不查允许列表；原版 `PickZombieWaves()` 的旗帜波分支只排除植物僵尸两关），
+///     剩余点数再补蹦蹦僵尸 —— 对应默认 `flag_wave_spawns_plain_zombies = true`；
 ///   · POGO_PARTY 不走「僵尸最早出现波数」的限制（`Board.cpp:2982` 的排除项），
 ///     第 1 波就可能来蹦蹦 —— 对应 `respect_zombie_first_wave = false`；
 ///   · 同一段排除也把「剩余点数够不够买」一并跳过（`theZombiePoints &lt; mZombieValue`），
@@ -47,8 +48,8 @@ public partial class MinigamePogoParty : BattleLevel
 		// 也不看剩余点数：前几波只有 1~3 点，照样能出价值 4 的蹦蹦
 		// （原版 `PickZombieType()` 对 POGO_PARTY 整段跳过 `theZombiePoints < mZombieValue`）
 		ignore_zombie_value = true;
-		// 旗帜波不补普僵 / 旗帜僵尸：这两型不在允许列表里，原版 `PutZombieInWave()` 会拒收
-		flag_wave_spawns_plain_zombies = false;
+		// 原版排除雪人的四关之一（打僵尸 / 小小大僵尸 / 蹦蹦舞会 / 空袭），不进随机池
+		yeti_in_random_pool = false;
 		// 初始阳光 50（`Board::StartLevel()` 的默认分支），正常选卡、正常掉天降阳光
 		starting_sun = 50;
 		// 迷你游戏首通只有奖杯，不写 `complete_loot`

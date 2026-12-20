@@ -100,6 +100,8 @@ public partial class MinigameInvisighoul : BattleLevel
 			"pvz:normal", "pvz:cone", "pvz:bucket",
 			"pvz:dolphin_rider", "pvz:zomboni", "pvz:jack_in_the_box",
 		};
+		// 解锁雪人后进随机池（原版 `Challenge::InitZombieWaves()` 末尾统一追加）
+		yeti_in_random_pool = true;
 	}
 
 	/// <summary>

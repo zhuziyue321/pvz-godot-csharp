@@ -327,8 +327,25 @@ public partial class BattleLevel : RefCounted
 
 	/// <summary>
 	/// 随机抽怪是否受僵尸 `first_wave` 限制
+	///
+	/// 原版 `PickZombieType()` 只把蹦蹦舞会 / 全面冻结 / 空袭排除在外（`Board.cpp:2982`），
+	/// 其余挑战 / 迷你游戏仍按僵尸的 `mFirstAllowedWave` 解锁。
 	/// </summary>
 	public bool respect_zombie_first_wave = true;
+
+	/// <summary>
+	/// 解锁雪人（`CanSpawnYetis()`）后，雪人（权重 1 / value 4 / first_wave 1）是否进本关随机池
+	///
+	/// 原版 `Challenge::InitZombieWaves()` 末尾对所有挑战模式执行 `aList[YETI] = true`，
+	/// 只排除打僵尸 / 小小大僵尸 / 蹦蹦舞会 / 空袭。冒险关由关号判定，不读这个字段。
+	/// </summary>
+	public bool yeti_in_random_pool = false;
+
+	/// <summary>
+	/// 排山倒海（原版 `GAMEMODE_CHALLENGE_COLUMN`）：`PickZombieWaves()` 的 COLUMN 固定塞怪
+	/// （梯子 / 玩偶匣 / 巨人）在最后一波补齐之后、随机抽点之前扣点加入，由 `ZombieWaves.build_wave()` 处理。
+	/// </summary>
+	public bool column_waves = false;
 
 	/// <summary>
 	/// 随机抽怪是否无视「剩余点数够不够买这只僵尸」

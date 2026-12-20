@@ -274,12 +274,13 @@ public partial class ZombieSpawner : Node
 				{
 					{ "can_spawn_yeti", _can_spawn_yeti },
 					{ "yeti_blocked", _yeti_blocked },
-					{ "yeti_in_random", manager.level.adventure_level > 0 && _can_spawn_yeti },
+					{ "yeti_in_random", _yeti_in_random() },
 					{ "mini_boss", manager.level.is_mini_boss },
 					{ "final_boss", manager.level.is_final_boss },
 					{ "flag_wave_plain", manager.level.flag_wave_spawns_plain_zombies },
 					{ "ignore_zombie_value", manager.level.ignore_zombie_value },
 					{ "bowling", manager.level.is_bowling },
+					{ "column", manager.level.column_waves },
 				});
 			var decorated = manager.level.decorate_wave(ids, wave, total, manager.round_index);
 			var wave_array = new GodotArray();
@@ -306,6 +307,16 @@ public partial class ZombieSpawner : Node
 	}
 
 	/// <summary>
+	/// 本场随机池是否挂雪人：冒险关按解锁状态，挑战 / 迷你游戏看关卡标记 `yeti_in_random_pool`
+	/// </summary>
+	private bool _yeti_in_random()
+	{
+		if (!_can_spawn_yeti || manager == null || manager.level == null)
+			return false;
+		return manager.level.adventure_level > 0 || manager.level.yeti_in_random_pool;
+	}
+
+	/// <summary>
 	/// 建某一阶的整阶计划
 	/// </summary>
 	public void _build_survival_plan(int stage)
@@ -318,10 +329,21 @@ public partial class ZombieSpawner : Node
 		_allowed = manager.level.get_survival_allowed_zombies(_registries, stage);
 		var flow = manager.get_flow();
 		var endless = flow is BattleFlowSurvival survival_flow && survival_flow.endless;
+		// 原版 `Board::GetSurvivalFlagsCompleted()`（建表时 `mCurrentWave = 0`）：阶段数 × 每阶波数 / 10；
+		// 坚不可摧再乘一次 `mSurvivalStage`（`Board.cpp:2993`）
+		bool is_last_stand = manager.level.is_last_stand;
+		int survival_flags = 0;
+		if (manager.level.is_survival || is_last_stand)
+		{
+			survival_flags = stage * total / 10;
+			if (is_last_stand)
+				survival_flags *= stage;
+		}
+		bool survival_endless = endless || is_last_stand;
 		// 原版 `Board.cpp:770`：坚不可摧前几阶一律不算「最后一波」，
 		// 所以 `PutInMissingZombies()`（补没出过的类型）只在最后一阶的最后一波走
 		var fill_missing = !endless
-			&& (!manager.level.is_last_stand || stage >= Math.Max(manager.level.survival_flags - 1, 0));
+			&& (!is_last_stand || stage >= Math.Max(manager.level.survival_flags - 1, 0));
 		for (int wave = 1; wave <= total; wave++)
 		{
 			var is_flag = flow != null && flow.is_flag_wave(wave);
@@ -334,16 +356,20 @@ public partial class ZombieSpawner : Node
 				{
 					{ "absolute_wave_index", stage * total + wave - 1 },
 					{ "survival_points", true },
+					{ "survival_curve", manager.level.is_survival || is_last_stand },
+					{ "survival_flags", survival_flags },
+					{ "survival_endless", survival_endless },
 					{ "wave_point_offset", manager.level.wave_point_offset },
 					{ "allow_missing_fill", fill_missing },
 					{ "can_spawn_yeti", _can_spawn_yeti },
 					{ "yeti_blocked", _yeti_blocked },
-					{ "yeti_in_random", manager.level.adventure_level > 0 && _can_spawn_yeti },
+					{ "yeti_in_random", _yeti_in_random() },
 					{ "mini_boss", manager.level.is_mini_boss },
 					{ "final_boss", manager.level.is_final_boss },
 					{ "flag_wave_plain", manager.level.flag_wave_spawns_plain_zombies },
 					{ "ignore_zombie_value", manager.level.ignore_zombie_value },
 					{ "bowling", manager.level.is_bowling },
+					{ "column", manager.level.column_waves },
 				});
 			var decorated = manager.level.decorate_wave(ids, wave, total, manager.round_index);
 			var wave_array = new GodotArray();
@@ -375,12 +401,13 @@ public partial class ZombieSpawner : Node
 				{
 					{ "can_spawn_yeti", _can_spawn_yeti },
 					{ "yeti_blocked", _yeti_blocked },
-					{ "yeti_in_random", manager.level.adventure_level > 0 && _can_spawn_yeti },
+					{ "yeti_in_random", _yeti_in_random() },
 					{ "mini_boss", manager.level.is_mini_boss },
 					{ "final_boss", manager.level.is_final_boss },
 					{ "flag_wave_plain", manager.level.flag_wave_spawns_plain_zombies },
 					{ "ignore_zombie_value", manager.level.ignore_zombie_value },
 					{ "bowling", manager.level.is_bowling },
+					{ "column", manager.level.column_waves },
 				});
 			ids = manager.level.decorate_wave(ids, wave, total, manager.round_index);
 		}

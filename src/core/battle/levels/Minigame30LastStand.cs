@@ -57,8 +57,8 @@ public partial class Minigame30LastStand : BattleLevel
 	/// </summary>
 	public static readonly Godot.Collections.Array<StringName> LAST_STAND_ZOMBIES = new Godot.Collections.Array<StringName>
 	{
-		"pvz:normal", "pvz:cone", "pvz:bucket", "pvz:screen_door", "pvz:football",
-		"pvz:newspaper", "pvz:jack_in_the_box", "pvz:pole_vaulter", "pvz:dolphin_rider", "pvz:ladder",
+		"pvz:normal", "pvz:cone", "pvz:pole_vaulter", "pvz:bucket", "pvz:newspaper",
+		"pvz:screen_door", "pvz:football", "pvz:dolphin_rider", "pvz:jack_in_the_box", "pvz:ladder",
 	};
 
 	public Minigame30LastStand()
@@ -68,6 +68,8 @@ public partial class Minigame30LastStand : BattleLevel
 		// 原版 `Board::InitLevel()` 的 `GAMEMODE_CHALLENGE_LAST_STAND` 落到 `BACKGROUND_3_POOL`：后院泳池
 		scene_id = BattleScenes.BACKYARD;
 		is_last_stand = true;
+		// 原版 `Challenge::InitZombieWaves()` 末尾对挑战模式统一追加雪人（坚不可摧不在排除表里）
+		yeti_in_random_pool = true;
 		flow_id = BattleFlows.SURVIVAL;
 		survival_waves_per_stage = WAVES_PER_STAGE;
 		survival_flags = STAGE_COUNT;

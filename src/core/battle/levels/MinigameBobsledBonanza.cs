@@ -66,6 +66,8 @@ public partial class MinigameBobsledBonanza : BattleLevel
 		// 原版 `PickZombieType()` 把这一关排除在「出怪波数 / 剩余点数」两道限制之外
 		respect_zombie_first_wave = false;
 		ignore_zombie_value = true;
+		// 解锁雪人后进随机池（原版 `Challenge::InitZombieWaves()` 末尾统一追加，全面冻结不在排除表里）
+		yeti_in_random_pool = true;
 	}
 
 	/// <summary>

@@ -37,7 +37,9 @@ public partial class Minigame11PortalCombat : BattleLevel
 			"pvz:normal", "pvz:bucket", "pvz:football", "pvz:balloon",
 		};
 		zombie_points_multiplier = 2.0f;
-		respect_zombie_first_wave = false;
+		respect_zombie_first_wave = true;
+		// 解锁雪人后进随机池（原版 `Challenge::InitZombieWaves()` 末尾统一追加）
+		yeti_in_random_pool = true;
 		flag_wave_gap = true;
 		conveyor_mode = true;
 		conveyor_cards = new Godot.Collections.Array<StringName>

@@ -108,7 +108,8 @@ public partial class ZombieWaves : RefCounted
 	/// [param wave_number] 1 起（与 `BattleFlow.wave_started` 同口径）；
 	/// [param is_flag] 用流程给的判定，保证出怪内容与进度条 / 大波提示一致；
 	/// [param points_multiplier] 点数倍率（原版 `aZombiePoints *= 4` 的坚果保龄球等）；
-	/// [param respect_first_wave] 随机抽怪是否看僵尸的 `first_wave`（挑战关允许列表直接全开）。
+	/// [param respect_first_wave] 随机抽怪是否看僵尸的 `first_wave`（只有蹦蹦舞会 / 全面冻结 /
+	/// 空袭在原版被排除；其余挑战 / 迷你游戏照常解锁）。
 	/// [param opts] 特殊模式的附加项（都可不传）：
 	///   · `absolute_wave_index`：生存模式跨阶的 0 起波号（点数按它算，原版
 	///     `mSurvivalStage * 每阶波数 + aWave`）；
@@ -209,6 +210,20 @@ public partial class ZombieWaves : RefCounted
 			}
 		}
 
+		// 排山倒海（原版 COLUMN 分支，`Board.cpp:900`）：排在最后一波补齐之后、随机抽点之前，
+		// 固定塞怪照样扣点数（`PutZombieInWave()`），扣到负数后本波随机补充直接不再抽
+		if (_opt_bool(options, "column", false))
+		{
+			if (wave_index % 10 == 5)
+				points -= _append_fixed(registries, ids, "pvz:ladder", 10);
+			if (wave_index % 10 == 8)
+				points -= _append_fixed(registries, ids, "pvz:jack_in_the_box", 10);
+			if (wave_index == 19)
+				points -= _append_fixed(registries, ids, "pvz:gargantuar", 3);
+			if (wave_index == 29)
+				points -= _append_fixed(registries, ids, "pvz:gargantuar", 5);
+		}
+
 		// 剩余点数：按权重抽（先排掉买不起的，再抽 —— 原版 `PickZombieType()` 的做法）
 		// 冒险模式解锁雪人后，原版 `CanZombieSpawnOnLevel(YETI)` 返回 `CanSpawnYetis()`，
 		// 所有冒险关的 `mZombieAllowed` 都会挂上雪人（权重 1 / value 4 / first_wave 1），随机池照挂
@@ -223,7 +238,11 @@ public partial class ZombieWaves : RefCounted
 		while (points > 0 && ids.Count < MAX_ZOMBIES_IN_WAVE)
 		{
 			StringName picked = _pick_type(registries, pick_pool, wave_index, points, generator,
-				respect_first_wave, _opt_bool(options, "ignore_zombie_value", false));
+				respect_first_wave, _opt_bool(options, "ignore_zombie_value", false),
+				_opt_int(options, "survival_flags", 0),
+				_opt_bool(options, "survival_curve", false),
+				_opt_bool(options, "survival_endless", false),
+				is_flag);
 			if (picked == "")
 			{
 				break;
@@ -396,9 +415,27 @@ public partial class ZombieWaves : RefCounted
 	}
 
 	/// <summary>
-	/// 按权重抽一只「价值 ≤ 剩余点数」的僵尸；抽不到返回空
+	/// 往一波里直接塞固定僵尸（原版 `PutZombieInWave()`），返回应扣的点数
 	/// </summary>
-	public static StringName _pick_type(ModRegistries registries, Godot.Collections.Array<StringName> allowed, int wave_index, int points, RandomNumberGenerator rng, bool respect_first_wave = true, bool ignore_value = false)
+	private static int _append_fixed(ModRegistries registries, Godot.Collections.Array<StringName> ids, StringName zombie_id, int count)
+	{
+		int unit = value_of(registries, zombie_id);
+		for (int i = 0; i < count; i += 1)
+		{
+			ids.Add(zombie_id);
+		}
+		return unit * count;
+	}
+
+	/// <summary>
+	/// 按权重抽一只「价值 ≤ 剩余点数」的僵尸；抽不到返回空
+	///
+	/// [param survival_flags] 原版 `aFlags`（体重衰减 / 最早波数前移的进度）；
+	/// [param survival_curve] 生存 / 坚不可摧的普通 / 路障权重衰减；
+	/// [param survival_endless] 原版 `IsSurvivalEndless || IsLastStand`：蹦极只限旗帜波、
+	///   `first_wave` 随 `aFlags` 在 18→50 区间前移 0→15 波。
+	/// </summary>
+	public static StringName _pick_type(ModRegistries registries, Godot.Collections.Array<StringName> allowed, int wave_index, int points, RandomNumberGenerator rng, bool respect_first_wave = true, bool ignore_value = false, int survival_flags = 0, bool survival_curve = false, bool survival_endless = false, bool is_flag_wave = false)
 	{
 		var candidates = new Godot.Collections.Array<StringName>();
 		var weights = new System.Collections.Generic.List<int>();
@@ -406,22 +443,62 @@ public partial class ZombieWaves : RefCounted
 		foreach (StringName zombie_id in allowed)
 		{
 			ZombieDef def = ZombieRegistry.find(registries, zombie_id);
-			// 原版把蹦蹦舞会这类关卡整段跳过「剩余点数」检查（见 `ignore_zombie_value`）
-			if (def == null || def.value <= 0 || (!ignore_value && def.value > points))
+			if (def == null || def.value <= 0)
 			{
 				continue;
 			}
-			if (respect_first_wave && wave_index + 1 < def.first_wave)
+			int weight = def.pick_weight;
+			// 原版 `PickZombieType()` 开头是 if / else-if：生存无尽与坚不可摧的蹦极只限旗帜波，
+			// 并且这一支绕过「最早波数 / 剩余点数」检查
+			bool bungee_flag_only = survival_endless && zombie_id == "pvz:bungee";
+			if (bungee_flag_only)
 			{
-				continue;
+				if (!is_flag_wave)
+				{
+					continue;
+				}
+			}
+			else
+			{
+				// 原版把蹦蹦舞会这类关卡整段跳过「剩余点数」检查（见 `ignore_zombie_value`）
+				if (!ignore_value && def.value > points)
+				{
+					continue;
+				}
+				int first_allowed = def.first_wave;
+				if (survival_endless)
+				{
+					int shift = _curve_linear(18, 50, survival_flags, 0, 15);
+					first_allowed = Math.Max(first_allowed - shift, 1);
+				}
+				if (respect_first_wave && wave_index + 1 < first_allowed)
+				{
+					continue;
+				}
 			}
 			if (!is_allowed(registries, allowed, zombie_id))
 			{
 				continue;
 			}
+			// 原版 `Board.cpp:3048`：普通 / 路障权重按旗帜数线性衰减（10→50，普通 ÷10、路障 ÷4）
+			if (survival_curve)
+			{
+				if (zombie_id == "pvz:normal")
+				{
+					weight = _curve_linear(10, 50, survival_flags, weight, weight / 10);
+				}
+				else if (zombie_id == "pvz:cone")
+				{
+					weight = _curve_linear(10, 50, survival_flags, weight, weight / 4);
+				}
+			}
+			if (weight <= 0)
+			{
+				continue;
+			}
 			candidates.Add(zombie_id);
-			weights.Add(def.pick_weight);
-			total_weight += def.pick_weight;
+			weights.Add(weight);
+			total_weight += weight;
 		}
 		if (candidates.Count == 0 || total_weight <= 0)
 		{
@@ -437,6 +514,20 @@ public partial class ZombieWaves : RefCounted
 			}
 		}
 		return candidates[candidates.Count - 1];
+	}
+
+	/// <summary>
+	/// 原版 `TodAnimateCurve(start, end, age, from, to, LINEAR)`：区间外取端点，线性插值四舍五入
+	/// </summary>
+	private static int _curve_linear(int start, int end, int age, int from, int to)
+	{
+		if (start == end)
+		{
+			return age >= start ? to : from;
+		}
+		float t = ((float)age - (float)start) / ((float)end - (float)start);
+		t = Mathf.Clamp(t, 0.0f, 1.0f);
+		return Mathf.RoundToInt(Mathf.Lerp((float)from, (float)to, t));
 	}
 
 	#endregion

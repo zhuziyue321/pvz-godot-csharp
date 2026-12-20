@@ -37,10 +37,12 @@ public partial class Minigame01Bowling : BattleLevel
 		// 本关允许出怪（原版 `gZombieAllowedLevels` 的坚果保龄球一行）
 		allowed_zombies = new Godot.Collections.Array<StringName>
 		{
-			"pvz:normal", "pvz:flag", "pvz:cone", "pvz:bucket", "pvz:pole_vaulter", "pvz:newspaper",
+			"pvz:normal", "pvz:flag", "pvz:cone", "pvz:pole_vaulter", "pvz:bucket", "pvz:newspaper",
 		};
 		zombie_points_multiplier = 4.0f;
-		respect_zombie_first_wave = false;
+		respect_zombie_first_wave = true;
+		// 解锁雪人后进随机池（原版 `Challenge::InitZombieWaves()` 末尾统一追加）
+		yeti_in_random_pool = true;
 		flag_wave_gap = true;
 		conveyor_mode = true;
 		conveyor_cards = new Godot.Collections.Array<StringName> { "pvz:wall_nut_bowling", "pvz:explode_o_nut" };

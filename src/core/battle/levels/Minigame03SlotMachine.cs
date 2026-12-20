@@ -71,12 +71,14 @@ public partial class Minigame03SlotMachine : BattleLevel
 		starting_sun = 50;
 		drop_sky_sun = true;
 		show_shovel = false;
-		respect_zombie_first_wave = false;
+		respect_zombie_first_wave = true;
 		// 本关允许出怪（原版 `gZombieAllowedLevels` 的拉霸一行）
 		allowed_zombies = new Godot.Collections.Array<StringName>
 		{
 			"pvz:normal", "pvz:flag", "pvz:cone", "pvz:bucket",
 		};
+		// 解锁雪人后进随机池（原版 `Challenge::InitZombieWaves()` 末尾统一追加）
+		yeti_in_random_pool = true;
 		is_slot_machine = true;
 	}
 

@@ -52,14 +52,16 @@ public partial class MinigameRainingSeeds : BattleLevel
 		starting_sun = 0;
 		drop_sky_sun = false;
 		show_shovel = false;
-		respect_zombie_first_wave = false;
+		respect_zombie_first_wave = true;
 		is_raining_seeds = true;
 		// 本关允许出怪（原版 `gZombieAllowedLevels` 的种子雨一行；旗帜只由旗帜波固定放）
 		allowed_zombies = new Godot.Collections.Array<StringName>
 		{
-			"pvz:normal", "pvz:flag", "pvz:cone", "pvz:bucket", "pvz:screen_door",
-			"pvz:football", "pvz:newspaper", "pvz:jack_in_the_box", "pvz:bungee",
+			"pvz:normal", "pvz:flag", "pvz:cone", "pvz:bucket", "pvz:newspaper",
+			"pvz:screen_door", "pvz:football", "pvz:jack_in_the_box", "pvz:bungee",
 		};
+		// 解锁雪人后进随机池（原版 `Challenge::InitZombieWaves()` 末尾统一追加）
+		yeti_in_random_pool = true;
 	}
 
 	/// <summary>

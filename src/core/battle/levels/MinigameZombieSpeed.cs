@@ -55,6 +55,8 @@ public partial class MinigameZombieSpeed : BattleLevel
 		{
 			"pvz:normal", "pvz:cone", "pvz:pole_vaulter", "pvz:dolphin_rider",
 		};
+		// 解锁雪人后进随机池（原版 `Challenge::InitZombieWaves()` 末尾统一追加）
+		yeti_in_random_pool = true;
 		// 初始阳光 50（`Board::StartLevel()` 的默认分支），正常选卡、正常掉天降阳光
 		starting_sun = 50;
 	}

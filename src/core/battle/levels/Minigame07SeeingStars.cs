@@ -132,6 +132,8 @@ public partial class Minigame07SeeingStars : BattleLevel
 		{
 			"pvz:normal", "pvz:flag", "pvz:cone", "pvz:bucket",
 		};
+		// 解锁雪人后进随机池（原版 `Challenge::InitZombieWaves()` 末尾统一追加）
+		yeti_in_random_pool = true;
 	}
 
 	/// <summary>
