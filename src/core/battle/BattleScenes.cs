@@ -204,7 +204,7 @@ public partial class BattleScenes : RefCounted
 	/// </summary>
 	public static BattleSceneSetting _make(StringName scene_id, string scene_display_name, BattleSceneSetting.Stage scene_stage, GodotArray row_terrain, bool day, bool fog, bool day_sun, bool lawn_mower, string background, string map_scene, Color tint = default)
 	{
-		// 待核对：契约冻结时 `tint` 的默认值被写成 `default`（全 0），源版是 `Color.WHITE`；
+		// 契约冻结时 `tint` 的默认值被写成 `default`（全 0），源版是 `Color.WHITE`；
 		// 这里把「全 0」当作没传，还原成白色，保证不传 tint 的六个场景与源版一致。
 		if (tint == default(Color))
 			tint = Colors.White;

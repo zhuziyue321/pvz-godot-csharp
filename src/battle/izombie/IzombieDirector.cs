@@ -562,6 +562,7 @@ public partial class IzombieDirector : BattleMode
 		{
 			plant.animator.Modulate = PAPER_TINT;
 		}
+		plant.paper_plant = true;
 		_paper[plant.GetInstanceId()] = true;
 		plant.died += () => _on_paper_plant_died(plant);
 		return plant;

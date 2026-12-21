@@ -815,14 +815,13 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 		}
 		bullet.set_cell(plant.lane);
 		parent.AddChild(bullet);
-		var map = plant.find_battle_map();
+		BattleMap map = plant.find_battle_map();
 		Callable ground_delta = default;
-		if (map.VariantType == Variant.Type.Object)
+		if (map != null)
 		{
-			var map_obj = map.AsGodotObject();
-			float origin_ground = map_obj.Call("get_zombie_y", muzzle.X, plant.lane).AsSingle();
+			float origin_ground = map.get_zombie_y(muzzle.X, plant.lane);
 			ground_delta = Callable.From<float, float>(x =>
-					map_obj.Call("get_zombie_y", x, plant.lane).AsSingle() - origin_ground);
+					map.get_zombie_y(x, plant.lane) - origin_ground);
 		}
 		// 抛物线要飞 1.2 秒，目标在这段时间里还在往左走：落点按「它的行走速度 × 飞行时间」
 		// 提前收到僵尸当前位置之前（原版 `ZombieTargetLeadX(50)` 只按 0.5 秒提前，屋顶上会偏）
@@ -946,7 +945,7 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 			return;
 		}
 		var muzzle = plant.Position + _muzzle;
-		var map = plant.find_battle_map();
+		BattleMap map = plant.find_battle_map();
 		_play_throw_sound();
 		for (int index = 0; index < 5; index++)
 		{
@@ -959,12 +958,10 @@ public partial class PlantShooterComponent : PlantBehaviorComponent
 			}
 			bullet.set_cell(plant.lane);
 			parent.AddChild(bullet);
-			if (map.VariantType == Variant.Type.Object)
+			if (map != null)
 			{
-				var map_obj = map.AsGodotObject();
-				float top = map_obj.Call("grid_to_pixel", 0, 0).AsVector2().Y;
-				bullet.set_star_grid(top, map_obj.Get("cell_height").AsSingle(),
-						map_obj.Get("rows").AsInt32());
+				float top = map.grid_to_pixel(0, 0).Y;
+				bullet.set_star_grid(top, map.cell_height, map.rows);
 			}
 			bullet.launch(muzzle, index, null, plant.get_bullet_shadow_y());
 		}

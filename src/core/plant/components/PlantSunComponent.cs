@@ -171,10 +171,8 @@ public partial class PlantSunComponent : PlantBehaviorComponent
 			return;
 		}
 		_update_shadow();
-		// 我是僵尸：纸板向日葵不产阳光，改成被啃掉血时掉（`Plant._on_damaged()`）
-		// 待核对：`Plant.is_izombie_paper()` 不在 C0 冻结签名里（我是僵尸模式还没移植），
-		// 这里按方法存在性调用，缺了等于 false
-		if (plant != null && plant.HasMethod("is_izombie_paper") && plant.Call("is_izombie_paper").AsBool())
+		// 我是僵尸：纸板向日葵不产阳光，改成被啃掉血时掉（`IzombieDirector._on_plant_damaged()`）
+		if (plant != null && plant.paper_plant)
 		{
 			return;
 		}

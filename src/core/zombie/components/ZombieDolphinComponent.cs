@@ -174,8 +174,7 @@ public partial class ZombieDolphinComponent : Node
 
 	private Zombie _zombie = null;
 
-	// 待核对：_map 的类型拿不准，暂用 Variant
-	private Variant _map;
+	private BattleMap _map = null;
 
 	private Phase _phase = Phase.WALKING;
 
@@ -275,14 +274,12 @@ public partial class ZombieDolphinComponent : Node
 		{
 			return;
 		}
-		Variant map = _resolve_map();
-		if (map.VariantType == Variant.Type.Nil)
+		BattleMap map = _resolve_map();
+		if (map == null)
 		{
 			return;
 		}
-		GodotObject map_obj = map.AsGodotObject();
-		if (!map_obj.Call("is_pool_stage").AsBool()
-			|| !map_obj.Call("is_pool_row", _zombie.lane).AsBool())
+		if (!map.is_pool_stage() || !map.is_pool_row(_zombie.lane))
 		{
 			return;
 		}
@@ -623,20 +620,18 @@ public partial class ZombieDolphinComponent : Node
 			- Mathf.Max(a.Position.X, b.Position.X);
 	}
 
-	// 待核对：返回类型拿不准，暂用 Variant
-	public Variant _resolve_map()
+	/// <summary>
+	/// 从僵尸的父层（`Lawn`）往上取地图；取不到就每帧重试（入树顺序不保证）
+	/// </summary>
+	public BattleMap _resolve_map()
 	{
-		if (_map.VariantType != Variant.Type.Nil)
+		if (_map != null && GodotObject.IsInstanceValid(_map))
 		{
-			var cached = _map.AsGodotObject();
-			if (GodotObject.IsInstanceValid(cached))
-			{
-				return _map;
-			}
+			return _map;
 		}
 		Node lawn = _zombie.GetParent();
 		Node candidate = lawn?.GetParent();
-		_map = candidate != null && candidate.GetType().Name == "BattleMap" ? candidate : default;
+		_map = candidate as BattleMap;
 		return _map;
 	}
 }

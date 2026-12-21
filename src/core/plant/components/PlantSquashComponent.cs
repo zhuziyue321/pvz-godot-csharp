@@ -435,11 +435,11 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 		if (parent != null)
 		{
 			// 原版 `aOffsetY = mBoard->StageHasRoof() ? 69 : 80`
-			var map = _battle_map();
+			BattleMap map = _battle_map();
 			float dust_y = 80.0f;
-			if (map.VariantType == Variant.Type.Object)
+			if (map != null)
 			{
-				dust_y = map.AsGodotObject().Get("roof_slope").AsBool() ? 69.0f : 80.0f;
+				dust_y = map.roof_slope ? 69.0f : 80.0f;
 			}
 			// 原版两台发射器一右一左（`SquashRight` / `SquashLeft`），X 方向对称
 			Vector2 dust_at = plant.Position + new Vector2(40.0f, dust_y);
@@ -457,25 +457,24 @@ public partial class PlantSquashComponent : PlantBehaviorComponent
 		}
 	}
 
-	// 待核对：返回类型拿不准，暂用 Variant
-	public Variant _battle_map()
+	/// <summary>所在棋盘（不在战场里返回 null）</summary>
+	public BattleMap _battle_map()
 	{
 		return plant.find_battle_map();
 	}
 
 	public bool _in_pool()
 	{
-		var map = _battle_map();
-		if (map.VariantType != Variant.Type.Object)
+		BattleMap map = _battle_map();
+		if (map == null)
 		{
 			return false;
 		}
-		var map_obj = map.AsGodotObject();
-		if (!map_obj.Call("is_pool_stage").AsBool())
+		if (!map.is_pool_stage())
 		{
 			return false;
 		}
-		return map_obj.Call("is_pool_row", plant.lane).AsBool();
+		return map.is_pool_row(plant.lane);
 	}
 
 	/// <summary>

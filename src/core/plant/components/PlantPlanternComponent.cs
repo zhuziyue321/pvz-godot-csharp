@@ -70,7 +70,7 @@ public partial class PlantPlanternComponent : PlantBehaviorComponent
 	public override void _Ready()
 	{
 		// 原版 `PlantInitialize()`：进场 `PlaySample(SOUND_PLANTERN)` + 挂 `PARTICLE_LANTERN_SHINE`
-		if (plant != null && plant.find_battle_map().VariantType == Variant.Type.Object)
+		if (plant != null && plant.find_battle_map() != null)
 		{
 			SoundManager.Instance.play_foley(AssetRegistry.get_audio(PLANTERN_SOUND));
 		}
@@ -83,10 +83,10 @@ public partial class PlantPlanternComponent : PlantBehaviorComponent
 		{
 			return;
 		}
-		var map = plant.find_battle_map();
-		if (map.VariantType == Variant.Type.Object && map.AsGodotObject().HasMethod("clear_fog_area"))
+		BattleMap map = plant.find_battle_map();
+		if (map != null)
 		{
-			map.AsGodotObject().Call("clear_fog_area", plant.col, plant.lane, _fog_cols, _fog_rows);
+			map.clear_fog_area(plant.col, plant.lane, _fog_cols, _fog_rows);
 		}
 		_shine_left -= (float)delta;
 		if (_shine_left <= 0.0f)

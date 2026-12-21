@@ -267,39 +267,33 @@ public partial class ZombieBalloonComponent : Node
 	/// </summary>
 	public bool _is_over_pool()
 	{
-		Variant map = _find_map();
-		if (map.VariantType == Variant.Type.Nil)
+		BattleMap map = _find_map();
+		if (map == null || map.cell_width <= 0.0f)
 		{
 			return false;
 		}
-		GodotObject map_obj = map.AsGodotObject();
-		float cell_width = map_obj.Get("cell_width").AsSingle();
-		if (cell_width <= 0.0f)
+		// 列号反推：`BattleMap.LAWN_XMIN = 40`、`BattleMap.COLUMNS = 9`
+		int col = (int)Mathf.Floor((_zombie.Position.X + 45.0f - BattleMap.LAWN_XMIN) / map.cell_width);
+		if (col < 0 || col >= BattleMap.COLUMNS)
 		{
 			return false;
 		}
-		// 列号反推：`BattleMap.LAWN_XMIN = 40`、`BattleMap.COLUMNS = 9`（BattleMap 尚未移植，走动态取值）
-		int col = (int)Mathf.Floor((_zombie.Position.X + 45.0f - 40.0f) / cell_width);
-		if (col < 0 || col >= 9)
-		{
-			return false;
-		}
-		return map_obj.Call("is_pool_cell", col, _zombie.lane).AsBool();
+		return map.is_pool_cell(col, _zombie.lane);
 	}
 
-	// 待核对：返回类型拿不准，暂用 Variant
-	public Variant _find_map()
+	/// <summary>从父链上找战斗地图；不在战场里返回 null</summary>
+	public BattleMap _find_map()
 	{
 		Node node = _zombie.GetParent();
 		while (node != null)
 		{
-			if (node.GetType().Name == "BattleMap")
+			if (node is BattleMap map)
 			{
-				return node;
+				return map;
 			}
 			node = node.GetParent();
 		}
-		return default;
+		return null;
 	}
 
 	public void _play(string path)

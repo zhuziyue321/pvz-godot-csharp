@@ -82,10 +82,10 @@ public partial class PlantJalapenoComponent : PlantBombComponent
 			zombie.apply_burn(plant);
 		}
 		// 原版 `Plant::BurnRow()` 之后 `mIceTimer[mRow] = min(...,20)`：这一行的冰道立刻化掉
-		var map = plant != null ? plant.find_battle_map() : default;
-		if (map.VariantType == Variant.Type.Object && map.AsGodotObject().HasMethod("melt_ice_row"))
+		BattleMap map = plant != null ? plant.find_battle_map() : null;
+		if (map != null)
 		{
-			map.AsGodotObject().Call("melt_ice_row", plant.lane);
+			map.melt_ice_row(plant.lane);
 		}
 	}
 

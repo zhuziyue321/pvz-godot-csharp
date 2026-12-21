@@ -211,16 +211,15 @@ public partial class ZombieBungeeComponent : Node
 			_zombie.disappear("bungee_no_target");
 			return;
 		}
-		Variant map = _find_map();
+		BattleMap map = _find_map();
 		int lane = cell.Y;
 		_zombie.set_cell(lane);
 		float x = 0.0f;
 		float y = _zombie.Position.Y;
-		if (map.VariantType != Variant.Type.Nil)
+		if (map != null)
 		{
-			GodotObject map_obj = map.AsGodotObject();
-			x = map_obj.Call("grid_to_pixel", cell.X, lane).AsVector2().X;
-			y = map_obj.Call("get_zombie_y", x, lane).AsSingle();
+			x = map.grid_to_pixel(cell.X, lane).X;
+			y = map.get_zombie_y(x, lane);
 		}
 		_zombie.Position = new Vector2(x, y);
 		_zombie.set_motion_hold(true);
@@ -252,11 +251,11 @@ public partial class ZombieBungeeComponent : Node
 			return;
 		}
 		carry.set_cell(lane);
-		Variant map = _find_map();
+		BattleMap map = _find_map();
 		float y = carry.Position.Y;
-		if (map.VariantType != Variant.Type.Nil)
+		if (map != null)
 		{
-			y = map.AsGodotObject().Call("get_zombie_y", x - DROP_X_OFFSET, lane).AsSingle();
+			y = map.get_zombie_y(x - DROP_X_OFFSET, lane);
 		}
 		carry.Position = new Vector2(x - DROP_X_OFFSET, y);
 		carry.set_motion_hold(true);
@@ -479,19 +478,19 @@ public partial class ZombieBungeeComponent : Node
 		_play(SOUND_FLOOP);
 	}
 
-	// 待核对：返回类型拿不准，暂用 Variant
-	public Variant _find_map()
+	/// <summary>从父链上找战斗地图（蹦极落地 / 空投放怪要按格换算）；不在战场里返回 null</summary>
+	public BattleMap _find_map()
 	{
 		Node node = _zombie.GetParent();
 		while (node != null)
 		{
-			if (node.GetType().Name == "BattleMap")
+			if (node is BattleMap map)
 			{
-				return node;
+				return map;
 			}
 			node = node.GetParent();
 		}
-		return default;
+		return null;
 	}
 
 	public void _play(string path)

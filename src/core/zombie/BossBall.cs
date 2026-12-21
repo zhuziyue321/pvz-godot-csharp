@@ -105,8 +105,7 @@ public partial class BossBall : Node2D
 	/// <summary>
 	/// 取行高的地图（原版 `GetPosYBasedOnRow()`；没有就按 `lane * 100`）
 	/// </summary>
-	// 待核对：row_map 的类型拿不准，暂用 Variant
-	public Variant row_map;
+	public BattleMap row_map = null;
 
 	private ReanimAnimator _animator = null;
 
@@ -161,11 +160,10 @@ public partial class BossBall : Node2D
 	{
 		float dt = (float)delta;
 		Position = new Vector2(Position.X - SPEED * dt, Position.Y);
-		// `row_map` 是 `BattleMap`（D 波次落地前它是 Variant，这里按方法名动态取，语义与源版一致）
-		GodotObject map = row_map.AsGodotObject();
-		if (map != null)
+		// `row_map` 是战场棋盘；不在战场里（预览）就按原样水平滚
+		if (row_map != null)
 		{
-			float row_y = map.Call("get_zombie_y", Position.X + ROW_SAMPLE_OFFSET, lane).AsSingle();
+			float row_y = row_map.get_zombie_y(Position.X + ROW_SAMPLE_OFFSET, lane);
 			Position = new Vector2(Position.X, row_y + Y_OFFSET);
 		}
 		_tick_trail(dt);

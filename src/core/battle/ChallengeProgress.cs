@@ -210,7 +210,7 @@ public partial class ChallengeProgress : RefCounted
 	/// </summary>
 	public static string _touch_new_flag(PlayerProfile profile, int challenge_index)
 	{
-		// 待核对：`ChallengeDefs` 属波次 E1（`src/menus/challenge_screen/challenge_defs.gd`），尚未移植
+		// 页号从挑战表取（三页共用一份 `ENTRIES`，见 `ChallengeDefs`）
 		var entry = ChallengeDefs.ENTRIES[challenge_index].AsGodotDictionary();
 		var page = entry.TryGetValue("page", out var page_value) ? page_value.AsInt32() : -1;
 		if (page != ChallengeDefs.PAGE_PUZZLE)

@@ -123,8 +123,7 @@ public partial class ZombiePoolComponent : Node
 	/// <summary>
 	/// 地图缓存（僵尸挂在 `Lawn` 下，`Lawn` 的父节点就是 `BattleMap`）
 	/// </summary>
-	// 待核对：_map 的类型拿不准，暂用 Variant
-	private Variant _map;
+	private BattleMap _map = null;
 
 	/// <summary>
 	/// 缓存的管理器（只为问冰川菇冰冻剩多久）
@@ -734,20 +733,15 @@ public partial class ZombiePoolComponent : Node
 	/// <summary>
 	/// 从僵尸的父层（`Lawn`）往上取地图；取不到就每帧重试（入树顺序不保证）
 	/// </summary>
-	// 待核对：返回类型拿不准，暂用 Variant
-	public Variant _resolve_map()
+	public BattleMap _resolve_map()
 	{
-		if (_map.VariantType != Variant.Type.Nil)
+		if (_map != null && GodotObject.IsInstanceValid(_map))
 		{
-			var cached = _map.AsGodotObject();
-			if (GodotObject.IsInstanceValid(cached))
-			{
-				return _map;
-			}
+			return _map;
 		}
 		Node lawn = _zombie.GetParent();
 		Node candidate = lawn?.GetParent();
-		_map = candidate != null && candidate.GetType().Name == "BattleMap" ? candidate : default;
+		_map = candidate as BattleMap;
 		return _map;
 	}
 
@@ -759,27 +753,18 @@ public partial class ZombiePoolComponent : Node
 	/// </summary>
 	public bool _is_pool_square(float x)
 	{
-		if (_map.VariantType == Variant.Type.Nil)
+		BattleMap map = _resolve_map();
+		if (map == null || map.cell_width <= 0.0f)
 		{
 			return false;
 		}
-		GodotObject map = _map.AsGodotObject();
-		if (!GodotObject.IsInstanceValid(map))
+		// 列号反推：`BattleMap.LAWN_XMIN = 40`、`BattleMap.COLUMNS = 9`
+		int col = (int)Mathf.Floor((x - BattleMap.LAWN_XMIN) / map.cell_width);
+		if (col < 0 || col >= BattleMap.COLUMNS)
 		{
 			return false;
 		}
-		float cell_width = map.Get("cell_width").AsSingle();
-		if (cell_width <= 0.0f)
-		{
-			return false;
-		}
-		// 列号反推：`BattleMap.LAWN_XMIN = 40`、`BattleMap.COLUMNS = 9`（BattleMap 尚未移植，走动态取值）
-		int col = (int)Mathf.Floor((x - 40.0f) / cell_width);
-		if (col < 0 || col >= 9)
-		{
-			return false;
-		}
-		return map.Call("is_pool_cell", col, _zombie.lane).AsBool();
+		return map.is_pool_cell(col, _zombie.lane);
 	}
 
 	#endregion

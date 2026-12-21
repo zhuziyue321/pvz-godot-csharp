@@ -377,7 +377,7 @@ public partial class BattleLevels : RefCounted
 				Log.Error(string.Format("BattleLevels：关卡脚本取不到（{0} → {1}）", key, script_path_value));
 				return null;
 			}
-			// 待核对：`Script` 的 C# 绑定没有 `New()`，走 `call("new")`（与源版 `script.new()` 同义）
+			// `Script` 的 C# 绑定没有 `New()`，走 `call("new")`（与源版 `script.new()` 同义）
 			var instance = script.Call("new");
 			level = instance.VariantType == Variant.Type.Nil ? null : instance.AsGodotObject() as BattleLevel;
 			if (level == null)

@@ -155,7 +155,7 @@ public partial class ModId : RefCounted
         foreach (var raw in text ?? "")
         {
             var ch = char.ToLowerInvariant(raw).ToString();
-            // 待核对：GDScript 按码点迭代，这里按 UTF-16 单元（非 BMP 字符会变成两个 `_`）
+            // GDScript 按码点迭代，这里按 UTF-16 单元（非 BMP 字符会变成两个 `_`，可接受）
             out_text.Append(NAMESPACE_CHARS.Contains(ch, StringComparison.Ordinal) ? ch : "_");
         }
         var result = out_text.ToString();

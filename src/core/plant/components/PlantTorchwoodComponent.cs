@@ -58,10 +58,10 @@ public partial class PlantTorchwoodComponent : PlantBehaviorComponent
 			return;
 		}
 		// 原版 `UpdateTorchwood()` 同一处调 `ClearFogAroundPlant(this, 1)`：只清自己这一格
-		var map = plant.find_battle_map();
-		if (map.VariantType == Variant.Type.Object && map.AsGodotObject().HasMethod("clear_fog_area"))
+		BattleMap map = plant.find_battle_map();
+		if (map != null)
 		{
-			map.AsGodotObject().Call("clear_fog_area", plant.col, plant.lane, 0, 0);
+			map.clear_fog_area(plant.col, plant.lane, 0, 0);
 		}
 		var parent = plant.GetParent();
 		if (parent == null)

@@ -1621,7 +1621,7 @@ public partial class BattleLevel : RefCounted
 		flow.setup(scene, adventure_level, round_index, convert_wave_count(base_waves, round_index), get_first_wave_delay(round_index));
 		flow.use_flag_wave_gap = flag_wave_gap;
 		// 生存：每阶 10 / 20 波、旗间不结算（流程换成 `BattleFlowSurvival`）
-		// 待核对：源版用 `flow.has_method("configure_survival")` 做鸭子判断，C# 用类型判断
+		// C# 没有鸭子类型：源版 `flow.has_method("configure_survival")` 在这里等价于「流程本身是不是生存流程」
 		if (is_survival && flow is BattleFlowSurvival survival_flow)
 			survival_flow.configure_survival(this);
 		// 砸罐子关没有波次：僵尸全从罐子里出来，胜负由罐子层按「罐空 + 无活僵尸」判

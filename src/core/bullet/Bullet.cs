@@ -957,35 +957,28 @@ public partial class Bullet : Entity
 	/// </summary>
 	public float _compute_shadow_y()
 	{
-		Variant map = _find_battle_map();
-		if (map.VariantType == Variant.Type.Nil || lane < 0)
+		BattleMap map = _find_battle_map();
+		if (map == null || lane < 0)
 		{
 			return float.NaN;
 		}
-		GodotObject map_node = map.AsGodotObject();
-		if (map_node == null)
-		{
-			return float.NaN;
-		}
-		Vector2 row_top = map_node.Call("grid_to_pixel", 0, lane).AsVector2();
+		Vector2 row_top = map.grid_to_pixel(0, lane);
 		return row_top.Y + SHADOW_GROUND_OFFSET;
 	}
 
-	// 待核对：返回类型拿不准，暂用 Variant
-	public Variant _find_battle_map()
+	/// <summary>往上找所在棋盘（`BattleMap`）；不在战场里（图鉴 / 预览）返回 null</summary>
+	public BattleMap _find_battle_map()
 	{
-		/* 契约波次还没冻结 `BattleMap` 类型（战斗波次 D 交付），这里按「能找到 is_night / grid_to_pixel
-		   的祖先生」鸭子类型取，接口形状与 `BattleMap` 一致，D 波次到货后无需改这里。 */
 		Node node = GetParent();
 		while (node != null)
 		{
-			if (node.HasMethod("is_night") && node.HasMethod("grid_to_pixel"))
+			if (node is BattleMap map)
 			{
-				return node;
+				return map;
 			}
 			node = node.GetParent();
 		}
-		return default;
+		return null;
 	}
 
 	#endregion

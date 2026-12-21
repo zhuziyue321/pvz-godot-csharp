@@ -913,8 +913,7 @@ public partial class Zombie : Entity
 	/// <summary>
 	/// 我是僵尸：本行的脑子（由 `BattleManager` 在出生时接上；吃完 / 被换轮清掉后失效）
 	/// </summary>
-	// 待核对：brain_target 的类型拿不准，暂用 Variant
-	public Variant brain_target;
+	public IzombieBrain brain_target = null;
 
 	/// <summary>
 	/// 我是僵尸：向日葵掉阳光的出口（`BattleManager.drop_izombie_plant_sun`）
@@ -4114,19 +4113,18 @@ public partial class Zombie : Entity
 	/// <summary>
 	/// 从父链上找战斗地图（和大蒜换行 / 屋顶斜面对齐用；组件不反向引用战斗管理器）
 	/// </summary>
-	// 待核对：返回类型拿不准，暂用 Variant
-	public Variant find_battle_map()
+	public BattleMap find_battle_map()
 	{
 		Node node = GetParent();
 		while (node != null)
 		{
-			if (node.GetType().Name == "BattleMap")
+			if (node is BattleMap map)
 			{
-				return node;
+				return map;
 			}
 			node = node.GetParent();
 		}
-		return default;
+		return null;
 	}
 
 	#region 黄油
@@ -4318,26 +4316,23 @@ public partial class Zombie : Entity
 	/// </summary>
 	public void _switch_row_from_garlic()
 	{
-		Variant map = find_battle_map();
+		BattleMap map = find_battle_map();
 		bool up_ok = true;
 		bool down_ok = true;
-		if (map.VariantType != Variant.Type.Nil)
+		if (map != null)
 		{
-			var battle_map = map.AsGodotObject();
-			bool is_pool = battle_map.Call("is_pool_row", lane).AsBool();
-			up_ok = lane - 1 >= 0 && battle_map.Call("can_use_row", lane - 1).AsBool()
-				&& battle_map.Call("is_pool_row", lane - 1).AsBool() == is_pool;
-			int rows = battle_map.Get("rows").AsInt32();
-			down_ok = lane + 1 < rows && battle_map.Call("can_use_row", lane + 1).AsBool()
-				&& battle_map.Call("is_pool_row", lane + 1).AsBool() == is_pool;
+			bool is_pool = map.is_pool_row(lane);
+			up_ok = lane - 1 >= 0 && map.can_use_row(lane - 1)
+				&& map.is_pool_row(lane - 1) == is_pool;
+			down_ok = lane + 1 < map.rows && map.can_use_row(lane + 1)
+				&& map.is_pool_row(lane + 1) == is_pool;
 			if (!up_ok && !down_ok)
 			{
 				return;
 			}
 			int target = up_ok && (!down_ok || GD.Randf() < 0.5f) ? lane - 1 : lane + 1;
 			set_cell(target);
-			Position = new Vector2(Position.X,
-				battle_map.Call("get_zombie_y", Position.X, target).AsSingle());
+			Position = new Vector2(Position.X, map.get_zombie_y(Position.X, target));
 			return;
 		}
 		if (lane > 0 && (lane + 1 >= 6 || GD.Randf() < 0.5f))
@@ -4822,21 +4817,12 @@ public partial class Zombie : Entity
 		}
 	}
 
-	// 待核对：返回类型拿不准，暂用 Variant
-	public Variant get_brain_target()
+	/// <summary>我是僵尸：这一行还没被吃掉的脑子（已吃完 / 已被换轮清掉时返回 null）</summary>
+	public IzombieBrain get_brain_target()
 	{
-		if (brain_target.VariantType == Variant.Type.Nil)
+		if (brain_target == null || !GodotObject.IsInstanceValid(brain_target) || !brain_target.is_alive())
 		{
-			return default;
-		}
-		var brain = brain_target.AsGodotObject();
-		if (!GodotObject.IsInstanceValid(brain))
-		{
-			return default;
-		}
-		if (!brain.Call("is_alive").AsBool())
-		{
-			return default;
+			return null;
 		}
 		return brain_target;
 	}
@@ -4862,7 +4848,7 @@ public partial class Zombie : Entity
 
 	public bool is_brain_in_attack_range()
 	{
-		return get_brain_target().VariantType != Variant.Type.Nil && get_brain_attack_left() <= 20.0f;
+		return get_brain_target() != null && get_brain_attack_left() <= 20.0f;
 	}
 
 	/// <summary>

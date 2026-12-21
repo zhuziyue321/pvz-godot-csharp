@@ -540,12 +540,12 @@ public partial class Plant : Entity
 	/// </summary>
 	private float _pool_float_y()
 	{
-		Variant map = find_battle_map();
-		if (map.VariantType != Variant.Type.Object)
+		BattleMap map = find_battle_map();
+		if (map == null)
 		{
 			return 0.0f;
 		}
-		if (!map.AsGodotObject().Call("is_pool_cell", col, lane).AsBool())
+		if (!map.is_pool_cell(col, lane))
 		{
 			return 0.0f;
 		}
@@ -598,7 +598,7 @@ public partial class Plant : Entity
 			Callable.From(_apply_day_sleep).CallDeferred();
 		}
 		// 花盆 / 莲叶落地 100 tick 不可被啃（原版 `STATE_*_INVULNERABLE`；只在实际战场里给）
-		if (definition != null && find_battle_map().VariantType == Variant.Type.Object
+		if (definition != null && find_battle_map() != null
 				&& (definition.id == FLOWER_POT_ID || definition.behavior == PlantDef.BEHAVIOR_LILY_PAD))
 		{
 			_invul_left = 100.0f / TICKS_PER_SECOND;
@@ -1387,6 +1387,12 @@ public partial class Plant : Entity
 	}
 
 	/// <summary>
+	/// 我是僵尸的纸板植物（原版 `IZombieDrawPlant()` 的棕褐剪影）：不产阳光，
+	/// 改成被啃掉血时掉（`IzombieDirector._on_plant_damaged()`）
+	/// </summary>
+	public bool paper_plant = false;
+
+	/// <summary>
 	/// 子弹影子的落点（原版 `mShadowY = GridToPixelY(gridX, row) + 67`，贴图左上角）。
 	///
 	/// [param row] 影子所在行：射自己这一行传空，猫尾草 / 投石车这种跨行弹传目标行。
@@ -1394,58 +1400,48 @@ public partial class Plant : Entity
 	/// </summary>
 	public float get_bullet_shadow_y(int row = -1)
 	{
-		var map = find_battle_map();
+		BattleMap map = find_battle_map();
 		int target_row = row < 0 ? lane : row;
-		if (map.VariantType != Variant.Type.Object || target_row < 0)
+		if (map == null || target_row < 0)
 		{
 			return float.NaN;
 		}
 		// 屋顶的影子要跟格子一起倾斜，所以列也要给真列
-		return map.AsGodotObject().Call("grid_to_pixel", Mathf.Max(col, 0), target_row).AsVector2().Y
-				+ Bullet.SHADOW_GROUND_OFFSET;
+		return map.grid_to_pixel(Mathf.Max(col, 0), target_row).Y + Bullet.SHADOW_GROUND_OFFSET;
 	}
 
 	/// <summary>
 	/// 所在战场的棋盘（植物挂在 `BattleMap.get_lawn()` 下，往上找）；不在战场里返回 null
 	/// </summary>
-	// 待核对：返回类型拿不准，暂用 Variant
-	public Variant find_battle_map()
+	public BattleMap find_battle_map()
 	{
 		Node node = GetParent();
 		while (node != null)
 		{
-			// 待核对：`BattleMap` 类归 D 波次，这里按它独有的入口 `get_lawn()` 认
-			if (node.HasMethod("get_lawn"))
+			if (node is BattleMap map)
 			{
-				return node;
+				return map;
 			}
 			node = node.GetParent();
 		}
-		return default;
+		return null;
 	}
 
 	/// <summary>
 	/// 往上找战斗流程（`BattleManager.get_flow()`）；图鉴 / 卡面里没有，返回 null
 	/// </summary>
-	// 待核对：返回类型拿不准，暂用 Variant
-	public Variant find_battle_flow()
+	public BattleFlow find_battle_flow()
 	{
 		Node node = GetParent();
 		while (node != null)
 		{
-			if (node.HasMethod("get_flow"))
+			if (node is BattleManager manager)
 			{
-				var flow = node.Call("get_flow");
-				// 待核对：`BattleFlow` 类归 D 波次，这里按 `phase` 字段认
-				if (flow.VariantType == Variant.Type.Object
-						&& flow.AsGodotObject().Get("phase").VariantType != Variant.Type.Nil)
-				{
-					return flow;
-				}
+				return manager.get_flow();
 			}
 			node = node.GetParent();
 		}
-		return default;
+		return null;
 	}
 
 	/// <summary>
@@ -1454,13 +1450,8 @@ public partial class Plant : Entity
 	/// </summary>
 	public bool is_level_award_dropped()
 	{
-		var flow = find_battle_flow();
-		if (flow.VariantType != Variant.Type.Object)
-		{
-			return false;
-		}
-		// `BattleFlow.Phase.WIN` = 2（IDLE / BATTLE / WIN / LOSE）
-		return flow.AsGodotObject().Get("phase").AsInt32() == 2;
+		BattleFlow flow = find_battle_flow();
+		return flow != null && flow.phase == BattleFlow.Phase.WIN;
 	}
 
 	/// <summary>
@@ -1468,14 +1459,12 @@ public partial class Plant : Entity
 	/// </summary>
 	public bool can_shoot_lane(int lane)
 	{
-		var map = find_battle_map();
-		if (map.VariantType != Variant.Type.Object)
+		BattleMap map = find_battle_map();
+		if (map == null)
 		{
 			return lane >= 0;
 		}
-		var map_node = map.AsGodotObject();
-		return lane >= 0 && lane < map_node.Get("rows").AsInt32()
-				&& map_node.Call("can_use_row", lane).AsBool();
+		return lane >= 0 && lane < map.rows && map.can_use_row(lane);
 	}
 
 	/// <summary>

@@ -64,8 +64,7 @@ public partial class ZombieZamboniComponent : Node
 
 	private Zombie _zombie = null;
 
-	// 待核对：_map 的类型拿不准，暂用 Variant
-	private Variant _map;
+	private BattleMap _map = null;
 
 	/// <summary>
 	/// 轮胎已被地刺扎破（原版 `mFlatTires`）：车停死、不再铺冰 / 碾压，2.8 秒后倒地
@@ -151,13 +150,12 @@ public partial class ZombieZamboniComponent : Node
 	/// </summary>
 	public void _lay_ice()
 	{
-		Variant map = _resolve_map();
-		if (map.VariantType == Variant.Type.Nil)
+		BattleMap map = _resolve_map();
+		if (map == null)
 		{
 			return;
 		}
-		map.AsGodotObject().Call("lay_ice", _zombie.lane,
-			Mathf.Max(_zombie.Position.X + ICE_AHEAD_X, ICE_MIN_X));
+		map.lay_ice(_zombie.lane, Mathf.Max(_zombie.Position.X + ICE_AHEAD_X, ICE_MIN_X));
 	}
 
 	/// <summary>
@@ -195,20 +193,18 @@ public partial class ZombieZamboniComponent : Node
 	/// <summary>
 	/// 从僵尸的父层（`Lawn`）往上取地图；取不到就每帧重试
 	/// </summary>
-	// 待核对：返回类型拿不准，暂用 Variant
-	public Variant _resolve_map()
+	/// <summary>
+	/// 从僵尸的父层（`Lawn`）往上取地图；取不到就每帧重试（入树顺序不保证）
+	/// </summary>
+	public BattleMap _resolve_map()
 	{
-		if (_map.VariantType != Variant.Type.Nil)
+		if (_map != null && GodotObject.IsInstanceValid(_map))
 		{
-			var cached = _map.AsGodotObject();
-			if (GodotObject.IsInstanceValid(cached))
-			{
-				return _map;
-			}
+			return _map;
 		}
 		Node lawn = _zombie.GetParent();
 		Node candidate = lawn?.GetParent();
-		_map = candidate != null && candidate.GetType().Name == "BattleMap" ? candidate : default;
+		_map = candidate as BattleMap;
 		return _map;
 	}
 

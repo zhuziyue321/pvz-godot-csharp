@@ -420,12 +420,11 @@ public partial class ZombieZombotanyComponent : Node
 		// 原版出膛点 = 头 track 当前位置 + (-9, +6)；挂件原点是 track + offset(65, -5)，折回来就是 +(-74, +11)
 		Vector2 from = _attach.GlobalPosition + new Vector2(-74.0f, 11.0f);
 		// 僵尸没列，影子按自己这一行的行顶算（原版 `GridToPixelY(gridX, row) + 67`）
-		Variant map = _zombie.find_battle_map();
+		BattleMap map = _zombie.find_battle_map();
 		float shadow = float.NaN;
-		if (map.VariantType != Variant.Type.Nil && _zombie.lane >= 0)
+		if (map != null && _zombie.lane >= 0)
 		{
-			shadow = map.AsGodotObject().Call("grid_to_pixel", 0, _zombie.lane)
-				.AsVector2().Y + Bullet.SHADOW_GROUND_OFFSET;
+			shadow = map.grid_to_pixel(0, _zombie.lane).Y + Bullet.SHADOW_GROUND_OFFSET;
 		}
 		Bullet bullet = BulletRegistry.spawn(ModLoader.Instance.registries, ZOMBIE_PEA_BULLET,
 			parent.GetGlobalTransform().AffineInverse() * from, Entity.Faction.ZOMBIE, _zombie, 0,
@@ -498,10 +497,10 @@ public partial class ZombieZombotanyComponent : Node
 			plant.take_damage(DamageKeys.create(Mathf.Max(plant.health.current, 1), _zombie, 0,
 				DamageKeys.TYPE_FIRE));
 		}
-		Variant map = _zombie.find_battle_map();
-		if (map.VariantType != Variant.Type.Nil)
+		BattleMap map = _zombie.find_battle_map();
+		if (map != null)
 		{
-			map.AsGodotObject().Call("melt_ice_row", _zombie.lane);
+			map.melt_ice_row(_zombie.lane);
 		}
 	}
 
@@ -516,17 +515,15 @@ public partial class ZombieZombotanyComponent : Node
 			return;
 		}
 		float row_y = _zombie.Position.Y;
-		Variant map = _zombie.find_battle_map();
-		if (map.VariantType != Variant.Type.Nil)
+		BattleMap map = _zombie.find_battle_map();
+		if (map != null)
 		{
-			row_y = map.AsGodotObject().Call("grid_to_pixel", 0, _zombie.lane).AsVector2().Y;
+			row_y = map.grid_to_pixel(0, _zombie.lane).Y;
 		}
 		// `row_y` 是地图坐标；战场层可能是 Control，折到父节点本地坐标再摆
 		var to_parent = Transform2D.Identity;
 		var parent_canvas = parent as CanvasItem;
-		var map_canvas = map.VariantType != Variant.Type.Nil
-			? map.AsGodotObject() as CanvasItem
-			: null;
+		var map_canvas = map as CanvasItem;
 		if (parent_canvas != null && map_canvas != null)
 		{
 			to_parent = parent_canvas.GetGlobalTransform().AffineInverse()
@@ -577,11 +574,10 @@ public partial class ZombieZombotanyComponent : Node
 		_phase_ticks = SQUASH_RISE_TICKS;
 		_squash_from = _attach.Position;
 		_squash_to = _squash_from;
-		Variant map = _zombie.find_battle_map();
-		if (map.VariantType != Variant.Type.Nil && _squash_col >= 0)
+		BattleMap map = _zombie.find_battle_map();
+		if (map != null && _squash_col >= 0)
 		{
-			Vector2 cell = map.AsGodotObject().Call("grid_to_pixel", _squash_col, _zombie.lane)
-				.AsVector2();
+			Vector2 cell = map.grid_to_pixel(_squash_col, _zombie.lane);
 			_squash_to = new Vector2(cell.X + 70.0f, _squash_to.Y);
 		}
 	}

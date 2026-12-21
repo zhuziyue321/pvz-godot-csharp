@@ -254,18 +254,18 @@ public partial class ZombieEatComponent : Node
 	/// </summary>
 	public bool _bite_brain()
 	{
-		Variant brain = _zombie.get_brain_target();
-		if (brain.VariantType == Variant.Type.Nil)
+		IzombieBrain brain = _zombie.get_brain_target();
+		if (brain == null)
 		{
 			_zombie.stop_eating();
 			return false;
 		}
 		_zombie.start_eating();
 		// `take_bite()` 返回 true = 这一口把脑子吃完了
-		if (brain.AsGodotObject().Call("take_bite", DAMAGE_PER_EAT).AsBool())
+		if (brain.take_bite(DAMAGE_PER_EAT))
 		{
 			ZombieChewEffect.gulp();
-			_zombie.brain_target = default;
+			_zombie.brain_target = null;
 			_zombie.stop_eating();
 		}
 		return false;

@@ -188,12 +188,12 @@ public partial class ZombieGargantuarComponent : Node
 	/// </summary>
 	public Vector2I _zombie_cell()
 	{
-		var map = _zombie.find_battle_map();
-		if (map.VariantType == Variant.Type.Nil)
+		BattleMap map = _zombie.find_battle_map();
+		if (map == null)
 		{
 			return new Vector2I(-1, -1);
 		}
-		return map.AsGodotObject().Call("get_cell_at", _zombie.Position).AsVector2I();
+		return map.get_cell_at(_zombie.Position);
 	}
 
 	public bool _can_throw()

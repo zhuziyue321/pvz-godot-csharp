@@ -302,10 +302,10 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 		//   ③ 走进水格的僵尸不进水，改在冰面上冻住（`Zombie::CheckForPool()` 的冰封分支）。
 		// 计时只有一份、在 `BattleManager`；管理器不是植物的祖先（地图是它的兄弟节点），
 		// 所以走地图转一手（`BattleMap.note_ice_freeze()`），别在这里另记一份。
-		Variant map = plant != null ? plant.find_battle_map() : default;
-		if (map.VariantType == Variant.Type.Object)
+		BattleMap map = plant != null ? plant.find_battle_map() : null;
+		if (map != null)
 		{
-			map.AsGodotObject().Call("note_ice_freeze", 3.0f);
+			map.note_ice_freeze(3.0f);
 		}
 		plant.die();
 	}
@@ -365,26 +365,25 @@ public partial class PlantInstantComponent : PlantBehaviorComponent
 	public void _request_crater()
 	{
 		var manager = _find_manager();
-		if (manager.VariantType == Variant.Type.Object)
+		if (manager != null)
 		{
-			manager.AsGodotObject().Call("add_crater", plant.lane, plant.col, CRATER_SECONDS);
+			manager.add_crater(plant.lane, plant.col, CRATER_SECONDS);
 		}
 	}
 
-	// 待核对：返回类型拿不准，暂用 Variant
-	public Variant _find_manager()
+	/// <summary>往上找战斗管理器（植物挂在 `BattleMap.get_lawn()` 下）；不在战场里返回 null</summary>
+	public BattleManager _find_manager()
 	{
-		// 管理器不在时静默跳过：按「谁有 add_crater」认，不写死类型
 		Node node = plant;
 		while (node != null)
 		{
-			if (node.HasMethod("add_crater"))
+			if (node is BattleManager manager)
 			{
-				return node;
+				return manager;
 			}
 			node = node.GetParent();
 		}
-		return default;
+		return null;
 	}
 
 	/// <summary>

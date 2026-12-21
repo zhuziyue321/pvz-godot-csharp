@@ -357,14 +357,12 @@ public partial class LawnMower : Entity
 	/// <summary>
 	/// 这辆是不是泳池清洁车（泳池行 + 买过 `STORE_ITEM_POOL_CLEANER`）
 	/// </summary>
-	// 待核对：pool_cleaner 的类型拿不准，暂用 Variant
-	public Variant pool_cleaner;
+	public bool pool_cleaner = false;
 
 	/// <summary>
 	/// 这辆是不是屋顶清洁车（屋顶场景 + 买过 `STORE_ITEM_ROOF_CLEANER`）
 	/// </summary>
-	// 待核对：roof_cleaner 的类型拿不准，暂用 Variant
-	public Variant roof_cleaner;
+	public bool roof_cleaner = false;
 
 	/// <summary>
 	/// 清洁车当前高度 / 离地高度（原版 `mMowerHeight` / `mAltitude`）
@@ -439,12 +437,12 @@ public partial class LawnMower : Entity
 		}
 		var key = new StringName("pvz:lawn_mower");
 		var name_text = "小推车";
-		if (pool_cleaner.AsBool())
+		if (pool_cleaner)
 		{
 			key = "pvz:pool_cleaner";
 			name_text = "泳池清洁车";
 		}
-		else if (roof_cleaner.AsBool())
+		else if (roof_cleaner)
 		{
 			key = "pvz:roof_cleaner";
 			name_text = "屋顶清洁车";
@@ -457,11 +455,11 @@ public partial class LawnMower : Entity
 	/// </summary>
 	public override ReanimAnimator _create_animator()
 	{
-		if (pool_cleaner.AsBool())
+		if (pool_cleaner)
 		{
 			return _build_pool_animator();
 		}
-		if (roof_cleaner.AsBool())
+		if (roof_cleaner)
 		{
 			return _build_roof_animator();
 		}
@@ -477,11 +475,11 @@ public partial class LawnMower : Entity
 		{
 			return;
 		}
-		if (pool_cleaner.AsBool())
+		if (pool_cleaner)
 		{
 			animator.play_static(POOL_ANIM_LAND);
 		}
-		else if (roof_cleaner.AsBool())
+		else if (roof_cleaner)
 		{
 			animator.play_static(ROOF_ANIM_ALL);
 		}
@@ -498,11 +496,11 @@ public partial class LawnMower : Entity
 	public override ShadowProfile _shadow_profile()
 	{
 		var profile = new ShadowProfile();
-		if (pool_cleaner.AsBool())
+		if (pool_cleaner)
 		{
 			profile.offset = POOL_SHADOW_OFFSET;
 		}
-		else if (roof_cleaner.AsBool())
+		else if (roof_cleaner)
 		{
 			profile.offset = ROOF_SHADOW_OFFSET;
 			profile.scale_y_factor = ROOF_SHADOW_SCALE_Y;
@@ -670,12 +668,12 @@ public partial class LawnMower : Entity
 		}
 		Position = new Vector2(Position.X + speed * dt, Position.Y);
 		_align_to_row();
-		if (pool_cleaner.AsBool())
+		if (pool_cleaner)
 		{
 			_update_pool_height(dt);
 		}
 		_mow_in_lane();
-		if (pool_cleaner.AsBool())
+		if (pool_cleaner)
 		{
 			// 清洁车不溺水，从池子另一头上岸后一直冲到棋盘右沿
 			if (Position.X >= EXIT_X)
@@ -861,7 +859,7 @@ public partial class LawnMower : Entity
 	/// </summary>
 	public float _chomp_speed()
 	{
-		float base_speed = pool_cleaner.AsBool() ? POOL_SPEED : MOW_SPEED;
+		float base_speed = pool_cleaner ? POOL_SPEED : MOW_SPEED;
 		if (_chomp_left <= 0.0f)
 		{
 			return base_speed;
@@ -1086,7 +1084,7 @@ public partial class LawnMower : Entity
 		state = State.TRIGGERED;
 		_intro_running = false;
 		EmitSignal(SignalName.triggered, lane);
-		if (pool_cleaner.AsBool())
+		if (pool_cleaner)
 		{
 			// 原版 `StartMower()`：清洁车 `mAnimRate = 35` + `FOLEY_POOL_CLEANER`；
 			// Draw 里冲刺帧再往左下挪 `(-10,-7)`
@@ -1101,7 +1099,7 @@ public partial class LawnMower : Entity
 				SoundManager.Instance.play_sfx_with_pool(cleaner_stream);
 			}
 		}
-		else if (roof_cleaner.AsBool())
+		else if (roof_cleaner)
 		{
 			// 原版 `StartMower()` 对非泳池车都走这一支：`mAnimRate = 70` + FOLEY_LAWNMOWER。
 			// 屋顶车的轮子 / 刷子从这一拍开始转；影子同时落回地面那一档（`aShadowY += 36`）
@@ -1230,7 +1228,7 @@ public partial class LawnMower : Entity
 		{
 			_begin_trigger();
 		}
-		if (pool_cleaner.AsBool())
+		if (pool_cleaner)
 		{
 			_play_pool_suck();
 			zombie.set_death_cause("pool_cleaner");

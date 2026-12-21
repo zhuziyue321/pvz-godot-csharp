@@ -1305,10 +1305,10 @@ public partial class ZombieBossComponent : Node
 		int rows = 5;
 		if (_zombie != null)
 		{
-			Variant map = _zombie.find_battle_map();
-			if (map.VariantType != Variant.Type.Nil)
+			BattleMap map = _zombie.find_battle_map();
+			if (map != null)
 			{
-				rows = Mathf.Max(map.AsGodotObject().Get("rows").AsInt32(), 1);
+				rows = Mathf.Max(map.rows, 1);
 			}
 		}
 		return _rng.RandiRange(0, rows - 1);

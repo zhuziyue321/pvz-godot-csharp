@@ -124,9 +124,8 @@ public partial class PlantMarigoldComponent : PlantBehaviorComponent
 		{
 			return false;
 		}
-		var flow = plant.find_battle_flow();
-		if (flow.VariantType != Variant.Type.Object
-				|| !flow.AsGodotObject().Get("all_waves_are_spawned").AsBool())
+		BattleFlow flow = plant.find_battle_flow();
+		if (flow == null || !flow.all_waves_are_spawned)
 		{
 			return false;
 		}

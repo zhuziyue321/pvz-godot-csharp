@@ -98,10 +98,10 @@ public partial class PlantBloverComponent : PlantBehaviorComponent
 				zombie.blow_away();
 			}
 		}
-		var map = plant.find_battle_map();
-		if (map.VariantType == Variant.Type.Object && map.AsGodotObject().HasMethod("blow_fog"))
+		BattleMap map = plant.find_battle_map();
+		if (map != null)
 		{
-			map.AsGodotObject().Call("blow_fog", _fog_blow_seconds);
+			map.blow_fog(_fog_blow_seconds);
 		}
 		// 原版 `UpdateBlover()`：`mLoopCount > 0` 后把当前动作换成 `anim_loop` 循环，植株不移除
 		var loop_name = definition != null ? definition.get_animation_name("loop") : new StringName("");
