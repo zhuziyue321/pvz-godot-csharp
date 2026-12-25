@@ -101,10 +101,28 @@ public partial class AchievementsScreen : Control
     /// <summary>墙底不能滚出屏幕上沿（原版 `2 * mApp-&gt;mHeight + 50 - mHeight`）</summary>
     public const float SCROLL_MAX_Y = 2.0f * VIEW_HEIGHT + 50.0f - WALL_HEIGHT;
 
+    /// <summary>入场 / 退场滑动时长（原版 `GameSelector::SlideTo()` 的 75 tick @100Hz）</summary>
+    public const float SLIDE_SECONDS = 0.75f;
+
+    /// <summary>滑动距离：原版把主菜单整块抬 600，成就墙从屏幕下沿补上来（收尾也是 600）</summary>
+    public const float SLIDE_DISTANCE = 600.0f;
+
     private Control _wall;
     private TextureRect _back_highlight;
     private BaseButton _back_button;
     private TextureButton _more_button;
+
+    /// <summary>整屏内容（墙体 + 右下角石头）的滑动容器；`Backdrop` 黑底不跟着走</summary>
+    private Control _slide = null;
+
+    /// <summary>本轮滑动剩余秒数 / 起点 / 终点</summary>
+    private float _slide_left = 0.0f;
+    private float _slide_from = 0.0f;
+    private float _slide_to = 0.0f;
+
+    /// <summary>正在退场（滑完就切回主菜单）</summary>
+    private bool _leaving = false;
+    private bool _scene_switched = false;
 
     private Font _font = null;
 
@@ -142,12 +160,35 @@ public partial class AchievementsScreen : Control
         _tex_more_highlight = AssetRegistry.get_texture(MORE_HIGHLIGHT_PATH);
         _tex_top_button = AssetRegistry.get_texture(TOP_BUTTON_PATH);
         _tex_top_highlight = AssetRegistry.get_texture(TOP_HIGHLIGHT_PATH);
+        _build_slide_container();
         _build_wall();
         _layout_wall();
         Resized += _layout_wall;
         _wire_controls();
         _refresh_more_button();
         Log.Info($"成就墙：{AchievementsDefs.ENTRIES.Length} 条成就（达成判定未移植）");
+    }
+
+    /// <summary>
+    /// 把「墙体 + 右下角石头」收进一个整屏容器，入场时整块从屏幕下沿推上来
+    ///
+    /// 原版是主菜单（`GameSelector`）自己 `SlideTo(0, -600)`、成就墙贴着下面一起进；
+    /// 本项目成就墙是独立场景，就把同一段演出落在自己身上：黑底 `Backdrop` 不动，
+    /// 内容从 +600 滑到 0，退场反向滑完再切回主菜单。
+    /// </summary>
+    private void _build_slide_container()
+    {
+        _slide = new Control { Name = "Slide", MouseFilter = MouseFilterEnum.Ignore };
+        _slide.SetAnchorsPreset(LayoutPreset.FullRect);
+        AddChild(_slide);
+        foreach (var node in new Control[] { GetNode<Control>("View"), GetNode<Control>("MoreRock"), _more_button })
+        {
+            node.Reparent(_slide, false);
+        }
+        _slide.Position = new Vector2(0.0f, SLIDE_DISTANCE);
+        _slide_from = SLIDE_DISTANCE;
+        _slide_to = 0.0f;
+        _slide_left = SLIDE_SECONDS;
     }
 
     //region 铺墙
@@ -330,13 +371,31 @@ public partial class AchievementsScreen : Control
 
     private void _on_back_pressed()
     {
+        // 原版 `mSlideCounter > 0` 时按钮收不到输入：滑动中不响应
+        if (_slide_left > 0.0f || _leaving)
+        {
+            return;
+        }
         _play_sfx(SFX_GRAVEBUTTON);
-        GlobalUtils.Instance.change_scene(START_MENU_SCENE);
+        _begin_leave();
+    }
+
+    /// <summary>退场：整屏往下滑 600，滑完切回主菜单（原版 `SlideTo(0, 0)` 的反向）</summary>
+    private void _begin_leave()
+    {
+        _leaving = true;
+        _slide_from = _slide.Position.Y;
+        _slide_to = SLIDE_DISTANCE;
+        _slide_left = SLIDE_SECONDS;
     }
 
     /// <summary>右下角石头：顶部时往下翻；翻下去了就回顶部（原版 mDidPressMoreButton 的方向切换）</summary>
     private void _on_more_pressed()
     {
+        if (_slide_left > 0.0f)
+        {
+            return;
+        }
         _play_sfx(SFX_GRAVEBUTTON);
         _scroll_direction = _wall.Position.Y >= SCROLL_TOP_LIMIT ? -1.0f : 1.0f;
         _scroll_value = SCROLL_SPEED;
@@ -360,6 +419,10 @@ public partial class AchievementsScreen : Control
     /// <summary>原版按帧推进（初速 30 px/帧、每帧 -1）；这里统一成 px/秒 × delta，任何帧率下手感一致</summary>
     public override void _Process(double delta)
     {
+        if (_advance_slide((float)delta))
+        {
+            return;
+        }
         if (_scroll_value <= 0.0f)
         {
             return;
@@ -376,8 +439,35 @@ public partial class AchievementsScreen : Control
         _refresh_more_button();
     }
 
+    /// <summary>
+    /// 推进入场 / 退场滑动；返回 true = 这一帧正在滑（滚动与输入让位）
+    ///
+    /// 原版 `TodAnimateCurve(75 → 0, CURVE_EASE_IN_OUT)`：两端缓、中间快，这里用 smoothstep 对齐。
+    /// </summary>
+    private bool _advance_slide(float delta)
+    {
+        if (_slide_left <= 0.0f)
+        {
+            return false;
+        }
+        _slide_left = Mathf.Max(_slide_left - delta, 0.0f);
+        float t = SLIDE_SECONDS > 0.0f ? 1.0f - _slide_left / SLIDE_SECONDS : 1.0f;
+        float eased = t * t * (3.0f - 2.0f * t);
+        _slide.Position = new Vector2(0.0f, Mathf.Lerp(_slide_from, _slide_to, eased));
+        if (_slide_left <= 0.0f && _leaving && !_scene_switched)
+        {
+            _scene_switched = true;
+            GlobalUtils.Instance.change_scene(START_MENU_SCENE);
+        }
+        return true;
+    }
+
     private void _start_scroll(float direction)
     {
+        if (_slide_left > 0.0f)
+        {
+            return;
+        }
         _scroll_direction = direction;
         _scroll_value = SCROLL_SPEED;
     }
