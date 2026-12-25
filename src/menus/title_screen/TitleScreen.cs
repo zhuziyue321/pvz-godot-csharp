@@ -462,6 +462,11 @@ public partial class TitleScreen : Control
         _finished = true;
         SetProcess(false);
         Log.Info($"标题画面：加载完成（预热 {_loaded_index}/{_paths.Count} 条资源，缓存 {AssetRegistry.get_cached_count()} 条），进入主菜单");
+        // `--scenario=` 跑批：由驱动接管（自己决定进主菜单还是直接进关），不再走正常切换
+        if (ScenarioRunner.try_run(this))
+        {
+            return;
+        }
         GlobalUtils.Instance.change_scene(START_MENU_PATH);
     }
 
