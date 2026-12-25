@@ -7,8 +7,10 @@ namespace Pvz;
 /// <summary>
 /// 启动阶段的一次性资源预热清单
 ///
-/// 移植自 `src/core/resource/asset_preloader.gd`：清单只列加载界面自己要读的音效；
-/// 已由 `.tscn` 的 `ext_resource` 绑定的图片 / 字体不在清单里（场景加载本身负责）。
+/// 移植自 `src/core/resource/asset_preloader.gd`。分三类：
+///   · 标题画面 / 主菜单要播的音效（少而短）；
+///   · 主菜单能直达的二级界面场景（整份 `.tscn`，贴图 / 字体跟着走）；
+///   · 已由 `.tscn` 的 `ext_resource` 绑定的图片 / 字体不单列，场景加载本身负责。
 /// 阶段划分口径：耗时量级相近的一批，标题画面按阶段加权算进度。
 /// </summary>
 public static class AssetPreloader
@@ -17,6 +19,8 @@ public static class AssetPreloader
     public const string STAGE_TITLE_SFX = "标题音效";
     /// <summary>阶段名：主菜单音效</summary>
     public const string STAGE_START_MENU_SFX = "主菜单音效";
+    /// <summary>阶段名：主菜单能直达的二级界面（整份 `.tscn`，连它的贴图 / 字体一起读）</summary>
+    public const string STAGE_MENU_SCENES = "二级界面";
 
     /// <summary>汇总本次启动要预热的**分阶段**路径清单：[{ "name": String, "paths": Array[String] }]</summary>
     public static Array<Dictionary> collect_stages()
@@ -24,6 +28,7 @@ public static class AssetPreloader
         var stages = new Array<Dictionary>();
         AddStage(stages, STAGE_TITLE_SFX, TitleSfxPaths());
         AddStage(stages, STAGE_START_MENU_SFX, StartMenuSfxPaths());
+        AddStage(stages, STAGE_MENU_SCENES, MenuScenePaths());
         return stages;
     }
 
@@ -77,6 +82,27 @@ public static class AssetPreloader
             "res://pak/sounds/gravebutton.ogg",
             "res://pak/sounds/roll_in.ogg",
             "res://pak/sounds/limbs_pop.ogg",
+        };
+    }
+
+    /// <summary>
+    /// 主菜单能直达的二级界面：整份场景交给线程加载，贴图 / 字体由 `ext_resource` 一起带上
+    ///
+    /// 这几屏原本是「点进去才第一次读」，第一次切换会明显卡一下；放到启动阶段预热既消掉那一下，
+    /// 也让加载条不再是 8 条音效读完就贴满（见 `docs/模块/加载界面.md` §3）。
+    /// </summary>
+    private static List<string> MenuScenePaths()
+    {
+        return new List<string>
+        {
+            "res://src/menus/start_menu/start_menu.tscn",
+            "res://src/menus/challenge_screen/challenge_screen.tscn",
+            "res://src/menus/almanac_screen/almanac_screen.tscn",
+            "res://src/menus/store_screen/store_screen.tscn",
+            "res://src/menus/achievements/achievements_screen.tscn",
+            "res://src/menus/zen_garden/zen_garden_screen.tscn",
+            "res://src/menus/help_screen/help_screen.tscn",
+            "res://src/menus/credits_screen/credits_screen.tscn",
         };
     }
 
